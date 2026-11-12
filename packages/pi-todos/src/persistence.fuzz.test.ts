@@ -187,21 +187,31 @@ function attempt(run: () => TaskState): { state: TaskState } | { error: unknown 
 	}
 }
 
-// 已知缺陷仅限此 ID 顺序/水位检查抛出的普通 Error；其他异常仍让正常测试失败。
-function knownOrderingError(error: unknown): boolean {
-	return (
-		error instanceof Error &&
-		error.constructor === Error &&
-		error.message === "snapshot.tasks.id: must be unique, ordered, and within highWaterMark. Task state unavailable."
-	);
-}
-
 function assertOutcome(result: ReturnType<typeof attempt>, message: string): void {
 	if ("state" in result) assertState(result.state, message);
-	else if (!knownOrderingError(result.error)) expect(result.error, message).toBeInstanceOf(TaskError);
+	else expect(result.error, message).toBeInstanceOf(TaskError);
 }
 
 describe("seeded persistence fuzzing", () => {
+	it.each([
+		{ name: "duplicate IDs", ids: ["1", "1"], highWaterMark: 1 },
+		{ name: "descending IDs", ids: ["2", "1"], highWaterMark: 2 },
+		{ name: "an ID greater than highWaterMark", ids: ["1"], highWaterMark: 0 },
+	])("rejects $name with TaskError", ({ ids, highWaterMark }) => {
+		const input = snapshotOf(
+			makeState(
+				ids.map((id) => makeTask(id)),
+				highWaterMark,
+			),
+		);
+		const result = attempt(() => decodeSnapshot(input));
+		expect(result).toHaveProperty("error");
+		if ("error" in result) {
+			expect(result.error).toBeInstanceOf(TaskError);
+			expect(result.error).toMatchObject({ code: "invalid_input", field: "snapshot.tasks.id" });
+		}
+	});
+
 	for (const seed of SEEDS) {
 		it(`round-trips evolving states and rejects corrupt branch history (seed ${seed})`, () => {
 			const random = mulberry32(seed);
@@ -252,14 +262,20 @@ describe("seeded persistence fuzzing", () => {
 			expect(accepted, `seed=${seed} accepted=${accepted}/${CASES}`).toBe(CASES);
 		}, 15_000);
 
-		// 最小复现：合法任务 1 配 highWaterMark=0，decode 和 replay 都抛普通 Error。
-		it.fails(`BUG: ordering/watermark rejection must throw TaskError (seed ${seed})`, () => {
+		// 最小复现：合法任务 1 配 highWaterMark=0，decode 和 replay 都应抛 TaskError。
+		it(`rejects task IDs that are unordered or exceed highWaterMark with TaskError (seed ${seed})`, () => {
 			const input = snapshotOf(makeState([makeTask("1")], 0));
 			const branch = [{ ...makeSnapshotEntry(EMPTY_STATE), data: input }];
 			const errors = [attempt(() => decodeSnapshot(input)), attempt(() => replayFromBranch(branch))];
 			for (const result of errors) {
 				expect(result, context(seed, input)).toHaveProperty("error");
-				if ("error" in result) expect(result.error, context(seed, input)).toBeInstanceOf(TaskError);
+				if ("error" in result) {
+					expect(result.error, context(seed, input)).toBeInstanceOf(TaskError);
+					expect(result.error, context(seed, input)).toMatchObject({
+						code: "invalid_input",
+						field: "snapshot.tasks.id",
+					});
+				}
 			}
 		});
 	}
