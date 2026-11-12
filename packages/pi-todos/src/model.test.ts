@@ -161,3 +161,97 @@ it("does not expose mutable state through detail results", () => {
 	if (page.tasks[0].metadata) page.tasks[0].metadata.value = false;
 	expect(state.tasks[0]).toMatchObject({ dependsOn: [], metadata: { value: true } });
 });
+
+describe("batch-local task refs", () => {
+	it("resolves earlier refs alongside existing IDs in creates and updates", () => {
+		const original = makeState([makeTask("1")]);
+		const { operations } = parseWrite({
+			operations: [
+				{ ...create("A"), ref: "Build_A-1" },
+				{
+					action: "create",
+					ref: "B",
+					task: { subject: "B", description: "Details", dependsOn: ["1", "Build_A-1"] },
+				},
+				{ action: "update", id: "1", set: { dependsOn: ["Build_A-1"] } },
+			],
+		});
+		const { state, result } = applyOperations(original, operations);
+		expect(state.tasks.map(({ id, dependsOn }) => ({ id, dependsOn }))).toEqual([
+			{ id: "1", dependsOn: ["2"] },
+			{ id: "2", dependsOn: [] },
+			{ id: "3", dependsOn: ["1", "2"] },
+		]);
+		expect(result.outcomes.map(({ id }) => id)).toEqual(["2", "3", "1"]);
+		for (const task of state.tasks) expect(task).not.toHaveProperty("ref");
+	});
+
+	it.each(["Later", "Unknown"])("rejects unresolved ref %s atomically", (ref) => {
+		const original = makeState([makeTask()]);
+		const before = structuredClone(original);
+		expect(() =>
+			applyOperations(original, [
+				{ ...create("Earlier"), ref: "Earlier" },
+				{ action: "update", id: "1", set: { dependsOn: [ref] } },
+				{ ...create("Later"), ref: "Later" },
+			]),
+		).toThrow(expect.objectContaining({ code: "not_found", field: "dependsOn", operationIndex: 1 }));
+		expect(original).toEqual(before);
+		expect(applyOperations(original, [create("Retry")]).result.outcomes[0].id).toBe("2");
+	});
+
+	it("rejects duplicate refs atomically", () => {
+		const before = structuredClone(EMPTY_STATE);
+		expect(() =>
+			applyOperations(EMPTY_STATE, [
+				{ ...create("A"), ref: "same" },
+				{ ...create("B"), ref: "same" },
+			]),
+		).toThrow(expect.objectContaining({ code: "invalid_input", field: "ref", operationIndex: 1 }));
+		expect(EMPTY_STATE).toEqual(before);
+	});
+
+	it.each(["1", "99"])("requires numeric dependency %s to exist before the request", (id) => {
+		expect(() =>
+			applyOperations(EMPTY_STATE, [
+				{ ...create("A"), ref: "A" },
+				{ action: "create", task: { subject: "B", description: "Details", dependsOn: [id] } },
+			]),
+		).toThrow(
+			expect.objectContaining({
+				code: "not_found",
+				field: "dependsOn",
+				operationIndex: 1,
+				id,
+				message: expect.stringContaining("ID must exist before this request"),
+			}),
+		);
+	});
+
+	it("accepts a ref-only chain and rejects self and forward edges before they can form a cycle", () => {
+		const a = { ...create("A"), ref: "A" };
+		const b = {
+			action: "create" as const,
+			ref: "B",
+			task: { subject: "B", description: "Details", dependsOn: ["A"] },
+		};
+		const chain = applyOperations(EMPTY_STATE, [
+			a,
+			b,
+			{ action: "create", ref: "C", task: { subject: "C", description: "Details", dependsOn: ["B"] } },
+		]).state;
+		expect(chain.tasks.map(({ dependsOn }) => dependsOn)).toEqual([[], ["1"], ["2"]]);
+		for (const ref of ["A", "B"]) {
+			expect(() => applyOperations(EMPTY_STATE, [{ ...a, task: { ...a.task, dependsOn: [ref] } }, b])).toThrow(
+				expect.objectContaining({ code: "not_found", field: "dependsOn", operationIndex: 0 }),
+			);
+		}
+	});
+
+	it("does not carry refs into later requests", () => {
+		const { state } = applyOperations(EMPTY_STATE, [{ ...create("A"), ref: "A" }]);
+		expect(() => applyOperations(state, [{ action: "update", id: "1", set: { dependsOn: ["A"] } }])).toThrow(
+			expect.objectContaining({ code: "not_found", field: "dependsOn", operationIndex: 0 }),
+		);
+	});
+});

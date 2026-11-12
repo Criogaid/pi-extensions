@@ -3,7 +3,8 @@ import { Value } from "typebox/value";
 import { describe, expect, it, vi } from "vitest";
 import { createMockCtx, createMockPi, makeState, makeTask, makeTheme } from "../test/helpers/index.js";
 import { decodeSnapshot } from "./persistence.js";
-import { LIMITS, parseRead, parseWrite } from "./schema.js";
+import { LIMITS, parseRead, parseWrite, TaskError } from "./schema.js";
+import * as store from "./store.js";
 import { failSession, getTaskState, setTaskState } from "./store.js";
 import { registerTasksCommand, registerTaskTools } from "./tool.js";
 
@@ -203,4 +204,104 @@ it("rejects long combining sequences before they can make summary pagination sta
 
 it("rejects explicit undefined fields instead of erasing stored requirements", () => {
 	expect(() => parseWrite({ operations: [{ action: "update", id: "1", set: { description: undefined } }] })).toThrow();
+});
+
+describe("ref argument validation", () => {
+	it.each(["", "1abc", "_abc", "-abc", "a b", "a.b", "é", "A".repeat(LIMITS.refChars + 1)])(
+		"rejects invalid ref %j in declarations and dependencies",
+		(ref) => {
+			for (const operation of [
+				{ action: "create", ref, task: { subject: "A", description: "Details" } },
+				{ action: "create", task: { subject: "B", description: "Details", dependsOn: [ref] } },
+				{ action: "update", id: "1", set: { dependsOn: [ref] } },
+			]) {
+				expect(() => parseWrite({ operations: [operation] })).toThrow(
+					expect.objectContaining({ code: "invalid_input" }),
+				);
+			}
+		},
+	);
+
+	it("accepts refs at the length limit but rejects refs as update targets", () => {
+		const ref = "A".repeat(LIMITS.refChars);
+		const operations = [
+			{ action: "create", ref, task: { subject: "A", description: "Details" } },
+			{ action: "update", id: "1", set: { dependsOn: [ref] } },
+		];
+		expect(parseWrite({ operations }).operations).toEqual(operations);
+		expect(() => parseWrite({ operations: [{ action: "update", id: ref, set: {} }] })).toThrow(
+			expect.objectContaining({ code: "invalid_input" }),
+		);
+	});
+});
+
+it("persists only numeric dependency IDs after resolving batch refs", async () => {
+	const { execute, pi } = setup();
+	const result = await execute("TaskWrite", {
+		operations: [
+			{ action: "create", ref: "A", task: { subject: "A", description: "Details" } },
+			{ action: "create", ref: "B", task: { subject: "B", description: "Details", dependsOn: ["A"] } },
+		],
+	});
+	expect(result.isError).not.toBe(true);
+	expect(pi.appendEntry).toHaveBeenCalledTimes(1);
+	const snapshot = JSON.parse(JSON.stringify(vi.mocked(pi.appendEntry).mock.calls[0][1]));
+	const restored = decodeSnapshot(snapshot);
+	expect(restored).toEqual(getTaskState("test-session"));
+	expect(restored.tasks.map(({ dependsOn }) => dependsOn)).toEqual([[], ["1"]]);
+	for (const task of snapshot.tasks) expect(task).not.toHaveProperty("ref");
+});
+
+describe("human command failures", () => {
+	it("reports a failed session once and returns without showing an empty plan", async () => {
+		const { pi, captured } = createMockPi();
+		registerTasksCommand(pi);
+		failSession("test-session", new Error("x"));
+		const command = captured.commands.get("tasks");
+		if (!command) throw new Error("missing command");
+		const ctx = createMockCtx({ hasUI: true });
+		await expect(
+			command.handler("", ctx as unknown as Parameters<typeof command.handler>[1]),
+		).resolves.toBeUndefined();
+		expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("restoration failed"), "error");
+	});
+
+	it.each([true, false])("handles an empty session with hasUI=%s", async (hasUI) => {
+		const { pi, captured } = createMockPi();
+		registerTasksCommand(pi);
+		const command = captured.commands.get("tasks");
+		if (!command) throw new Error("missing command");
+		const ctx = createMockCtx({ hasUI });
+		if (!hasUI) failSession("test-session", new Error("x"));
+		await command.handler("", ctx as unknown as Parameters<typeof command.handler>[1]);
+		expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith(
+			hasUI ? "No tasks yet." : "/tasks requires interactive mode",
+			hasUI ? "info" : "error",
+		);
+	});
+
+	it.each(["task", "unexpected"])("handles a %s error from state access", async (kind) => {
+		const { pi, captured } = createMockPi();
+		registerTasksCommand(pi);
+		const command = captured.commands.get("tasks");
+		if (!command) throw new Error("missing command");
+		const ctx = createMockCtx({ hasUI: true });
+		const error =
+			kind === "task" ? new TaskError("unavailable", "session", "bad\u001b[31mstate") : new Error("unexpected");
+		const spy = vi.spyOn(store, "getTaskState").mockImplementationOnce(() => {
+			throw error;
+		});
+		try {
+			const result = command.handler("", ctx as unknown as Parameters<typeof command.handler>[1]);
+			if (kind === "task") {
+				await expect(result).resolves.toBeUndefined();
+				expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith("session: badstate. Task state unchanged.", "error");
+			} else {
+				await expect(result).rejects.toBe(error);
+				expect(ctx.ui.notify).not.toHaveBeenCalled();
+			}
+		} finally {
+			spy.mockRestore();
+		}
+	});
 });
