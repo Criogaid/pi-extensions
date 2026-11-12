@@ -65,6 +65,13 @@ task after deleting it fails. A final dependency
 graph with missing IDs, self-dependencies, or a cycle rejects the whole batch.
 Intermediate graph cycles are allowed if later operations resolve them.
 
+Storage trade-off: each saved change appends one full task snapshot, which keeps
+restoration and branch navigation a single decode with no replay. Session files
+therefore grow with writes × tasks. By arithmetic on typical record sizes: 10
+tasks with 300-character requirements over 50 writes is about 0.3 MB; 20 tasks
+with 800 characters over 100 writes about 2 MB; 50 tasks with 2,000 characters
+over 200 writes about 22 MB. Batching changes into fewer writes lowers it.
+
 A changed candidate is saved once before publication. Rejected batches publish
 nothing and allocate no IDs. A batch with no net state change saves no snapshot.
 Evaluation, append, and publication run synchronously without an await between
