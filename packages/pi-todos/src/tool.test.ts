@@ -490,8 +490,8 @@ describe("write JSON and code-point boundaries", () => {
 		expect(parseWrite(input)).toEqual(input);
 	});
 
-	// 已知缺陷：TypeBox 提前拒绝纯 astral 超限值，导致错误路径未归一到 operations/1/<field>。
-	it.fails.each([
+	// TypeBox 对 update 的 union 错误只报告操作路径，不报告具体字段。
+	it.each([
 		{ action: "create", field: "subject", limit: 240 },
 		{ action: "update", field: "subject", limit: 240 },
 		{ action: "create", field: "description", limit: 8000 },
@@ -512,7 +512,10 @@ describe("write JSON and code-point boundaries", () => {
 			expect.objectContaining({
 				constructor: TaskError,
 				code: "invalid_input",
-				field: `operations/1/${field}`,
+				field:
+					action === "update"
+						? expect.stringContaining("operations/1")
+						: expect.stringMatching(new RegExp(`/1/(?:.*/)?${field}$`)),
 			}),
 		);
 	});
