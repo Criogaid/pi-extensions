@@ -1,7 +1,7 @@
 /** Full branch snapshots are the only durable task state. Unsupported data fails closed. */
 import { Type } from "typebox";
 import { EMPTY_STATE, isRecord, type TaskState, validateGraph, validateTaskSize } from "./model.js";
-import { TaskSchema, validate, validateTaskFields } from "./schema.js";
+import { TaskError, TaskSchema, validate, validateTaskFields } from "./schema.js";
 
 export const TASKS_SNAPSHOT_TYPE = "pi-todos-tasks";
 export const TASKS_SNAPSHOT_VERSION = 2;
@@ -29,9 +29,7 @@ export function decodeSnapshot(data: unknown): TaskState {
 	for (const task of snapshot.tasks) {
 		const id = Number(task.id);
 		if (!Number.isSafeInteger(id) || id <= previous || id > snapshot.highWaterMark)
-			throw new Error(
-				"snapshot.tasks.id: must be unique, ordered, and within highWaterMark. Task state unavailable.",
-			);
+			throw new TaskError("invalid_input", "snapshot.tasks.id", "must be unique, ordered, and within highWaterMark");
 		previous = id;
 		validateTaskFields(task, "snapshot.task");
 		validateTaskSize(task);
