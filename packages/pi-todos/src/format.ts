@@ -62,3 +62,18 @@ export function formatCountsHeader(tasks: readonly Task[]): string {
 	if (counts.pending > 0) parts.push(`${counts.pending} pending`);
 	return parts.join(" · ");
 }
+
+/** `/tasks <id>` record: every stored field, sanitized, one labeled line each. */
+export function formatTaskDetails(task: Task, openBlockers: readonly string[]): string {
+	const lines = [
+		`${STATUS_GLYPH[task.status]} #${task.id} ${sanitizeTerminalText(task.subject)} [${task.status}]`,
+		`  description: ${sanitizeTerminalText(task.description)}`,
+	];
+	if (task.progress) lines.push(`  progress: ${sanitizeTerminalText(task.progress)}`);
+	if (task.activeForm) lines.push(`  activeForm: ${sanitizeTerminalText(task.activeForm)}`);
+	if (task.owner) lines.push(`  owner: ${sanitizeTerminalText(task.owner)}`);
+	if (task.dependsOn.length) lines.push(`  dependsOn: ${idList(task.dependsOn)}`);
+	if (openBlockers.length) lines.push(`  blocked by: ${idList(openBlockers)}`);
+	if (task.metadata) lines.push(`  metadata: ${sanitizeTerminalText(JSON.stringify(task.metadata))}`);
+	return lines.join("\n");
+}

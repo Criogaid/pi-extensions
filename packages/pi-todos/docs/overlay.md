@@ -55,6 +55,11 @@ sections, with a count header. Empty sections are omitted. An empty plan reports
 that there are no tasks; non-interactive invocation reports that interactive
 mode is required.
 
+`/tasks <id>` (a leading `#` is accepted) prints one task's stored fields:
+status, description, progress, active form, owner, dependencies, open blockers,
+and metadata. A non-numeric argument reports usage; an unknown ID reports that
+the task does not exist. All fields are sanitized for terminal output.
+
 Tool calls show their tool name. Successful results show the returned task or
 operation count; expansion shows the call's JSON result. Error results render as
 errors. Rendering uses the result of that call rather than live state. No

@@ -96,7 +96,7 @@ state and do not control the foreground panel.
 
 Press `ctrl+shift+t` to collapse or expand the panel. Long lists have a scrolling
 window; Pi's tool-output expansion shows the full list. `/tasks` prints all tasks
-grouped by status. See [display behavior](docs/overlay.md).
+grouped by status; `/tasks <id>` prints one task's full record. See [display behavior](docs/overlay.md).
 
 ## Configuration and limits
 

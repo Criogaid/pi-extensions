@@ -4,7 +4,7 @@ import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import type { Guidance, GuidanceFields } from "./config.js";
-import { formatCommandLine, formatCountsHeader } from "./format.js";
+import { formatCommandLine, formatCountsHeader, formatTaskDetails } from "./format.js";
 import { sessionIdOf } from "./host.js";
 import {
 	applyOperations,
@@ -165,8 +165,8 @@ function renderResult(
 }
 export function registerTasksCommand(pi: ExtensionAPI): void {
 	pi.registerCommand(COMMAND_NAME, {
-		description: "Show all session tasks grouped by status, including completed work",
-		handler: async (_args, ctx) => {
+		description: "Show all session tasks grouped by status, or one task's details with /tasks <id>",
+		handler: async (args, ctx) => {
 			if (!ctx.hasUI) {
 				ctx.ui.notify("/tasks requires interactive mode", "error");
 				return;
@@ -178,6 +178,18 @@ export function registerTasksCommand(pi: ExtensionAPI): void {
 				// A failed restoration blocks task access; report it as the tools do instead of throwing from the command.
 				if (!(error instanceof TaskError)) throw error;
 				ctx.ui.notify(sanitizeTerminalText(error.message), "error");
+				return;
+			}
+			const query = args.trim();
+			if (query) {
+				const id = /^#?([1-9][0-9]*)$/.exec(query)?.[1];
+				if (id === undefined) {
+					ctx.ui.notify("Usage: /tasks [id] — list all tasks, or show one task's details.", "error");
+					return;
+				}
+				const task = state.tasks.find((candidate) => candidate.id === id);
+				if (!task) ctx.ui.notify(`Task #${id} does not exist.`, "error");
+				else ctx.ui.notify(formatTaskDetails(task, openBlockers(state, task)), "info");
 				return;
 			}
 			if (!state.tasks.length) {
