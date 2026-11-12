@@ -224,3 +224,41 @@ describe("task overlay", () => {
 function themeFallback(): Theme {
 	return makeTheme() as Theme;
 }
+
+describe("overlay boundary behavior", () => {
+	it("hides all-completed state and shows unfinished state", () => {
+		const { overlay, ui, widget } = setup([makeTask("1"), makeTask("2", { status: "completed" })]);
+		expect(widget.render(100)[0]).toBe("● Tasks (1/2)");
+		setTaskState("main", makeState([makeTask("1", { status: "completed" }), makeTask("2", { status: "completed" })]));
+		expect(widget.render(100)).toEqual([]);
+		overlay.update();
+		expect(ui.setWidget).toHaveBeenLastCalledWith("pi-todos", undefined);
+		expect(overlay.isRegistered()).toBe(false);
+	});
+
+	it("disposes safely without a UI or an existing widget registration", () => {
+		const overlay = new TodoOverlay({ maxWidgetLines: 12, collapseKey: "alt+o" });
+		expect(() => overlay.dispose()).not.toThrow();
+		const ui = createMockUI();
+		overlay.setUICtx(ui as unknown as ExtensionUIContext);
+		overlay.dispose();
+		expect(ui.setWidget).not.toHaveBeenCalled();
+	});
+
+	it("unregisters a registered widget exactly once on disposal", () => {
+		const { overlay, ui } = setup([makeTask()]);
+		ui.setWidget.mockClear();
+		overlay.dispose();
+		expect(ui.setWidget).toHaveBeenCalledExactlyOnceWith("pi-todos", undefined);
+		expect(overlay.isRegistered()).toBe(false);
+		overlay.dispose();
+		expect(ui.setWidget).toHaveBeenCalledTimes(1);
+	});
+
+	it("shows every task without a footer when the list exactly fills the row budget", () => {
+		const { widget } = setup([makeTask("1"), makeTask("2"), makeTask("3")], 4);
+		expect(widget.render(100)).toEqual(["● Tasks (0/3)", "├─ ○ #1 Task 1", "├─ ○ #2 Task 2", "└─ ○ #3 Task 3", ""]);
+		expect(widget.handleMouse(wheel(1))).toBeUndefined();
+		expect(widget.handleMouse(wheel(-1))).toBeUndefined();
+	});
+});

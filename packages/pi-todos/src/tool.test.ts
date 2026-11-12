@@ -676,3 +676,102 @@ it.each([
 		expect.objectContaining({ constructor: TaskError, code: "invalid_input", field: `operations/1/${field}` }),
 	);
 });
+
+describe("result rendering branches", () => {
+	it("renders saved, unchanged and read summaries with optional text", async () => {
+		const { execute, tool } = setup();
+		const saved = await execute("TaskWrite", create);
+		const unchanged = await execute("TaskWrite", { operations: [{ action: "update", id: "1", set: {} }] });
+		const read = await execute("TaskRead");
+		for (const [name, result, heading] of [
+			["TaskWrite", saved, "Saved: 1 operations"],
+			["TaskWrite", unchanged, "Unchanged: 1 operations"],
+			["TaskRead", read, "1 tasks returned"],
+		] as const) {
+			const render = tool(name).renderResult;
+			if (!render) throw new Error("missing renderer");
+			const context = { isError: false } as Parameters<typeof render>[3];
+			for (const expanded of [false, true]) {
+				const rendered = render(
+					{
+						...result,
+						content: [
+							{ type: "text", text: "visible" },
+							{ type: "image", data: "ignored", mimeType: "image/png" },
+						],
+					},
+					{ expanded, isPartial: false },
+					makeTheme() as Theme,
+					context,
+				)
+					.render(1000)
+					.map((line) => line.trimEnd())
+					.join("\n");
+				expect(rendered).toBe(heading + (expanded ? "\nvisible" : ""));
+			}
+		}
+	});
+
+	it("renders sanitized error text for each independent error signal", async () => {
+		const { execute, tool } = setup();
+		const success = await execute("TaskRead");
+		const failure = await execute("TaskRead", { view: "details", ids: ["99"] });
+		for (const name of ["TaskRead", "TaskWrite"]) {
+			const render = tool(name).renderResult;
+			if (!render) throw new Error("missing renderer");
+			for (const [details, isError] of [
+				[success.details, true],
+				[failure.details, false],
+				[undefined, false],
+			] as const) {
+				for (const expanded of [false, true]) {
+					const context = { isError } as Parameters<typeof render>[3];
+					const rendered = render(
+						{
+							details,
+							content: [
+								{ type: "text", text: "bad\u001b[31m\u0007 result" },
+								{ type: "image", data: "ignored", mimeType: "image/png" },
+							],
+						},
+						{ expanded, isPartial: false },
+						makeTheme() as Theme,
+						context,
+					)
+						.render(1000)
+						.map((line) => line.trimEnd())
+						.join("\n");
+					expect(rendered).toBe("bad result");
+				}
+			}
+		}
+	});
+});
+
+it.each([true, false])("groups the no-argument task list with pending present=%s", async (pending) => {
+	const { pi, captured } = createMockPi();
+	registerTasksCommand(pi);
+	setTaskState(
+		"test-session",
+		makeState([
+			makeTask("1", { status: "completed" }),
+			...(pending ? [makeTask("2")] : []),
+			makeTask("3", { status: "in_progress" }),
+		]),
+	);
+	const command = captured.commands.get("tasks");
+	if (!command) throw new Error("missing command");
+	const ctx = createMockCtx({ hasUI: true });
+	await command.handler("", ctx as unknown as Parameters<typeof command.handler>[1]);
+	expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith(
+		[
+			pending ? "1/3 completed · 1 in progress · 1 pending" : "1/2 completed · 1 in progress",
+			"── in_progress ──",
+			"  ◐ #3 Task 3",
+			...(pending ? ["── pending ──", "  ○ #2 Task 2"] : []),
+			"── completed ──",
+			"  ✓ #1 Task 1",
+		].join("\n"),
+		"info",
+	);
+});
