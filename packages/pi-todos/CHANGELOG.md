@@ -20,6 +20,7 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Remove the older-host MouseRegion fallback. Prewarm UI modules only after a foreground session starts.
 - Add execution-pipeline tests that can target an installed Pi host without changing checkout dependencies.
 - Require Node.js 22.19 or newer.
+- Develop and test against Pi 1.5.1 (previously 0.99.2); the extension and its execution-pipeline tests pass on it.
 
 ### Added
 
