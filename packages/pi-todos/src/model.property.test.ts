@@ -113,4 +113,139 @@ describe("seeded task transition properties", () => {
 		expect(rejected, coverage).toBeGreaterThan(0);
 		expect(unchanged, coverage).toBeGreaterThan(0);
 	});
+
+	it.each([0x12345678, 0xdeadbeef, 0xc0ffee])(
+		"accepts valid batches and matches the reference model (seed %i)",
+		(seed) => {
+			const random = mulberry32(seed);
+			const integer = (limit: number) => Math.floor(random() * limit);
+			const pick = <T>(values: readonly T[]): T => values[integer(values.length)];
+			type Row = { id: string; subject: string; status: (typeof TASK_STATUSES)[number]; dependsOn: string[] };
+			let expected: Row[] = [];
+			let highWaterMark = 0;
+			let state: TaskState = structuredClone(EMPTY_STATE);
+			for (let iteration = 0; iteration < 100; iteration++) {
+				const refs = new Map<string, string>();
+				const originalIds = new Set(expected.map((task) => task.id));
+				const operations: TaskOperation[] = [];
+				const outcomes: { action: string; id: string; released?: string[] }[] = [];
+				const resolve = (entry: string): string => refs.get(entry) ?? entry;
+				// 独立数组模型同时记录逐操作结果，生成器只从仍存活的合法地址中选择。
+				const append = (operation: TaskOperation) => {
+					operations.push(operation);
+					if (operation.action === "create") {
+						const id = String(++highWaterMark);
+						const task = operation.task;
+						expected.push({
+							id,
+							subject: task.subject,
+							status: task.status ?? "pending",
+							dependsOn: (task.dependsOn ?? []).map(resolve),
+						});
+						if (operation.ref !== undefined) refs.set(operation.ref, id);
+						outcomes.push({ action: "create", id });
+						return;
+					}
+					const id = resolve(operation.id);
+					if (operation.action === "delete") {
+						const released: string[] = [];
+						for (const task of expected) {
+							if (task.dependsOn.includes(id)) released.push(task.id);
+							task.dependsOn = task.dependsOn.filter((dependency) => dependency !== id);
+						}
+						expected = expected.filter((task) => task.id !== id);
+						outcomes.push({ action: "delete", id, ...(released.length ? { released } : {}) });
+					} else {
+						for (const task of expected) {
+							if (task.id !== id) continue;
+							if (operation.set.subject !== undefined) task.subject = operation.set.subject;
+							if (operation.set.status !== undefined) task.status = operation.set.status;
+							if (operation.set.dependsOn !== undefined) task.dependsOn = operation.set.dependsOn.map(resolve);
+						}
+						outcomes.push({ action: "update", id });
+					}
+				};
+				const addresses = () => [
+					...expected.filter((task) => originalIds.has(task.id)).map((task) => task.id),
+					...[...refs].filter(([, id]) => expected.some((task) => task.id === id)).map(([ref]) => ref),
+				];
+				// 所有依赖指向更小的 ID；过滤保留随机顺序，且不产生重复边。
+				const dependencies = (target: number) => {
+					const candidates = addresses().filter((entry) => Number(resolve(entry)) < target);
+					const selected: string[] = [];
+					while (candidates.length && selected.length < 4 && random() < 0.8) {
+						selected.push(candidates.splice(integer(candidates.length), 1)[0]);
+					}
+					return selected;
+				};
+				for (let index = 0; index < 8; index++) {
+					const targets = addresses();
+					const action = targets.length ? integer(3) : 0;
+					if (action === 0) {
+						append({
+							action: "create",
+							...(random() < 0.7 && { ref: `r${index}` }),
+							task: {
+								subject: `Task ${iteration}/${index}`,
+								description: "Generated task",
+								status: pick(TASK_STATUSES),
+								dependsOn: dependencies(highWaterMark + 1),
+							},
+						});
+					} else {
+						const id = pick(targets);
+						append(
+							action === 1
+								? {
+										action: "update",
+										id,
+										set: {
+											subject: `Updated ${iteration}/${index}`,
+											status: pick(TASK_STATUSES),
+											dependsOn: dependencies(Number(resolve(id))),
+										},
+									}
+								: { action: "delete", id },
+						);
+					}
+				}
+				// 每批强制保留 ref 依赖，并删除另一个有多个依赖者的任务。
+				append({ action: "create", ref: "root", task: { subject: "Root", description: "Root" } });
+				append({
+					action: "create",
+					ref: "middle",
+					task: { subject: "Middle", description: "Middle", dependsOn: ["root"] },
+				});
+				append({
+					action: "create",
+					ref: "leaf",
+					task: { subject: "Leaf", description: "Leaf", dependsOn: ["middle", "root"] },
+				});
+				append({
+					action: "update",
+					id: "leaf",
+					set: { status: pick(TASK_STATUSES), dependsOn: ["root", "middle"] },
+				});
+				append({ action: "delete", id: "root" });
+				const message = `seed=${seed} iteration=${iteration} batch=${JSON.stringify(operations)}`;
+				const batch = parseWrite({ operations }).operations;
+				expect(() => applyOperations(state, batch), message).not.toThrow();
+				const actual = applyOperations(state, batch);
+				expect(
+					actual.state.tasks.map(({ id, subject, status, dependsOn }) => ({ id, subject, status, dependsOn })),
+					message,
+				).toEqual(expected);
+				expect(actual.state.highWaterMark, message).toBe(highWaterMark);
+				expect(
+					actual.result.outcomes.map(({ action, id, released }) => ({
+						action,
+						id,
+						...(released !== undefined && { released }),
+					})),
+					message,
+				).toEqual(outcomes);
+				state = actual.state;
+			}
+		},
+	);
 });
