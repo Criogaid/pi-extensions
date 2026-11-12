@@ -155,7 +155,8 @@ describe("graph validation", () => {
 			expect.objectContaining({
 				code: "invalid_graph",
 				id: "1",
-				message: expect.stringContaining("prerequisites must exist and differ from the task"),
+				field: "dependsOn",
+				message: "dependsOn: prerequisites must exist and differ from the task. Task state unchanged.",
 			}),
 		);
 	});
@@ -165,7 +166,44 @@ describe("graph validation", () => {
 		expect(() => validateGraph(state)).toThrow(
 			expect.objectContaining({
 				code: "invalid_graph",
-				message: expect.stringContaining("dependencies must not contain a cycle"),
+				field: "dependsOn",
+				message:
+					"dependsOn: dependencies must not contain a cycle; tasks that cannot be ordered: 1, 2. Task state unchanged.",
+			}),
+		);
+	});
+	it("lists cycle dependents in task order and excludes unrelated acyclic tasks", () => {
+		const state = makeState([
+			makeTask("1", { dependsOn: ["2"] }),
+			makeTask("2", { dependsOn: ["1"] }),
+			makeTask("3", { dependsOn: ["1"] }),
+			makeTask("4"),
+		]);
+		expect(() => validateGraph(state)).toThrow(TaskError);
+		expect(() => validateGraph(state)).toThrow(
+			expect.objectContaining({
+				code: "invalid_graph",
+				field: "dependsOn",
+				message:
+					"dependsOn: dependencies must not contain a cycle; tasks that cannot be ordered: 1, 2, 3. Task state unchanged.",
+			}),
+		);
+	});
+	it.each([10, 11, 14])("bounds the diagnostic for a %i-task ring", (count) => {
+		const state = makeState(
+			Array.from({ length: count }, (_, i) =>
+				makeTask(String(i + 1), { dependsOn: [String(((i + 1) % count) + 1)] }),
+			),
+		);
+		expect(() => validateGraph(state)).toThrow(TaskError);
+		expect(() => validateGraph(state)).toThrow(
+			expect.objectContaining({
+				code: "invalid_graph",
+				field: "dependsOn",
+				message:
+					"dependsOn: dependencies must not contain a cycle; tasks that cannot be ordered: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10" +
+					(count === 10 ? "" : count === 11 ? ", and 1 more" : ", and 4 more") +
+					". Task state unchanged.",
 			}),
 		);
 	});
