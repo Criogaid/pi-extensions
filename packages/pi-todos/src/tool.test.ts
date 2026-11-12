@@ -2,6 +2,7 @@ import type { Theme, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Value } from "typebox/value";
 import { describe, expect, it, vi } from "vitest";
 import { createMockCtx, createMockPi, makeState, makeTask, makeTheme } from "../test/helpers/index.js";
+import { formatTaskDetails } from "./format.js";
 import { decodeSnapshot } from "./persistence.js";
 import { LIMITS, parseRead, parseWrite, TaskError } from "./schema.js";
 import * as store from "./store.js";
@@ -180,7 +181,7 @@ it("sanitizes task result rendering without reading live state", async () => {
 		.join("\n");
 	expect(text).not.toContain("\u001b");
 });
-it("makes completed tasks discoverable through the human command", async () => {
+it.each(["", " \t\n "])("makes completed tasks discoverable through the human command with %j", async (args) => {
 	const { pi, captured } = createMockPi();
 	registerTasksCommand(pi);
 	setTaskState("test-session", makeState([makeTask("1", { status: "completed", metadata: { _internal: true } })]));
@@ -188,7 +189,7 @@ it("makes completed tasks discoverable through the human command", async () => {
 	if (!command) throw new Error("missing command");
 	const ctx = createMockCtx({ hasUI: true });
 	// The command uses only the shared ExtensionContext fields supplied by this fixture.
-	await command.handler("", ctx as unknown as Parameters<typeof command.handler>[1]);
+	await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]);
 	expect(ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining("#1"), "info");
 });
 
@@ -253,7 +254,7 @@ it("persists only numeric dependency IDs after resolving batch refs", async () =
 });
 
 describe("human command failures", () => {
-	it("reports a failed session once and returns without showing an empty plan", async () => {
+	it.each(["", "1", "#1", "invalid"])("reports a failed session once before handling %j", async (args) => {
 		const { pi, captured } = createMockPi();
 		registerTasksCommand(pi);
 		failSession("test-session", new Error("x"));
@@ -261,23 +262,19 @@ describe("human command failures", () => {
 		if (!command) throw new Error("missing command");
 		const ctx = createMockCtx({ hasUI: true });
 		await expect(
-			command.handler("", ctx as unknown as Parameters<typeof command.handler>[1]),
+			command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]),
 		).resolves.toBeUndefined();
 		expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("restoration failed"), "error");
 	});
 
-	it.each([true, false])("handles an empty session with hasUI=%s", async (hasUI) => {
+	it.each(["", " \t\n "])("handles an empty session with blank argument %j", async (args) => {
 		const { pi, captured } = createMockPi();
 		registerTasksCommand(pi);
 		const command = captured.commands.get("tasks");
 		if (!command) throw new Error("missing command");
-		const ctx = createMockCtx({ hasUI });
-		if (!hasUI) failSession("test-session", new Error("x"));
-		await command.handler("", ctx as unknown as Parameters<typeof command.handler>[1]);
-		expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith(
-			hasUI ? "No tasks yet." : "/tasks requires interactive mode",
-			hasUI ? "info" : "error",
-		);
+		const ctx = createMockCtx({ hasUI: true });
+		await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]);
+		expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith("No tasks yet.", "info");
 	});
 
 	it.each(["task", "unexpected"])("handles a %s error from state access", async (kind) => {
@@ -304,4 +301,71 @@ describe("human command failures", () => {
 			spy.mockRestore();
 		}
 	});
+});
+
+describe("human command arguments", () => {
+	it.each(["3", "#3", " \t3\n ", " \t#3\n "])(
+		"shows the selected task and only open blockers for %j",
+		async (args) => {
+			const { pi, captured } = createMockPi();
+			registerTasksCommand(pi);
+			const task = makeTask("3", {
+				subject: "Selected",
+				description: "Full requirements",
+				progress: "Ready",
+				owner: "agent",
+				dependsOn: ["1", "2"],
+			});
+			setTaskState("test-session", makeState([makeTask("1", { status: "completed" }), makeTask("2"), task]));
+			const command = captured.commands.get("tasks");
+			if (!command) throw new Error("missing command");
+			const ctx = createMockCtx({ hasUI: true });
+			await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]);
+			expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith(formatTaskDetails(task, ["2"]), "info");
+		},
+	);
+
+	it.each([false, true])("reports unknown IDs with an empty plan=%s", async (empty) => {
+		const { pi, captured } = createMockPi();
+		registerTasksCommand(pi);
+		setTaskState("test-session", makeState(empty ? [] : [makeTask()]));
+		const command = captured.commands.get("tasks");
+		if (!command) throw new Error("missing command");
+		const ctx = createMockCtx({ hasUI: true });
+		for (const args of ["99", " \t#99\n "]) {
+			vi.mocked(ctx.ui.notify).mockClear();
+			await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]);
+			expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith("Task #99 does not exist.", "error");
+		}
+	});
+
+	it.each(["0", "#0", "01", "#01", "-1", "+1", "1.0", "1e2", "#", "##1", "# 1", "1 2", "1\n2", "help", "１"])(
+		"rejects invalid argument %j before the empty-plan path",
+		async (args) => {
+			const { pi, captured } = createMockPi();
+			registerTasksCommand(pi);
+			const command = captured.commands.get("tasks");
+			if (!command) throw new Error("missing command");
+			const ctx = createMockCtx({ hasUI: true });
+			await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]);
+			expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith(
+				"Usage: /tasks [id] — list all tasks, or show one task's details.",
+				"error",
+			);
+		},
+	);
+
+	it.each(["", " \t ", "1", "#1", "invalid"])(
+		"requires UI before accessing failed state or handling %j",
+		async (args) => {
+			const { pi, captured } = createMockPi();
+			registerTasksCommand(pi);
+			failSession("test-session", new Error("x"));
+			const command = captured.commands.get("tasks");
+			if (!command) throw new Error("missing command");
+			const ctx = createMockCtx({ hasUI: false });
+			await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]);
+			expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith("/tasks requires interactive mode", "error");
+		},
+	);
 });

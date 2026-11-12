@@ -1,7 +1,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import { makeTask, makeTheme } from "../test/helpers/index.js";
-import { formatCommandLine, formatCountsHeader, formatThemedLine } from "./format.js";
+import { formatCommandLine, formatCountsHeader, formatTaskDetails, formatThemedLine } from "./format.js";
 
 describe("terminal task formatting", () => {
 	it.each([
@@ -41,6 +41,48 @@ describe("terminal task formatting", () => {
 		expect(formatThemedLine(makeTask(), [], theme)).toContain("<text>Task 1</text>");
 	});
 
+	it.each([
+		["pending", "○"],
+		["in_progress", "◐"],
+		["completed", "✓"],
+	] as const)("renders minimal %s details without optional fields", (status, glyph) => {
+		expect(formatTaskDetails(makeTask("3", { status }), [])).toBe(
+			`${glyph} #3 Task 3 [${status}]\n  description: Details 3`,
+		);
+	});
+
+	it("renders all detail fields and sanitizes terminal text", () => {
+		const task = makeTask("3", {
+			subject: "Run\u001b[31m tests\nnow",
+			description: "Keep\u001b]0;title\u0007 requirements\nintact",
+			progress: "Built\u0007\tpart",
+			activeForm: "Working\u009b31m\rhard",
+			owner: "Agent\u202e\tA",
+			status: "in_progress",
+			dependsOn: ["1", "2"],
+			metadata: { note: "saved", nested: { values: [true, null, 3] }, label: "safe\u202e" },
+		});
+		expect(formatTaskDetails(task, ["2"])).toBe(
+			[
+				"◐ #3 Run tests now [in_progress]",
+				"  description: Keep requirements intact",
+				"  progress: Built part",
+				"  activeForm: Working hard",
+				"  owner: Agent A",
+				"  dependsOn: #1, #2",
+				"  blocked by: #2",
+				'  metadata: {"note":"saved","nested":{"values":[true,null,3]},"label":"safe"}',
+			].join("\n"),
+		);
+	});
+
+	it("shows stored active forms and empty metadata even for completed details", () => {
+		expect(
+			formatTaskDetails(makeTask("1", { status: "completed", activeForm: "Building", metadata: {} }), ["2", "3"]),
+		).toBe(
+			"✓ #1 Task 1 [completed]\n  description: Details 1\n  activeForm: Building\n  blocked by: #2, #3\n  metadata: {}",
+		);
+	});
 	it("reports counts while omitting zero parts", () => {
 		expect(
 			formatCountsHeader([
