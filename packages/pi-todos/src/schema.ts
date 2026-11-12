@@ -121,7 +121,7 @@ export class TaskError extends Error {
 }
 
 export function validate<S extends TSchema>(schema: S, value: unknown, field: string): Static<S> {
-	assertJson(value, field);
+	value = toPlainJson(value, field);
 	if (!Value.Check(schema, value)) {
 		const error = Value.Errors(schema, value)[0];
 		const suffix = error?.keyword === "additionalProperties" ? `/${error.params.additionalProperties.join(",")}` : "";
@@ -149,9 +149,32 @@ export function parseRead(value: unknown): ReadInput {
 }
 
 /** Bound JSON depth and reject values that would change or disappear on serialization. */
-function assertJson(value: unknown, field: string, ancestors = new Set<object>()): void {
+function assertJson(value: unknown, field: string): void {
+	try {
+		assertJsonValue(value, field, new Set());
+	} catch (error) {
+		if (error instanceof TaskError) throw error;
+		// Inspecting hostile values (throwing getters or proxy traps) must fail closed, not escape as a raw error.
+		throw new TaskError("invalid_input", field, "must contain readable JSON values", undefined, undefined, {
+			cause: error,
+		});
+	}
+}
+/** Validate once, then work on a plain copy so later reads cannot observe a value that changes or throws. */
+function toPlainJson(value: unknown, field: string): unknown {
+	assertJson(value, field);
+	try {
+		return JSON.parse(JSON.stringify(value));
+	} catch (error) {
+		throw new TaskError("invalid_input", field, "must contain readable JSON values", undefined, undefined, {
+			cause: error,
+		});
+	}
+}
+function assertJsonValue(value: unknown, field: string, ancestors: Set<object>): void {
 	if (value === null || typeof value === "string" || typeof value === "boolean") return;
-	if (typeof value === "number" && Number.isFinite(value)) return;
+	// Negative zero would persist as 0, so the live and restored state would differ.
+	if (typeof value === "number" && Number.isFinite(value) && !Object.is(value, -0)) return;
 	if (typeof value !== "object" || ancestors.has(value) || ancestors.size >= LIMITS.jsonDepth)
 		throw new TaskError(
 			"invalid_input",
@@ -174,7 +197,7 @@ function assertJson(value: unknown, field: string, ancestors = new Set<object>()
 			);
 	}
 	ancestors.add(value);
-	for (const child of Object.values(value)) assertJson(child, field, ancestors);
+	for (const child of Object.values(value)) assertJsonValue(child, field, ancestors);
 	ancestors.delete(value);
 }
 
@@ -198,9 +221,10 @@ function checkOperations(value: unknown): void {
 	for (const [index, operation] of operations.entries()) {
 		if (!isPlainObject(operation)) continue;
 		const field = `write/operations/${index}`;
-		const branch = Object.hasOwn(OPERATION_SCHEMAS, String(operation.action))
-			? OPERATION_SCHEMAS[operation.action as keyof typeof OPERATION_SCHEMAS]
-			: undefined;
+		const branch =
+			typeof operation.action === "string" && Object.hasOwn(OPERATION_SCHEMAS, operation.action)
+				? OPERATION_SCHEMAS[operation.action as keyof typeof OPERATION_SCHEMAS]
+				: undefined;
 		if (!branch) throw new TaskError("invalid_input", `${field}/action`, "must be one of create, update, delete");
 		validate(branch, operation, field);
 	}
@@ -210,7 +234,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 export function parseWrite(value: unknown): WriteInput {
-	assertJson(value, "write");
+	value = toPlainJson(value, "write");
 	checkOperations(value);
 	const input = validate(WriteSchema, value, "write");
 	for (const [index, op] of input.operations.entries()) {

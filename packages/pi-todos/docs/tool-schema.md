@@ -162,7 +162,9 @@ also bound write feedback. IDs must be positive decimal strings without a `#`,
 spaces, leading zeroes, or numeric coercion. Allocation stops at the largest
 safe integer. Input with unknown fields or another argument shape is rejected
 before the host can coerce it. Programmatic inputs must also be JSON values;
-explicit `undefined`, non-finite numbers, functions, and cycles are rejected.
+explicit `undefined`, non-finite numbers, negative zero (it would persist as `0`),
+functions, and cycles are rejected. Accepted input is copied once into plain data
+before it is read again, and values that throw when inspected are rejected as invalid input.
 Array indices must all be present and enumerable, with no extra enumerable string
 keys. Empty arrays and explicit `null` elements are valid. Invalid array shapes
 reject the entire input before execution.
