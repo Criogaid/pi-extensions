@@ -71,6 +71,11 @@ therefore grow with writes × tasks. By arithmetic on typical record sizes: 10
 tasks with 300-character requirements over 50 writes is about 0.3 MB; 20 tasks
 with 800 characters over 100 writes about 2 MB; 50 tasks with 2,000 characters
 over 200 writes about 22 MB. Batching changes into fewer writes lowers it.
+There is no cap on the number of tasks in a session. Measured on 2026-11-12 with
+300-character requirements, a one-operation write took about 1 ms to apply and
+serialize at 1,000 tasks (0.38 MB snapshot) and under 6 ms at 5,000 tasks
+(1.9 MB snapshot), so the cost is storage, not time. Delete work that is no
+longer required to keep snapshots small.
 
 A changed candidate is saved once before publication. Rejected batches publish
 nothing and allocate no IDs. A batch with no net state change saves no snapshot.
