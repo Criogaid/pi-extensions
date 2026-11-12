@@ -16,6 +16,10 @@ git diff --check
 GitHub Actions (`.github/workflows/ci.yml`) runs the same check, test, and pack
 commands on Node 22.19 and 24 for every push to `main` and every pull request.
 Local `git diff --check` remains a pre-commit step.
+The workflow has not yet run on GitHub. Before the first push it was checked only
+statically: the YAML structure, that every `run` step names an existing npm script,
+and that `package-lock.json` (generated on Windows) lists the Linux x64 native
+packages for Biome, Rolldown, and Lightning CSS that `npm ci` needs on the runner.
 
 Tests make no network model requests. `test/setup.ts` isolates HOME and USERPROFILE,
 removes inherited Pi/XDG configuration locations, and cleans its temporary home.
