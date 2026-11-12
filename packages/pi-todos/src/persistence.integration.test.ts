@@ -63,7 +63,7 @@ import {
 import { buildTaskContext } from "./context.js";
 import registerExtension from "./index.js";
 import { isRecord } from "./model.js";
-import { TASKS_SNAPSHOT_TYPE } from "./persistence.js";
+import { replayFromBranch, TASKS_SNAPSHOT_TYPE } from "./persistence.js";
 import { getTaskState } from "./store.js";
 
 const directories: string[] = [];
@@ -400,6 +400,94 @@ function expectAppendOnlyRequests(requests: readonly TranscriptContext["messages
 describe("task context through the real codemode sandbox", () => {
 	beforeEach(() => vi.useRealTimers());
 	afterEach(() => vi.useFakeTimers());
+	it("resolves batch-local refs in nested sandbox writes and replays numeric-only branch snapshots", async () => {
+		const h = await setupCodemode();
+		try {
+			const args = {
+				operations: [
+					{ action: "create", ref: "a", task: { subject: "a", description: "Requirements" } },
+					{ action: "create", ref: "b", task: { subject: "b", description: "Requirements", dependsOn: ["a"] } },
+					{ action: "update", id: "a", set: { status: "completed" } },
+				],
+			};
+			h.faux.setResponses([
+				fauxAssistantMessage(
+					[
+						fauxToolCall("codemode", {
+							code: `const result = await tools.TaskWrite(${JSON.stringify(args)});
+								if (!result.ok || result.outcomes[0].ref !== "a" || result.outcomes[1].ref !== "b")
+									throw new Error("Missing batch-local ref outcomes");
+								text(result);`,
+						}),
+					],
+					{ stopReason: "toolUse" },
+				),
+				fauxAssistantMessage("done"),
+			]);
+			await h.session.prompt("Run the prescribed task changes.");
+			const wrapper = h.session.messages.find((message) => message.role === "toolResult");
+			expect(wrapper).toMatchObject({ isError: false });
+			if (wrapper?.role !== "toolResult") throw new Error("Missing wrapper result");
+			expect(wrapper.nestedCalls?.calls).toHaveLength(1);
+			expect(wrapper.nestedCalls?.calls[0]).toMatchObject({ name: "TaskWrite", status: "ok" });
+			const before = structuredClone(getTaskState(h.manager.getSessionId()));
+			expect(before.tasks).toMatchObject([
+				{ id: "1", subject: "a", status: "completed", dependsOn: [] },
+				{ id: "2", subject: "b", dependsOn: ["1"] },
+			]);
+			const snapshots = h.manager
+				.getBranch()
+				.filter((entry) => entry.type === "custom" && entry.customType === TASKS_SNAPSHOT_TYPE);
+			expect(snapshots).toHaveLength(1);
+			expect(snapshots[0]).toEqual(
+				expect.objectContaining({ data: expect.objectContaining({ tasks: before.tasks }) }),
+			);
+			for (const task of before.tasks) {
+				expect(task.id).toMatch(/^[1-9]\d*$/);
+				expect(task.dependsOn.every((id) => /^[1-9]\d*$/.test(id))).toBe(true);
+				expect(task).not.toHaveProperty("ref");
+			}
+			expect(replayFromBranch(h.manager.getBranch())).toEqual(before);
+		} finally {
+			h.session.dispose();
+		}
+	});
+	it.each(["forward", "unknown"])("rejects %s refs atomically in nested sandbox writes", async (mode) => {
+		const h = await setupCodemode();
+		try {
+			const args = {
+				operations: [
+					...createArgs("Rolled back").operations,
+					{ action: "create", task: { subject: "b", description: "Requirements", dependsOn: ["a"] } },
+					...(mode === "forward"
+						? [{ action: "create", ref: "a", task: { subject: "a", description: "Requirements" } }]
+						: []),
+				],
+			};
+			const before = structuredClone(getTaskState(h.manager.getSessionId()));
+			h.faux.setResponses([
+				fauxAssistantMessage(
+					[fauxToolCall("codemode", { code: `text(await tools.TaskWrite(${JSON.stringify(args)}));` })],
+					{ stopReason: "toolUse" },
+				),
+				fauxAssistantMessage("done"),
+			]);
+			await h.session.prompt("Run the prescribed task changes.");
+			const wrapper = h.session.messages.find((message) => message.role === "toolResult");
+			if (wrapper?.role !== "toolResult") throw new Error("Missing wrapper result");
+			expect(wrapper.nestedCalls?.calls).toHaveLength(1);
+			expect(wrapper.nestedCalls?.calls[0]).toMatchObject({ name: "TaskWrite", status: "error" });
+			expect(getTaskState(h.manager.getSessionId())).toEqual(before);
+			expect(
+				h.manager
+					.getBranch()
+					.filter((entry) => entry.type === "custom" && entry.customType === TASKS_SNAPSHOT_TYPE),
+			).toHaveLength(0);
+			expect(replayFromBranch(h.manager.getBranch())).toEqual(before);
+		} finally {
+			h.session.dispose();
+		}
+	});
 	it.each(["direct", "nested", "silent", "failed", "truncated", "direct-then-nested"])(
 		"preserves request prefixes through %s task writes",
 		async (mode) => {
