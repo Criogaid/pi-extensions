@@ -26,7 +26,7 @@ removes inherited Pi/XDG configuration locations, and cleans its temporary home.
 Real session tests use their own temporary session directory. Never point
 fixtures at personal configuration or existing sessions.
 
-The default development host is pinned to Pi 0.99.2. The persistence integration
+The default development host is pinned to Pi 1.5.1. The persistence integration
 suite exercises its argument preparation, execution pipeline, nested-call
 recorder, session files, branch navigation, and compaction. It also runs real
 AgentSession requests and the codemode QuickJS sandbox with Pi's local faux

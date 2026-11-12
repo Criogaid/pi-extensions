@@ -136,9 +136,9 @@ string keys; invalid inputs are rejected before any task changes are saved.
 
 ## Development and requirements
 
-Use Node.js 22.19+ and npm 11+. The development host is pinned to Pi 0.99.2;
-the installed Pi 1.3.0 execution pipeline and codemode sandbox are also exercised in the
-[validation record](docs/validation.md). There are no older-host fallback paths.
+Use Node.js 22.19+ and npm 11+. The development host is pinned to Pi 1.5.1;
+another installed host's execution pipeline and codemode sandbox can be exercised as described in
+[development](docs/development.md), and results are in the [validation record](docs/validation.md). There are no older-host fallback paths.
 The panel requires terminal UI; headless sessions retain task functionality.
 Do not load another extension registering the same tool names.
 

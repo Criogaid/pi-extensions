@@ -303,8 +303,8 @@ state with missing views or inaccurate instructions.
 Use [the development checks](development.md): affected unit and integration tests
 per milestone, then `npm run check`, `npm test`, package dry-run, and
 `git diff --check` at final integration. Verify the pinned development host and
-the intended installed host separately. A passing Pi 0.99.2 suite does not certify
-a newer host or its model-schema translation. Isolate HOME, USERPROFILE, XDG
+the intended installed host separately. A passing suite on the pinned host version does not certify
+another host or its model-schema translation. Isolate HOME, USERPROFILE, XDG
 configuration, and session directories for executable fixtures.
 
 The fixed behavior set covers initial planning, mixed completion/start/create,
