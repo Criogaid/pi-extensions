@@ -89,10 +89,14 @@ five fewer provider requests.
 
 | Measured quantity | UTF-16 characters |
 | --- | ---: |
-| Serialized two-tool declarations, including schemas and guidance | 4,092 |
-| Initial current-task view | 740 |
-| View after handing off to the next task | 709 |
-| Repeating that unchanged view for 100 provider requests | 70,900 |
+| Serialized two-tool declarations, including schemas and guidance | 4,735 |
+| Initial current-task view | 813 |
+| View after handing off to the next task | 782 |
+| Repeating that unchanged view for 100 provider requests | 78,200 |
+
+Measured 2026-11-12. Batch refs added about 640 characters to the declarations
+(the `ref` fields plus guidance); that cost is paid on every request, in exchange
+for dependent plans fitting in one call.
 
 The last row is a repeated-input scenario, not billed tokens. The old one-shot
 resume policy could stop contributing task context after one successful
