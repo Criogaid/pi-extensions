@@ -30,6 +30,9 @@ describe("strict configuration", () => {
 		{ maxWidgetLines: 3.5 },
 		{ collapseKey: "ctr+]" },
 		{ collapseKey: " ALT+O " },
+		{ collapseKey: "+a" },
+		{ collapseKey: "a+" },
+		{ collapseKey: "a++b" },
 		{ unknown: true },
 		{ guidance: { TaskRead: { unknown: "x" } } },
 		{ guidance: { TaskWrite: { description: "" } } },
@@ -59,6 +62,10 @@ describe("strict configuration", () => {
 	it("resolves absolute, expanded, and invalid XDG paths", () => {
 		expect(configPath({ XDG_CONFIG_HOME: "~/custom" })).toBe(join(homedir(), "custom", "pi-todos", "config.json"));
 		expect(configPath({ XDG_CONFIG_HOME: "relative" })).toBe(join(homedir(), ".config", "pi-todos", "config.json"));
+	});
+	it("loads a valid modifier combination", () => {
+		writeConfig({ collapseKey: "ctrl+shift+t" });
+		expect(loadSettings().collapseKey).toBe("ctrl+shift+t");
 	});
 	it.each(["ctrl+shift+t", "alt+o", "escape", "f12", "ctrl+]", "super+alt+enter"])("accepts key %s", (key) =>
 		expect(isValidCollapseKeySpec(key)).toBe(true),

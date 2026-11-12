@@ -456,3 +456,95 @@ describe("human command arguments", () => {
 		},
 	);
 });
+
+describe("write JSON and code-point boundaries", () => {
+	it("accepts exactly 32 container levels and rejects the next level", () => {
+		let metadata: Record<string, unknown> = {};
+		// 请求对象、operations 数组、操作对象、task 对象占 4 层；metadata 的 28 层合计 32 层。
+		for (let level = 1; level < 28; level++) metadata = { nested: metadata };
+		const request = (value: unknown) => ({
+			operations: [{ action: "create", task: { subject: "Task", description: "Details", metadata: value } }],
+		});
+		expect(parseWrite(request(metadata))).toEqual(request(metadata));
+		expect(() => parseWrite(request({ nested: metadata }))).toThrow(
+			expect.objectContaining({ code: "invalid_input", constructor: TaskError }),
+		);
+	});
+
+	it.each([new (class Metadata {})(), new Date(0), new Map(), Object.create({ inherited: true })])(
+		"rejects non-JSON metadata prototypes: %j",
+		(value) => {
+			expect(() =>
+				parseWrite({ operations: [{ action: "update", id: "1", set: { metadata: { value } } }] }),
+			).toThrow(
+				expect.objectContaining({
+					constructor: TaskError,
+					message: expect.stringContaining("JSON objects and arrays"),
+				}),
+			);
+		},
+	);
+
+	it.each([{}, Object.create(null)])("accepts plain and null-prototype metadata: %j", (value) => {
+		const input = { operations: [{ action: "update", id: "1", set: { metadata: { value } } }] };
+		expect(parseWrite(input)).toEqual(input);
+	});
+
+	// 已知缺陷：TypeBox 提前拒绝纯 astral 超限值，导致错误路径未归一到 operations/1/<field>。
+	it.fails.each([
+		{ action: "create", field: "subject", limit: 240 },
+		{ action: "update", field: "subject", limit: 240 },
+		{ action: "create", field: "description", limit: 8000 },
+	] as const)("enforces $action $field code-point boundaries at operation 1", ({ action, field, limit }) => {
+		const text = "😀".repeat(limit);
+		// 每个表情占两个 UTF-16 码元；240 个码点的 JS length 为 480。
+		expect(text.length).toBe(limit * 2);
+		const request = (value: string) => ({
+			operations: [
+				{ action: "delete", id: "2" },
+				action === "create"
+					? { action, task: { subject: "Task", description: "Details", [field]: value } }
+					: { action, id: "1", set: { [field]: value } },
+			],
+		});
+		expect(parseWrite(request(text))).toEqual(request(text));
+		expect(() => parseWrite(request(`${text}😀`))).toThrow(
+			expect.objectContaining({
+				constructor: TaskError,
+				code: "invalid_input",
+				field: `operations/1/${field}`,
+			}),
+		);
+	});
+});
+
+it.each(["create", "update"] as const)("accepts astral subject and description limits on %s", (action) => {
+	const patch = { subject: "😀".repeat(240), description: "😀".repeat(8000) };
+	expect(patch.subject.length).toBe(480);
+	const input = {
+		operations: [
+			{ action: "delete", id: "2" },
+			action === "create" ? { action, task: patch } : { action, id: "1", set: patch },
+		],
+	};
+	expect(parseWrite(input)).toEqual(input);
+});
+
+it.each([
+	{ action: "create", field: "subject", limit: 240 },
+	{ action: "update", field: "subject", limit: 240 },
+	{ action: "create", field: "description", limit: 8000 },
+] as const)("checks $action $field code points independently of graphemes", ({ action, field, limit }) => {
+	// 组合序列只有一个字素，确保请求经过 TypeBox 后仍需码点校验。
+	const patch = { subject: "Task", description: "Details", [field]: `x${"\u0301".repeat(limit)}` };
+	expect(() =>
+		parseWrite({
+			operations: [
+				{ action: "delete", id: "2" },
+				action === "create" ? { action, task: patch } : { action, id: "1", set: patch },
+			],
+		}),
+	).toThrow(
+		expect.objectContaining({ constructor: TaskError, code: "invalid_input", field: `operations/1/${field}` }),
+	);
+});

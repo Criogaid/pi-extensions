@@ -39,6 +39,21 @@ describe("strict branch snapshots", () => {
 		expect(() => decodeSnapshot(input)).toThrow();
 		expect(input).toEqual(before);
 	});
+	it("ignores unrelated branch entries without changing restored state", () => {
+		const ignored = [
+			null,
+			"not a record",
+			{ type: "message", customType: TASKS_SNAPSHOT_TYPE, data: snapshotOf(makeState([], 20)) },
+			{ type: "custom", customType: "another-extension", data: snapshotOf(makeState([], 30)) },
+		];
+		const first = makeSnapshotEntry(state);
+		for (const entry of ignored) {
+			expect(replayFromBranch([entry])).toBe(EMPTY_STATE);
+			expect(replayFromBranch([first, entry])).toEqual(state);
+		}
+		const later = makeState([makeTask("10")]);
+		expect(replayFromBranch([first, ...ignored, makeSnapshotEntry(later)])).toEqual(later);
+	});
 	it("restores the last snapshot on the selected branch and never falls back past invalid data", () => {
 		const later = makeState([makeTask("10")]);
 		const first = makeSnapshotEntry(state);
