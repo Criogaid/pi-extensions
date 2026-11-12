@@ -13,7 +13,7 @@ Local execution uses Node.js 26.13.0 and TypeBox 1.3.27.
 | --- | --- |
 | Formatter, lint, and TypeScript | Passed |
 | Unit and integration suite on the pinned Pi 0.99.2 dependencies | Passed: 372 tests in 18 files |
-| Execution-pipeline and codemode sandbox suite on installed Pi 1.3.0 | Passed: 17 tests |
+| Execution-pipeline and codemode sandbox suite on installed Pi 1.5.1 | Passed: 20 tests |
 | Package dry-run | Passed: 24 entries; runtime modules, references, and the changelog included, test files excluded; nothing published |
 
 The installed-host run uses that host's SessionManager, wrapper, nested runner,

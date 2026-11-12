@@ -32,7 +32,7 @@ recorder, session files, branch navigation, and compaction. It also runs real
 AgentSession requests and the codemode QuickJS sandbox with Pi's local faux
 provider, asserting unchanged request prefixes across writes and recovery. To run
 against another installed host, set `PI_TODOS_TEST_HOST_ROOT` to that host's
-package directory (the directory containing its package.json), then run:
+package directory (the directory containing its package.json; with a package manager that symlinks packages, use the real path, because the test resolves the host's sibling packages from it), then run:
 
 ```sh
 npm test -- src/persistence.integration.test.ts
