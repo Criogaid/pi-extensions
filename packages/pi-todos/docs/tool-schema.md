@@ -81,7 +81,13 @@ them, including inside concurrent nested calls.
 {
   ok: true,
   changed: boolean,
-  outcomes: Array<{ action: "create" | "update" | "delete", id: string, changed: boolean }>,
+  outcomes: Array<{
+    action: "create" | "update" | "delete",
+    id: string,
+    ref?: string,        // create only: echoes the request's ref
+    released?: string[], // delete only: dependents that lost the dependency; omitted when empty
+    changed: boolean
+  }>,
   active: SummaryPage,
   nextReady?: TaskSummary
 }
