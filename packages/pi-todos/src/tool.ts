@@ -12,6 +12,7 @@ import {
 	type ReadResult,
 	readTasks,
 	summarizeTasks,
+	type Task,
 	type TaskState,
 	type WriteResult,
 } from "./model.js";
@@ -22,6 +23,7 @@ import {
 	DetailPageSchema,
 	type Failure,
 	FailureSchema,
+	LIMITS,
 	parseRead,
 	parseWrite,
 	ReadSchema,
@@ -30,7 +32,7 @@ import {
 	WriteResultSchema,
 	WriteSchema,
 } from "./schema.js";
-import { getTaskState, setTaskState } from "./store.js";
+import { getForegroundState, getTaskState, setTaskState } from "./store.js";
 
 export const COMMAND_NAME = "tasks";
 export const DEFAULT_GUIDANCE: Record<TaskToolName, Required<GuidanceFields>> = {
@@ -166,6 +168,25 @@ function renderResult(
 export function registerTasksCommand(pi: ExtensionAPI): void {
 	pi.registerCommand(COMMAND_NAME, {
 		description: "Show all session tasks grouped by status, or one task's details with /tasks <id>",
+		// Completion has no session context; it reads the foreground session the panel shows.
+		getArgumentCompletions: (prefix) => {
+			let tasks: readonly Task[];
+			try {
+				tasks = getForegroundState().tasks;
+			} catch {
+				return null;
+			}
+			const wanted = prefix.trim().replace(/^#/, "");
+			const items = tasks
+				.filter((task) => task.id.startsWith(wanted))
+				.slice(0, LIMITS.summaryItems)
+				.map((task) => ({
+					value: task.id,
+					label: `#${task.id} ${sanitizeTerminalText(task.subject)}`,
+					description: task.status,
+				}));
+			return items.length ? items : null;
+		},
 		handler: async (args, ctx) => {
 			if (!ctx.hasUI) {
 				ctx.ui.notify("/tasks requires interactive mode", "error");

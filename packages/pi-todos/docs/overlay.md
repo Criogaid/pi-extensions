@@ -58,7 +58,9 @@ mode is required.
 `/tasks <id>` (a leading `#` is accepted) prints one task's stored fields:
 status, description, progress, active form, owner, dependencies, open blockers,
 and metadata. A non-numeric argument reports usage; an unknown ID reports that
-the task does not exist. All fields are sanitized for terminal output.
+the task does not exist. All fields are sanitized for terminal output. Typing `/tasks ` offers completions
+for the foreground session's task IDs (at most 20, filtered by the typed prefix,
+labelled with the sanitized subject and status).
 
 Tool calls show their tool name. Successful results show the returned task or
 operation count; expansion shows the call's JSON result. Error results render as
