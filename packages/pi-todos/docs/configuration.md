@@ -32,7 +32,8 @@ that schema together.
   "guidance": {
     "TaskWrite": {
       "promptGuidelines": [
-        "Keep requirements and progress current; complete work only after verification."
+        "Keep requirements and progress current; complete work only after verification.",
+        "Give a create a ref to depend on it from later operations in the same batch."
       ]
     }
   }
@@ -56,6 +57,12 @@ Strings must be nonempty. Guidelines are an array of nonempty strings; an empty
 array deliberately removes that tool's built-in guideline bullets. Each supplied
 field replaces the corresponding built-in field. Unknown tool names and fields
 are rejected. Guidance changes wording, not schemas or execution rules.
+
+Overriding `TaskWrite` `promptGuidelines` drops the built-in bullet that tells the
+model to use batch `ref`s; the schema still accepts them, but a model is far less
+likely to use them unprompted. Keep an equivalent line in custom guidelines (as
+in the example above) unless you want one-call dependent plans disabled in
+practice.
 
 ## Task context
 
