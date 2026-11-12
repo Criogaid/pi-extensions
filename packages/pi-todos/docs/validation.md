@@ -51,6 +51,15 @@ fail (ordinary nested writes, omitted output, script failure, and truncated
 diagnostics), while the two direct/mixed controls pass. Restoring the fix passes
 all seven scenarios on both selected hosts.
 
+## Live-provider spot check: batch refs
+
+On 2026-11-12, `pi -p --no-session --no-extensions -e ./src/index.ts --tools TaskWrite,TaskRead`
+with `openai/gpt-6.1-sol` (thinking low) was asked to record a three-task plan whose
+last task depends on the other two. It made one `TaskWrite` call, gave the first
+two creates `ref` names, and listed those refs in the third task's `dependsOn`.
+The write returned `ok: true` with IDs 1–3 and the refs echoed. This is one
+sample, not a compliance rate; it does not measure billed tokens or other models.
+
 ## Local workflow and input footprint
 
 Reproduce the synthetic workflow with `PI_TODOS_REPORT_COST=1` and:
