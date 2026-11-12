@@ -233,6 +233,7 @@ export const WriteResultSchema = Type.Object(
 					action: Type.Union([Type.Literal("create"), Type.Literal("update"), Type.Literal("delete")]),
 					id: IdSchema,
 					ref: Type.Optional(RefSchema),
+					released: Type.Optional(Type.Array(IdSchema)),
 					changed: Type.Boolean(),
 				},
 				{ additionalProperties: false },

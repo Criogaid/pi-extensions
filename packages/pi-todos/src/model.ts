@@ -247,10 +247,16 @@ export function applyOperations(
 				isRef(operation.id) ? undefined : operation.id,
 			);
 		if (operation.action === "delete") {
+			const released = tasks.filter((task) => task.dependsOn.includes(targetId)).map((task) => task.id);
 			tasks = tasks
 				.filter((task) => task.id !== targetId)
 				.map((task) => ({ ...task, dependsOn: task.dependsOn.filter((id) => id !== targetId) }));
-			outcomes.push({ action: operation.action, id: targetId, changed: true });
+			outcomes.push({
+				action: operation.action,
+				id: targetId,
+				changed: true,
+				...(released.length > 0 && { released }),
+			});
 		} else {
 			const task = patchTask(current, patch ?? operation.set);
 			validateTaskSize(task, operationIndex);
