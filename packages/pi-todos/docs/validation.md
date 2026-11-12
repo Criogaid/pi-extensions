@@ -60,6 +60,13 @@ two creates `ref` names, and listed those refs in the third task's `dependsOn`.
 The write returned `ok: true` with IDs 1–3 and the refs echoed. This is one
 sample, not a compliance rate; it does not measure billed tokens or other models.
 
+A second sample used the same setup with a four-step request (plan four chained
+tasks, complete and start one, delete one and rewire a dependency). The model
+issued a single `TaskWrite` of eight operations that created tasks with refs,
+then updated and deleted them by ref. The final state matched the request, and
+the delete outcome reported the released dependent. The previous contract needed
+at least two calls for the same request because new IDs had to be read back.
+
 ## Local workflow and input footprint
 
 Reproduce the synthetic workflow with `PI_TODOS_REPORT_COST=1` and:
