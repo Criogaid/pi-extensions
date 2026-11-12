@@ -170,7 +170,15 @@ export function registerTasksCommand(pi: ExtensionAPI): void {
 				ctx.ui.notify("/tasks requires interactive mode", "error");
 				return;
 			}
-			const state = getTaskState(sessionIdOf(ctx));
+			let state: TaskState;
+			try {
+				state = getTaskState(sessionIdOf(ctx));
+			} catch (error) {
+				// A failed restoration blocks task access; report it as the tools do instead of throwing from the command.
+				if (!(error instanceof TaskError)) throw error;
+				ctx.ui.notify(sanitizeTerminalText(error.message), "error");
+				return;
+			}
 			if (!state.tasks.length) {
 				ctx.ui.notify("No tasks yet.", "info");
 				return;
