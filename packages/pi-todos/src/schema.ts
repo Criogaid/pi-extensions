@@ -65,25 +65,29 @@ const CreateSchema = Type.Object(
 	{ additionalProperties: false },
 );
 const UpdateSchema = Type.Partial(CreateSchema, { additionalProperties: false });
+const CreateOperationSchema = Type.Object(
+	{ action: Type.Literal("create"), ref: Type.Optional(RefSchema), task: CreateSchema },
+	{ additionalProperties: false },
+);
+const UpdateOperationSchema = Type.Object(
+	{ action: Type.Literal("update"), id: Type.Union([IdSchema, RefSchema]), set: UpdateSchema },
+	{ additionalProperties: false },
+);
+const DeleteOperationSchema = Type.Object(
+	{ action: Type.Literal("delete"), id: Type.Union([IdSchema, RefSchema]) },
+	{ additionalProperties: false },
+);
+const OPERATION_SCHEMAS = {
+	create: CreateOperationSchema,
+	update: UpdateOperationSchema,
+	delete: DeleteOperationSchema,
+} as const;
 export const WriteSchema = Type.Object(
 	{
-		operations: Type.Array(
-			Type.Union([
-				Type.Object(
-					{ action: Type.Literal("create"), ref: Type.Optional(RefSchema), task: CreateSchema },
-					{ additionalProperties: false },
-				),
-				Type.Object(
-					{ action: Type.Literal("update"), id: Type.Union([IdSchema, RefSchema]), set: UpdateSchema },
-					{ additionalProperties: false },
-				),
-				Type.Object(
-					{ action: Type.Literal("delete"), id: Type.Union([IdSchema, RefSchema]) },
-					{ additionalProperties: false },
-				),
-			]),
-			{ minItems: 1, maxItems: LIMITS.operations },
-		),
+		operations: Type.Array(Type.Union([CreateOperationSchema, UpdateOperationSchema, DeleteOperationSchema]), {
+			minItems: 1,
+			maxItems: LIMITS.operations,
+		}),
 	},
 	{ additionalProperties: false },
 );
@@ -181,7 +185,30 @@ export function validateTaskFields(patch: TaskPatch, field: string): void {
 	}
 }
 
+/**
+ * A union reports only its first branch's failure ("requires task" for a bad update). Validate each operation
+ * against the branch its `action` names so the error points at the real problem.
+ */
+function checkOperations(value: unknown): void {
+	const operations = isPlainObject(value) ? value.operations : undefined;
+	if (!Array.isArray(operations)) return;
+	for (const [index, operation] of operations.entries()) {
+		if (!isPlainObject(operation)) continue;
+		const field = `write/operations/${index}`;
+		const branch = Object.hasOwn(OPERATION_SCHEMAS, String(operation.action))
+			? OPERATION_SCHEMAS[operation.action as keyof typeof OPERATION_SCHEMAS]
+			: undefined;
+		if (!branch) throw new TaskError("invalid_input", `${field}/action`, "must be one of create, update, delete");
+		validate(branch, operation, field);
+	}
+}
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function parseWrite(value: unknown): WriteInput {
+	assertJson(value, "write");
+	checkOperations(value);
 	const input = validate(WriteSchema, value, "write");
 	for (const [index, op] of input.operations.entries()) {
 		const patch = op.action === "create" ? op.task : op.action === "update" ? op.set : undefined;
