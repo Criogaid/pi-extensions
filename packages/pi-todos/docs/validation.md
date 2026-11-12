@@ -51,6 +51,12 @@ fail (ordinary nested writes, omitted output, script failure, and truncated
 diagnostics), while the two direct/mixed controls pass. Restoring the fix passes
 all seven scenarios on both selected hosts.
 
+## Supported Node versions
+
+`engines` requires Node 22.19+. On 2026-11-12 the full suite (287 tests) and
+`tsc --noEmit` passed on Node 22.23.2, 24.16.0, and the development default 26.13.0.
+Node 22.19.0 itself, the lower bound, was not run locally; the CI matrix targets it.
+
 ## Live-provider spot check: batch refs
 
 On 2026-11-12, `pi -p --no-session --no-extensions -e ./src/index.ts --tools TaskWrite,TaskRead`
