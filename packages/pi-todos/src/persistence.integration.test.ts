@@ -48,10 +48,9 @@ const {
 	wrapToolDefinition,
 }: typeof import("../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/tool-definition-wrapper.js") =
 	await import(hostUrl("dist/core/tools/tool-definition-wrapper.js"));
-const {
-	runToolCall,
-}: typeof import("../node_modules/@earendil-works/pi-coding-agent/node_modules/@earendil-works/pi-agent-core/dist/agent-loop.js") =
-	await import(pathToFileURL(join(dirname(corePackage), "dist/agent-loop.js")).href);
+const { runToolCall }: typeof import("../node_modules/@earendil-works/pi-agent-core/dist/agent-loop.js") = await import(
+	pathToFileURL(join(dirname(corePackage), "dist/agent-loop.js")).href
+);
 
 import {
 	createMockCtx,
