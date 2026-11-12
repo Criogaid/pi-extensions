@@ -228,7 +228,8 @@ export function applyOperations(
 			});
 			continue;
 		}
-		const targetId = isRef(operation.id) ? refs.get(operation.id) : operation.id;
+		const byRef = isRef(operation.id);
+		const targetId = byRef ? refs.get(operation.id) : operation.id;
 		if (targetId === undefined)
 			throw new TaskError(
 				"not_found",
@@ -238,13 +239,13 @@ export function applyOperations(
 			);
 		const current = tasks.find((task) => task.id === targetId);
 		// A ref names a task created in this request; a numeric ID must predate it.
-		if (!current || (!isRef(operation.id) && !originalIds.has(targetId)))
+		if (!current || (!byRef && !originalIds.has(targetId)))
 			throw new TaskError(
 				"not_found",
 				"id",
 				"ID must exist before this request and not have been deleted",
 				operationIndex,
-				isRef(operation.id) ? undefined : operation.id,
+				byRef ? undefined : operation.id,
 			);
 		if (operation.action === "delete") {
 			const released = tasks.filter((task) => task.dependsOn.includes(targetId)).map((task) => task.id);
