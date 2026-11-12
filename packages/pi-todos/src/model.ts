@@ -162,6 +162,8 @@ export function validateGraph(state: TaskState): void {
 /** Refs start with a letter, IDs with a nonzero digit; the schemas keep the two disjoint. */
 const isRef = (value: string): boolean => !/^[1-9]/.test(value);
 
+const REF_HINT = "; to target a task created in this request, give its create a ref and use that";
+
 /** Resolve request dependency entries: existing IDs as given, refs to tasks created earlier in this request. */
 function resolveDependencies(
 	entries: readonly string[],
@@ -172,7 +174,13 @@ function resolveDependencies(
 	return entries.map((entry) => {
 		if (!isRef(entry)) {
 			if (!originalIds.has(entry))
-				throw new TaskError("not_found", "dependsOn", "ID must exist before this request", operationIndex, entry);
+				throw new TaskError(
+					"not_found",
+					"dependsOn",
+					`ID must exist before this request${REF_HINT}`,
+					operationIndex,
+					entry,
+				);
 			return entry;
 		}
 		const id = refs.get(entry);
@@ -243,7 +251,7 @@ export function applyOperations(
 			throw new TaskError(
 				"not_found",
 				"id",
-				"ID must exist before this request and not have been deleted",
+				`ID must exist before this request and not have been deleted${byRef ? "" : REF_HINT}`,
 				operationIndex,
 				byRef ? undefined : operation.id,
 			);
