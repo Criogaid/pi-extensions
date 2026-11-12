@@ -47,7 +47,19 @@ lost. Initial planning can create several tasks in one call:
 }
 ```
 
-The result returns assigned IDs. Complete one task and start another in the same
+Tasks that depend on each other can be written in the same call by naming a
+`ref` on the `create` and using it in later operations:
+
+```json
+{
+  "operations": [
+    { "action": "create", "ref": "fix", "task": { "subject": "Implement the fix", "description": "Preserve supported behavior" } },
+    { "action": "create", "task": { "subject": "Release", "description": "Tag after the fix lands", "dependsOn": ["fix"] } }
+  ]
+}
+```
+
+The result returns assigned IDs (and echoes each `ref`). Complete one task and start another in the same
 `TaskWrite` call:
 
 ```json
