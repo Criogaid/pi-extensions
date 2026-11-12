@@ -256,6 +256,7 @@ describe("batch-local task refs", () => {
 				message: expect.stringContaining("must be created earlier"),
 			});
 			expect(error).toHaveProperty("id", undefined);
+			expect(error).toHaveProperty("message", expect.not.stringContaining("give its create a ref"));
 			expect(JSON.parse(JSON.stringify(error))).not.toHaveProperty("id");
 		}
 		expect(original).toEqual(before);
@@ -271,7 +272,14 @@ describe("batch-local task refs", () => {
 				{ action: "delete", id: "Build" },
 				{ action: "update", id: "Build", set: { status: "completed" } },
 			]),
-		).toThrow(expect.objectContaining({ code: "not_found", field: "id", operationIndex: 2 }));
+		).toThrow(
+			expect.objectContaining({
+				code: "not_found",
+				field: "id",
+				operationIndex: 2,
+				message: expect.not.stringContaining("give its create a ref"),
+			}),
+		);
 		expect(original).toEqual(before);
 	});
 
@@ -283,9 +291,28 @@ describe("batch-local task refs", () => {
 				{ ...create("Build"), ref: "Build" },
 				{ action: "update", id: "2", set: { status: "completed" } },
 			]),
-		).toThrow(expect.objectContaining({ code: "not_found", field: "id", operationIndex: 1, id: "2" }));
+		).toThrow(
+			expect.objectContaining({
+				code: "not_found",
+				field: "id",
+				operationIndex: 1,
+				id: "2",
+				message: expect.stringContaining("give its create a ref"),
+			}),
+		);
 		expect(original).toEqual(before);
 		expect(applyOperations(original, [create("Retry")]).result.outcomes[0].id).toBe("2");
+	});
+
+	it("suggests a ref when deleting a missing numeric ID", () => {
+		expect(() => applyOperations(EMPTY_STATE, [{ action: "delete", id: "99" }])).toThrow(
+			expect.objectContaining({
+				code: "not_found",
+				field: "id",
+				id: "99",
+				message: expect.stringContaining("give its create a ref"),
+			}),
+		);
 	});
 
 	it("resolves earlier refs alongside existing IDs in creates and updates", () => {
@@ -348,7 +375,7 @@ describe("batch-local task refs", () => {
 				field: "dependsOn",
 				operationIndex: 1,
 				id,
-				message: expect.stringContaining("ID must exist before this request"),
+				message: expect.stringContaining("give its create a ref"),
 			}),
 		);
 	});
