@@ -58,9 +58,10 @@ any subset of editable fields, including an empty no-op object. `delete`
 requires only `id`; it removes the task and references to it. Deletion does not
 mean completion.
 
-Operations execute in order on an unpublished candidate. IDs referenced anywhere
-must already exist before the request; obtain new IDs from the result before
-linking new tasks. Updating a task after deleting it fails. A final dependency
+Operations execute in order on an unpublished candidate. Numeric IDs referenced
+anywhere must already exist before the request. To link tasks created in the same
+request, give the `create` a `ref` and use it in later operations. Updating a
+task after deleting it fails. A final dependency
 graph with missing IDs, self-dependencies, or a cycle rejects the whole batch.
 Intermediate graph cycles are allowed if later operations resolve them.
 

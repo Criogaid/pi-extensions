@@ -62,10 +62,11 @@ The result returns assigned IDs. Complete one task and start another in the same
 Keep requirements in `description` and the latest checkpoint in `progress`.
 Supplied fields replace their values; omitted fields stay unchanged. `null`
 clears an optional field. `dependsOn: []` removes dependencies, and an explicit
-`delete` operation removes a task and references to it. IDs referenced in a batch
-must exist before that batch, except that `dependsOn` may name a `ref` set on an
-earlier `create` in the same batch (`{"action":"create","ref":"a",...}`). Missing IDs or invalid final dependencies reject
-all operations. There is no enforced scheduling or single-active-task rule.
+`delete` operation removes a task and references to it. Numeric IDs
+referenced in a batch must exist before that batch. To link tasks created in the
+same batch, put a `ref` on the `create` (`{"action":"create","ref":"a",...}`) and
+name it in later `dependsOn`, `update`, or `delete` entries. Missing IDs or invalid
+final dependencies reject all operations. There is no enforced scheduling or single-active-task rule.
 
 `TaskRead({})` shows unfinished work. Use `{"scope":"all"}` to include completed
 tasks, or `{"view":"details","ids":["1","2"]}` for full records. Follow
