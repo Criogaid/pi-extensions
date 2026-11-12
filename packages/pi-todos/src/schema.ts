@@ -26,7 +26,7 @@ export const IdSchema = Type.String({ pattern: "^[1-9][0-9]*$", maxLength: Strin
 const text = (maxLength: number) => ({ ...Type.String({ minLength: 1, pattern: "\\S" }), maxLength });
 const MetadataSchema = Type.Record(Type.String(), Type.Unknown());
 /** Batch-local name for a task created earlier in the same request. Never stored; starts with a letter so it cannot be an ID. */
-export const RefSchema = Type.String({ pattern: "^[A-Za-z][A-Za-z0-9_-]*$", maxLength: LIMITS.refChars });
+const RefSchema = Type.String({ pattern: "^[A-Za-z][A-Za-z0-9_-]*$", maxLength: LIMITS.refChars });
 const DependenciesSchema = Type.Array(IdSchema, { maxItems: LIMITS.dependencies, uniqueItems: true });
 const RequestDependenciesSchema = Type.Array(Type.Union([IdSchema, RefSchema]), {
 	maxItems: LIMITS.dependencies,
