@@ -111,6 +111,99 @@ describe("task tool boundaries", () => {
 		expect(JSON.stringify(result.structuredContent).length).toBeLessThanOrEqual(LIMITS.outputChars);
 	});
 });
+describe("write operation validation paths", () => {
+	it.each([
+		{
+			name: "invalid update status",
+			operation: { action: "update", id: "1", set: { status: "deleted" } },
+			field: "set/status",
+		},
+		{
+			name: "unknown update field",
+			operation: { action: "update", id: "1", set: { title: "Task" } },
+			field: "set/title",
+		},
+		{ name: "numeric update ID", operation: { action: "update", id: 1, set: {} }, field: "id" },
+		{
+			name: "long update subject",
+			operation: { action: "update", id: "1", set: { subject: "x".repeat(241) } },
+			field: "set/subject",
+		},
+		{ name: "extra delete set", operation: { action: "delete", id: "1", set: {} }, field: "set" },
+		{ name: "missing create description", operation: { action: "create", task: { subject: "Task" } }, field: "task" },
+		{
+			name: "invalid create ref",
+			operation: { action: "create", ref: "1a", task: { subject: "Task", description: "Details" } },
+			field: "ref",
+		},
+	])("reports the real field for $name at operation 1", ({ operation, field }) => {
+		expect(() => parseWrite({ operations: [...create.operations, operation] })).toThrow(
+			expect.objectContaining({
+				constructor: TaskError,
+				code: "invalid_input",
+				field: `write/operations/1/${field}`,
+				message: expect.not.stringMatching(/required properties.*task/),
+			}),
+		);
+	});
+
+	it.each([{ action: "remove" }, {}, { action: 5 }, { action: "constructor" }, { action: "__proto__" }])(
+		"reports an invalid action at operation 1: %j",
+		(operation) => {
+			expect(() => parseWrite({ operations: [...create.operations, operation] })).toThrow(
+				expect.objectContaining({
+					constructor: TaskError,
+					code: "invalid_input",
+					field: "write/operations/1/action",
+					message: "write/operations/1/action: must be one of create, update, delete. Task state unchanged.",
+				}),
+			);
+		},
+	);
+
+	it("preserves valid operations from every branch", () => {
+		const input = {
+			operations: [
+				...create.operations,
+				{ action: "update", id: "1", set: { status: "completed" } },
+				{ action: "delete", id: "2" },
+			],
+		};
+		expect(parseWrite(input)).toEqual(input);
+	});
+
+	it("reports the first invalid operation before later failures", () => {
+		expect(() =>
+			parseWrite({
+				operations: [{ action: "update", id: "1", set: { status: "deleted" } }, { action: "remove" }],
+			}),
+		).toThrow(
+			expect.objectContaining({
+				constructor: TaskError,
+				code: "invalid_input",
+				field: "write/operations/0/set/status",
+				message: expect.not.stringMatching(/required properties.*task/),
+			}),
+		);
+	});
+
+	it.each([null, "update"])("rejects a non-object operation without crashing: %j", (operation) => {
+		expect(() => parseWrite({ operations: [...create.operations, operation] })).toThrow(
+			expect.objectContaining({ constructor: TaskError, code: "invalid_input" }),
+		);
+	});
+
+	it.each([
+		{ input: { ...create, extra: true }, field: "write/extra" },
+		{ input: { operations: [] }, field: "write/operations" },
+		{ input: { operations: Array.from({ length: 51 }, () => create.operations[0]) }, field: "write/operations" },
+	])("reports the envelope field $field for %j", ({ input, field }) => {
+		expect(() => parseWrite(input)).toThrow(
+			expect.objectContaining({ constructor: TaskError, code: "invalid_input", field }),
+		);
+	});
+});
+
 describe("strict arguments without coercion", () => {
 	it.each([
 		{ task: { subject: "x", description: "y" } },
