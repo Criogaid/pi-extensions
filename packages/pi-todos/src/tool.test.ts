@@ -6,7 +6,7 @@ import { formatTaskDetails } from "./format.js";
 import { decodeSnapshot } from "./persistence.js";
 import { LIMITS, parseRead, parseWrite, TaskError } from "./schema.js";
 import * as store from "./store.js";
-import { failSession, getTaskState, setTaskState } from "./store.js";
+import { failSession, getTaskState, setForeground, setTaskState } from "./store.js";
 import { registerTasksCommand, registerTaskTools } from "./tool.js";
 
 const create = { operations: [{ action: "create", task: { subject: "Build", description: "Keep all requirements" } }] };
@@ -191,6 +191,93 @@ it.each(["", " \t\n "])("makes completed tasks discoverable through the human co
 	// The command uses only the shared ExtensionContext fields supplied by this fixture.
 	await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]);
 	expect(ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining("#1"), "info");
+});
+
+describe("human command completions", () => {
+	it("returns all foreground tasks with labels and statuses for an empty prefix", () => {
+		const { pi, captured } = createMockPi();
+		registerTasksCommand(pi);
+		setTaskState("background", makeState([makeTask("99")]));
+		setTaskState(
+			"foreground",
+			makeState([makeTask("1"), makeTask("2", { status: "in_progress" }), makeTask("3", { status: "completed" })]),
+		);
+		setForeground("foreground");
+		const command = captured.commands.get("tasks");
+		if (!command?.getArgumentCompletions) throw new Error("missing command completions");
+		expect(command.getArgumentCompletions("")).toEqual([
+			{ value: "1", label: "#1 Task 1", description: "pending" },
+			{ value: "2", label: "#2 Task 2", description: "in_progress" },
+			{ value: "3", label: "#3 Task 3", description: "completed" },
+		]);
+	});
+
+	it.each([
+		{ prefix: "1", ids: ["1", "10", "11"] },
+		{ prefix: "#2", ids: ["2"] },
+		{ prefix: " \t#2\n ", ids: ["2"] },
+	])("filters task IDs for prefix $prefix", ({ prefix, ids }) => {
+		const { pi, captured } = createMockPi();
+		registerTasksCommand(pi);
+		setTaskState("test-session", makeState([makeTask("1"), makeTask("2"), makeTask("10"), makeTask("11")]));
+		setForeground("test-session");
+		const command = captured.commands.get("tasks");
+		if (!command?.getArgumentCompletions) throw new Error("missing command completions");
+		expect(command.getArgumentCompletions(prefix)).toEqual(
+			ids.map((id) => ({ value: id, label: `#${id} Task ${id}`, description: "pending" })),
+		);
+	});
+
+	it("sanitizes terminal escapes and newlines in completion labels", () => {
+		const { pi, captured } = createMockPi();
+		registerTasksCommand(pi);
+		setTaskState("test-session", makeState([makeTask("1", { subject: "Build\u001b[31m red\u001b[0m\nnext" })]));
+		setForeground("test-session");
+		const command = captured.commands.get("tasks");
+		if (!command?.getArgumentCompletions) throw new Error("missing command completions");
+		expect(command.getArgumentCompletions("")).toEqual([
+			{ value: "1", label: "#1 Build red next", description: "pending" },
+		]);
+	});
+
+	it("caps completions at the summary item limit", () => {
+		const { pi, captured } = createMockPi();
+		registerTasksCommand(pi);
+		setTaskState("test-session", makeState(Array.from({ length: 25 }, (_, index) => makeTask(String(index + 1)))));
+		setForeground("test-session");
+		const command = captured.commands.get("tasks");
+		if (!command?.getArgumentCompletions) throw new Error("missing command completions");
+		expect(command.getArgumentCompletions("")).toEqual(
+			Array.from({ length: LIMITS.summaryItems }, (_, index) => ({
+				value: String(index + 1),
+				label: `#${index + 1} Task ${index + 1}`,
+				description: "pending",
+			})),
+		);
+	});
+
+	it.each([
+		{ name: "no matching task", tasks: [makeTask()], prefix: "99" },
+		{ name: "an empty plan", tasks: [], prefix: "" },
+	])("returns null for $name", ({ tasks, prefix }) => {
+		const { pi, captured } = createMockPi();
+		registerTasksCommand(pi);
+		setTaskState("test-session", makeState(tasks));
+		setForeground("test-session");
+		const command = captured.commands.get("tasks");
+		if (!command?.getArgumentCompletions) throw new Error("missing command completions");
+		expect(command.getArgumentCompletions(prefix)).toBeNull();
+	});
+
+	it("returns null when foreground restoration failed", () => {
+		const { pi, captured } = createMockPi();
+		registerTasksCommand(pi);
+		setForeground("test-session");
+		failSession("test-session", new Error("old snapshot"));
+		const command = captured.commands.get("tasks");
+		if (!command?.getArgumentCompletions) throw new Error("missing command completions");
+		expect(command.getArgumentCompletions("")).toBeNull();
+	});
 });
 
 it("rejects long combining sequences before they can make summary pagination stall", () => {
