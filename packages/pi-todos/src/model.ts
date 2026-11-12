@@ -251,7 +251,9 @@ export function applyOperations(
 			throw new TaskError(
 				"not_found",
 				"id",
-				`ID must exist before this request and not have been deleted${byRef ? "" : REF_HINT}`,
+				byRef
+					? `ref "${operation.id}" names a task already deleted in this request`
+					: `ID must exist before this request and not have been deleted${REF_HINT}`,
 				operationIndex,
 				byRef ? undefined : operation.id,
 			);
