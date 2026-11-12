@@ -206,6 +206,38 @@ describe("write operation validation paths", () => {
 
 describe("strict arguments without coercion", () => {
 	it.each([
+		{ parse: parseWrite, input: { ...create, extra: true }, field: "write/extra" },
+		{
+			parse: parseWrite,
+			input: { operations: [...create.operations, { action: "update", id: "1", set: { title: "Task" } }] },
+			field: "write/operations/1/set/title",
+		},
+		{
+			parse: parseWrite,
+			input: {
+				operations: [{ action: "create", task: { subject: "Task", description: "Details", extra: true } }],
+			},
+			field: "write/operations/0/task/extra",
+		},
+		{
+			parse: parseWrite,
+			input: { operations: [{ action: "delete", id: "1", set: {} }] },
+			field: "write/operations/0/set",
+		},
+		{ parse: parseRead, input: { bogus: 1 }, field: "query/bogus" },
+	])("reports an unknown field at $field in plain language", ({ parse, input, field }) => {
+		const run = () => parse(input);
+		expect(run).toThrow(
+			expect.objectContaining({
+				constructor: TaskError,
+				code: "invalid_input",
+				field,
+				message: expect.stringContaining(`${field}: is not an allowed field`),
+			}),
+		);
+		expect(run).not.toThrow(/schema is false/);
+	});
+	it.each([
 		{ task: { subject: "x", description: "y" } },
 		{ operations: [] },
 		{ operations: [{ action: "update", id: 1, set: {} }] },
