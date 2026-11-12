@@ -92,6 +92,38 @@ describe("atomic task transitions", () => {
 		expect(applyOperations(final, [create("New")]).result.outcomes[0].id).toBe("3");
 		expect(() => applyOperations(makeState([], Number.MAX_SAFE_INTEGER), [create("Overflow")])).toThrow(TaskError);
 	});
+	it("reports released dependents in task order when deleting by ID", () => {
+		const original = makeState([
+			makeTask("1"),
+			makeTask("3", { dependsOn: ["1", "4"] }),
+			makeTask("2", { dependsOn: ["1"] }),
+			makeTask("4"),
+		]);
+		const { state, result } = applyOperations(original, [{ action: "delete", id: "1" }]);
+		expect(result.outcomes).toEqual([{ action: "delete", id: "1", changed: true, released: ["3", "2"] }]);
+		expect(state.tasks.map(({ id, dependsOn }) => ({ id, dependsOn }))).toEqual([
+			{ id: "3", dependsOn: ["4"] },
+			{ id: "2", dependsOn: [] },
+			{ id: "4", dependsOn: [] },
+		]);
+	});
+	it("omits released when deleting a task with no dependents", () => {
+		const { result } = applyOperations(makeState([makeTask()]), [{ action: "delete", id: "1" }]);
+		expect(result.outcomes).toEqual([{ action: "delete", id: "1", changed: true }]);
+		expect(result.outcomes[0]).not.toHaveProperty("released");
+	});
+	it("reports a shared dependent in each deletion's released IDs", () => {
+		const original = makeState([makeTask("1"), makeTask("2"), makeTask("3", { dependsOn: ["1", "2"] })]);
+		const { state, result } = applyOperations(original, [
+			{ action: "delete", id: "1" },
+			{ action: "delete", id: "2" },
+		]);
+		expect(result.outcomes).toEqual([
+			{ action: "delete", id: "1", changed: true, released: ["3"] },
+			{ action: "delete", id: "2", changed: true, released: ["3"] },
+		]);
+		expect(state.tasks.map(({ id, dependsOn }) => ({ id, dependsOn }))).toEqual([{ id: "3", dependsOn: [] }]);
+	});
 	it.each(TASK_STATUSES.flatMap((from) => TASK_STATUSES.map((to) => ({ from, to }))))(
 		"allows $from to $to",
 		({ from, to }) => {
@@ -190,7 +222,12 @@ describe("batch-local task refs", () => {
 			{ id: "1", dependsOn: [] },
 			{ id: "3", dependsOn: [] },
 		]);
-		expect(result.outcomes[3]).toEqual({ action: "delete", id: "2", changed: true });
+		expect(result.outcomes).toEqual([
+			{ action: "create", id: "2", changed: true, ref: "Build" },
+			{ action: "update", id: "1", changed: true },
+			{ action: "create", id: "3", changed: true },
+			{ action: "delete", id: "2", changed: true, released: ["1", "3"] },
+		]);
 		expect(original).toEqual(before);
 	});
 
