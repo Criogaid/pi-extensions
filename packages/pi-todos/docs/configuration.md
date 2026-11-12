@@ -59,10 +59,12 @@ field replaces the corresponding built-in field. Unknown tool names and fields
 are rejected. Guidance changes wording, not schemas or execution rules.
 
 Overriding `TaskWrite` `promptGuidelines` drops the built-in bullet that tells the
-model to use batch `ref`s; the schema still accepts them, but a model is far less
-likely to use them unprompted. Keep an equivalent line in custom guidelines (as
-in the example above) unless you want one-call dependent plans disabled in
-practice.
+model to use batch `ref`s, and overriding `description` drops the mention in the
+built-in description. The schema still accepts them. In a spot check on 2026-11-12,
+`openai/gpt-6.1-sol` used refs in 3 of 3 runs with only the guideline removed
+(the built-in description and schema still mention them), the same as with default
+guidance; this does not cover other models or an overridden description. Keep an
+equivalent line in custom guidance if one-call dependent plans matter to you.
 
 ## Task context
 
