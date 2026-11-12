@@ -164,9 +164,15 @@ requested ID when applicable, and a message stating what remained unchanged.
 Unknown-ID failures include an explicit empty-plan result or a bounded active-task
 summary and a route to further details. Never guess the intended task ID.
 
-IDs referenced by a request must already exist before that request. Newly created
-tasks return their IDs; dependencies between them can be set in the next call.
-No predicted IDs, temporary aliases, nested batches, or expression references.
+Numeric IDs referenced by a request must already exist before that request.
+Amendment (2026-11-12): the original rule forced a plan with dependencies
+between new tasks into two calls, which contradicts the goal of fewer round
+trips. A `create` may now carry a batch-local `ref`; later `dependsOn` entries,
+`update` targets, and `delete` targets in the same request may name it. Refs
+start with a letter so they never collide with IDs, resolve only to tasks created
+earlier in the request, and are never stored; `create` outcomes echo them.
+Forward or unknown refs reject the whole batch. Still excluded: predicted IDs,
+nested batches, and expression references.
 
 ### TaskRead
 
