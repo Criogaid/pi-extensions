@@ -125,6 +125,8 @@ export function validateTaskSize(task: Task, operationIndex?: number): void {
 		);
 }
 
+const LIST_CAP = 10;
+
 /** Check graph invariants once on the final graph, including after snapshot decoding. */
 export function validateGraph(state: TaskState): void {
 	const byId = new Map(state.tasks.map((task) => [task.id, task]));
@@ -155,8 +157,17 @@ export function validateGraph(state: TaskState): void {
 			if (count === 1) ready.push(id);
 		}
 	}
-	if (ready.length !== state.tasks.length)
-		throw new TaskError("invalid_graph", "dependsOn", "dependencies must not contain a cycle");
+	if (ready.length !== state.tasks.length) {
+		// Tasks that never became ready are in a cycle or wait on one; naming them tells the caller what to change.
+		const orderable = new Set(ready);
+		const stuck = state.tasks.filter((task) => !orderable.has(task.id)).map((task) => task.id);
+		const shown = stuck.slice(0, LIST_CAP).join(", ");
+		throw new TaskError(
+			"invalid_graph",
+			"dependsOn",
+			`dependencies must not contain a cycle; tasks that cannot be ordered: ${shown}${stuck.length > LIST_CAP ? `, and ${stuck.length - LIST_CAP} more` : ""}`,
+		);
+	}
 }
 
 /** Refs start with a letter, IDs with a nonzero digit; the schemas keep the two disjoint. */
