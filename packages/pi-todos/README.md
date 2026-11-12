@@ -63,7 +63,8 @@ Keep requirements in `description` and the latest checkpoint in `progress`.
 Supplied fields replace their values; omitted fields stay unchanged. `null`
 clears an optional field. `dependsOn: []` removes dependencies, and an explicit
 `delete` operation removes a task and references to it. IDs referenced in a batch
-must exist before that batch. Missing IDs or invalid final dependencies reject
+must exist before that batch, except that `dependsOn` may name a `ref` set on an
+earlier `create` in the same batch (`{"action":"create","ref":"a",...}`). Missing IDs or invalid final dependencies reject
 all operations. There is no enforced scheduling or single-active-task rule.
 
 `TaskRead({})` shows unfinished work. Use `{"scope":"all"}` to include completed

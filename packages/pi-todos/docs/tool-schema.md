@@ -40,6 +40,15 @@ TaskWrite({
 })
 ```
 
+A `create` operation may carry a `ref` (a letter followed by letters, digits,
+`_` or `-`; at most 40 characters; unique within the request). Later `dependsOn`
+entries in the same request may name that ref instead of an ID, so a dependent
+plan is written in one call: `{ action: "create", ref: "a", task: {...} }` then
+`{ action: "create", task: { ..., dependsOn: ["a", "3"] } }`. A ref resolves to a
+task created earlier in the request; forward or unknown refs reject the batch.
+Refs are never stored or returned; tasks keep only numeric IDs, and `update` and
+`delete` still address tasks by ID that predates the request.
+
 One operation uses the same array shape. `create.task` requires subject and
 description and accepts the remaining editable fields. `update.set` accepts
 any subset of editable fields, including an empty no-op object. `delete`

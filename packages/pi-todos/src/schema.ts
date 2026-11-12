@@ -13,6 +13,7 @@ export const LIMITS = {
 	descriptionChars: 8_000,
 	progressChars: 2_000,
 	labelChars: 160,
+	refChars: 40,
 	taskJsonChars: 16_000,
 	outputChars: 24_000,
 	contextChars: 6_000,
@@ -24,7 +25,13 @@ export const StatusSchema = Type.Enum(TASK_STATUSES);
 export const IdSchema = Type.String({ pattern: "^[1-9][0-9]*$", maxLength: String(Number.MAX_SAFE_INTEGER).length });
 const text = (maxLength: number) => ({ ...Type.String({ minLength: 1, pattern: "\\S" }), maxLength });
 const MetadataSchema = Type.Record(Type.String(), Type.Unknown());
+/** Batch-local name for a task created earlier in the same request. Never stored; starts with a letter so it cannot be an ID. */
+export const RefSchema = Type.String({ pattern: "^[A-Za-z][A-Za-z0-9_-]*$", maxLength: LIMITS.refChars });
 const DependenciesSchema = Type.Array(IdSchema, { maxItems: LIMITS.dependencies, uniqueItems: true });
+const RequestDependenciesSchema = Type.Array(Type.Union([IdSchema, RefSchema]), {
+	maxItems: LIMITS.dependencies,
+	uniqueItems: true,
+});
 const requiredFields = { subject: text(LIMITS.subjectChars), description: text(LIMITS.descriptionChars) };
 const optionalFields = {
 	progress: text(LIMITS.progressChars),
@@ -49,7 +56,7 @@ const CreateSchema = Type.Object(
 	{
 		...requiredFields,
 		status: Type.Optional({ ...StatusSchema, default: DEFAULT_TASK_STATUS }),
-		dependsOn: Type.Optional(DependenciesSchema),
+		dependsOn: Type.Optional(RequestDependenciesSchema),
 		progress: Type.Optional(Type.Union([optionalFields.progress, Type.Null()])),
 		owner: Type.Optional(Type.Union([optionalFields.owner, Type.Null()])),
 		activeForm: Type.Optional(Type.Union([optionalFields.activeForm, Type.Null()])),
@@ -62,7 +69,10 @@ export const WriteSchema = Type.Object(
 	{
 		operations: Type.Array(
 			Type.Union([
-				Type.Object({ action: Type.Literal("create"), task: CreateSchema }, { additionalProperties: false }),
+				Type.Object(
+					{ action: Type.Literal("create"), ref: Type.Optional(RefSchema), task: CreateSchema },
+					{ additionalProperties: false },
+				),
 				Type.Object(
 					{ action: Type.Literal("update"), id: IdSchema, set: UpdateSchema },
 					{ additionalProperties: false },

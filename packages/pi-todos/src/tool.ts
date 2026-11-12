@@ -44,7 +44,7 @@ export const DEFAULT_GUIDANCE: Record<TaskToolName, Required<GuidanceFields>> = 
 	},
 	[TASK_WRITE]: {
 		description:
-			"Apply an ordered batch of task creates, updates, and deletions atomically. Any invalid operation or final dependency graph rejects the entire batch. Referenced IDs must predate the request.",
+			"Apply an ordered batch of task creates, updates, and deletions atomically. Any invalid operation or final dependency graph rejects the entire batch. Referenced IDs must predate the request; dependsOn may also name a ref set on an earlier create in the same request.",
 		promptSnippet: "Create or revise the session plan in one atomic batch",
 		promptGuidelines: [
 			"Track commitments when their requirements or progress would otherwise be lost; skip bookkeeping for trivial work.",

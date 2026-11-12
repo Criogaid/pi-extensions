@@ -20,6 +20,7 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Remove the older-host MouseRegion fallback. Prewarm UI modules only after a foreground session starts.
 - Add execution-pipeline tests that can target an installed Pi host without changing checkout dependencies.
 - Require Node.js 22.19 or newer.
+- Add an optional batch-local `ref` on `create` operations; `dependsOn` in later operations of the same batch may name it, so dependent plans need one `TaskWrite` call. Refs are not stored.
 
 ### Fixed
 

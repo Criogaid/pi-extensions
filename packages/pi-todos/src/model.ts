@@ -159,6 +159,31 @@ export function validateGraph(state: TaskState): void {
 		throw new TaskError("invalid_graph", "dependsOn", "dependencies must not contain a cycle");
 }
 
+/** Resolve request dependency entries: existing IDs as given, refs to tasks created earlier in this request. */
+function resolveDependencies(
+	entries: readonly string[],
+	originalIds: ReadonlySet<string>,
+	refs: ReadonlyMap<string, string>,
+	operationIndex: number,
+): string[] {
+	return entries.map((entry) => {
+		if (/^[1-9]/.test(entry)) {
+			if (!originalIds.has(entry))
+				throw new TaskError("not_found", "dependsOn", "ID must exist before this request", operationIndex, entry);
+			return entry;
+		}
+		const id = refs.get(entry);
+		if (id === undefined)
+			throw new TaskError(
+				"not_found",
+				"dependsOn",
+				`ref "${entry}" must be created earlier in this request`,
+				operationIndex,
+			);
+		return id;
+	});
+}
+
 export function applyOperations(
 	state: TaskState,
 	operations: readonly TaskOperation[],
@@ -167,14 +192,16 @@ export function applyOperations(
 	let tasks = [...state.tasks];
 	let highWaterMark = state.highWaterMark;
 	const outcomes: OperationOutcome[] = [];
+	const refs = new Map<string, string>();
 	for (const [operationIndex, operation] of operations.entries()) {
-		const patch =
+		const requested =
 			operation.action === "create" ? operation.task : operation.action === "update" ? operation.set : undefined;
-		for (const id of patch?.dependsOn ?? []) {
-			if (!originalIds.has(id))
-				throw new TaskError("not_found", "dependsOn", "ID must exist before this request", operationIndex, id);
-		}
+		const patch = requested?.dependsOn
+			? { ...requested, dependsOn: resolveDependencies(requested.dependsOn, originalIds, refs, operationIndex) }
+			: requested;
 		if (operation.action === "create") {
+			if (operation.ref !== undefined && refs.has(operation.ref))
+				throw new TaskError("invalid_input", "ref", "must be unique within the request", operationIndex);
 			if (!Number.isSafeInteger(++highWaterMark))
 				throw new TaskError("invalid_input", "id", "task ID space exhausted", operationIndex);
 			const task = patchTask(
@@ -185,10 +212,11 @@ export function applyOperations(
 					status: DEFAULT_TASK_STATUS,
 					dependsOn: [],
 				},
-				operation.task,
+				patch ?? operation.task,
 			);
 			validateTaskSize(task, operationIndex);
 			tasks.push(task);
+			if (operation.ref !== undefined) refs.set(operation.ref, task.id);
 			outcomes.push({ action: operation.action, id: task.id, changed: true });
 			continue;
 		}
@@ -207,7 +235,7 @@ export function applyOperations(
 				.map((task) => ({ ...task, dependsOn: task.dependsOn.filter((id) => id !== operation.id) }));
 			outcomes.push({ action: operation.action, id: operation.id, changed: true });
 		} else {
-			const task = patchTask(current, operation.set);
+			const task = patchTask(current, patch ?? operation.set);
 			validateTaskSize(task, operationIndex);
 			tasks = tasks.map((other) => (other.id === task.id ? task : other));
 			outcomes.push({ action: operation.action, id: task.id, changed: !isDeepStrictEqual(task, current) });
