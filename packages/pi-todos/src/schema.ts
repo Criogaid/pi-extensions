@@ -128,7 +128,10 @@ export function validate<S extends TSchema>(schema: S, value: unknown, field: st
 		throw new TaskError(
 			"invalid_input",
 			`${field}${error?.instancePath ?? ""}${suffix}`,
-			error?.message ?? "must match the declared schema",
+			// TypeBox reports an unexpected key as a false schema at that key; say what it means.
+			error?.keyword === "boolean"
+				? "is not an allowed field"
+				: (error?.message ?? "must match the declared schema"),
 		);
 	}
 	return value;
