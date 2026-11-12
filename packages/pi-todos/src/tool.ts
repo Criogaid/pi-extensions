@@ -50,6 +50,7 @@ export const DEFAULT_GUIDANCE: Record<TaskToolName, Required<GuidanceFields>> = 
 			"Track commitments when their requirements or progress would otherwise be lost; skip bookkeeping for trivial work.",
 			"Submit ready plan changes together in one TaskWrite operations array, including completing work and starting the next task.",
 			"Keep requirements in description and replace progress with the latest useful checkpoint. Complete only verified work; delete work that is no longer required.",
+			"Give a create a ref to depend on it from later operations in the same batch (dependsOn, update, delete) instead of waiting for its ID.",
 			"Supplied fields replace their values; null clears optional fields. Use dependsOn: [] to remove dependencies. Status changes do not enforce scheduling.",
 		],
 	},
