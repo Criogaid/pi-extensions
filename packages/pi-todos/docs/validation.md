@@ -7,14 +7,14 @@ new contract; test totals are not a measure of coverage equivalence.
 
 ## Executed checks
 
-Local execution uses Node.js 26.12.0 and TypeBox 1.3.27.
+Local execution uses Node.js 26.13.0 and TypeBox 1.3.27.
 
 | Check | Result |
 | --- | --- |
 | Formatter, lint, and TypeScript | Passed |
-| Unit and integration suite on the pinned Pi 0.99.2 dependencies | Passed: 217 tests in 16 files |
+| Unit and integration suite on the pinned Pi 0.99.2 dependencies | Passed: 372 tests in 18 files |
 | Execution-pipeline and codemode sandbox suite on installed Pi 1.3.0 | Passed: 17 tests |
-| Package dry-run | Passed: 23 entries; runtime modules and references included, test files excluded; nothing published |
+| Package dry-run | Passed: 24 entries; runtime modules, references, and the changelog included, test files excluded; nothing published |
 
 The installed-host run uses that host's SessionManager, wrapper, nested runner,
 AgentSession, codemode QuickJS sandbox, local faux provider, and agent-core
@@ -53,7 +53,7 @@ all seven scenarios on both selected hosts.
 
 ## Supported Node versions
 
-`engines` requires Node 22.19+. On 2026-11-12 the full suite (287 tests) and
+`engines` requires Node 22.19+. On 2026-11-12 the full suite (372 tests in 18 files) and
 `tsc --noEmit` passed on Node 22.23.2, 24.16.0, and the development default 26.13.0.
 Node 22.19.0 itself, the lower bound, was not run locally; the CI matrix targets it.
 
