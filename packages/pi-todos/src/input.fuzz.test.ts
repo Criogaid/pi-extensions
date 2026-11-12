@@ -190,8 +190,8 @@ function hostileValues(): unknown[] {
 	];
 }
 
-// 最小复现：属性读取和代理陷阱泄漏普通 Error；-0 序列化后变为 0。
-const KNOWN_BUGS = [
+// 回归用例：读取不可信属性或代理陷阱时必须返回 TaskError。
+const UNREADABLE_VALUES = [
 	{
 		name: "throwing getter",
 		make: () =>
@@ -296,34 +296,47 @@ describe("seeded input fuzzing", () => {
 				},
 			];
 			for (const [boundary, input] of inputs.entries()) {
-				// 空原型和覆盖 toString 的 action 会在 String(action) 处泄漏 TypeError。
-				const knownFailure =
-					(boundary === 1 && (index === 14 || index === 19)) || (boundary === 2 && Object.is(value, -0));
-				const test = knownFailure ? it.fails : it;
-				test(`${knownFailure ? "BUG: " : ""}hostile value ${index} boundary ${boundary} (seed ${seed})`, () => {
+				it(`checks hostile value ${index} boundary ${boundary} (seed ${seed})`, () => {
 					assertWrite(input, context(seed, input));
 					assertRead(input, context(seed, input));
+					if (boundary === 1 && (index === 14 || index === 19)) {
+						const result = attempt(() => parseWrite(input));
+						expect(result, context(seed, input)).toHaveProperty("error");
+						if ("error" in result) {
+							expect(result.error, context(seed, input)).toBeInstanceOf(TaskError);
+							expect(result.error, context(seed, input)).toMatchObject({
+								code: "invalid_input",
+								field: expect.stringMatching(/\/action$/),
+							});
+						}
+					}
 				});
 			}
 		}
 
-		for (const bug of KNOWN_BUGS) {
-			for (const parser of [parseWrite, parseRead]) {
-				it.fails(`BUG: ${parser.name} leaks ${bug.name} (seed ${seed})`, () => {
-					const input = bug.make();
-					const result = attempt(() => parser(input));
-					expect(result, context(seed, input)).toHaveProperty("error");
-					if ("error" in result) expect(result.error, context(seed, input)).toBeInstanceOf(TaskError);
-				});
-			}
+		for (const value of UNREADABLE_VALUES) {
+			it.each([
+				{ name: "parseWrite", parser: parseWrite },
+				{ name: "parseRead", parser: parseRead },
+			])(`$name rejects ${value.name} with TaskError (seed ${seed})`, ({ parser }) => {
+				const input = value.make();
+				const result = attempt(() => parser(input));
+				expect(result, context(seed, input)).toHaveProperty("error");
+				if ("error" in result) expect(result.error, context(seed, input)).toBeInstanceOf(TaskError);
+			});
 		}
-		it.fails(`BUG: accepted metadata -0 does not round-trip (seed ${seed})`, () => {
+		it(`rejects metadata -0 with TaskError invalid_input (seed ${seed})`, () => {
 			const input = {
 				operations: [
 					{ action: "create", task: { subject: "Task", description: "Requirements", metadata: { value: -0 } } },
 				],
 			};
-			assertWrite(input, context(seed, input));
+			const result = attempt(() => parseWrite(input));
+			expect(result, context(seed, input)).toHaveProperty("error");
+			if ("error" in result) {
+				expect(result.error, context(seed, input)).toBeInstanceOf(TaskError);
+				expect(result.error, context(seed, input)).toMatchObject({ code: "invalid_input" });
+			}
 		});
 
 		it(`checks key strings and isolated configuration files (seed ${seed})`, () => {
