@@ -208,12 +208,14 @@ it("rejects explicit undefined fields instead of erasing stored requirements", (
 
 describe("ref argument validation", () => {
 	it.each(["", "1abc", "_abc", "-abc", "a b", "a.b", "é", "A".repeat(LIMITS.refChars + 1)])(
-		"rejects invalid ref %j in declarations and dependencies",
+		"rejects invalid ref %j in declarations, dependencies, and targets",
 		(ref) => {
 			for (const operation of [
 				{ action: "create", ref, task: { subject: "A", description: "Details" } },
 				{ action: "create", task: { subject: "B", description: "Details", dependsOn: [ref] } },
 				{ action: "update", id: "1", set: { dependsOn: [ref] } },
+				{ action: "update", id: ref, set: {} },
+				{ action: "delete", id: ref },
 			]) {
 				expect(() => parseWrite({ operations: [operation] })).toThrow(
 					expect.objectContaining({ code: "invalid_input" }),
@@ -222,16 +224,14 @@ describe("ref argument validation", () => {
 		},
 	);
 
-	it("accepts refs at the length limit but rejects refs as update targets", () => {
-		const ref = "A".repeat(LIMITS.refChars);
+	it.each(["A".repeat(LIMITS.refChars), "Build_A-1"])("accepts ref %s as an update and delete target", (ref) => {
 		const operations = [
 			{ action: "create", ref, task: { subject: "A", description: "Details" } },
 			{ action: "update", id: "1", set: { dependsOn: [ref] } },
+			{ action: "update", id: ref, set: {} },
+			{ action: "delete", id: ref },
 		];
 		expect(parseWrite({ operations }).operations).toEqual(operations);
-		expect(() => parseWrite({ operations: [{ action: "update", id: ref, set: {} }] })).toThrow(
-			expect.objectContaining({ code: "invalid_input" }),
-		);
 	});
 });
 

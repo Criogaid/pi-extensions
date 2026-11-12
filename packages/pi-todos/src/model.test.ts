@@ -163,6 +163,94 @@ it("does not expose mutable state through detail results", () => {
 });
 
 describe("batch-local task refs", () => {
+	it("updates a task created earlier by ref and echoes refs only for creates", () => {
+		const { state, result } = applyOperations(EMPTY_STATE, [
+			{ ...create("Build"), ref: "Build" },
+			{ action: "update", id: "Build", set: { status: "in_progress", progress: "Started" } },
+			create("Follow-up"),
+		]);
+		expect(state.tasks[0]).toMatchObject({ id: "1", status: "in_progress", progress: "Started" });
+		expect(result.outcomes).toEqual([
+			{ action: "create", id: "1", changed: true, ref: "Build" },
+			{ action: "update", id: "1", changed: true },
+			{ action: "create", id: "2", changed: true },
+		]);
+	});
+
+	it("deletes by ref and removes the target from other tasks' dependencies", () => {
+		const original = makeState([makeTask()]);
+		const before = structuredClone(original);
+		const { state, result } = applyOperations(original, [
+			{ ...create("Build"), ref: "Build" },
+			{ action: "update", id: "1", set: { dependsOn: ["Build"] } },
+			{ action: "create", task: { subject: "Next", description: "Details", dependsOn: ["Build"] } },
+			{ action: "delete", id: "Build" },
+		]);
+		expect(state.tasks.map(({ id, dependsOn }) => ({ id, dependsOn }))).toEqual([
+			{ id: "1", dependsOn: [] },
+			{ id: "3", dependsOn: [] },
+		]);
+		expect(result.outcomes[3]).toEqual({ action: "delete", id: "2", changed: true });
+		expect(original).toEqual(before);
+	});
+
+	it.each([
+		{ action: "update", id: "Later", set: {} },
+		{ action: "delete", id: "Later" },
+		{ action: "update", id: "Unknown", set: {} },
+		{ action: "delete", id: "Unknown" },
+	] as const)("rejects unresolved $action target $id atomically", (operation) => {
+		const original = makeState([makeTask()]);
+		const before = structuredClone(original);
+		try {
+			applyOperations(original, [
+				{ action: "update", id: "1", set: { progress: "Changed" } },
+				{ ...create("Earlier"), ref: "Earlier" },
+				operation,
+				{ ...create("Later"), ref: "Later" },
+			]);
+			expect.fail("expected unresolved target rejection");
+		} catch (error) {
+			expect(error).toBeInstanceOf(TaskError);
+			expect(error).toMatchObject({
+				code: "not_found",
+				field: "id",
+				operationIndex: 2,
+				message: expect.stringContaining("must be created earlier"),
+			});
+			expect(error).toHaveProperty("id", undefined);
+			expect(JSON.parse(JSON.stringify(error))).not.toHaveProperty("id");
+		}
+		expect(original).toEqual(before);
+		expect(applyOperations(original, [create("Retry")]).result.outcomes[0].id).toBe("2");
+	});
+
+	it("rejects updating a ref deleted earlier in the batch atomically", () => {
+		const original = makeState([makeTask()]);
+		const before = structuredClone(original);
+		expect(() =>
+			applyOperations(original, [
+				{ ...create("Build"), ref: "Build" },
+				{ action: "delete", id: "Build" },
+				{ action: "update", id: "Build", set: { status: "completed" } },
+			]),
+		).toThrow(expect.objectContaining({ code: "not_found", field: "id", operationIndex: 2 }));
+		expect(original).toEqual(before);
+	});
+
+	it("rejects a guessed numeric update target even when its task has a ref", () => {
+		const original = makeState([makeTask()]);
+		const before = structuredClone(original);
+		expect(() =>
+			applyOperations(original, [
+				{ ...create("Build"), ref: "Build" },
+				{ action: "update", id: "2", set: { status: "completed" } },
+			]),
+		).toThrow(expect.objectContaining({ code: "not_found", field: "id", operationIndex: 1, id: "2" }));
+		expect(original).toEqual(before);
+		expect(applyOperations(original, [create("Retry")]).result.outcomes[0].id).toBe("2");
+	});
+
 	it("resolves earlier refs alongside existing IDs in creates and updates", () => {
 		const original = makeState([makeTask("1")]);
 		const { operations } = parseWrite({
