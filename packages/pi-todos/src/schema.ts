@@ -74,10 +74,13 @@ export const WriteSchema = Type.Object(
 					{ additionalProperties: false },
 				),
 				Type.Object(
-					{ action: Type.Literal("update"), id: IdSchema, set: UpdateSchema },
+					{ action: Type.Literal("update"), id: Type.Union([IdSchema, RefSchema]), set: UpdateSchema },
 					{ additionalProperties: false },
 				),
-				Type.Object({ action: Type.Literal("delete"), id: IdSchema }, { additionalProperties: false }),
+				Type.Object(
+					{ action: Type.Literal("delete"), id: Type.Union([IdSchema, RefSchema]) },
+					{ additionalProperties: false },
+				),
 			]),
 			{ minItems: 1, maxItems: LIMITS.operations },
 		),
@@ -229,6 +232,7 @@ export const WriteResultSchema = Type.Object(
 				{
 					action: Type.Union([Type.Literal("create"), Type.Literal("update"), Type.Literal("delete")]),
 					id: IdSchema,
+					ref: Type.Optional(RefSchema),
 					changed: Type.Boolean(),
 				},
 				{ additionalProperties: false },

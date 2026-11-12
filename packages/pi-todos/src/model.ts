@@ -159,6 +159,9 @@ export function validateGraph(state: TaskState): void {
 		throw new TaskError("invalid_graph", "dependsOn", "dependencies must not contain a cycle");
 }
 
+/** Refs start with a letter, IDs with a nonzero digit; the schemas keep the two disjoint. */
+const isRef = (value: string): boolean => !/^[1-9]/.test(value);
+
 /** Resolve request dependency entries: existing IDs as given, refs to tasks created earlier in this request. */
 function resolveDependencies(
 	entries: readonly string[],
@@ -167,7 +170,7 @@ function resolveDependencies(
 	operationIndex: number,
 ): string[] {
 	return entries.map((entry) => {
-		if (/^[1-9]/.test(entry)) {
+		if (!isRef(entry)) {
 			if (!originalIds.has(entry))
 				throw new TaskError("not_found", "dependsOn", "ID must exist before this request", operationIndex, entry);
 			return entry;
@@ -217,23 +220,37 @@ export function applyOperations(
 			validateTaskSize(task, operationIndex);
 			tasks.push(task);
 			if (operation.ref !== undefined) refs.set(operation.ref, task.id);
-			outcomes.push({ action: operation.action, id: task.id, changed: true });
+			outcomes.push({
+				action: operation.action,
+				id: task.id,
+				changed: true,
+				...(operation.ref !== undefined && { ref: operation.ref }),
+			});
 			continue;
 		}
-		const current = tasks.find((task) => task.id === operation.id);
-		if (!current || !originalIds.has(operation.id))
+		const targetId = isRef(operation.id) ? refs.get(operation.id) : operation.id;
+		if (targetId === undefined)
+			throw new TaskError(
+				"not_found",
+				"id",
+				`ref "${operation.id}" must be created earlier in this request`,
+				operationIndex,
+			);
+		const current = tasks.find((task) => task.id === targetId);
+		// A ref names a task created in this request; a numeric ID must predate it.
+		if (!current || (!isRef(operation.id) && !originalIds.has(targetId)))
 			throw new TaskError(
 				"not_found",
 				"id",
 				"ID must exist before this request and not have been deleted",
 				operationIndex,
-				operation.id,
+				isRef(operation.id) ? undefined : operation.id,
 			);
 		if (operation.action === "delete") {
 			tasks = tasks
-				.filter((task) => task.id !== operation.id)
-				.map((task) => ({ ...task, dependsOn: task.dependsOn.filter((id) => id !== operation.id) }));
-			outcomes.push({ action: operation.action, id: operation.id, changed: true });
+				.filter((task) => task.id !== targetId)
+				.map((task) => ({ ...task, dependsOn: task.dependsOn.filter((id) => id !== targetId) }));
+			outcomes.push({ action: operation.action, id: targetId, changed: true });
 		} else {
 			const task = patchTask(current, patch ?? operation.set);
 			validateTaskSize(task, operationIndex);

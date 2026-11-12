@@ -46,8 +46,9 @@ entries in the same request may name that ref instead of an ID, so a dependent
 plan is written in one call: `{ action: "create", ref: "a", task: {...} }` then
 `{ action: "create", task: { ..., dependsOn: ["a", "3"] } }`. A ref resolves to a
 task created earlier in the request; forward or unknown refs reject the batch.
-Refs are never stored or returned; tasks keep only numeric IDs, and `update` and
-`delete` still address tasks by ID that predates the request.
+Refs are never stored. `update` and `delete` may also target a task by ref
+when it was created earlier in the request; numeric IDs must still predate the
+request. A `create` outcome echoes its `ref` next to the assigned `id`.
 
 One operation uses the same array shape. `create.task` requires subject and
 description and accepts the remaining editable fields. `update.set` accepts
