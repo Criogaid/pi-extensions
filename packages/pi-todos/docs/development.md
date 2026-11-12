@@ -13,6 +13,10 @@ npm pack --dry-run --ignore-scripts --json
 git diff --check
 ```
 
+GitHub Actions (`.github/workflows/ci.yml`) runs the same check, test, and pack
+commands on Node 22.19 and 24 for every push to `main` and every pull request.
+Local `git diff --check` remains a pre-commit step.
+
 Tests make no network model requests. `test/setup.ts` isolates HOME and USERPROFILE,
 removes inherited Pi/XDG configuration locations, and cleans its temporary home.
 Real session tests use their own temporary session directory. Never point
