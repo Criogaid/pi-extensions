@@ -73,6 +73,19 @@ then updated and deleted them by ref. The final state matched the request, and
 the delete outcome reported the released dependent. The previous contract needed
 at least two calls for the same request because new IDs had to be read back.
 
+Two further scenarios were run twice each with the same setup (four samples in
+all, after the schema-error and cycle-diagnostic changes). Asked to plan a
+four-step release with each step depending on the previous one and to start the
+first step, the model made one `TaskWrite` both times: four creates chained by
+`ref`, the first created as `in_progress`. Asked to record three tasks and then
+to complete the first and start the second, it made two calls both times: the
+creates, then one update call that completed one task and started the other.
+Every result was `ok: true`; none returned an error. In a separate run, an
+update with `status: "done"` was rejected with
+`write/operations/0/set/status: must be equal to one of the allowed values`, and
+the model's next call used `completed` and succeeded. These are small samples
+for one model, not a compliance rate.
+
 ## Local workflow and input footprint
 
 Reproduce the synthetic workflow with `PI_TODOS_REPORT_COST=1` and:
