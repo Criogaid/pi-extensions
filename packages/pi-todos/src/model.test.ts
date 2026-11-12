@@ -263,24 +263,46 @@ describe("batch-local task refs", () => {
 		expect(applyOperations(original, [create("Retry")]).result.outcomes[0].id).toBe("2");
 	});
 
-	it("rejects updating a ref deleted earlier in the batch atomically", () => {
+	it.each([
+		{ action: "update", id: "a", set: { status: "completed" } },
+		{ action: "delete", id: "a" },
+	] as const)("rejects $action of a ref deleted earlier in the batch atomically", (operation) => {
 		const original = makeState([makeTask()]);
 		const before = structuredClone(original);
+		try {
+			applyOperations(original, [{ ...create("Build"), ref: "a" }, { action: "delete", id: "a" }, operation]);
+			expect.fail("expected deleted ref rejection");
+		} catch (error) {
+			expect(error).toBeInstanceOf(TaskError);
+			expect(error).toMatchObject({
+				code: "not_found",
+				field: "id",
+				operationIndex: 2,
+				message: expect.stringContaining('ref "a" names a task already deleted in this request'),
+			});
+			expect(error).toHaveProperty("id", undefined);
+			expect(JSON.parse(JSON.stringify(error))).not.toHaveProperty("id");
+		}
+		expect(original).toEqual(before);
+	});
+
+	it("preserves the numeric error and ref hint when updating an ID deleted earlier in the batch", () => {
 		expect(() =>
-			applyOperations(original, [
-				{ ...create("Build"), ref: "Build" },
-				{ action: "delete", id: "Build" },
-				{ action: "update", id: "Build", set: { status: "completed" } },
+			applyOperations(makeState([makeTask()]), [
+				{ action: "delete", id: "1" },
+				{ action: "update", id: "1", set: {} },
 			]),
 		).toThrow(
 			expect.objectContaining({
 				code: "not_found",
 				field: "id",
-				operationIndex: 2,
-				message: expect.not.stringContaining("give its create a ref"),
+				operationIndex: 1,
+				id: "1",
+				message: expect.stringContaining(
+					"ID must exist before this request and not have been deleted; to target a task created in this request, give its create a ref and use that",
+				),
 			}),
 		);
-		expect(original).toEqual(before);
 	});
 
 	it("rejects a guessed numeric update target even when its task has a ref", () => {
