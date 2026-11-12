@@ -20,9 +20,13 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Remove the older-host MouseRegion fallback. Prewarm UI modules only after a foreground session starts.
 - Add execution-pipeline tests that can target an installed Pi host without changing checkout dependencies.
 - Require Node.js 22.19 or newer.
+
+### Added
+
 - Add an optional batch-local `ref` on `create` operations; `dependsOn` in later operations of the same batch may name it, so dependent plans need one `TaskWrite` call. `update` and `delete` may target such a ref, and `create` outcomes echo it. Refs are not stored.
 - `/tasks <id>` shows one task's description, progress, dependencies, and other stored fields, with task-ID argument completion.
 - `delete` outcomes list `released` IDs of tasks that lost a dependency on the deleted task.
+- GitHub Actions workflow (`.github/workflows/ci.yml`) running check, tests, and a pack dry run on Node 22.19 and 24.
 
 ### Fixed
 
