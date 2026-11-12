@@ -123,7 +123,8 @@ schema bounds and context field shortening count Unicode code points.
 | Input or view | Bound |
 | --- | --- |
 | Operations per write | 50 |
-| Prerequisites per task | 100 distinct IDs |
+| Prerequisites per task | 100 distinct IDs (or batch refs in a request) |
+| Batch ref name | 40 characters: a letter, then letters, digits, `_` or `-` |
 | Selected detail IDs per read | 5 |
 | Subject | 240 code points |
 | Requirements | 8,000 code points |
