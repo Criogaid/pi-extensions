@@ -4,6 +4,40 @@ import { buildTaskContext, carriedOverTasks, taskContextIndex } from "./context.
 import { LIMITS } from "./schema.js";
 
 describe("bounded current-state context", () => {
+	it("includes owners only when assigned and reports only shortened fields in JSON rows", () => {
+		const state = makeState([
+			makeTask("1", { status: "in_progress", owner: "agent", description: "Requirements", progress: "Started" }),
+			makeTask("2", { description: "Omitted requirements" }),
+			makeTask("3", { status: "in_progress", description: "😀".repeat(LIMITS.contextFieldChars + 1) }),
+			makeTask("4", { status: "in_progress", progress: "😀".repeat(LIMITS.contextFieldChars + 1) }),
+		]);
+		const text = buildTaskContext(state);
+		if (!text) throw new Error("expected context");
+		const rows: Record<string, unknown>[] = text
+			.split("\n")
+			.slice(1, -1)
+			.map((row) => JSON.parse(row));
+		expect(rows).toHaveLength(4);
+		const owned = rows.find((row) => row.id === "1");
+		expect(owned).toMatchObject({
+			owner: "agent",
+			description: "Requirements",
+			progress: "Started",
+			truncatedFields: [],
+		});
+		const pending = rows.find((row) => row.id === "2");
+		expect(pending).not.toHaveProperty("owner");
+		expect(pending).not.toHaveProperty("description");
+		expect(pending).toHaveProperty("truncatedFields", []);
+		expect(rows.find((row) => row.id === "3")).toMatchObject({
+			description: "😀".repeat(LIMITS.contextFieldChars),
+			truncatedFields: ["description"],
+		});
+		expect(rows.find((row) => row.id === "4")).toMatchObject({
+			progress: "😀".repeat(LIMITS.contextFieldChars),
+			truncatedFields: ["progress"],
+		});
+	});
 	it("includes active requirements and progress, prioritizes work in progress, and excludes metadata", () => {
 		const state = makeState([
 			makeTask("1"),

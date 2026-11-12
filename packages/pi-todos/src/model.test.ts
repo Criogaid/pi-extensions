@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { makeState, makeTask } from "../test/helpers/index.js";
-import { activeTasks, applyOperations, EMPTY_STATE, openBlockers, panelTasks, readTasks } from "./model.js";
+import {
+	activeTasks,
+	applyOperations,
+	EMPTY_STATE,
+	openBlockers,
+	panelTasks,
+	readTasks,
+	summarizeTasks,
+	validateGraph,
+} from "./model.js";
 import { LIMITS, parseWrite, TASK_STATUSES, TaskError } from "./schema.js";
 
 const create = (subject: string) => ({
@@ -138,7 +147,57 @@ describe("atomic task transitions", () => {
 		},
 	);
 });
+describe("graph validation", () => {
+	it.each(["99", "1"])("rejects prerequisite %s before cycle detection", (id) => {
+		const state = makeState([makeTask("1", { dependsOn: [id] })]);
+		expect(() => validateGraph(state)).toThrow(TaskError);
+		expect(() => validateGraph(state)).toThrow(
+			expect.objectContaining({
+				code: "invalid_graph",
+				id: "1",
+				message: expect.stringContaining("prerequisites must exist and differ from the task"),
+			}),
+		);
+	});
+	it("rejects a genuine cycle with the cycle diagnostic", () => {
+		const state = makeState([makeTask("1", { dependsOn: ["2"] }), makeTask("2", { dependsOn: ["1"] })]);
+		expect(() => validateGraph(state)).toThrow(TaskError);
+		expect(() => validateGraph(state)).toThrow(
+			expect.objectContaining({
+				code: "invalid_graph",
+				message: expect.stringContaining("dependencies must not contain a cycle"),
+			}),
+		);
+	});
+});
+
 describe("bounded shared views", () => {
+	it.each(["active", "all"] as const)("includes a continuation only when %s tasks remain", (scope) => {
+		for (const count of [0, 1, LIMITS.summaryItems, LIMITS.summaryItems + 1]) {
+			const state = makeState(Array.from({ length: count }, (_, i) => makeTask(String(i + 1))));
+			const page = summarizeTasks(state, { scope });
+			expect(page.tasks).toHaveLength(Math.min(count, LIMITS.summaryItems));
+			if (count > LIMITS.summaryItems) {
+				expect(page).toHaveProperty("nextAfterId", String(LIMITS.summaryItems));
+				const last = summarizeTasks(state, { scope, afterId: page.nextAfterId });
+				expect(last.tasks.map((task) => task.id)).toEqual([String(count)]);
+				expect(last).not.toHaveProperty("nextAfterId");
+			} else {
+				expect(page).not.toHaveProperty("nextAfterId");
+			}
+		}
+	});
+	it("preserves owner presence in read and write summaries", () => {
+		const state = makeState([makeTask("1", { owner: "agent" }), makeTask("2")]);
+		const page = summarizeTasks(state);
+		expect(page.tasks[0]).toHaveProperty("owner", "agent");
+		expect(page.tasks[1]).not.toHaveProperty("owner");
+		const { result } = applyOperations(state, [{ action: "update", id: "1", set: { progress: "Started" } }]);
+		expect(result.active.tasks[0]).toHaveProperty("owner", "agent");
+		expect(result.active.tasks[1]).not.toHaveProperty("owner");
+		expect(result.nextReady).toMatchObject({ id: "2" });
+		expect(result.nextReady).not.toHaveProperty("owner");
+	});
 	it("hides completed-only panels but retains readable and reopenable tasks", () => {
 		const state = makeState([makeTask("1", { status: "completed" })]);
 		expect(panelTasks(state)).toEqual([]);
