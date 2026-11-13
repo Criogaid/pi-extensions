@@ -89,7 +89,7 @@ export function buildTaskContext(state: TaskState): string | undefined {
 		};
 		let fieldChars: number = LIMITS.contextFieldChars;
 		let row = record(fieldChars);
-		while (length + row.length + 1 > LIMITS.contextChars && fieldChars > 0) {
+		while (task.status === "in_progress" && length + row.length + 1 > LIMITS.contextChars && fieldChars > 0) {
 			fieldChars = Math.floor(fieldChars / 2);
 			row = record(fieldChars);
 		}

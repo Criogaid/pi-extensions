@@ -186,10 +186,8 @@ export class TodoOverlay {
 		if (tasks.length === 0) return [];
 		const clip = (line: string) => truncateToWidth(line, width, "…");
 		const counts = countTasks(tasks);
-		const active = counts.completed < counts.total;
-		const color = active ? "accent" : "dim";
 		const heading = clip(
-			`${theme.fg(color, active ? "●" : "○")} ${theme.fg(color, `Tasks (${counts.completed}/${counts.total})`)}`,
+			`${theme.fg("accent", "●")} ${theme.fg("accent", `Tasks (${counts.completed}/${counts.total})`)}`,
 		);
 
 		if (this.collapsed) {
