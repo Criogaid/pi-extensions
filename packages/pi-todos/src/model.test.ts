@@ -10,7 +10,7 @@ import {
 	summarizeTasks,
 	validateGraph,
 } from "./model.js";
-import { LIMITS, parseWrite, TASK_STATUSES, TaskError } from "./schema.js";
+import { LIMITS, parseWrite, TASK_STATUSES, TaskError, type TaskOperation } from "./schema.js";
 
 const create = (subject: string) => ({
 	action: "create" as const,
@@ -360,20 +360,30 @@ describe("batch-local task refs", () => {
 		expect(applyOperations(original, [create("Retry")]).result.outcomes[0].id).toBe("2");
 	});
 
-	it.each([
-		{ action: "update", id: "a", set: { status: "completed" } },
-		{ action: "delete", id: "a" },
-	] as const)("rejects $action of a ref deleted earlier in the batch atomically", (operation) => {
+	it.each<{ operation: TaskOperation; field: string }>([
+		{ operation: { action: "update", id: "a", set: { status: "completed" } }, field: "id" },
+		{ operation: { action: "delete", id: "a" }, field: "id" },
+		{
+			operation: { action: "create", ref: "b", task: { subject: "Next", description: "Details", dependsOn: ["a"] } },
+			field: "dependsOn",
+		},
+		{ operation: { action: "update", id: "1", set: { dependsOn: ["a"] } }, field: "dependsOn" },
+	])("rejects $operation.action referencing a ref deleted earlier in the batch atomically", ({ operation, field }) => {
 		const original = makeState([makeTask()]);
 		const before = structuredClone(original);
 		try {
-			applyOperations(original, [{ ...create("Build"), ref: "a" }, { action: "delete", id: "a" }, operation]);
+			applyOperations(original, [
+				{ ...create("Build"), ref: "a" },
+				{ action: "delete", id: "a" },
+				operation,
+				{ action: "update", id: "1", set: { dependsOn: [] } },
+			]);
 			expect.fail("expected deleted ref rejection");
 		} catch (error) {
 			expect(error).toBeInstanceOf(TaskError);
 			expect(error).toMatchObject({
 				code: "not_found",
-				field: "id",
+				field,
 				operationIndex: 2,
 				message: expect.stringContaining('ref "a" names a task already deleted in this request'),
 			});
@@ -383,24 +393,28 @@ describe("batch-local task refs", () => {
 		expect(original).toEqual(before);
 	});
 
-	it("preserves the numeric error and ref hint when updating an ID deleted earlier in the batch", () => {
-		expect(() =>
-			applyOperations(makeState([makeTask()]), [
-				{ action: "delete", id: "1" },
-				{ action: "update", id: "1", set: {} },
-			]),
-		).toThrow(
-			expect.objectContaining({
-				code: "not_found",
-				field: "id",
-				operationIndex: 1,
-				id: "1",
-				message: expect.stringContaining(
-					"ID must exist before this request and not have been deleted; to target a task created in this request, give its create a ref and use that",
-				),
-			}),
-		);
-	});
+	it.each<{ operation: TaskOperation; field: string }>([
+		{ operation: { action: "update", id: "1", set: {} }, field: "id" },
+		{
+			operation: { action: "create", task: { subject: "Next", description: "Details", dependsOn: ["1"] } },
+			field: "dependsOn",
+		},
+	])(
+		"preserves the numeric error and ref hint when $field references an ID deleted earlier in the batch",
+		({ operation, field }) => {
+			expect(() => applyOperations(makeState([makeTask()]), [{ action: "delete", id: "1" }, operation])).toThrow(
+				expect.objectContaining({
+					code: "not_found",
+					field,
+					operationIndex: 1,
+					id: "1",
+					message: expect.stringContaining(
+						"ID must exist before this request and not have been deleted; to target a task created in this request, give its create a ref and use that",
+					),
+				}),
+			);
+		},
+	);
 
 	it("rejects a guessed numeric update target even when its task has a ref", () => {
 		const original = makeState([makeTask()]);

@@ -175,35 +175,32 @@ const isRef = (value: string): boolean => !/^[1-9]/.test(value);
 
 const REF_HINT = "; to target a task created in this request, give its create a ref and use that";
 
-/** Resolve request dependency entries: existing IDs as given, refs to tasks created earlier in this request. */
-function resolveDependencies(
-	entries: readonly string[],
+/** Resolve an operation target or dependency entry: existing IDs as given, refs to tasks created earlier in this request. */
+function resolveTask(
+	entry: string,
+	field: "id" | "dependsOn",
+	tasks: readonly Task[],
 	originalIds: ReadonlySet<string>,
 	refs: ReadonlyMap<string, string>,
 	operationIndex: number,
-): string[] {
-	return entries.map((entry) => {
-		if (!isRef(entry)) {
-			if (!originalIds.has(entry))
-				throw new TaskError(
-					"not_found",
-					"dependsOn",
-					`ID must exist before this request${REF_HINT}`,
-					operationIndex,
-					entry,
-				);
-			return entry;
-		}
-		const id = refs.get(entry);
-		if (id === undefined)
-			throw new TaskError(
-				"not_found",
-				"dependsOn",
-				`ref "${entry}" must be created earlier in this request`,
-				operationIndex,
-			);
-		return id;
-	});
+): Task {
+	const byRef = isRef(entry);
+	const targetId = byRef ? refs.get(entry) : entry;
+	if (targetId === undefined)
+		throw new TaskError("not_found", field, `ref "${entry}" must be created earlier in this request`, operationIndex);
+	const current = tasks.find((task) => task.id === targetId);
+	// A ref names a task created in this request; a numeric ID must predate it.
+	if (!current || (!byRef && !originalIds.has(targetId)))
+		throw new TaskError(
+			"not_found",
+			field,
+			byRef
+				? `ref "${entry}" names a task already deleted in this request`
+				: `ID must exist before this request and not have been deleted${REF_HINT}`,
+			operationIndex,
+			byRef ? undefined : entry,
+		);
+	return current;
 }
 
 export function applyOperations(
@@ -219,7 +216,12 @@ export function applyOperations(
 		const requested =
 			operation.action === "create" ? operation.task : operation.action === "update" ? operation.set : undefined;
 		const patch = requested?.dependsOn
-			? { ...requested, dependsOn: resolveDependencies(requested.dependsOn, originalIds, refs, operationIndex) }
+			? {
+					...requested,
+					dependsOn: requested.dependsOn.map(
+						(entry) => resolveTask(entry, "dependsOn", tasks, originalIds, refs, operationIndex).id,
+					),
+				}
 			: requested;
 		if (operation.action === "create") {
 			if (operation.ref !== undefined && refs.has(operation.ref))
@@ -247,35 +249,15 @@ export function applyOperations(
 			});
 			continue;
 		}
-		const byRef = isRef(operation.id);
-		const targetId = byRef ? refs.get(operation.id) : operation.id;
-		if (targetId === undefined)
-			throw new TaskError(
-				"not_found",
-				"id",
-				`ref "${operation.id}" must be created earlier in this request`,
-				operationIndex,
-			);
-		const current = tasks.find((task) => task.id === targetId);
-		// A ref names a task created in this request; a numeric ID must predate it.
-		if (!current || (!byRef && !originalIds.has(targetId)))
-			throw new TaskError(
-				"not_found",
-				"id",
-				byRef
-					? `ref "${operation.id}" names a task already deleted in this request`
-					: `ID must exist before this request and not have been deleted${REF_HINT}`,
-				operationIndex,
-				byRef ? undefined : operation.id,
-			);
+		const current = resolveTask(operation.id, "id", tasks, originalIds, refs, operationIndex);
 		if (operation.action === "delete") {
-			const released = tasks.filter((task) => task.dependsOn.includes(targetId)).map((task) => task.id);
+			const released = tasks.filter((task) => task.dependsOn.includes(current.id)).map((task) => task.id);
 			tasks = tasks
-				.filter((task) => task.id !== targetId)
-				.map((task) => ({ ...task, dependsOn: task.dependsOn.filter((id) => id !== targetId) }));
+				.filter((task) => task.id !== current.id)
+				.map((task) => ({ ...task, dependsOn: task.dependsOn.filter((id) => id !== current.id) }));
 			outcomes.push({
 				action: operation.action,
-				id: targetId,
+				id: current.id,
 				changed: true,
 				...(released.length > 0 && { released }),
 			});
