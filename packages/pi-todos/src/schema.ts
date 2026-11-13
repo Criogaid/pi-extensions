@@ -120,8 +120,7 @@ export class TaskError extends Error {
 	}
 }
 
-export function validate<S extends TSchema>(schema: S, value: unknown, field: string): Static<S> {
-	value = toPlainJson(value, field);
+function checkSchema<S extends TSchema>(schema: S, value: unknown, field: string): Static<S> {
 	if (!Value.Check(schema, value)) {
 		const error = Value.Errors(schema, value)[0];
 		const suffix = error?.keyword === "additionalProperties" ? `/${error.params.additionalProperties.join(",")}` : "";
@@ -137,6 +136,10 @@ export function validate<S extends TSchema>(schema: S, value: unknown, field: st
 	return value;
 }
 
+export function validate<S extends TSchema>(schema: S, value: unknown, field: string): Static<S> {
+	return checkSchema(schema, toPlainJson(value, field), field);
+}
+
 export function parseRead(value: unknown): ReadInput {
 	const input = validate(ReadSchema, value, "query");
 	if (input.view === "details") {
@@ -148,10 +151,10 @@ export function parseRead(value: unknown): ReadInput {
 	return input;
 }
 
-/** Bound JSON depth and reject values that would change or disappear on serialization. */
-function assertJson(value: unknown, field: string): void {
+/** Validate once and return a plain copy so later reads cannot observe a value that changes or throws. */
+function toPlainJson(value: unknown, field: string): unknown {
 	try {
-		assertJsonValue(value, field, new Set());
+		return cloneJsonValue(value, field, new Set());
 	} catch (error) {
 		if (error instanceof TaskError) throw error;
 		// Inspecting hostile values (throwing getters or proxy traps) must fail closed, not escape as a raw error.
@@ -160,21 +163,10 @@ function assertJson(value: unknown, field: string): void {
 		});
 	}
 }
-/** Validate once, then work on a plain copy so later reads cannot observe a value that changes or throws. */
-function toPlainJson(value: unknown, field: string): unknown {
-	assertJson(value, field);
-	try {
-		return JSON.parse(JSON.stringify(value));
-	} catch (error) {
-		throw new TaskError("invalid_input", field, "must contain readable JSON values", undefined, undefined, {
-			cause: error,
-		});
-	}
-}
-function assertJsonValue(value: unknown, field: string, ancestors: Set<object>): void {
-	if (value === null || typeof value === "string" || typeof value === "boolean") return;
+function cloneJsonValue(value: unknown, field: string, ancestors: Set<object>): unknown {
+	if (value === null || typeof value === "string" || typeof value === "boolean") return value;
 	// Negative zero would persist as 0, so the live and restored state would differ.
-	if (typeof value === "number" && Number.isFinite(value) && !Object.is(value, -0)) return;
+	if (typeof value === "number" && Number.isFinite(value) && !Object.is(value, -0)) return value;
 	if (typeof value !== "object" || ancestors.has(value) || ancestors.size >= LIMITS.jsonDepth)
 		throw new TaskError(
 			"invalid_input",
@@ -182,9 +174,10 @@ function assertJsonValue(value: unknown, field: string, ancestors: Set<object>):
 			`must contain finite, acyclic JSON values within ${LIMITS.jsonDepth} nesting levels`,
 		);
 	if (
-		!Array.isArray(value) &&
-		Object.getPrototypeOf(value) !== Object.prototype &&
-		Object.getPrototypeOf(value) !== null
+		typeof (value as { toJSON?: unknown }).toJSON === "function" ||
+		(!Array.isArray(value) &&
+			Object.getPrototypeOf(value) !== Object.prototype &&
+			Object.getPrototypeOf(value) !== null)
 	)
 		throw new TaskError("invalid_input", field, "must contain only JSON objects and arrays");
 	if (Array.isArray(value)) {
@@ -197,8 +190,11 @@ function assertJsonValue(value: unknown, field: string, ancestors: Set<object>):
 			);
 	}
 	ancestors.add(value);
-	for (const child of Object.values(value)) assertJsonValue(child, field, ancestors);
+	const copy = Array.isArray(value)
+		? value.map((child) => cloneJsonValue(child, field, ancestors))
+		: Object.fromEntries(Object.entries(value).map(([key, child]) => [key, cloneJsonValue(child, field, ancestors)]));
 	ancestors.delete(value);
+	return copy;
 }
 
 export function validateTaskFields(patch: TaskPatch, field: string): void {
@@ -226,7 +222,7 @@ function checkOperations(value: unknown): void {
 				? OPERATION_SCHEMAS[operation.action as keyof typeof OPERATION_SCHEMAS]
 				: undefined;
 		if (!branch) throw new TaskError("invalid_input", `${field}/action`, "must be one of create, update, delete");
-		validate(branch, operation, field);
+		checkSchema(branch, operation, field);
 	}
 }
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -236,7 +232,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 export function parseWrite(value: unknown): WriteInput {
 	value = toPlainJson(value, "write");
 	checkOperations(value);
-	const input = validate(WriteSchema, value, "write");
+	const input = checkSchema(WriteSchema, value, "write");
 	for (const [index, op] of input.operations.entries()) {
 		const patch = op.action === "create" ? op.task : op.action === "update" ? op.set : undefined;
 		if (patch) validateTaskFields(patch, `operations/${index}`);

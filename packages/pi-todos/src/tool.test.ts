@@ -614,6 +614,22 @@ describe("write JSON and code-point boundaries", () => {
 		const input = { operations: [{ action: "update", id: "1", set: { metadata: { value } } }] };
 		expect(parseWrite(input)).toEqual(input);
 	});
+	it("reads input getters once and rejects non-enumerable toJSON hooks", () => {
+		let reads = 0;
+		const metadata = {};
+		Object.defineProperty(metadata, "value", {
+			enumerable: true,
+			get: () => (++reads === 1 ? "stable" : -0),
+		});
+		const parsed = parseWrite({ operations: [{ action: "update", id: "1", set: { metadata } }] });
+		expect(reads).toBe(1);
+		expect(parsed).toEqual({ operations: [{ action: "update", id: "1", set: { metadata: { value: "stable" } } }] });
+		const withToJson = {};
+		Object.defineProperty(withToJson, "toJSON", { value: () => ({ value: "coerced" }) });
+		expect(() => parseWrite({ operations: [{ action: "update", id: "1", set: { metadata: withToJson } }] })).toThrow(
+			expect.objectContaining({ constructor: TaskError, code: "invalid_input" }),
+		);
+	});
 
 	// TypeBox 对 update 的 union 错误只报告操作路径，不报告具体字段。
 	it.each([

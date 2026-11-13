@@ -35,7 +35,7 @@ export function decodeSnapshot(data: unknown): TaskState {
 		validateTaskSize(task);
 	}
 	validateGraph(snapshot);
-	return { tasks: structuredClone(snapshot.tasks), highWaterMark: snapshot.highWaterMark };
+	return { tasks: snapshot.tasks, highWaterMark: snapshot.highWaterMark };
 }
 export function replayFromBranch(branch: Iterable<unknown>): TaskState {
 	let result = EMPTY_STATE;
