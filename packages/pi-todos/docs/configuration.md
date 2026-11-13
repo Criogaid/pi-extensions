@@ -43,7 +43,7 @@ that schema together.
 ## Collapse key
 
 Use distinct modifiers (`ctrl`, `shift`, `alt`, `super`) joined by `+`, followed
-by one printable key or a named key. Supported named keys are `escape`, `esc`,
+by one supported printable key or a named key. Supported named keys are `escape` and `esc` (without modifiers),
 `enter`, `return`, `tab`, `space`, `backspace`, `delete`, `insert`, `clear`,
 `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`, and `f1`–`f12`.
 

@@ -68,10 +68,10 @@ export function loadSettings(): TaskSettings {
 			throw new Error(`config: cannot read valid JSON at ${path}`, { cause: error });
 		}
 	}
-	validate(Type.Partial(SettingsSchema), raw, "config");
-	const settings = validate(SettingsSchema, Value.Default(SettingsSchema, structuredClone(raw)), "config");
+	const partial = validate(Type.Partial(SettingsSchema, { additionalProperties: false }), raw, "config");
+	const settings = Value.Default(SettingsSchema, partial) as TaskSettings;
 	if (settings.collapseKey !== COLLAPSE_KEY_OFF && !isValidCollapseKeySpec(settings.collapseKey))
-		throw new TaskError("invalid_input", "config.collapseKey", "must be a lowercase Pi key specification or off");
+		throw new TaskError("invalid_input", "config/collapseKey", "must be a lowercase Pi key specification or off");
 	return settings;
 }
 
@@ -115,5 +115,6 @@ export function isValidCollapseKeySpec(spec: string): boolean {
 	const modifiers = parts.slice(0, -1);
 	if (modifiers.length !== new Set(modifiers).size) return false;
 	if (!modifiers.every((m) => MODIFIERS.has(m))) return false;
-	return base.length === 1 ? /[a-z0-9_\-!@#$%^&*()|~`'":;,./<>?[\]{}=\\]/.test(base) : SPECIAL_KEYS.has(base);
+	if ((base === "escape" || base === "esc") && modifiers.length > 0) return false;
+	return base.length === 1 ? /[a-z0-9_\-!@#$%^&*()|~`':;,./<>?[\]{}=\\]/.test(base) : SPECIAL_KEYS.has(base);
 }

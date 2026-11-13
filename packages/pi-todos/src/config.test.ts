@@ -70,7 +70,18 @@ describe("strict configuration", () => {
 	it.each(["ctrl+shift+t", "alt+o", "escape", "f12", "ctrl+]", "super+alt+enter"])("accepts key %s", (key) =>
 		expect(isValidCollapseKeySpec(key)).toBe(true),
 	);
-	it.each(["", "+", "ctrl+", "ctrl++t", "win+t", "ctrl+ctrl+t", "ctr+t", "f13"])("rejects key %s", (key) =>
-		expect(isValidCollapseKeySpec(key)).toBe(false),
-	);
+	it.each([
+		"",
+		"+",
+		"ctrl+",
+		"ctrl++t",
+		"win+t",
+		"ctrl+ctrl+t",
+		"ctr+t",
+		"f13",
+		'"',
+		'ctrl+"',
+		"ctrl+escape",
+		"alt+esc",
+	])("rejects key %s", (key) => expect(isValidCollapseKeySpec(key)).toBe(false));
 });
