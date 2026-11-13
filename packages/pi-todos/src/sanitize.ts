@@ -8,13 +8,11 @@
 export function sanitizeTerminalText(value: string): string {
 	return (
 		value
-			// CSI sequences, via both ESC-[ and the C1 single-byte introducer.
-			.replace(/(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]/g, "")
-			// OSC sequences with their payload; an unterminated OSC swallows the
-			// rest of the string, matching how a real terminal would treat it.
-			.replace(/(?:\u001b\]|\u009d)[^\u0007\u009c\u001b]*(?:\u0007|\u009c|\u001b\\)?/g, "")
-			// Any remaining two-character ESC sequence.
-			.replace(/\u001b./g, "")
+			// Strip CSI, OSC/DCS/SOS/PM/APC (with payload), and two-byte ESC sequences in one pass so a bare ESC before a sequence cannot consume the next character.
+			.replace(
+				/(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b[\]PX^_]|[\u0090\u0098\u009d-\u009f])[^\u0007\u009c\u001b]*(?:\u0007|\u009c|\u001b\\)?|\u001b[\u0020-\u007e]/g,
+				"",
+			)
 			// Unicode line/paragraph separators join lines like \n does below.
 			.replace(/[\u2028\u2029]/g, " ")
 			.replace(/[\u0000-\u001f\u007f-\u009f]/g, (character) =>
