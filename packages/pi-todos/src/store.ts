@@ -50,7 +50,8 @@ export function clearForeground(): void {
 }
 
 export function getForegroundState(): TaskState {
-	return foreground === undefined ? EMPTY_STATE : getTaskState(foreground);
+	const state = foreground === undefined ? undefined : sessions.get(foreground);
+	return state === undefined || state instanceof Error ? EMPTY_STATE : state;
 }
 
 /** Drop all module state. The store is process-global, so test isolation needs this. */

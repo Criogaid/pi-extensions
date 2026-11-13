@@ -327,3 +327,27 @@ it("does not remove the foreground panel when a child restoration fails", async 
 	expect(parent.ui.setWidget).not.toHaveBeenCalledWith("pi-todos", undefined);
 	expect(getForegroundState()).toEqual(pending());
 });
+it("recovers the foreground panel after a failed startup once a valid branch is selected and isolates child events", async () => {
+	const h = setup();
+	const childRunner = setup();
+	const old = { ...makeSnapshotEntry(pending()), data: { version: 1 } };
+	const parent = createMockCtx({ sessionId: "parent", hasUI: true, branch: [old] });
+	const child = createMockCtx({ sessionId: "child", branch: branch(makeState([makeTask("5")])) });
+	await expect(h.emit("session_start", {}, parent)).rejects.toThrow();
+	expect(getForeground()).toBe("parent");
+	await childRunner.emit("session_start", {}, child);
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	await childRunner.write(child, { operations: [{ action: "update", id: "5", set: { progress: "Child write" } }] });
+	expect(warn).not.toHaveBeenCalled();
+	const stale = new Proxy({} as ExtensionToolContext, {
+		get() {
+			throw new Error("Extension context is stale after session replacement");
+		},
+	});
+	await childRunner.emit("session_shutdown", {}, stale);
+	expect(getForeground()).toBe("parent");
+	vi.mocked(parent.sessionManager.getBranch).mockReturnValue(branch(pending()));
+	await h.emit("session_tree", {}, parent);
+	expect(parent.ui.setWidget).toHaveBeenCalledWith("pi-todos", expect.any(Function), { placement: "aboveEditor" });
+	expect(getForegroundState()).toEqual(pending());
+});

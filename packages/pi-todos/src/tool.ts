@@ -12,7 +12,6 @@ import {
 	type ReadResult,
 	readTasks,
 	summarizeTasks,
-	type Task,
 	type TaskState,
 	type WriteResult,
 } from "./model.js";
@@ -170,12 +169,7 @@ export function registerTasksCommand(pi: ExtensionAPI): void {
 		description: "Show all session tasks grouped by status, or one task's details with /tasks <id>",
 		// Completion has no session context; it reads the foreground session the panel shows.
 		getArgumentCompletions: (prefix) => {
-			let tasks: readonly Task[];
-			try {
-				tasks = getForegroundState().tasks;
-			} catch {
-				return null;
-			}
+			const { tasks } = getForegroundState();
 			const wanted = prefix.trim().replace(/^#/, "");
 			const items = tasks
 				.filter((task) => task.id.startsWith(wanted))

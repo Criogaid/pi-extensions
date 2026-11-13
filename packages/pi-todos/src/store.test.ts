@@ -5,6 +5,7 @@ import {
 	__resetState,
 	clearForeground,
 	evictSession,
+	failSession,
 	getForeground,
 	getForegroundState,
 	getTaskState,
@@ -42,6 +43,9 @@ describe("session task state", () => {
 		expect(getForegroundState()).toBe(EMPTY_STATE);
 		expect(getTaskState("first")).toBe(first);
 		setForeground("first");
+		failSession("first", new Error("bad snapshot"));
+		expect(getForegroundState()).toBe(EMPTY_STATE);
+		expect(() => getTaskState("first")).toThrow();
 		__resetState();
 		expect(getForeground()).toBeUndefined();
 		expect(getTaskState("first")).toBe(EMPTY_STATE);

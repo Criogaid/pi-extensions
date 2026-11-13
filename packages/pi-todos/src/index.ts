@@ -85,18 +85,19 @@ export default function (pi: ExtensionAPI, importOverlay?: OverlayImporter) {
 	}
 
 	pi.on("session_start", async (_event, ctx) => {
+		const session = unlessStale(() => ({ id: sessionIdOf(ctx), ui: ctx.hasUI ? ctx.ui : undefined }));
+		if (!session) return;
+		// Bind the first UI-bearing session before restoring so selecting a valid branch after a failed start still owns the panel.
+		if (session.ui && getForeground() === undefined) setForeground(session.id);
+		if (session.ui && session.id === getForeground()) {
+			ui = session.ui;
+			clearTimeout(prewarmTimer);
+			// A failed warm-up is retried by the next actual overlay update.
+			prewarmTimer = setTimeout(() => void loadOverlay().catch(() => undefined), PREWARM_DELAY_MS);
+			prewarmTimer.unref?.();
+		}
 		const id = restore(ctx);
-		if (id === undefined || !ctx.hasUI) return;
-		// The first UI-bearing session owns the overlay; child sessions keep
-		// their own state but never rebind it.
-		if (getForeground() === undefined) setForeground(id);
-		if (id !== getForeground()) return;
-		ui = ctx.ui;
-		clearTimeout(prewarmTimer);
-		// A failed warm-up is retried by the next actual overlay update.
-		prewarmTimer = setTimeout(() => void loadOverlay().catch(() => undefined), PREWARM_DELAY_MS);
-		prewarmTimer.unref?.();
-		await refreshOverlay(++uiGeneration);
+		if (id !== undefined && session.ui && id === getForeground()) await refreshOverlay(++uiGeneration);
 	});
 
 	const restoreAndRefresh = async (ctx: SessionCtx) => {
@@ -107,12 +108,11 @@ export default function (pi: ExtensionAPI, importOverlay?: OverlayImporter) {
 	pi.on("session_tree", (_event, ctx) => restoreAndRefresh(ctx));
 
 	pi.on("session_shutdown", async (_event, ctx) => {
-		// A stale ctx during disposal is treated as the foreground shutting down.
-		const id = unlessStale(() => sessionIdOf(ctx)) ?? getForeground();
-		if (id !== undefined) {
-			evictSession(id);
-		}
-		if (id !== undefined && id !== getForeground()) return;
+		// Only a runner that bound the foreground UI falls back to the foreground session when its ctx is stale.
+		const id = unlessStale(() => sessionIdOf(ctx)) ?? (ui ? getForeground() : undefined);
+		if (id === undefined) return;
+		evictSession(id);
+		if (id !== getForeground()) return;
 		uiGeneration++;
 		clearTimeout(prewarmTimer);
 		ui = undefined;
@@ -158,8 +158,9 @@ export default function (pi: ExtensionAPI, importOverlay?: OverlayImporter) {
 		};
 	});
 
-	pi.on("tool_execution_end", async (event) => {
+	pi.on("tool_execution_end", async (event, ctx) => {
 		if (event.toolName !== TASK_WRITE || event.isError) return;
+		if (unlessStale(() => sessionIdOf(ctx)) !== getForeground()) return;
 		await refreshOverlaySafely();
 	});
 }
