@@ -65,6 +65,11 @@ describe("session lifecycle", () => {
 		expect(getForegroundState()).toEqual(pending());
 		expect(JSON.stringify(await h.context(parent))).not.toContain("Child only");
 		expect(child.ui.setWidget).not.toHaveBeenCalled();
+		const selectedChildBranch = makeState([makeTask("6", { status: "completed" })]);
+		vi.mocked(child.sessionManager.getBranch).mockReturnValue(branch(selectedChildBranch));
+		await h.emit("session_tree", {}, child);
+		expect(getTaskState("child")).toEqual(selectedChildBranch);
+		expect(getForegroundState()).toEqual(pending());
 		await h.emit("session_shutdown", {}, child);
 		expect(getForeground()).toBe("parent");
 		await h.emit("session_shutdown", {}, parent);

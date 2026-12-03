@@ -219,11 +219,26 @@ describe("bounded shared views", () => {
 				expect(page).toHaveProperty("nextAfterId", String(LIMITS.summaryItems));
 				const last = summarizeTasks(state, { scope, afterId: page.nextAfterId });
 				expect(last.tasks.map((task) => task.id)).toEqual([String(count)]);
+				expect(last).toMatchObject({ total: count, omitted: 0 });
 				expect(last).not.toHaveProperty("nextAfterId");
 			} else {
 				expect(page).not.toHaveProperty("nextAfterId");
 			}
 		}
+	});
+	it("includes a summary that exactly fills the serialized character budget", () => {
+		const tasks = Array.from({ length: 5 }, (_, i) =>
+			makeTask(String(i + 1), { subject: `x${"\0".repeat(LIMITS.subjectChars - 1)}` }),
+		);
+		const last = makeTask("6", { subject: "x" });
+		const unpadded = readTasks(makeState([...tasks, last]), {});
+		const padding = LIMITS.summaryChars - JSON.stringify(unpadded).length;
+		const escapedNulLength = JSON.stringify("\0").length - 2;
+		const subject =
+			"x".repeat(1 + (padding % escapedNulLength)) + "\0".repeat(Math.floor(padding / escapedNulLength));
+		const page = readTasks(makeState([...tasks, { ...last, subject }]), {});
+		expect(page.tasks.map((task) => task.id)).toEqual([...tasks, last].map((task) => task.id));
+		expect(JSON.stringify(page)).toHaveLength(LIMITS.summaryChars);
 	});
 	it("preserves owner presence in read and write summaries", () => {
 		const state = makeState([makeTask("1", { owner: "agent" }), makeTask("2")]);
@@ -261,7 +276,8 @@ describe("bounded shared views", () => {
 				}),
 			),
 		);
-		let ids = state.tasks.map((task) => task.id);
+		const requested = [...state.tasks].reverse();
+		let ids = requested.map((task) => task.id);
 		const found = [];
 		while (ids.length) {
 			const page = readTasks(state, { view: "details", ids });
@@ -271,7 +287,7 @@ describe("bounded shared views", () => {
 			found.push(...page.tasks);
 			ids = page.nextIds;
 		}
-		expect(found.map(({ blockedBy: _blockedBy, ...task }) => task)).toEqual(state.tasks);
+		expect(found.map(({ blockedBy: _blockedBy, ...task }) => task)).toEqual(requested);
 		expect(() => readTasks(state, { view: "details", ids: ["99"] })).toThrow(TaskError);
 	});
 	it("rejects a task whose encoded contents exceed the record budget", () => {

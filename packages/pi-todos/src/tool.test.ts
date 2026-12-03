@@ -62,7 +62,10 @@ describe("task tool boundaries", () => {
 		await execute("TaskRead", { view: "details", ids: ["1"] });
 		await execute("TaskRead", { view: "details", ids: ["99"] });
 		const noop = await execute("TaskWrite", { operations: [{ action: "update", id: "1", set: {} }] });
-		expect(noop.details).toMatchObject({ changed: false });
+		expect(noop.details).toMatchObject({
+			changed: false,
+			outcomes: [{ action: "update", id: "1", changed: false }],
+		});
 		expect(pi.appendEntry).toHaveBeenCalledTimes(1);
 	});
 	it("leaves live state unchanged when persistence fails and reports an uncertain durable outcome", async () => {
@@ -109,6 +112,21 @@ describe("task tool boundaries", () => {
 			})),
 		});
 		expect(JSON.stringify(result.structuredContent).length).toBeLessThanOrEqual(LIMITS.outputChars);
+	});
+	it("saves the allocated ID when a batch creates and deletes the same task", async () => {
+		const { execute, pi } = setup();
+		const result = await execute("TaskWrite", {
+			operations: [
+				{ ...create.operations[0], ref: "temporary" },
+				{ action: "delete", id: "temporary" },
+			],
+		});
+		expect(result.details).toMatchObject({ changed: true, active: { tasks: [] } });
+		expect(pi.appendEntry).toHaveBeenCalledTimes(1);
+		const [[, snapshot]] = vi.mocked(pi.appendEntry).mock.calls;
+		expect(decodeSnapshot(snapshot)).toEqual(makeState([], 1));
+		const next = await execute("TaskWrite", create);
+		expect(next.details).toMatchObject({ outcomes: [{ id: "2" }] });
 	});
 });
 describe("write operation validation paths", () => {
@@ -248,11 +266,14 @@ describe("strict arguments without coercion", () => {
 		{ operations: [{ action: "update", id: "1", set: { status: "deleted" } }] },
 		{ operations: [{ action: "update", id: "1", set: { addBlockedBy: ["2"] } }] },
 		{ operations: [{ action: "update", id: "1", set: { metadata: { value: NaN } } }] },
+		{ operations: [{ action: "update", id: "2", set: { dependsOn: ["1", "1"] } }] },
 	])("rejects invalid write %j", (value) => expect(() => parseWrite(value)).toThrow());
 	it.each([
 		{ view: "details" },
 		{ ids: ["1"] },
 		{ view: "details", ids: ["1"], scope: "all" },
+		{ view: "details", ids: ["1"], afterId: "1" },
+		{ view: "details", ids: ["1", "1"] },
 		{ view: "summary", afterId: 2 },
 		{ taskId: "1" },
 	])("rejects invalid read %j", (value) => expect(() => parseRead(value)).toThrow());
@@ -699,10 +720,12 @@ describe("result rendering branches", () => {
 		const saved = await execute("TaskWrite", create);
 		const unchanged = await execute("TaskWrite", { operations: [{ action: "update", id: "1", set: {} }] });
 		const read = await execute("TaskRead");
+		const afterLast = await execute("TaskRead", { afterId: "1" });
 		for (const [name, result, heading] of [
 			["TaskWrite", saved, "Saved: 1 operations"],
 			["TaskWrite", unchanged, "Unchanged: 1 operations"],
 			["TaskRead", read, "1 tasks returned"],
+			["TaskRead", afterLast, "0 tasks returned"],
 		] as const) {
 			const render = tool(name).renderResult;
 			if (!render) throw new Error("missing renderer");
