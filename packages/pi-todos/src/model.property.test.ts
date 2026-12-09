@@ -150,7 +150,12 @@ describe("seeded task transition properties", () => {
 					if (operation.action === "delete") {
 						const released: string[] = [];
 						for (const task of expected) {
-							if (task.dependsOn.includes(id)) released.push(task.id);
+							if (
+								task.dependsOn.includes(id) &&
+								!outcomes.some((outcome) => outcome.released?.includes(task.id))
+							) {
+								released.push(task.id);
+							}
 							task.dependsOn = task.dependsOn.filter((dependency) => dependency !== id);
 						}
 						expected = expected.filter((task) => task.id !== id);

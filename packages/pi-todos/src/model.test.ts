@@ -121,17 +121,55 @@ describe("atomic task transitions", () => {
 		expect(result.outcomes).toEqual([{ action: "delete", id: "1", changed: true }]);
 		expect(result.outcomes[0]).not.toHaveProperty("released");
 	});
-	it("reports a shared dependent in each deletion's released IDs", () => {
+	it("reports a shared dependent only on the first delete in a batch", () => {
 		const original = makeState([makeTask("1"), makeTask("2"), makeTask("3", { dependsOn: ["1", "2"] })]);
 		const { state, result } = applyOperations(original, [
 			{ action: "delete", id: "1" },
 			{ action: "delete", id: "2" },
 		]);
-		expect(result.outcomes).toEqual([
+		expect(result.outcomes).toStrictEqual([
 			{ action: "delete", id: "1", changed: true, released: ["3"] },
-			{ action: "delete", id: "2", changed: true, released: ["3"] },
+			{ action: "delete", id: "2", changed: true },
 		]);
 		expect(state.tasks.map(({ id, dependsOn }) => ({ id, dependsOn }))).toEqual([{ id: "3", dependsOn: [] }]);
+	});
+	it("reports a dependent unique to the second delete in the same batch", () => {
+		const original = makeState([
+			makeTask("1"),
+			makeTask("2"),
+			makeTask("3", { dependsOn: ["1", "2"] }),
+			makeTask("4", { dependsOn: ["2"] }),
+		]);
+		const { result } = applyOperations(original, [
+			{ action: "delete", id: "1" },
+			{ action: "delete", id: "2" },
+		]);
+		expect(result.outcomes).toEqual([
+			{ action: "delete", id: "1", changed: true, released: ["3"] },
+			{ action: "delete", id: "2", changed: true, released: ["4"] },
+		]);
+	});
+	it("reports a shared dependent again in a separate batch", () => {
+		const original = makeState([makeTask("1"), makeTask("2"), makeTask("3", { dependsOn: ["1", "2"] })]);
+		const first = applyOperations(original, [{ action: "delete", id: "1" }]);
+		const second = applyOperations(first.state, [{ action: "delete", id: "2" }]);
+		expect(first.result.outcomes).toEqual([{ action: "delete", id: "1", changed: true, released: ["3"] }]);
+		expect(second.result.outcomes).toEqual([{ action: "delete", id: "2", changed: true, released: ["3"] }]);
+	});
+	it("reports exactly one released entry per dependent in a batch with many shared prerequisites", () => {
+		const prerequisiteIds = Array.from({ length: LIMITS.operations }, (_, index) => String(index + 1));
+		const dependentCount = 100;
+		const dependents = Array.from({ length: dependentCount }, (_, index) =>
+			makeTask(String(prerequisiteIds.length + index + 1), { dependsOn: prerequisiteIds }),
+		);
+		const original = makeState([...prerequisiteIds.map((id) => makeTask(id)), ...dependents]);
+		const { result } = applyOperations(
+			original,
+			prerequisiteIds.map((id) => ({ action: "delete", id })),
+		);
+		const released = result.outcomes.flatMap((outcome) => outcome.released ?? []);
+		expect(released).toHaveLength(dependentCount);
+		expect(new Set(released)).toEqual(new Set(dependents.map((task) => task.id)));
 	});
 	it.each(TASK_STATUSES.flatMap((from) => TASK_STATUSES.map((to) => ({ from, to }))))(
 		"allows $from to $to",
