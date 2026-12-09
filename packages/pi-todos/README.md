@@ -74,7 +74,9 @@ The result returns assigned IDs (and echoes each `ref`). Complete one task and s
 Keep requirements in `description` and the latest checkpoint in `progress`.
 Supplied fields replace their values; omitted fields stay unchanged. `null`
 clears an optional field. `dependsOn: []` removes dependencies, and an explicit
-`delete` operation removes a task and references to it. Numeric IDs
+`delete` operation removes a task and references to it. Its outcome lists in
+`released` the tasks that depended on it; a task released by several deletes in
+one batch is listed once, by the first. Numeric IDs
 referenced in a batch must exist before that batch. To link tasks created in the
 same batch, put a `ref` on the `create` (`{"action":"create","ref":"a",...}`) and
 name it in later `dependsOn`, `update`, or `delete` entries. Missing IDs or invalid

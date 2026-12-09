@@ -212,6 +212,9 @@ export function applyOperations(
 	let highWaterMark = state.highWaterMark;
 	const outcomes: OperationOutcome[] = [];
 	const refs = new Map<string, string>();
+	// A dependent is reported once per batch, by the first delete that releases it, so the result grows with the
+	// tasks affected rather than with deletes times dependents.
+	const released = new Set<string>();
 	for (const [operationIndex, operation] of operations.entries()) {
 		const requested =
 			operation.action === "create" ? operation.task : operation.action === "update" ? operation.set : undefined;
@@ -251,7 +254,10 @@ export function applyOperations(
 		}
 		const current = resolveTask(operation.id, "id", tasks, originalIds, refs, operationIndex);
 		if (operation.action === "delete") {
-			const released = tasks.filter((task) => task.dependsOn.includes(current.id)).map((task) => task.id);
+			const newlyReleased = tasks
+				.filter((task) => task.dependsOn.includes(current.id) && !released.has(task.id))
+				.map((task) => task.id);
+			for (const id of newlyReleased) released.add(id);
 			tasks = tasks
 				.filter((task) => task.id !== current.id)
 				.map((task) => ({ ...task, dependsOn: task.dependsOn.filter((id) => id !== current.id) }));
@@ -259,7 +265,7 @@ export function applyOperations(
 				action: operation.action,
 				id: current.id,
 				changed: true,
-				...(released.length > 0 && { released }),
+				...(newlyReleased.length > 0 && { released: newlyReleased }),
 			});
 		} else {
 			const task = patchTask(current, patch ?? operation.set);
