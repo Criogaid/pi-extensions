@@ -1049,7 +1049,7 @@ async function connectWebSocket(
 	const socket = new ResponsesSocket(url, {
 		headers: headersToRecord(headers),
 		handshakeTimeout: connectTimeoutMs || undefined,
-		perMessageDeflate: { zlibDeflateOptions: { level: 1 } },
+		perMessageDeflate: { zlibDeflateOptions: { level: 4 } },
 	});
 	socket.once("upgrade", (response) => {
 		socket.connection = response.socket;

@@ -47,6 +47,6 @@ npm run format
 
 [src/transport.ts](src/transport.ts) 基于 [pi-ai v1.10.0 的 openai-codex-responses.ts](https://github.com/earendil-works/pi/blob/v1.10.0/packages/ai/src/api/openai-codex-responses.ts)，原文件 SHA-256 为 `a5574246a1c9cfd7eee9615286cb33edf84641e1162e34fcd6c6772464007509`，授权见 [LICENSE](LICENSE)。
 
-Pi 的 Codex 入口要求 ChatGPT 登录，底层 WS 函数没有独立导出。项目维护这部分适配源码，使用标准 Bearer 认证、网关 URL 和原模型 API 身份，按会话及端点和请求头摘要隔离连接。连接使用 `ws`，握手协商 `permessage-deflate`，发送时使用 zlib 等级 1。对端不支持压缩时仍可发送普通帧。共享的消息转换、事件解析和工具处理来自 pi-ai。包内 `#ai/*` 导入映射避免 Pi 源码加载器将子路径解析为根模块的文件路径。
+Pi 的 Codex 入口要求 ChatGPT 登录，底层 WS 函数没有独立导出。项目维护这部分适配源码，使用标准 Bearer 认证、网关 URL 和原模型 API 身份，按会话及端点和请求头摘要隔离连接。连接使用 `ws`，握手协商 `permessage-deflate`，发送时使用 [zlib 等级 4](src/transport.ts#L1052)。对端不支持压缩时仍可发送普通帧。共享的消息转换、事件解析和工具处理来自 pi-ai。包内 `#ai/*` 导入映射避免 Pi 源码加载器将子路径解析为根模块的文件路径。
 
 升级 Pi 时对照上游传输实现，更新锁定的开发依赖并复跑 CLI 测试。当前验证环境为 Pi 1.10.0、Node.js 26.15.0、Windows。
