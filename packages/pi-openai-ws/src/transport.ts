@@ -241,6 +241,13 @@ const stream: StreamFunction<"openai-responses", OpenAICodexResponsesOptions> = 
 				grammarToolInputProperties,
 				configurationUpdateEffort,
 			);
+			// Pi already pinned the initial effort. The shared marker survives object spread but never enters JSON.
+			if (configurationUpdateEffort !== undefined) {
+				Object.defineProperty(body, Symbol.for("@criogaid/pi-codex-reasoning-effort/rewritten"), {
+					value: true,
+					enumerable: true,
+				});
+			}
 			const nextBody = await options?.onPayload?.(body, model);
 			if (nextBody !== undefined) {
 				body = nextBody as RequestBody;

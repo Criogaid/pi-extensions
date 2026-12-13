@@ -76,6 +76,25 @@ export async function gateway(t) {
     for await (const part of req) data += part;
     log.posts.push({ path: req.url, body: JSON.parse(data) });
     res.writeHead(200, { "content-type": "text/event-stream" });
+    if (log.posts.at(-1).body.input.at(-1)?.type === "compaction_trigger") {
+      const item = { type: "compaction", encrypted_content: "opaque" };
+      res.end(
+        [
+          { type: "response.output_item.done", output_index: 0, item },
+          {
+            type: "response.completed",
+            response: {
+              id: "resp_compact",
+              status: "completed",
+              output: [item],
+            },
+          },
+        ]
+          .map((e) => "data: " + JSON.stringify(e) + "\n\n")
+          .join(""),
+      );
+      return;
+    }
     res.end(
       events(99)
         .map((e) => "data: " + JSON.stringify(e) + "\n\n")
