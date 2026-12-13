@@ -1,0 +1,46 @@
+# pi-openai-ws
+
+让 Pi 的 `openai` Provider 通过标准网关的 `/v1/responses` WebSocket 发送请求。已有模型、API Key 和 `models.json` 继续由 Pi 管理。扩展只接管 `openai` 下 API 为 `openai-responses` 的请求。
+
+## 安装
+
+本地开发和安装使用 Node.js 26。Pi 的本地包安装不会自动装依赖，请在仓库目录执行以下命令，并保留项目目录和依赖。
+
+```sh
+npm ci
+pi install .
+```
+
+在 Pi 的 `settings.json` 中设置 `"transport": "websocket-cached"`。网关的 `baseUrl` 填到 `/v1`，扩展追加 `/responses`。公网请使用 HTTPS，WS 连接对应 WSS。安装或更新后在 Pi 里运行 `/reload`，也可以新开进程。
+
+## 检查续接
+
+在同一个会话连续提问两次，运行 `/ws` 查看新建连接、连接复用、全量请求、增量请求和回退次数。连接复用和增量续接分别统计。服务端显示 WS 只能证明客户端到网关使用 WS，网关仍可能向上游发 HTTP。
+
+| transport | 行为 |
+| --- | --- |
+| websocket-cached、auto | 优先 WS，前缀及请求参数匹配时发送父响应 ID 和新增输入 |
+| websocket | 优先 WS，复用连接，发送完整输入 |
+| sse、未传入 transport | 交由 Pi 原生 OpenAI Responses 实现 |
+
+历史被编辑、压缩或工具定义变化时，可能重新发送全量输入。父响应失效时尝试一次完整请求。WS 传输在输出前失败时可回退到 SSE，并在该会话内记住回退状态。已输出内容的传输中断会返回错误。会话关闭时清理连接和统计。关闭缓存或没有会话 ID 时没有跨轮缓存统计。
+
+WS 路径沿用 Codex 的请求构造，包含 `store: false` 和加密推理内容请求。回退发送同一请求体的完整 JSON，显式选择 SSE 则使用标准适配器。不同网关对 Codex 字段的支持可能不同。其他 Provider（包括 `openai-codex`）不受这个注册影响。
+
+## 开发和验证
+
+```sh
+npm run typecheck
+npm test
+npm run format
+```
+
+测试在回环地址启动模拟网关，使用测试凭据。CLI 测试用独立的 Pi 配置运行两轮请求，验证真实 WS 帧、模型 API 身份与命令注册。其余测试覆盖工具、图片输入、上下文变化、异常恢复、会话清理、认证和端点隔离。卸载时使用 `pi remove` 加上 `pi list` 中的项目路径。
+
+## 来源和维护
+
+[src/transport.ts](src/transport.ts) 基于 [pi-ai v1.10.0 的 openai-codex-responses.ts](https://github.com/earendil-works/pi/blob/v1.10.0/packages/ai/src/api/openai-codex-responses.ts)，原文件 SHA-256 为 `a5574246a1c9cfd7eee9615286cb33edf84641e1162e34fcd6c6772464007509`，授权见 [LICENSE](LICENSE)。
+
+Pi 的 Codex 入口要求 ChatGPT 登录，底层 WS 函数没有独立导出。项目维护这部分适配源码，使用标准 Bearer 认证、网关 URL 和原模型 API 身份，按会话及端点和请求头摘要隔离连接。连接使用 Node.js 的 WebSocket 实现。共享的消息转换、事件解析和工具处理来自 pi-ai。包内 `#ai/*` 导入映射避免 Pi 源码加载器将子路径解析为根模块的文件路径。
+
+升级 Pi 时对照上游传输实现，更新锁定的开发依赖并复跑 CLI 测试。当前验证环境为 Pi 1.10.0、Node.js 26.15.0、Windows。
