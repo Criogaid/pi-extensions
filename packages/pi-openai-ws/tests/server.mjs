@@ -74,7 +74,11 @@ export async function gateway(t) {
   const server = http.createServer(async (req, res) => {
     let data = "";
     for await (const part of req) data += part;
-    log.posts.push({ path: req.url, body: JSON.parse(data) });
+    log.posts.push({
+      path: req.url,
+      body: JSON.parse(data),
+      turnState: req.headers["x-codex-turn-state"],
+    });
     res.writeHead(200, { "content-type": "text/event-stream" });
     if (log.posts.at(-1).body.input.at(-1)?.type === "compaction_trigger") {
       const item = { type: "compaction", encrypted_content: "opaque" };
@@ -105,7 +109,12 @@ export async function gateway(t) {
     noServer: true,
     perMessageDeflate: true,
   });
+  sockets.on("headers", (headers) => {
+    if (log.turnState) headers.push("X-Codex-Turn-State: " + log.turnState);
+    headers.push("x-models-etag: test-etag");
+  });
   server.on("upgrade", (req, socket, head) => {
+    log.handshakeTurnState = req.headers["x-codex-turn-state"];
     log.requests.push({
       path: req.url,
       auth: req.headers.authorization,
@@ -119,6 +128,13 @@ export async function gateway(t) {
     }
     sockets.handleUpgrade(req, socket, head, (ws) =>
       ws.on("message", (buf) => {
+        if (log.metadata)
+          ws.send(
+            JSON.stringify({
+              type: "response.metadata",
+              headers: { "X-Codex-Turn-State": log.metadata },
+            }),
+          );
         log.compression = ws.extensions;
         log.frames.push(JSON.parse(buf));
         if (log.expire && log.frames.at(-1).previous_response_id) {
@@ -133,6 +149,19 @@ export async function gateway(t) {
           );
           return;
         }
+        if (log.earlyError) {
+          ws.send(
+            JSON.stringify({
+              type: "error",
+              error: {
+                code: "invalid_request_error",
+                message: "fixture rejected",
+              },
+            }),
+          );
+          ws.close(1009);
+          return;
+        }
         if (log.interrupt) {
           for (const event of events(log.frames.length).slice(0, 4))
             ws.send(JSON.stringify(event));
@@ -141,7 +170,7 @@ export async function gateway(t) {
         }
         for (const event of events(
           log.frames.length,
-          log.tool && log.frames.length === 1,
+          log.frames.length === log.toolFrame,
         ))
           ws.send(JSON.stringify(event));
       }),

@@ -80,6 +80,7 @@ interface RequestBody {
 	store?: boolean;
 	stream?: boolean;
 	previous_response_id?: string;
+	client_metadata?: Record<string, string>;
 	input?: ResponseInput;
 	max_output_tokens?: number;
 	tools?: OpenAITool[];
@@ -271,6 +272,10 @@ const stream: StreamFunction<"openai-responses", OpenAICodexResponsesOptions> = 
 				apiKey,
 				websocketRequestId,
 			);
+			const suppliedState = websocketHeaders.get(TURN_STATE);
+			websocketHeaders.delete(TURN_STATE);
+			const connectionKey = createHash("sha256").update(JSON.stringify([model.baseUrl, ...websocketHeaders])).digest("hex");
+			const turn = currentTurn(model, options);
 			let bodyJson: string | undefined;
 			const httpTimeoutMs = normalizeTimeoutMs(options?.timeoutMs);
 			const websocketConnectTimeoutMs = normalizeTimeoutMs(options?.websocketConnectTimeoutMs);
@@ -305,7 +310,9 @@ const stream: StreamFunction<"openai-responses", OpenAICodexResponsesOptions> = 
 							httpTimeoutMs,
 							websocketConnectTimeoutMs,
 							cacheSessionId,
-							createHash("sha256").update(JSON.stringify([model.baseUrl, ...websocketHeaders])).digest("hex"),
+							connectionKey,
+							turn,
+							suppliedState,
 							grammarToolInputProperties,
 							options,
 						);
@@ -325,7 +332,7 @@ const stream: StreamFunction<"openai-responses", OpenAICodexResponsesOptions> = 
 						const aborted = options?.signal?.aborted;
 						const connectionLimitBeforeStart = !websocketStarted && isWebSocketConnectionLimitReachedError(error);
 						const previousResponseNotFound = isPreviousResponseNotFoundError(error);
-						if (!aborted && previousResponseNotFound && !retriedMissingWebSocketContinuation) {
+						if (!aborted && !websocketStarted && previousResponseNotFound && !retriedMissingWebSocketContinuation) {
 							retriedMissingWebSocketContinuation = true;
 							continue;
 						}
@@ -356,6 +363,9 @@ const stream: StreamFunction<"openai-responses", OpenAICodexResponsesOptions> = 
 				}
 			}
 
+			if (turn?.value && !hasTurnStateOverride(options) && !sseHeaders.has(TURN_STATE)) {
+				sseHeaders.set(TURN_STATE, turn.value);
+			}
 			// Fetch with retry logic for rate limits and transient errors
 			let response: Response | undefined;
 			let lastError: Error | undefined;
@@ -840,6 +850,50 @@ const SESSION_WEBSOCKET_CACHE_TTL_MS = 5 * 60 * 1000;
 // New requests open a fresh socket after 45 minutes, leaving 15 minutes for long responses.
 const SESSION_WEBSOCKET_MAX_AGE_MS = 45 * 60 * 1000;
 
+const TURN_STATE = "x-codex-turn-state";
+interface Turn { owner?: string; value?: string }
+function currentTurn(model: Model<"openai-responses">, options?: StreamOptions): Turn | undefined {
+	const id = options?.sessionId;
+	if (!id || !activeTurns.has(id) || !options.apiKey) return;
+	const owner = createHash("sha256").update(JSON.stringify([model.baseUrl, model.id, options.apiKey])).digest("hex");
+	const active = activeTurns.get(id);
+	if (active?.owner === owner) return active;
+	// In-flight replies must not populate another model's slot.
+	const turn = { owner };
+	activeTurns.set(id, turn);
+	return turn;
+}
+
+export function withTurnState(model: Model<"openai-responses">, options?: SimpleStreamOptions) {
+	const token = currentTurn(model, options)?.value;
+	if (!token || hasTurnStateOverride(options)) return options;
+	return { ...options, headers: { ...options?.headers, [TURN_STATE]: token } };
+}
+
+function hasTurnStateOverride(options?: StreamOptions) {
+	return Object.keys(options?.headers ?? {}).some(key => key.toLowerCase() === TURN_STATE);
+}
+const activeTurns = new Map<string, Turn>();
+export function startTurn(sessionId: string) {
+	activeTurns.set(sessionId, {});
+}
+export function endTurn(sessionId: string) {
+	activeTurns.delete(sessionId);
+}
+function observeTurn(turn: Turn | undefined, headers: unknown) {
+	if (!turn || turn.value || !headers || typeof headers !== "object") return;
+	for (const [key, value] of Object.entries(headers)) {
+		if (key.toLowerCase() === TURN_STATE && typeof value === "string" && value && /^[\x20-\x7e]+$/.test(value)) {
+			turn.value = value;
+			return;
+		}
+	}
+}
+
+class ResponsesSocket extends WebSocket {
+	handshake?: Record<string, string>;
+}
+
 interface CachedWebSocketContinuationState {
 	lastRequestBody: RequestBody;
 	lastResponseId: string;
@@ -847,7 +901,7 @@ interface CachedWebSocketContinuationState {
 }
 
 interface CachedWebSocketConnection {
-	socket: WebSocket;
+	socket: ResponsesSocket;
 	busy: boolean;
 	createdAt: number;
 	idleTimer?: ReturnType<typeof setTimeout>;
@@ -927,6 +981,8 @@ function closeOpenAICodexWebSocketSessions(sessionId?: string): void {
 }
 
 export function clearSession(sessionId?: string) {
+	if (sessionId) endTurn(sessionId);
+	else activeTurns.clear();
 	closeOpenAICodexWebSocketSessions(sessionId);
 	resetOpenAICodexWebSocketDebugStats(sessionId);
 }
@@ -981,12 +1037,17 @@ async function connectWebSocket(
 	headers: Headers,
 	signal?: AbortSignal,
 	connectTimeoutMs = DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS,
-): Promise<WebSocket> {
+): Promise<ResponsesSocket> {
 	signal?.throwIfAborted();
-	const socket = new WebSocket(url, {
+	const socket = new ResponsesSocket(url, {
 		headers: headersToRecord(headers),
 		handshakeTimeout: connectTimeoutMs || undefined,
 		perMessageDeflate: { zlibDeflateOptions: { level: 1 } },
+	});
+	socket.once("upgrade", (response) => {
+		socket.handshake = Object.fromEntries(Object.entries(response.headers).flatMap(([key, value]) =>
+			value === undefined ? [] : [[key, Array.isArray(value) ? value.join(", ") : value]],
+		));
 	});
 	// once() and the active reader handle errors. Idle sockets can also emit errors before closing.
 	socket.on("error", () => {});
@@ -1007,7 +1068,7 @@ async function acquireWebSocket(
 	signal?: AbortSignal,
 	connectTimeoutMs?: number,
 ): Promise<{
-	socket: WebSocket;
+	socket: ResponsesSocket;
 	entry?: CachedWebSocketConnection;
 	reused: boolean;
 	release: (options?: { keep?: boolean }) => void;
@@ -1097,6 +1158,8 @@ async function acquireWebSocket(
 
 async function* parseWebSocket(
 	socket: WebSocket,
+	frame: string,
+	turn: Turn | undefined,
 	signal?: AbortSignal,
 	idleTimeoutMs?: number,
 ): AsyncGenerator<Record<string, unknown>> {
@@ -1115,13 +1178,15 @@ async function* parseWebSocket(
 
 	// ws delivers text and binary frames as buffers with its default binaryType.
 	const onMessage = (data: WebSocket.RawData) => {
-		const text = Array.isArray(data) ? Buffer.concat(data).toString() : Buffer.isBuffer(data) ? data.toString() : Buffer.from(data).toString();
+		const text = Buffer.isBuffer(data) ? data.toString() :
+			(Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data)).toString();
 		try {
 			const parsed: unknown = JSON.parse(text);
 			if (!parsed || typeof parsed !== "object" || !("type" in parsed) || typeof parsed.type !== "string") {
 				throw new Error("Expected a typed Responses event");
 			}
-		const type = parsed.type;
+			const type = parsed.type;
+			if (type === "response.metadata" && "headers" in parsed) observeTurn(turn, parsed.headers);
 			if (type === "response.completed" || type === "response.done" || type === "response.incomplete") {
 				sawCompletion = true;
 				done = true;
@@ -1139,7 +1204,7 @@ async function* parseWebSocket(
 	};
 
 	const onError = (event: WebSocket.ErrorEvent) => {
-		failed = event.error instanceof Error ? event.error : new Error(event.message);
+		failed ??= event.error instanceof Error ? event.error : new Error(event.message);
 		done = true;
 		wake();
 	};
@@ -1170,6 +1235,13 @@ async function* parseWebSocket(
 	signal?.addEventListener("abort", onAbort);
 
 	try {
+		signal?.throwIfAborted();
+		socket.send(frame, (error) => {
+			if (!error || done) return;
+			failed ??= error;
+			done = true;
+			wake();
+		});
 		while (true) {
 			if (signal?.aborted) {
 				throw new Error("Request was aborted");
@@ -1300,6 +1372,8 @@ async function processWebSocketStream(
 	websocketConnectTimeoutMs: number | undefined,
 	cacheSessionId: string | undefined,
 	connectionKey: string,
+	turn: Turn | undefined,
+	suppliedState: string | null,
 	grammarToolInputProperties: ReadonlyMap<string, string>,
 	options?: OpenAICodexResponsesOptions,
 ): Promise<void> {
@@ -1336,11 +1410,24 @@ async function processWebSocketStream(
 		}
 	}
 	try {
-		socket.send(JSON.stringify({ type: "response.create", ...requestBody }));
+		const state = hasTurnStateOverride(options) ? suppliedState : suppliedState ?? turn?.value;
+		if (socket.handshake) {
+			const handshake = socket.handshake;
+			socket.handshake = undefined;
+			observeTurn(turn, handshake);
+			try {
+				await options?.onResponse?.({ status: 101, headers: handshake }, model);
+			} catch (error) {
+				throw new ProviderStreamEventCallbackError(error);
+			}
+		}
+		const frame = { type: "response.create", ...requestBody };
+		if (state) frame.client_metadata = { [TURN_STATE]: state, ...requestBody.client_metadata };
+		const data = JSON.stringify(frame);
 		await processResponsesStream(
 			startWebSocketOutputOnFirstEvent(
 				mapCodexEvents(
-					parseWebSocket(socket, options?.signal, idleTimeoutMs),
+					parseWebSocket(socket, data, turn, options?.signal, idleTimeoutMs),
 					output,
 					model,
 					options?.onProviderStreamEvent,

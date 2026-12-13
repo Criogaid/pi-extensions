@@ -25,6 +25,7 @@ for (const withCompaction of [false, true]) {
     },
     async (t) => {
       const g = await gateway(t);
+      g.metadata = "one-turn";
       const dir = mkdtempSync(join(tmpdir(), "openai-ws-"));
       const put = (file, obj) =>
         writeFileSync(join(dir, file + ".json"), JSON.stringify(obj));
@@ -38,6 +39,14 @@ for (const withCompaction of [false, true]) {
           reasoningEffortUpdates: { enabled: true },
         });
       }
+      mkdirSync(join(dir, "extensions"), { recursive: true });
+      writeFileSync(
+        join(dir, "extensions", "lookup.ts"),
+        `export default function(pi){
+        pi.registerTool({name:"lookup",label:"lookup",description:"Look up a test value",parameters:{type:"object",properties:{id:{type:"integer"}}},async execute(){return {content:[{type:"text",text:"lookup result"}],details:{}}}})
+        pi.on("session_start",()=>pi.setActiveTools(["lookup"]))
+      }`,
+      );
       put("settings", {
         packages: withCompaction ? [compaction, resolve(".")] : [resolve(".")],
         transport: "websocket-cached",
@@ -64,7 +73,8 @@ for (const withCompaction of [false, true]) {
           "--mode",
           "rpc",
           "--no-session",
-          "--no-tools",
+          "--tools",
+          "lookup",
           "--no-skills",
           "--no-approve",
         ],
@@ -153,6 +163,22 @@ for (const withCompaction of [false, true]) {
         assert.equal(g.frames[4].reasoning.effort, "high");
         assert.equal(g.frames[4].input.at(-1).reasoning.effort, "xhigh");
       }
+      const count = g.frames.length;
+      g.toolFrame = count + 1;
+      await send({ type: "prompt", message: "use lookup" }, "agent_end");
+      assert.equal(g.frames.length, count + 2);
+      assert.equal(
+        g.frames[count].client_metadata?.["x-codex-turn-state"],
+        undefined,
+      );
+      assert.equal(
+        g.frames[count + 1].client_metadata?.["x-codex-turn-state"],
+        "one-turn",
+      );
+      assert.ok(
+        JSON.stringify(g.frames[count + 1].input).includes("lookup result"),
+      );
+      assert.equal(g.requests.length, 1);
     },
   );
 }

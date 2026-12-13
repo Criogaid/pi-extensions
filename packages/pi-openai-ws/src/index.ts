@@ -2,6 +2,9 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { streamSimple as http } from "#ai/api/openai-responses";
 import {
   clearSession,
+  withTurnState,
+  startTurn,
+  endTurn,
   getOpenAICodexWebSocketDebugStats,
   streamSimple,
 } from "./transport.ts";
@@ -14,10 +17,19 @@ export default function openAIWS(pi: ExtensionAPI) {
         throw new Error("Expected openai-responses");
       const target = { ...model, api: "openai-responses" as const };
       if (options?.transport === "sse" || !options?.transport)
-        return http(target, context, options);
+        return http(target, context, withTurnState(target, options));
       return streamSimple(target, context, options);
     },
   });
+  pi.on("agent_start", (_event, ctx) =>
+    startTurn(ctx.sessionManager.getSessionId()),
+  );
+  pi.on("agent_settled", (_event, ctx) =>
+    endTurn(ctx.sessionManager.getSessionId()),
+  );
+  pi.on("model_select", (_event, ctx) =>
+    startTurn(ctx.sessionManager.getSessionId()),
+  );
   pi.on("session_shutdown", (_event, ctx) =>
     clearSession(ctx.sessionManager.getSessionId()),
   );

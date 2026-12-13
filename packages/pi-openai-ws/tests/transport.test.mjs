@@ -7,12 +7,14 @@ const user = (text) => ({ role: "user", content: text, timestamp: Date.now() });
 async function setup(t) {
   const g = await gateway(t);
   let provider, shutdown, command;
+  const hooks = new Map();
   extension({
     registerProvider(name, config) {
       assert.equal(name, "openai");
       provider = config;
     },
     on(name, cb) {
+      hooks.set(name, cb);
       if (name === "session_shutdown") shutdown = cb;
     },
     registerCommand(name, def) {
@@ -64,7 +66,12 @@ async function setup(t) {
     });
     return text;
   }
-  return { model, opts, messages, call, g, close, stats, provider };
+  const lifecycle = (name) =>
+    hooks.get(name)?.(
+      {},
+      { sessionManager: { getSessionId: () => t.name }, model },
+    );
+  return { model, opts, messages, call, g, close, stats, provider, lifecycle };
 }
 test("cached transport respects JSON history, usage, request hooks and session cleanup", async (t) => {
   const { g, messages, call, close, stats } = await setup(t);
@@ -98,9 +105,46 @@ test("cached transport respects JSON history, usage, request hooks and session c
   await call(options);
   assert.equal(g.requests.length, 2);
 });
+for (const source of ["handshake", "metadata"])
+  test("turn state from " + source + " is scoped to one run", async (t) => {
+    const { g, call, messages, lifecycle } = await setup(t);
+    const responses = [];
+    const options = { onResponse: (r) => responses.push(r) };
+    lifecycle("agent_start");
+    if (source === "handshake") g.turnState = "first";
+    g.metadata = source === "metadata" ? "first" : "ignored";
+    messages.push(await call(options), user("next"));
+    g.metadata = "later";
+    messages.push(await call(options), user("again"));
+    assert.equal(g.frames[1].client_metadata?.["x-codex-turn-state"], "first");
+    assert.equal(g.frames[1].previous_response_id, "resp_1");
+    lifecycle("agent_settled");
+    lifecycle("agent_start");
+    await call(options);
+    assert.equal(
+      g.frames[2].client_metadata?.["x-codex-turn-state"],
+      undefined,
+    );
+    assert.equal(g.frames[2].previous_response_id, "resp_2");
+    assert.equal(responses.length, 1);
+    assert.equal(responses[0].status, 101);
+    assert.equal(responses[0].headers["x-models-etag"], "test-etag");
+  });
+test("explicit turn state travels on frames without reconnecting", async (t) => {
+  const { g, call, messages } = await setup(t);
+  for (const token of ["a", "b"])
+    messages.push(
+      await call({ headers: { "X-Codex-Turn-State": token } }),
+      user("next"),
+    );
+  assert.equal(g.handshakeTurnState, undefined);
+  assert.equal(g.requests.length, 1);
+  assert.equal(g.frames[1].previous_response_id, "resp_1");
+  assert.equal(g.frames[1].client_metadata["x-codex-turn-state"], "b");
+});
 test("tool result continues on the same connection", async (t) => {
   const { g, messages, call } = await setup(t);
-  g.tool = true;
+  g.toolFrame = 1;
   const tools = [
     {
       name: "lookup",
@@ -187,6 +231,46 @@ test("auto falls back before output and remembers the failure", async (t) => {
   assert.equal(g.posts.length, 2);
   assert.equal(g.posts[0].path, "/v1/responses");
   assert.match(await stats(), /SSE/);
+});
+test("a gateway error wins over a close and is not retried", async (t) => {
+  const { g, provider, model, messages, opts } = await setup(t);
+  g.earlyError = true;
+  const result = await provider
+    .streamSimple(model, { messages }, opts)
+    .result();
+  assert.equal(result.stopReason, "error");
+  assert.match(result.errorMessage, /fixture rejected/);
+  assert.equal(g.posts.length, 0);
+});
+test("a failed handshake observer does not duplicate a request", async (t) => {
+  const { g, provider, model, messages, opts } = await setup(t);
+  const reply = await provider
+    .streamSimple(
+      model,
+      { messages },
+      {
+        ...opts,
+        onResponse() {
+          throw new Error("observer failure");
+        },
+      },
+    )
+    .result();
+  assert.equal(reply.stopReason, "error");
+  assert.equal(g.frames.length, 0);
+  assert.equal(g.posts.length, 0);
+});
+test("in-turn SSE inherits WS routing only under the same credentials", async (t) => {
+  const { g, call, lifecycle } = await setup(t);
+  lifecycle("agent_start");
+  g.metadata = "routing";
+  await call();
+  await call({ transport: "sse" });
+  await call({ transport: "sse", apiKey: "sk-other" });
+  assert.deepEqual(
+    g.posts.map((p) => p.turnState),
+    ["routing", undefined],
+  );
 });
 test("explicit SSE uses the standard HTTP provider", async (t) => {
   const { g, call } = await setup(t);

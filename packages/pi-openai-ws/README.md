@@ -27,6 +27,12 @@ pi install .
 
 WS 路径沿用 Codex 的请求构造，包含 `store: false` 和加密推理内容请求。回退发送同一请求体的完整 JSON，显式选择 SSE 则使用标准适配器。不同网关对 Codex 字段的支持可能不同。其他 Provider（包括 `openai-codex`）不受这个注册影响。
 
+### 握手与轮次状态
+
+WS 握手成功后向 Pi 的 `after_provider_response` 提供 101 状态和响应头，复用连接时不重复发送。扩展读取握手或 `response.metadata.headers` 中的首个 `x-codex-turn-state`，同轮后续 WS 消息通过 `client_metadata` 携带，HTTP 回退及同轮 SSE 请求通过请求头携带。切换模型、认证、端点或结束本轮时隔离状态。网关未返回的状态无法从客户端补齐。
+
+发送时先监听服务端消息和连接关闭，保留先到达的服务端错误。明确的 API 错误、取消、扩展回调失败和已经开始输出的中断不会转为 HTTP 重发。
+
 ## 开发和验证
 
 ```sh
