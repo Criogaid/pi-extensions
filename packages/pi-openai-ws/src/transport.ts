@@ -269,7 +269,7 @@ const stream: StreamFunction<"openai-responses", OpenAICodexResponsesOptions> = 
 				apiKey,
 				websocketRequestId,
 			);
-			const bodyJson = JSON.stringify(body);
+			let bodyJson: string | undefined;
 			const httpTimeoutMs = normalizeTimeoutMs(options?.timeoutMs);
 			const websocketConnectTimeoutMs = normalizeTimeoutMs(options?.websocketConnectTimeoutMs);
 			const transport = options?.transport || "auto";
@@ -341,7 +341,7 @@ const stream: StreamFunction<"openai-responses", OpenAICodexResponsesOptions> = 
 								...(websocketStarted ? {} : { fallbackTransport: "sse" }),
 								eventsEmitted: websocketStarted,
 								phase: websocketStarted ? "after_message_stream_start" : "before_message_stream_start",
-								requestBytes: new TextEncoder().encode(bodyJson).byteLength,
+								requestBytes: Buffer.byteLength(bodyJson ??= JSON.stringify(body)),
 							}),
 						);
 						recordWebSocketFailure(cacheSessionId, error);
@@ -372,7 +372,7 @@ const stream: StreamFunction<"openai-responses", OpenAICodexResponsesOptions> = 
 						response = await (options?.fetch ?? globalThis.fetch)(resolveCodexUrl(model.baseUrl), {
 							method: "POST",
 							headers: sseHeaders,
-							body: bodyJson,
+							body: bodyJson ??= JSON.stringify(body),
 							signal: combinedSignal.signal,
 						});
 					} catch (error) {
