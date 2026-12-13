@@ -76,6 +76,7 @@ test("cached transport respects JSON history, usage, request hooks and session c
     },
   };
   const first = await call(options);
+  assert.equal(g.compression, "permessage-deflate");
   assert.equal(first.usage.input, 3);
   assert.equal(first.usage.output, 1);
   assert.ok(seen.includes("response.completed"));

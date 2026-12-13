@@ -1,5 +1,7 @@
 // Adapted from Earendil's pi-ai Codex Responses transport. See LICENSE and README.md.
 import { createHash } from "node:crypto";
+import { once } from "node:events";
+import WebSocket from "ws";
 import type {
 	Tool as OpenAITool,
 	ResponseCreateParamsStreaming,
@@ -838,16 +840,6 @@ const SESSION_WEBSOCKET_CACHE_TTL_MS = 5 * 60 * 1000;
 // New requests open a fresh socket after 45 minutes, leaving 15 minutes for long responses.
 const SESSION_WEBSOCKET_MAX_AGE_MS = 45 * 60 * 1000;
 
-type WebSocketEventType = "open" | "message" | "error" | "close";
-type WebSocketListener = (event: unknown) => void;
-
-interface WebSocketLike {
-	close(code?: number, reason?: string): void;
-	send(data: string): void;
-	addEventListener(type: WebSocketEventType, listener: WebSocketListener): void;
-	removeEventListener(type: WebSocketEventType, listener: WebSocketListener): void;
-}
-
 interface CachedWebSocketContinuationState {
 	lastRequestBody: RequestBody;
 	lastResponseId: string;
@@ -855,7 +847,7 @@ interface CachedWebSocketContinuationState {
 }
 
 interface CachedWebSocketConnection {
-	socket: WebSocketLike;
+	socket: WebSocket;
 	busy: boolean;
 	createdAt: number;
 	idleTimer?: ReturnType<typeof setTimeout>;
@@ -960,50 +952,15 @@ function recordWebSocketFailure(sessionId: string | undefined, error: unknown): 
 	stats.websocketFallbackActive = true;
 }
 
-type WebSocketConstructor = new (
-	url: string,
-	protocols?: string | string[] | { headers?: Record<string, string> },
-) => WebSocketLike;
-
-function getWebSocketConstructor(): WebSocketConstructor | null {
-	const ctor = (globalThis as { WebSocket?: unknown }).WebSocket;
-	if (typeof ctor !== "function") return null;
-	return ctor as unknown as WebSocketConstructor;
+function isWebSocketReusable(socket: WebSocket): boolean {
+	return socket.readyState === WebSocket.OPEN;
 }
-
-class WebSocketCloseError extends Error {
-	readonly code?: number;
-	readonly reason?: string;
-	readonly wasClean?: boolean;
-
-	constructor(message: string, options?: { code?: number; reason?: string; wasClean?: boolean }) {
-		super(message);
-		this.name = "WebSocketCloseError";
-		this.code = options?.code;
-		this.reason = options?.reason;
-		this.wasClean = options?.wasClean;
-	}
-}
-
-function getWebSocketReadyState(socket: WebSocketLike): number | undefined {
-	const readyState = (socket as { readyState?: unknown }).readyState;
-	return typeof readyState === "number" ? readyState : undefined;
-}
-
-function isWebSocketReusable(socket: WebSocketLike): boolean {
-	const readyState = getWebSocketReadyState(socket);
-	// If readyState is unavailable, assume the runtime keeps it open/reusable.
-	return readyState === undefined || readyState === 1;
-}
-
 function isWebSocketSessionExpired(entry: CachedWebSocketConnection): boolean {
 	return Date.now() - entry.createdAt >= SESSION_WEBSOCKET_MAX_AGE_MS;
 }
 
-function closeWebSocketSilently(socket: WebSocketLike, code = 1000, reason = "done"): void {
-	try {
-		socket.close(code, reason);
-	} catch {}
+function closeWebSocketSilently(socket: WebSocket, code = 1000, reason = "done"): void {
+	socket.close(code, reason);
 }
 
 function scheduleSessionWebSocketExpiry(sessionId: string, connectionKey: string, entry: CachedWebSocketConnection): void {
@@ -1024,76 +981,22 @@ async function connectWebSocket(
 	headers: Headers,
 	signal?: AbortSignal,
 	connectTimeoutMs = DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS,
-): Promise<WebSocketLike> {
-	const WebSocketCtor = getWebSocketConstructor();
-	if (!WebSocketCtor) {
-		throw new Error("WebSocket transport is not available in this runtime");
-	}
-
-	const wsHeaders = headersToRecord(headers);
-	delete wsHeaders["OpenAI-Beta"];
-
-	return new Promise<WebSocketLike>((resolve, reject) => {
-		let settled = false;
-		let timeout: ReturnType<typeof setTimeout> | undefined;
-		let socket: WebSocketLike;
-
-		try {
-			socket = new WebSocketCtor(url, { headers: wsHeaders });
-		} catch (error) {
-			reject(error instanceof Error ? error : new Error(String(error)));
-			return;
-		}
-
-		const cleanup = () => {
-			if (timeout) {
-				clearTimeout(timeout);
-				timeout = undefined;
-			}
-			socket.removeEventListener("open", onOpen);
-			socket.removeEventListener("error", onError);
-			socket.removeEventListener("close", onClose);
-			signal?.removeEventListener("abort", onAbort);
-		};
-		const fail = (error: Error, closeReason?: string) => {
-			if (settled) return;
-			settled = true;
-			cleanup();
-			if (closeReason) {
-				closeWebSocketSilently(socket, 1000, closeReason);
-			}
-			reject(error);
-		};
-		const onOpen: WebSocketListener = () => {
-			if (settled) return;
-			settled = true;
-			cleanup();
-			resolve(socket);
-		};
-		const onError: WebSocketListener = (event) => {
-			fail(extractWebSocketError(event));
-		};
-		const onClose: WebSocketListener = (event) => {
-			fail(extractWebSocketCloseError(event));
-		};
-		const onAbort = () => {
-			fail(new Error("Request was aborted"), "aborted");
-		};
-
-		socket.addEventListener("open", onOpen);
-		socket.addEventListener("error", onError);
-		socket.addEventListener("close", onClose);
-		signal?.addEventListener("abort", onAbort);
-
-		if (connectTimeoutMs > 0) {
-			timeout = setTimeout(() => {
-				fail(new Error(`WebSocket connect timeout after ${connectTimeoutMs}ms`), "connect_timeout");
-			}, connectTimeoutMs);
-		}
-		if (signal?.aborted) {
-			onAbort();
-		}
+): Promise<WebSocket> {
+	signal?.throwIfAborted();
+	const socket = new WebSocket(url, {
+		headers: headersToRecord(headers),
+		handshakeTimeout: connectTimeoutMs || undefined,
+		perMessageDeflate: { zlibDeflateOptions: { level: 1 } },
 	});
+	// once() and the active reader handle errors. Idle sockets can also emit errors before closing.
+	socket.on("error", () => {});
+	try {
+		await once(socket, "open", { signal });
+		return socket;
+	} catch (error) {
+		socket.terminate();
+		throw error;
+	}
 }
 
 async function acquireWebSocket(
@@ -1104,7 +1007,7 @@ async function acquireWebSocket(
 	signal?: AbortSignal,
 	connectTimeoutMs?: number,
 ): Promise<{
-	socket: WebSocketLike;
+	socket: WebSocket;
 	entry?: CachedWebSocketConnection;
 	reused: boolean;
 	release: (options?: { keep?: boolean }) => void;
@@ -1192,65 +1095,8 @@ async function acquireWebSocket(
 	};
 }
 
-function extractWebSocketError(event: unknown): Error {
-	if (event && typeof event === "object") {
-		const message = "message" in event ? (event as { message?: unknown }).message : undefined;
-		if (typeof message === "string" && message.length > 0) {
-			return new Error(message);
-		}
-
-		const nestedError = "error" in event ? (event as { error?: unknown }).error : undefined;
-		if (nestedError instanceof Error && nestedError.message.length > 0) {
-			return nestedError;
-		}
-		if (nestedError && typeof nestedError === "object" && "message" in nestedError) {
-			const nestedMessage = (nestedError as { message?: unknown }).message;
-			if (typeof nestedMessage === "string" && nestedMessage.length > 0) {
-				return new Error(nestedMessage);
-			}
-		}
-	}
-	return new Error("WebSocket error");
-}
-
-function extractWebSocketCloseError(event: unknown): Error {
-	if (event && typeof event === "object") {
-		const code = "code" in event ? (event as { code?: unknown }).code : undefined;
-		const reason = "reason" in event ? (event as { reason?: unknown }).reason : undefined;
-		const wasClean = "wasClean" in event ? (event as { wasClean?: unknown }).wasClean : undefined;
-		const codeText = typeof code === "number" ? ` ${code}` : "";
-		let reasonText = typeof reason === "string" && reason.length > 0 ? ` ${reason}` : "";
-		if (!reasonText && code === WEBSOCKET_MESSAGE_TOO_BIG_CLOSE_CODE) {
-			reasonText = " message too big";
-		}
-		return new WebSocketCloseError(`WebSocket closed${codeText}${reasonText}`.trim(), {
-			code: typeof code === "number" ? code : undefined,
-			reason: typeof reason === "string" && reason.length > 0 ? reason : undefined,
-			wasClean: typeof wasClean === "boolean" ? wasClean : undefined,
-		});
-	}
-	return new Error("WebSocket closed");
-}
-
-async function decodeWebSocketData(data: unknown): Promise<string | null> {
-	if (typeof data === "string") return data;
-	if (data instanceof ArrayBuffer) {
-		return new TextDecoder().decode(new Uint8Array(data));
-	}
-	if (ArrayBuffer.isView(data)) {
-		const view = data as ArrayBufferView;
-		return new TextDecoder().decode(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
-	}
-	if (data && typeof data === "object" && "arrayBuffer" in data) {
-		const blobLike = data as { arrayBuffer: () => Promise<ArrayBuffer> };
-		const arrayBuffer = await blobLike.arrayBuffer();
-		return new TextDecoder().decode(new Uint8Array(arrayBuffer));
-	}
-	return null;
-}
-
 async function* parseWebSocket(
-	socket: WebSocketLike,
+	socket: WebSocket,
 	signal?: AbortSignal,
 	idleTimeoutMs?: number,
 ): AsyncGenerator<Record<string, unknown>> {
@@ -1267,46 +1113,46 @@ async function* parseWebSocket(
 		resolve();
 	};
 
-	const onMessage: WebSocketListener = (event) => {
-		void (async () => {
-			let text: string | null = null;
-			try {
-				if (!event || typeof event !== "object" || !("data" in event)) return;
-				text = await decodeWebSocketData((event as { data?: unknown }).data);
-				if (!text) return;
-				const parsed = JSON.parse(text) as Record<string, unknown>;
-				const type = typeof parsed.type === "string" ? parsed.type : "";
-				if (type === "response.completed" || type === "response.done" || type === "response.incomplete") {
-					sawCompletion = true;
-					done = true;
-				}
-				queue.push(parsed);
-				wake();
-			} catch (cause) {
-				failed = new CodexProtocolError(`Invalid Codex WebSocket JSON: ${formatThrownValue(cause)}`, {
-					cause,
-					payload: text,
-				});
-				done = true;
-				wake();
+	// ws delivers text and binary frames as buffers with its default binaryType.
+	const onMessage = (data: WebSocket.RawData) => {
+		const text = Array.isArray(data) ? Buffer.concat(data).toString() : Buffer.isBuffer(data) ? data.toString() : Buffer.from(data).toString();
+		try {
+			const parsed: unknown = JSON.parse(text);
+			if (!parsed || typeof parsed !== "object" || !("type" in parsed) || typeof parsed.type !== "string") {
+				throw new Error("Expected a typed Responses event");
 			}
-		})();
+		const type = parsed.type;
+			if (type === "response.completed" || type === "response.done" || type === "response.incomplete") {
+				sawCompletion = true;
+				done = true;
+			}
+			queue.push(parsed);
+			wake();
+		} catch (cause) {
+			failed = new CodexProtocolError(`Invalid Codex WebSocket JSON: ${formatThrownValue(cause)}`, {
+				cause,
+				payload: text,
+			});
+			done = true;
+			wake();
+		}
 	};
 
-	const onError: WebSocketListener = (event) => {
-		failed = extractWebSocketError(event);
+	const onError = (event: WebSocket.ErrorEvent) => {
+		failed = event.error instanceof Error ? event.error : new Error(event.message);
 		done = true;
 		wake();
 	};
 
-	const onClose: WebSocketListener = (event) => {
+	const onClose = (event: WebSocket.CloseEvent) => {
 		if (sawCompletion) {
 			done = true;
 			wake();
 			return;
 		}
 		if (!failed) {
-			failed = extractWebSocketCloseError(event);
+			const reason = event.reason || (event.code === WEBSOCKET_MESSAGE_TOO_BIG_CLOSE_CODE ? "message too big" : "");
+			failed = new Error(`WebSocket closed ${event.code} ${reason}`.trim());
 		}
 		done = true;
 		wake();
@@ -1318,7 +1164,7 @@ async function* parseWebSocket(
 		wake();
 	};
 
-	socket.addEventListener("message", onMessage);
+	socket.on("message", onMessage);
 	socket.addEventListener("error", onError);
 	socket.addEventListener("close", onClose);
 	signal?.addEventListener("abort", onAbort);
@@ -1360,7 +1206,7 @@ async function* parseWebSocket(
 			throw new Error("WebSocket stream closed before response.completed");
 		}
 	} finally {
-		socket.removeEventListener("message", onMessage);
+		socket.off("message", onMessage);
 		socket.removeEventListener("error", onError);
 		socket.removeEventListener("close", onClose);
 		signal?.removeEventListener("abort", onAbort);

@@ -101,7 +101,10 @@ export async function gateway(t) {
         .join(""),
     );
   });
-  const sockets = new WebSocketServer({ noServer: true });
+  const sockets = new WebSocketServer({
+    noServer: true,
+    perMessageDeflate: true,
+  });
   server.on("upgrade", (req, socket, head) => {
     log.requests.push({
       path: req.url,
@@ -116,6 +119,7 @@ export async function gateway(t) {
     }
     sockets.handleUpgrade(req, socket, head, (ws) =>
       ws.on("message", (buf) => {
+        log.compression = ws.extensions;
         log.frames.push(JSON.parse(buf));
         if (log.expire && log.frames.at(-1).previous_response_id) {
           ws.send(
