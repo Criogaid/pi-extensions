@@ -43,6 +43,7 @@ export default function openAIWS(pi: ExtensionAPI) {
         ctx.ui.notify("当前会话暂无 OpenAI WebSocket 统计。", "info");
         return;
       }
+      const last = stats.lastUpload;
       ctx.ui.notify(
         [
           stats.websocketFallbackActive
@@ -50,6 +51,13 @@ export default function openAIWS(pi: ExtensionAPI) {
             : "OpenAI WebSocket",
           `新建连接 ${stats.connectionsCreated}，复用 ${stats.connectionsReused}`,
           `完整请求 ${stats.fullContextRequests}，增量请求 ${stats.deltaRequests}`,
+          ...(last
+            ? [
+                `压缩协商 ${last.compressed ? "permessage-deflate" : "未启用"}`,
+                `上次上行 ${last.payloadBytes} B → ${last.writtenBytes} B`,
+                `累计上行 ${stats.totalPayloadBytes} B → ${stats.totalWrittenBytes} B`,
+              ]
+            : []),
           `上次输入 ${stats.lastInputItems} 条，WS 失败 ${stats.websocketFailures} 次，SSE 回退 ${stats.sseFallbacks} 次`,
         ].join("\n"),
         "info",

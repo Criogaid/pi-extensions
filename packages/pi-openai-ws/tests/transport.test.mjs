@@ -130,6 +130,24 @@ for (const source of ["handshake", "metadata"])
     assert.equal(responses[0].status, 101);
     assert.equal(responses[0].headers["x-models-etag"], "test-etag");
   });
+test("upload counters match the receiving socket and UTF-8 sizes", async (t) => {
+  const { g, call, messages, stats } = await setup(t);
+  messages[0] = user("重复数据".repeat(10000));
+  const one = await call();
+  const payload = Buffer.byteLength(JSON.stringify(g.frames[0]));
+  const wire = g.written;
+  assert.ok(wire > 0 && wire < payload);
+  assert.ok((await stats()).includes(`上次上行 ${payload} B → ${wire} B`));
+  messages.push(one, user("next"));
+  await call();
+  const result = await stats();
+  assert.ok(result.includes("permessage-deflate"));
+  assert.ok(
+    result.includes(
+      `累计上行 ${payload + Buffer.byteLength(JSON.stringify(g.frames[1]))} B → ${wire + g.written} B`,
+    ),
+  );
+});
 test("explicit turn state travels on frames without reconnecting", async (t) => {
   const { g, call, messages } = await setup(t);
   for (const token of ["a", "b"])

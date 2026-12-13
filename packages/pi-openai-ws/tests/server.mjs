@@ -126,6 +126,7 @@ export async function gateway(t) {
       );
       return;
     }
+    log.previousBytes = socket.bytesRead;
     sockets.handleUpgrade(req, socket, head, (ws) =>
       ws.on("message", (buf) => {
         if (log.metadata)
@@ -135,6 +136,9 @@ export async function gateway(t) {
               headers: { "X-Codex-Turn-State": log.metadata },
             }),
           );
+        log.written =
+          req.socket.bytesRead - (log.previousBytes ?? req.socket.bytesRead);
+        log.previousBytes = req.socket.bytesRead;
         log.compression = ws.extensions;
         log.frames.push(JSON.parse(buf));
         if (log.expire && log.frames.at(-1).previous_response_id) {

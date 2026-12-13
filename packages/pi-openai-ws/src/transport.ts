@@ -1,6 +1,7 @@
 // Adapted from Earendil's pi-ai Codex Responses transport. See LICENSE and README.md.
 import { createHash } from "node:crypto";
 import { once } from "node:events";
+import type { Socket } from "node:net";
 import WebSocket from "ws";
 import type {
 	Tool as OpenAITool,
@@ -891,6 +892,7 @@ function observeTurn(turn: Turn | undefined, headers: unknown) {
 }
 
 class ResponsesSocket extends WebSocket {
+	connection?: Socket;
 	handshake?: Record<string, string>;
 }
 
@@ -917,6 +919,9 @@ interface OpenAICodexWebSocketDebugStats {
 	fullContextRequests: number;
 	deltaRequests: number;
 	lastInputItems: number;
+	totalPayloadBytes: number;
+	totalWrittenBytes: number;
+	lastUpload?: { payloadBytes: number; writtenBytes: number; compressed: boolean };
 	lastDeltaInputItems?: number;
 	lastPreviousResponseId?: string;
 	websocketFailures: number;
@@ -941,6 +946,8 @@ function getOrCreateWebSocketDebugStats(sessionId: string): OpenAICodexWebSocket
 			fullContextRequests: 0,
 			deltaRequests: 0,
 			lastInputItems: 0,
+			totalPayloadBytes: 0,
+			totalWrittenBytes: 0,
 			websocketFailures: 0,
 			sseFallbacks: 0,
 		};
@@ -1045,6 +1052,7 @@ async function connectWebSocket(
 		perMessageDeflate: { zlibDeflateOptions: { level: 1 } },
 	});
 	socket.once("upgrade", (response) => {
+		socket.connection = response.socket;
 		socket.handshake = Object.fromEntries(Object.entries(response.headers).flatMap(([key, value]) =>
 			value === undefined ? [] : [[key, Array.isArray(value) ? value.join(", ") : value]],
 		));
@@ -1157,8 +1165,9 @@ async function acquireWebSocket(
 }
 
 async function* parseWebSocket(
-	socket: WebSocket,
+	socket: ResponsesSocket,
 	frame: string,
+	stats: OpenAICodexWebSocketDebugStats | undefined,
 	turn: Turn | undefined,
 	signal?: AbortSignal,
 	idleTimeoutMs?: number,
@@ -1236,8 +1245,21 @@ async function* parseWebSocket(
 
 	try {
 		signal?.throwIfAborted();
+		const connection = socket.connection;
+		const before = connection?.bytesWritten;
 		socket.send(frame, (error) => {
-			if (!error || done) return;
+			if (!error) {
+				// Count completed writes only. The transport counter includes framing and concurrent control frames.
+				if (stats && connection && before !== undefined) {
+					const writtenBytes = connection.bytesWritten - before;
+					const payloadBytes = Buffer.byteLength(frame);
+					stats.lastUpload = { writtenBytes, payloadBytes, compressed: socket.extensions.includes("permessage-deflate") };
+					stats.totalWrittenBytes += writtenBytes;
+					stats.totalPayloadBytes += payloadBytes;
+				}
+				return;
+			}
+			if (done) return;
 			failed ??= error;
 			done = true;
 			wake();
@@ -1427,7 +1449,7 @@ async function processWebSocketStream(
 		await processResponsesStream(
 			startWebSocketOutputOnFirstEvent(
 				mapCodexEvents(
-					parseWebSocket(socket, data, turn, options?.signal, idleTimeoutMs),
+					parseWebSocket(socket, data, stats, turn, options?.signal, idleTimeoutMs),
 					output,
 					model,
 					options?.onProviderStreamEvent,
