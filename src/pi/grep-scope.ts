@@ -83,7 +83,9 @@ export class ListedFiles {
   private readonly spellings = new Map<string, string[]>();
 
   private static key(path: string): string {
-    return resolve(path).toLowerCase();
+    // Uppercase unifies both lowercase sigmas; lowercase first also groups Kelvin sign with K.
+    // The key only selects spellings for the filesystem identity check.
+    return resolve(path).toLowerCase().toUpperCase();
   }
 
   add(path: string): void {

@@ -575,38 +575,50 @@ test("case-variant candidate paths → deduplicate aliases while retaining disti
   }
 });
 
-test("explicit file with different case and a glob → admits the same file on a case-insensitive filesystem", async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), "hl-grep-case-admission-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const file = join(directory, "MiXeD.txt");
-  const requested = join(directory, "mixed.txt");
-  await writeFile(file, "needle\n");
-  let alias;
-  try {
-    alias = await stat(requested, { bigint: true });
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT")
-      return t.skip("Temporary filesystem is case-sensitive");
-    throw error;
-  }
-  const original = await stat(file, { bigint: true });
-  assert.equal(alias.dev, original.dev);
-  assert.equal(alias.ino, original.ino);
-  const tool = makeGrepOverride(directory, DEFAULT_CONFIG);
-  const result = await callTool(tool, {
-    path: requested,
-    glob: "*.txt",
-    literal: true,
-    anchors: true,
-    pattern: "needle",
+for (const [listed, spelling] of [
+  ["MiXeD.txt", "mixed.txt"],
+  ["ΟΣ-test.txt", "οσ-test.txt"],
+] as const) {
+  test(`case alias ${spelling} → admit via glob and count once alongside ${listed}`, async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), "hl-grep-case-admission-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const file = join(directory, listed);
+    const requested = join(directory, spelling);
+    await writeFile(file, "needle\n");
+    let alias;
+    try {
+      alias = await stat(requested, { bigint: true });
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT")
+        return t.skip("Temporary filesystem is case-sensitive");
+      throw error;
+    }
+    const original = await stat(file, { bigint: true });
+    assert.equal(alias.dev, original.dev);
+    assert.equal(alias.ino, original.ino);
+    const tool = makeGrepOverride(directory, DEFAULT_CONFIG);
+    const result = await callTool(tool, {
+      path: requested,
+      glob: "*.txt",
+      literal: true,
+      anchors: true,
+      pattern: "needle",
+    });
+    assert.equal(result.isError, undefined, JSON.stringify(reportOf(result, "grep")));
+    assert.equal(grepCounts(result).matches, 1);
+    assert.equal(grepCounts(result).files, 1);
+    assert.equal(result.content[0].type, "text");
+    assert.match(result.content[0].text, /1#[0-9A-Z]+§needle/);
+    assert.equal(reportOf(result, "grep")?.diagnostics, undefined);
+    const both = await callTool(tool, {
+      path: [file, requested],
+      literal: true,
+      anchors: true,
+      pattern: "needle",
+    });
+    assert.deepEqual(grepCounts(both), { matches: 1, files: 1 });
   });
-  assert.equal(result.isError, undefined, JSON.stringify(reportOf(result, "grep")));
-  assert.equal(grepCounts(result).matches, 1);
-  assert.equal(grepCounts(result).files, 1);
-  assert.equal(result.content[0].type, "text");
-  assert.match(result.content[0].text, /1#[0-9A-Z]+§needle/);
-  assert.equal(reportOf(result, "grep")?.diagnostics, undefined);
-});
+}
 
 test("explicit file with a dangling sibling link and a glob → returns complete matches without listing diagnostics", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "hl-grep-dangling-sibling-"));
