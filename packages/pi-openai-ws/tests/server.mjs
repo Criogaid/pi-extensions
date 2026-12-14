@@ -1,6 +1,6 @@
 import http from "node:http";
 import { WebSocketServer } from "ws";
-export function events(i, tool = false) {
+export function events(i, tool = false, inputTokens = 3) {
   const item = tool
     ? {
         type: "function_call",
@@ -21,7 +21,11 @@ export function events(i, tool = false) {
     id: "resp_" + i,
     model: "gpt-6.3-astra",
     object: "response",
-    usage: { input_tokens: 3, output_tokens: 1, total_tokens: 4 },
+    usage: {
+      input_tokens: inputTokens,
+      output_tokens: 1,
+      total_tokens: inputTokens + 1,
+    },
   };
   return [
     {
@@ -64,6 +68,14 @@ export function events(i, tool = false) {
   ];
 }
 export async function gateway(t) {
+  const item = { type: "compaction", encrypted_content: "opaque" };
+  const compact = [
+    { type: "response.output_item.done", output_index: 0, item },
+    {
+      type: "response.completed",
+      response: { id: "resp_compact", status: "completed", output: [item] },
+    },
+  ];
   const log = {
     requests: [],
     frames: [],
@@ -79,30 +91,14 @@ export async function gateway(t) {
       body: JSON.parse(data),
       turnState: req.headers["x-codex-turn-state"],
     });
+    if (log.onPost?.(res)) return;
     res.writeHead(200, { "content-type": "text/event-stream" });
-    if (log.posts.at(-1).body.input.at(-1)?.type === "compaction_trigger") {
-      const item = { type: "compaction", encrypted_content: "opaque" };
-      res.end(
-        [
-          { type: "response.output_item.done", output_index: 0, item },
-          {
-            type: "response.completed",
-            response: {
-              id: "resp_compact",
-              status: "completed",
-              output: [item],
-            },
-          },
-        ]
-          .map((e) => "data: " + JSON.stringify(e) + "\n\n")
-          .join(""),
-      );
-      return;
-    }
+    const response =
+      log.posts.at(-1).body.input.at(-1)?.type === "compaction_trigger"
+        ? compact
+        : events(99);
     res.end(
-      events(99)
-        .map((e) => "data: " + JSON.stringify(e) + "\n\n")
-        .join(""),
+      response.map((e) => "data: " + JSON.stringify(e) + "\n\n").join(""),
     );
   });
   const sockets = new WebSocketServer({
@@ -115,6 +111,7 @@ export async function gateway(t) {
   });
   server.on("upgrade", (req, socket, head) => {
     log.handshakeTurnState = req.headers["x-codex-turn-state"];
+    log.features = req.headers["x-codex-beta-features"];
     log.requests.push({
       path: req.url,
       auth: req.headers.authorization,
@@ -140,7 +137,9 @@ export async function gateway(t) {
           req.socket.bytesRead - (log.previousBytes ?? req.socket.bytesRead);
         log.previousBytes = req.socket.bytesRead;
         log.compression = ws.extensions;
-        log.frames.push(JSON.parse(buf));
+        const frame = JSON.parse(buf);
+        log.frames.push(frame);
+        if (log.onFrame?.(ws, frame)) return;
         if (log.expire && log.frames.at(-1).previous_response_id) {
           ws.send(
             JSON.stringify({
@@ -172,11 +171,16 @@ export async function gateway(t) {
           ws.close(1011, "stream interrupted");
           return;
         }
-        for (const event of events(
-          log.frames.length,
-          log.frames.length === log.toolFrame,
-        ))
-          ws.send(JSON.stringify(event));
+        const tool = log.frames.length === log.toolFrame;
+        const response =
+          log.frames.at(-1).input.at(-1)?.type === "compaction_trigger"
+            ? compact
+            : events(
+                log.frames.length,
+                tool,
+                tool ? log.toolInputTokens : undefined,
+              );
+        for (const event of response) ws.send(JSON.stringify(event));
       }),
     );
   });

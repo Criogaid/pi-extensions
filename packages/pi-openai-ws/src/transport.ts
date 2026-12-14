@@ -281,6 +281,8 @@ const stream: StreamFunction<"openai-responses", OpenAICodexResponsesOptions> = 
 			const httpTimeoutMs = normalizeTimeoutMs(options?.timeoutMs);
 			const websocketConnectTimeoutMs = normalizeTimeoutMs(options?.websocketConnectTimeoutMs);
 			const transport = options?.transport || "auto";
+			const maxRetries = options?.maxRetries;
+			let websocketRequestsSent = 0;
 			let startEmitted = false;
 			const websocketDisabledForSession = transport !== "sse" && isWebSocketSseFallbackActive(cacheSessionId);
 			if (websocketDisabledForSession) {
@@ -308,6 +310,9 @@ const stream: StreamFunction<"openai-responses", OpenAICodexResponsesOptions> = 
 									stream.push({ type: "start", partial: output });
 								}
 							},
+							() => {
+								websocketRequestsSent++;
+							},
 							httpTimeoutMs,
 							websocketConnectTimeoutMs,
 							cacheSessionId,
@@ -331,31 +336,40 @@ const stream: StreamFunction<"openai-responses", OpenAICodexResponsesOptions> = 
 						return;
 					} catch (error) {
 						const aborted = options?.signal?.aborted;
+						const canSendAnotherRequest = maxRetries === undefined || websocketRequestsSent <= maxRetries;
 						const connectionLimitBeforeStart = !websocketStarted && isWebSocketConnectionLimitReachedError(error);
 						const previousResponseNotFound = isPreviousResponseNotFoundError(error);
-						if (!aborted && !websocketStarted && previousResponseNotFound && !retriedMissingWebSocketContinuation) {
+						if (
+							canSendAnotherRequest &&
+							!aborted &&
+							!websocketStarted &&
+							previousResponseNotFound &&
+							!retriedMissingWebSocketContinuation
+						) {
 							retriedMissingWebSocketContinuation = true;
 							continue;
 						}
 						if (!aborted && connectionLimitBeforeStart && !retriedWebSocketConnectionLimit) {
+							if (!canSendAnotherRequest) throw error;
 							retriedWebSocketConnectionLimit = true;
 							continue;
 						}
 						if (aborted || (isCodexNonTransportError(error) && !connectionLimitBeforeStart)) {
 							throw error;
 						}
+						const fallbackToSse = canSendAnotherRequest && !websocketStarted;
 						appendAssistantMessageDiagnostic(
 							output,
 							createAssistantMessageDiagnostic("provider_transport_failure", error, {
 								configuredTransport: transport,
-								...(websocketStarted ? {} : { fallbackTransport: "sse" }),
+								...(fallbackToSse ? { fallbackTransport: "sse" } : {}),
 								eventsEmitted: websocketStarted,
 								phase: websocketStarted ? "after_message_stream_start" : "before_message_stream_start",
 								requestBytes: Buffer.byteLength(bodyJson ??= JSON.stringify(body)),
 							}),
 						);
 						recordWebSocketFailure(cacheSessionId, error);
-						if (websocketStarted) {
+						if (!fallbackToSse) {
 							throw error;
 						}
 						recordWebSocketSseFallback(cacheSessionId);
@@ -370,9 +384,10 @@ const stream: StreamFunction<"openai-responses", OpenAICodexResponsesOptions> = 
 			// Fetch with retry logic for rate limits and transient errors
 			let response: Response | undefined;
 			let lastError: Error | undefined;
-			const maxRetries = options?.maxRetries ?? DEFAULT_MAX_RETRIES;
+			const maxHttpRetries = maxRetries === undefined ? DEFAULT_MAX_RETRIES : maxRetries - websocketRequestsSent;
 
-			for (let attempt = 0; attempt <= maxRetries; attempt++) {
+			for (let attempt = 0; attempt <= maxHttpRetries; attempt++) {
+				const canRetryHttp = attempt + 1 <= maxHttpRetries;
 				if (options?.signal?.aborted) {
 					throw new Error("Request was aborted");
 				}
@@ -406,7 +421,7 @@ const stream: StreamFunction<"openai-responses", OpenAICodexResponsesOptions> = 
 					}
 
 					const errorText = await response.text();
-					if (attempt < maxRetries && isRetryableError(response.status, errorText)) {
+					if (canRetryHttp && isRetryableError(response.status, errorText)) {
 						const retryAfterDelayMs = getRetryAfterDelayMs(response.headers);
 						const delayMs =
 							retryAfterDelayMs === undefined
@@ -433,7 +448,7 @@ const stream: StreamFunction<"openai-responses", OpenAICodexResponsesOptions> = 
 					lastError = error instanceof Error ? error : new Error(String(error));
 					// Network errors are retryable
 					if (
-						attempt < maxRetries &&
+						canRetryHttp &&
 						!(lastError instanceof RetryDelayExceededError) &&
 						!lastError.message.includes("usage limit")
 					) {
@@ -1167,6 +1182,7 @@ async function acquireWebSocket(
 async function* parseWebSocket(
 	socket: ResponsesSocket,
 	frame: string,
+	onSend: () => void,
 	stats: OpenAICodexWebSocketDebugStats | undefined,
 	turn: Turn | undefined,
 	signal?: AbortSignal,
@@ -1247,6 +1263,8 @@ async function* parseWebSocket(
 		signal?.throwIfAborted();
 		const connection = socket.connection;
 		const before = connection?.bytesWritten;
+		// Count the send on an open socket because a write error can follow a partial write.
+		if (socket.readyState === WebSocket.OPEN) onSend();
 		socket.send(frame, (error) => {
 			if (!error) {
 				// Count completed writes only. The transport counter includes framing and concurrent control frames.
@@ -1390,6 +1408,7 @@ async function processWebSocketStream(
 	stream: AssistantMessageEventStream,
 	model: Model<"openai-responses">,
 	onStart: () => void,
+	onSend: () => void,
 	idleTimeoutMs: number | undefined,
 	websocketConnectTimeoutMs: number | undefined,
 	cacheSessionId: string | undefined,
@@ -1449,7 +1468,7 @@ async function processWebSocketStream(
 		await processResponsesStream(
 			startWebSocketOutputOnFirstEvent(
 				mapCodexEvents(
-					parseWebSocket(socket, data, stats, turn, options?.signal, idleTimeoutMs),
+					parseWebSocket(socket, data, onSend, stats, turn, options?.signal, idleTimeoutMs),
 					output,
 					model,
 					options?.onProviderStreamEvent,

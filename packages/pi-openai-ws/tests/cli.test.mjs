@@ -148,25 +148,48 @@ for (const withCompaction of [false, true]) {
         );
       if (withCompaction) {
         await send({ type: "compact" }, "response");
-        assert.equal(g.posts.length, 1);
-        assert.equal(g.posts[0].body.input.at(-1).type, "compaction_trigger");
+        assert.equal(g.posts.length, 0);
+        assert.equal(g.requests.length, 1);
+        assert.equal(g.features, "remote_compaction_v2");
+        assert.equal(g.frames[3].previous_response_id, "resp_3");
+        assert.deepEqual(g.frames[3].input, [{ type: "compaction_trigger" }]);
         await send({ type: "prompt", message: "continue" }, "agent_end");
-        assert.equal(g.frames[3].previous_response_id, undefined);
+        assert.equal(g.frames[4].previous_response_id, undefined);
         assert.equal(
-          g.frames[3].input.filter((i) => i.encrypted_content === "opaque")
+          g.frames[4].input.filter((i) => i.encrypted_content === "opaque")
             .length,
           1,
         );
         await send({ type: "set_thinking_level", level: "xhigh" }, "response");
         await send({ type: "prompt", message: "continue again" }, "agent_end");
-        assert.equal(g.frames[4].previous_response_id, "resp_4");
-        assert.equal(g.frames[4].reasoning.effort, "high");
-        assert.equal(g.frames[4].input.at(-1).reasoning.effort, "xhigh");
+        assert.equal(g.frames[5].previous_response_id, "resp_5");
+        assert.equal(g.frames[5].reasoning.effort, "high");
+        assert.equal(g.frames[5].input.at(-1).reasoning.effort, "xhigh");
       }
       const count = g.frames.length;
       g.toolFrame = count + 1;
+      if (withCompaction) g.toolInputTokens = 394_000;
       await send({ type: "prompt", message: "use lookup" }, "agent_end");
-      assert.equal(g.frames.length, count + 2);
+      assert.equal(g.frames.length, count + (withCompaction ? 3 : 2));
+      if (withCompaction) {
+        const trigger = g.frames[count + 1];
+        assert.equal(trigger.previous_response_id, "resp_" + (count + 1));
+        assert.deepEqual(
+          trigger.input.map((i) => i.type),
+          ["function_call_output", "compaction_trigger"],
+        );
+        const resumed = g.frames[count + 2];
+        assert.equal(resumed.previous_response_id, undefined);
+        assert.equal(
+          resumed.client_metadata?.["x-codex-turn-state"],
+          "one-turn",
+        );
+        assert.equal(
+          resumed.input.filter((i) => i.encrypted_content === "opaque").length,
+          1,
+        );
+        assert.equal(g.posts.length, 0);
+      }
       assert.equal(
         g.frames[count].client_metadata?.["x-codex-turn-state"],
         undefined,
@@ -179,6 +202,33 @@ for (const withCompaction of [false, true]) {
         JSON.stringify(g.frames[count + 1].input).includes("lookup result"),
       );
       assert.equal(g.requests.length, 1);
+      if (withCompaction) {
+        await send({ type: "prompt", message: "/persistent" }, "response");
+        await send(
+          { type: "prompt", message: "continue in persistent mode" },
+          "agent_end",
+        );
+        const latest = g.frames.at(-1);
+        assert.equal(latest.input.at(-1).reasoning.effort, "disabled");
+        const before = g.frames.length;
+        g.expire = true;
+        await send({ type: "compact" }, "response");
+        assert.equal(g.frames.length, before + 2);
+        const [delta, full] = g.frames.slice(before);
+        assert.deepEqual(delta.input, [{ type: "compaction_trigger" }]);
+        assert.equal(delta.previous_response_id, "resp_" + before);
+        assert.equal(full.previous_response_id, undefined);
+        assert.equal(full.reasoning.effort, latest.reasoning.effort);
+        assert.ok(
+          full.input.some(
+            (i) =>
+              i.type === "configuration_update" &&
+              i.reasoning.effort === "disabled",
+          ),
+        );
+        assert.equal(full.input.at(-1).type, "compaction_trigger");
+        assert.equal(g.posts.length, 0);
+      }
     },
   );
 }

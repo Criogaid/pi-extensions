@@ -44,13 +44,16 @@ async function setup(t) {
   const close = (id) =>
     shutdown({}, { sessionManager: { getSessionId: () => id } });
   t.after(() => close(t.name));
-  async function call(options = {}, context = {}) {
-    const result = await provider
+  function request(options = {}, context = {}) {
+    return provider
       .streamSimple(model, normalizeContext({ messages, ...context }), {
         ...opts,
         ...options,
       })
       .result();
+  }
+  async function call(options, context) {
+    const result = await request(options, context);
     assert.notEqual(result.stopReason, "error", result.errorMessage);
     return result;
   }
@@ -71,7 +74,7 @@ async function setup(t) {
       {},
       { sessionManager: { getSessionId: () => t.name }, model },
     );
-  return { model, opts, messages, call, g, close, stats, provider, lifecycle };
+  return { model, messages, call, request, g, close, stats, lifecycle };
 }
 test("cached transport respects JSON history, usage, request hooks and session cleanup", async (t) => {
   const { g, messages, call, close, stats } = await setup(t);
@@ -188,21 +191,142 @@ test("tool result continues on the same connection", async (t) => {
   assert.equal(g.frames[1].input[0].call_id, "call_1");
   assert.equal(g.frames[1].input[0].type, "function_call_output");
 });
-test("missing parent retries once with complete history", async (t) => {
-  const { g, messages, call } = await setup(t);
+for (const options of [{}, { maxRetries: 1 }]) {
+  test(`missing parent retries once with complete history at maxRetries=${options.maxRetries}`, async (t) => {
+    const { g, messages, call } = await setup(t);
+    messages.push(await call(), user("next"));
+    g.expire = true;
+    const reply = await call(options);
+    assert.equal(reply.responseId, "resp_3");
+    assert.equal(g.frames.length, 3);
+    assert.equal(g.frames[1].previous_response_id, "resp_1");
+    assert.equal(g.frames[2].previous_response_id, undefined);
+    assert.equal(g.frames[2].input.length, 3);
+    assert.equal(g.posts.length, 0);
+  });
+}
+
+test("zero retries returns a missing parent error after one generation frame", async (t) => {
+  const { g, messages, call, request } = await setup(t);
   messages.push(await call(), user("next"));
   g.expire = true;
-  const reply = await call();
-  assert.equal(reply.responseId, "resp_3");
+  const reply = await request({ maxRetries: 0 });
+  assert.equal(g.frames.length, 2);
   assert.equal(g.frames[1].previous_response_id, "resp_1");
+  assert.equal(g.posts.length, 0);
+  assert.equal(reply.stopReason, "error");
+  assert.match(reply.errorMessage, /missing parent/);
+  await call({ maxRetries: 0 });
   assert.equal(g.frames[2].previous_response_id, undefined);
   assert.equal(g.frames[2].input.length, 3);
-  assert.equal(g.posts.length, 0);
 });
+
+test("a rejected reconnect after a missing parent leaves one HTTP send at maxRetries=1", async (t) => {
+  const { g, call, messages } = await setup(t);
+  messages.push(await call(), user("next"));
+  g.expire = true;
+  g.reject = true;
+  assert.equal((await call({ maxRetries: 1 })).responseId, "resp_99");
+  assert.equal(g.frames.length, 2);
+  assert.equal(g.frames[1].previous_response_id, "resp_1");
+  assert.equal(g.requests.length, 2);
+  assert.equal(g.posts.length, 1);
+  assert.equal(g.posts[0].body.previous_response_id, undefined);
+  assert.equal(g.posts[0].body.input.length, 3);
+});
+
+for (const [options, expectedFrames, expectedPosts] of [
+  [{ maxRetries: 0 }, 1, 0],
+  [{ maxRetries: 1 }, 2, 0],
+  [{ maxRetries: 2 }, 2, 1],
+  [{}, 2, 1],
+]) {
+  test(`a connection limit spends the shared budget at maxRetries=${options.maxRetries}`, async (t) => {
+    const { g, request } = await setup(t);
+    g.onFrame = (socket) => {
+      socket.send(
+        JSON.stringify({
+          type: "error",
+          error: {
+            code: "websocket_connection_limit_reached",
+            message: "connection limit",
+          },
+        }),
+      );
+      return true;
+    };
+    const reply = await request(options);
+    assert.equal(g.frames.length, expectedFrames);
+    assert.equal(g.posts.length, expectedPosts);
+    if (expectedPosts > 0) {
+      assert.equal(reply.responseId, "resp_99");
+    } else {
+      assert.equal(reply.stopReason, "error");
+      assert.match(reply.errorMessage, /connection limit/);
+    }
+    if (options.maxRetries === 0) {
+      // The next request can still use WS after a single connection-limit error.
+      await request(options);
+      assert.equal(g.frames.length, 2);
+      assert.equal(g.posts.length, 0);
+    }
+  });
+}
+
+test("zero retries prevents HTTP replay after a WS frame and retains session fallback", async (t) => {
+  const { g, request } = await setup(t);
+  g.onFrame = (socket) => {
+    socket.close(1011, "before output");
+    return true;
+  };
+  const reply = await request({ maxRetries: 0 });
+  assert.equal(g.frames.length, 1);
+  assert.equal(g.posts.length, 0);
+  assert.equal(reply.stopReason, "error");
+  assert.match(reply.errorMessage, /before output/);
+
+  assert.equal((await request({ maxRetries: 0 })).responseId, "resp_99");
+  assert.equal(g.frames.length, 1);
+  assert.equal(g.posts.length, 1);
+
+  assert.equal((await request({ sessionId: undefined })).responseId, "resp_99");
+  assert.equal(g.frames.length, 2);
+  assert.equal(g.posts.length, 2);
+});
+
+for (const [options, expectedPosts] of [
+  [{ maxRetries: 1 }, 1],
+  [{ maxRetries: 2 }, 2],
+  [{}, 1],
+]) {
+  test(`HTTP retries use the budget left after a WS frame at maxRetries=${options.maxRetries}`, async (t) => {
+    const { g, request } = await setup(t);
+    g.onFrame = (socket) => {
+      socket.close(1011, "before output");
+      return true;
+    };
+    g.onPost = (response) => {
+      if (g.posts.length > 1) return false;
+      response.writeHead(503, { "retry-after-ms": "0" });
+      response.end("fixture unavailable");
+      return true;
+    };
+    const reply = await request(options);
+    assert.equal(g.frames.length, 1);
+    assert.equal(g.posts.length, expectedPosts);
+    if (expectedPosts === 1) {
+      assert.equal(reply.stopReason, "error");
+      assert.match(reply.errorMessage, /fixture unavailable/);
+    } else {
+      assert.equal(reply.responseId, "resp_99");
+    }
+  });
+}
+
 test("partial output is never replayed over SSE", async (t) => {
-  const { g, provider, model, opts, messages } = await setup(t);
+  const { g, request } = await setup(t);
   g.interrupt = true;
-  const reply = await provider.streamSimple(model, { messages }, opts).result();
+  const reply = await request({ maxRetries: 2 });
   assert.equal(reply.stopReason, "error");
   assert.equal(reply.content[0]?.text, "测试成功");
   assert.equal(g.posts.length, 0);
@@ -240,40 +364,37 @@ test("plain websocket reuses the socket and resends the full history", async (t)
   assert.equal(g.frames[1].previous_response_id, undefined);
   assert.equal(g.frames[1].input.length, 3);
 });
-test("auto falls back before output and remembers the failure", async (t) => {
+test("a failed handshake leaves the initial HTTP attempt available with zero retries", async (t) => {
   const { g, call, stats } = await setup(t);
   g.reject = true;
   for (let i = 0; i < 2; i++)
-    assert.equal((await call({ transport: "auto" })).responseId, "resp_99");
+    assert.equal(
+      (await call({ transport: "auto", maxRetries: 0 })).responseId,
+      "resp_99",
+    );
+  assert.equal(g.frames.length, 0);
   assert.equal(g.requests.length, 1);
   assert.equal(g.posts.length, 2);
   assert.equal(g.posts[0].path, "/v1/responses");
   assert.match(await stats(), /SSE/);
 });
 test("a gateway error wins over a close and is not retried", async (t) => {
-  const { g, provider, model, messages, opts } = await setup(t);
+  const { g, request } = await setup(t);
   g.earlyError = true;
-  const result = await provider
-    .streamSimple(model, { messages }, opts)
-    .result();
+  const result = await request({ maxRetries: 2 });
   assert.equal(result.stopReason, "error");
   assert.match(result.errorMessage, /fixture rejected/);
+  assert.equal(g.frames.length, 1);
   assert.equal(g.posts.length, 0);
 });
 test("a failed handshake observer does not duplicate a request", async (t) => {
-  const { g, provider, model, messages, opts } = await setup(t);
-  const reply = await provider
-    .streamSimple(
-      model,
-      { messages },
-      {
-        ...opts,
-        onResponse() {
-          throw new Error("observer failure");
-        },
-      },
-    )
-    .result();
+  const { g, request } = await setup(t);
+  const reply = await request({
+    maxRetries: 2,
+    onResponse() {
+      throw new Error("observer failure");
+    },
+  });
   assert.equal(reply.stopReason, "error");
   assert.equal(g.frames.length, 0);
   assert.equal(g.posts.length, 0);
@@ -312,7 +433,8 @@ test("connections are isolated by session, authentication and endpoint", async (
 });
 test("aborted requests do not retry over HTTP", async (t) => {
   const { g, call } = await setup(t);
-  const result = await call({ signal: AbortSignal.abort() });
+  const result = await call({ signal: AbortSignal.abort(), maxRetries: 2 });
   assert.equal(result.stopReason, "aborted");
+  assert.equal(g.frames.length, 0);
   assert.equal(g.posts.length, 0);
 });
