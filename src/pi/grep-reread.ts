@@ -11,7 +11,7 @@ import {
   type SearchWarning,
 } from "./error-text.ts";
 import type { GrepFileMatch } from "./grep-search.ts";
-import { scanTextLines } from "./text-stream.ts";
+import { scanLossyTextLines } from "./text-stream.ts";
 
 const MAX_CONCURRENT_FILE_READS = 16;
 
@@ -42,14 +42,14 @@ async function rereadFile<T>(
   signal: AbortSignal,
 ): Promise<T> {
   const shown = shownLines(file, context);
-  const stats = await scanTextLines(
+  const revision = await scanLossyTextLines(
     file.filePath,
     (number) => shown.has(number) && collector.select(number),
     (line) => collector.onLine(line.number, line.text),
-    { signal, decoding: "lossy" },
+    signal,
   );
   // A NUL the search did not see also changes the revision.
-  if (file.snapshot.revision !== stats.revision) throw searchChangedError();
+  if (file.snapshot.revision !== revision) throw searchChangedError();
   return collector.finish();
 }
 

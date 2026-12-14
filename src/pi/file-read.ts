@@ -1,4 +1,4 @@
-/** Guard snapshots and streamed revisions with the same handle and path observations. */
+/** Guard file reads with the same handle and path observations. */
 import { constants, createReadStream, type BigIntStats, type Stats } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { errnoCode, HashlineError, PATH_ERROR_MESSAGES } from "../core/errors.ts";
@@ -23,12 +23,14 @@ function sameObservation(before: BigIntStats, after: BigIntStats): boolean {
   );
 }
 
-type ByteConsumer = {
+interface EofConsumer {
   readonly onChunk: (bytes: Buffer) => void | Promise<void>;
-} & (
-  | { readonly extent: "size" }
-  | { readonly extent: "eof"; readonly onEnd: () => void | Promise<void> }
-);
+  readonly onEnd: () => void | Promise<void>;
+}
+
+type ByteConsumer =
+  | { readonly extent: "size"; readonly onChunk: EofConsumer["onChunk"] }
+  | ({ readonly extent: "eof" } & EofConsumer);
 
 /** Fill each block before handing it to a consumer, even when the handle returns short reads. */
 async function* sizedChunks(
@@ -60,17 +62,32 @@ async function* sizedChunks(
   }
 }
 
-/**
- * Hash the actual bytes and check the opened file and current path before returning their revision.
- * Metadata cannot detect changes hidden by timestamp resolution.
- * Mutations bind to the initial size of a regular file. Only editable snapshots retain the chunks.
- * Text scans use Node’s read-ahead to EOF, including virtual files that report zero size.
- */
+/** Read to EOF, including virtual files that report zero size. */
+export function readFileToEnd(
+  path: string,
+  signal: AbortSignal,
+  consumer: EofConsumer,
+): Promise<void> {
+  return consumeFile(path, signal, { extent: "eof", ...consumer });
+}
+
+/** Hash the actual bytes read. Mutations bind to the initial size of a regular file. */
 export async function readFileRevision(
   path: string,
   signal: AbortSignal,
   consumer?: ByteConsumer,
 ): Promise<string> {
+  const revision = createRevisionHasher();
+  await consumeFile(path, signal, consumer, revision);
+  return revision.digest();
+}
+
+async function consumeFile(
+  path: string,
+  signal: AbortSignal,
+  consumer: ByteConsumer | undefined,
+  revision?: ReturnType<typeof createRevisionHasher>,
+): Promise<void> {
   throwIfCancelled(signal);
   const flags = constants.O_RDONLY | (process.platform === "win32" ? 0 : constants.O_NONBLOCK);
   const handle = await open(path, flags);
@@ -78,7 +95,6 @@ export async function readFileRevision(
     throwIfCancelled(signal);
     const before = await handle.stat({ bigint: true });
     throwIfCancelled(signal);
-    const revision = createRevisionHasher();
     try {
       // Snapshots retain blocks. A revision alone can reuse its first block up to the final slice.
       let scratch: Buffer | undefined;
@@ -102,7 +118,7 @@ export async function readFileRevision(
         throwIfCancelled(signal);
         // The Node stream has no encoding set; both sources produce Buffers.
         const bytes = chunk as Buffer;
-        revision.update(bytes);
+        revision?.update(bytes);
         const pending = consumer?.onChunk(bytes);
         if (pending) await pending;
       }
@@ -124,9 +140,9 @@ export async function readFileRevision(
       throw error;
     }
     throwIfCancelled(signal);
+    // Metadata cannot detect changes hidden by timestamp resolution.
     if (!sameObservation(before, after) || !sameObservation(before, current))
       throw new FileChangedDuringReadError();
-    return revision.digest();
   } finally {
     await handle.close();
   }

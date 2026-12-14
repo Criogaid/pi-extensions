@@ -1,31 +1,31 @@
 /**
- * Streaming text scans: one read of a file yields its revision, its NUL and UTF-8 validity, line
- * statistics, and the decoded text or selected lines.
+ * Stream UTF-8 from files for read and grep.
  *
  * @module pi-hashline-edit/pi
  */
 import { createUtf8Decoder, Utf8DecodingError, type Utf8Decoding } from "../core/text.ts";
-import { readFileRevision } from "./file-read.ts";
+import { readFileRevision, readFileToEnd } from "./file-read.ts";
 
-/**
- * Scan whole-file bytes; lossy decoding reports validity without rejecting malformed UTF-8.
- * The revision covers exactly the bytes this scan read.
- */
+interface TextConsumer {
+  readonly onChunk?: (text: string) => void | Promise<void>;
+  readonly decoding?: Utf8Decoding;
+}
+
+/** Scan a file to EOF and return the revision of the actual bytes read. */
 export async function scanTextFile(
   path: string,
-  options: {
-    readonly onChunk?: (text: string) => void | Promise<void>;
-    readonly signal: AbortSignal;
-    readonly decoding?: Utf8Decoding;
-  },
+  { signal, ...options }: TextConsumer & { readonly signal: AbortSignal },
 ) {
-  const { onChunk, signal, decoding = "strict" } = options;
+  const consumer = createTextConsumer(options);
+  const revision = await readFileRevision(path, signal, { extent: "eof", ...consumer });
+  return { revision, ...consumer.status() };
+}
+
+function createTextConsumer({ onChunk, decoding = "strict" }: TextConsumer) {
   const decode = createUtf8Decoder();
-  // Strict decoding always decides validity; lossy text is decoded only for a chunk consumer.
+  // Strict decoding always decides validity. Lossy decoding needs a chunk consumer.
   const lossy =
     decoding === "lossy" && onChunk ? { decode: createUtf8Decoder("lossy"), onChunk } : undefined;
-  let lineFeeds = 0;
-  let lastByte = -1;
   let hasNul = false;
   let decodingError: Utf8DecodingError | undefined;
   /** Strict text of a chunk, or of the final flush without bytes; undefined once malformed. */
@@ -39,16 +39,9 @@ export async function scanTextFile(
       return undefined;
     }
   };
-  const revision = await readFileRevision(path, signal, {
-    extent: "eof",
-    onChunk(bytes) {
+  return {
+    onChunk(bytes: Buffer) {
       hasNul ||= bytes.includes(0);
-      lastByte = bytes[bytes.length - 1];
-      let offset = 0;
-      while ((offset = bytes.indexOf(10, offset)) !== -1) {
-        lineFeeds++;
-        offset++;
-      }
       // NUL takes precedence even when an earlier chunk contained malformed UTF-8.
       if (hasNul) return;
       const text = decodeStrict(bytes);
@@ -64,15 +57,11 @@ export async function scanTextFile(
       if (lossy) tail = lossy.decode();
       if (tail) return onChunk?.(tail);
     },
-  });
-  // A changed observation or a NUL anywhere takes precedence over an encoding error.
-  if (decoding === "strict" && !hasNul && decodingError) throw decodingError;
-  return {
-    revision,
-    totalLines: lineFeeds + (lastByte !== -1 && lastByte !== 10 ? 1 : 0),
-    finalNewline: lastByte === -1 || lastByte === 10,
-    hasNul,
-    validUtf8: !decodingError,
+    status() {
+      // The caller checks the file observation before reporting an encoding error.
+      if (decoding === "strict" && !hasNul && decodingError) throw decodingError;
+      return { hasNul, validUtf8: !decodingError };
+    },
   };
 }
 
@@ -90,50 +79,72 @@ interface LineBound {
   readonly onExceeded: () => void;
 }
 
-/** Visit selected logical lines; with a bound, a longer line goes to its onExceeded. */
+/** Visit selected lines and count all lines in the file. */
 export async function scanTextLines(
   path: string,
   select: (number: number) => boolean,
   onLine: (line: ScannedLine) => void,
-  options: {
-    readonly signal: AbortSignal;
-    readonly decoding?: Utf8Decoding;
-    readonly bound?: LineBound;
-  },
+  { signal, bound }: { readonly signal: AbortSignal; readonly bound?: LineBound },
 ) {
-  const { signal, decoding, bound } = options;
-  const maxBytes = bound ? bound.maxBytes : Infinity;
+  const lines = createLineConsumer(select, onLine, bound);
+  const consumer = createTextConsumer({ onChunk: lines.onChunk });
+  await readFileToEnd(path, signal, consumer);
+  if (consumer.status().hasNul) return { hasNul: true } as const;
+  lines.finish();
+  return { hasNul: false, totalLines: lines.totalLines, finalNewline: lines.finalNewline } as const;
+}
+
+/** Visit selected lines with lossy decoding and return the revision for grep to verify. */
+export async function scanLossyTextLines(
+  path: string,
+  select: (number: number) => boolean,
+  onLine: (line: ScannedLine) => void,
+  signal: AbortSignal,
+) {
+  const lines = createLineConsumer(select, onLine);
+  const { revision, hasNul } = await scanTextFile(path, {
+    signal,
+    decoding: "lossy",
+    onChunk: lines.onChunk,
+  });
+  if (!hasNul) lines.finish();
+  return revision;
+}
+
+function createLineConsumer(
+  select: (number: number) => boolean,
+  onLine: (line: ScannedLine) => void,
+  bound?: LineBound,
+) {
+  const maxBytes = bound?.maxBytes ?? Infinity;
   let number = 1;
   let byteLength = 0;
   let carriageReturns = 0;
   let parts: string[] = [];
   let selected = select(number);
   let lastChar = "";
-  const finish = (terminatorCrBytes: 0 | 1) => {
-    if (selected) {
-      const logicalBytes = byteLength - terminatorCrBytes;
-      if (bound && logicalBytes > bound.maxBytes) bound.onExceeded();
-      else {
-        const text = parts.join("");
-        onLine({
-          number,
-          byteLength: logicalBytes,
-          carriageReturns: carriageReturns - terminatorCrBytes,
-          text: terminatorCrBytes === 0 ? text : text.slice(0, -terminatorCrBytes),
-        });
-      }
-      carriageReturns = 0;
-      byteLength = 0;
-      parts = [];
-      lastChar = "";
+  let finalNewline = true;
+  const emitLine = (terminatorCrBytes: 0 | 1) => {
+    const logicalBytes = byteLength - terminatorCrBytes;
+    if (bound && logicalBytes > bound.maxBytes) bound.onExceeded();
+    else {
+      const text = parts.join("");
+      onLine({
+        number,
+        byteLength: logicalBytes,
+        carriageReturns: carriageReturns - terminatorCrBytes,
+        text: terminatorCrBytes === 0 ? text : text.slice(0, -terminatorCrBytes),
+      });
     }
-    number++;
-    selected = select(number);
+    carriageReturns = 0;
+    byteLength = 0;
+    parts = [];
+    lastChar = "";
   };
-  const stats = await scanTextFile(path, {
-    signal,
-    decoding,
-    onChunk: (text) => {
+  return {
+    onChunk(text: string) {
+      if (!text) return;
+      finalNewline = text.endsWith("\n");
       let start = 0;
       while (start < text.length) {
         const lf = text.indexOf("\n", start);
@@ -152,11 +163,19 @@ export async function scanTextLines(
           else parts = [];
         }
         if (lf === -1) break;
-        finish(lastChar === "\r" ? 1 : 0);
+        if (selected) emitLine(lastChar === "\r" ? 1 : 0);
+        selected = select(++number);
         start = lf + 1;
       }
     },
-  });
-  if (!stats.hasNul && byteLength > 0) finish(0);
-  return stats;
+    finish() {
+      if (!finalNewline && selected) emitLine(0);
+    },
+    get totalLines() {
+      return finalNewline ? number - 1 : number;
+    },
+    get finalNewline() {
+      return finalNewline;
+    },
+  };
 }

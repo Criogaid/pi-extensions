@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { byteRevision } from "./file-revision.ts";
 import { join } from "node:path";
-import { scanTextFile, scanTextLines } from "./text-stream.ts";
+import { scanLossyTextLines, scanTextFile, scanTextLines } from "./text-stream.ts";
 import { splitLines } from "../core/lines.ts";
 import { isUtf8 } from "node:buffer";
 import { readFile } from "node:fs/promises";
@@ -30,6 +30,7 @@ test("streamed lines preserve BOM, standalone CR, and boundaries split across ch
       "\n",
       "\n\n",
       "a\r",
+      "\uFEFF",
       "a\rb\n",
       "\uFEFFa\r\nb\nlast",
       "x".repeat(65535) + "😀\r\nnext\r",
@@ -48,8 +49,11 @@ test("streamed lines preserve BOM, standalone CR, and boundaries split across ch
         { signal },
       );
       assert.deepEqual(lines, splitLines(text));
-      assert.equal(stats.totalLines, lines.length);
-      assert.equal(stats.finalNewline, text === "" || text.endsWith("\n"));
+      assert.deepEqual(stats, {
+        hasNul: false,
+        totalLines: lines.length,
+        finalNewline: text === "" || text.endsWith("\n"),
+      });
     }
   }));
 
@@ -72,13 +76,13 @@ test("streamed scans → return decoded text and the revision of every original 
       });
       assert.equal(chunks.join(""), source.toString("utf8"));
       assert.equal(stats.revision, byteRevision(source));
-      const selected = await scanTextLines(
+      const revision = await scanLossyTextLines(
         path,
         (number) => number === 1,
         () => {},
-        { signal },
+        signal,
       );
-      assert.equal(selected.revision, stats.revision);
+      assert.equal(revision, stats.revision);
     }
   }));
 
@@ -121,6 +125,15 @@ test("streamed validation checks the entire file and gives NUL precedence over m
       Buffer.concat([Buffer.from([0xff]), Buffer.alloc(65536, 97), Buffer.from([0])]),
     );
     assert.equal((await scanTextFile(path, { signal })).hasNul, true);
+    assert.deepEqual(
+      await scanTextLines(
+        path,
+        (number) => number === 1,
+        () => {},
+        { signal },
+      ),
+      { hasNul: true },
+    );
   }));
 
 test("streamed reads propagate cancellation", async () =>
@@ -144,19 +157,17 @@ test("lossy decoding reports invalid UTF-8 across chunk boundaries and preserves
     ]);
     await writeFile(path, source);
     const lines: string[] = [];
-    const stats = await scanTextLines(
+    const revision = await scanLossyTextLines(
       path,
       () => true,
       (line) => lines.push(line.text),
-      {
-        signal,
-        decoding: "lossy",
-      },
+      signal,
     );
+    const stats = await scanTextFile(path, { signal, decoding: "lossy" });
     assert.equal(stats.validUtf8, false);
     assert.equal(stats.hasNul, false);
     assert.deepEqual(lines, splitLines(source.toString("utf8")));
-    assert.equal(stats.revision, byteRevision(source));
+    assert.equal(revision, byteRevision(source));
     await assert.rejects(
       scanTextFile(path, { signal }),
       (error: unknown) => error instanceof Utf8DecodingError,

@@ -369,6 +369,24 @@ test("read execute: a missing final newline is stated in the header", async () =
   });
 });
 
+test("read counts the unterminated tail after the selected window and preserves the BOM", async () =>
+  withDir(async (dir) => {
+    const path = "f.txt";
+    const first = "\uFEFF首行";
+    const last = "x".repeat(64 * 1024) + "🙂";
+    await writeFile(join(dir, path), first + "\r\n\n" + last);
+    const result = await callTool(makeReadOverride(dir, DEFAULT_CONFIG), {
+      path,
+      limit: 1,
+      anchors: false,
+    });
+    assert.equal(result.isError, undefined);
+    assert.equal(result.content[0].type, "text");
+    assert.equal(result.content[0].text, first);
+    assert.equal(result.details?.header, "f.txt · 3 lines · no trailing newline");
+    assert.deepEqual(result.structuredContent, { text: first, nextOffset: 2 });
+  }));
+
 test("hash length stays 4 even for runs of identical lines (no explosion)", async () => {
   await withDir(async (dir) => {
     const f = join(dir, "f.txt");

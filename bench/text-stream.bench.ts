@@ -1,4 +1,4 @@
-/** Measure the bounded file scan used by read and grep, including UTF-8 validation. */
+/** Measure grep's file scan, including UTF-8 validation and the raw byte revision. */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
