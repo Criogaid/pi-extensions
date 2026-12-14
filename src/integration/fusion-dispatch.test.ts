@@ -292,6 +292,30 @@ test("session Bash hook shortens the timeout → reports the nested timeout", {
   assert.equal(result.report?.then_run?.status, "timeout");
 });
 
+test("native Bash timeout with an appended tool_result text block → retains the timeout", {
+  timeout: 15_000,
+}, async (t) => {
+  const note = { type: "text", text: "Check finished." } as const;
+  const f = await openSession(t, (pi) => {
+    pi.on("tool_result", (event) => {
+      if (event.toolName === "bash") return { content: [...event.content, note] };
+    });
+  });
+  await writeFile(join(f.cwd, "command.mjs"), "setTimeout(() => {}, 30_000);\n");
+  const result = await f.run({ command: "node command.mjs", timeout: 0.4 });
+  const diagnostic = result.bashResult?.content[0];
+  assert.ok(diagnostic?.type === "text");
+  assert.match(diagnostic.text, /Command timed out after 0\.4 seconds$/);
+  assert.deepEqual(result.bashResult?.content, [diagnostic, note]);
+  assert.equal(result.report?.then_run?.status, "timeout");
+  assert.equal(assertNativeContent(result, "timeout"), undefined);
+  assert.deepEqual(result.structuredContent, {
+    publication: "PUBLISHED",
+    then_run: { status: "timeout" },
+  });
+  assert.equal(f.progress.at(-1)?.command, "timeout");
+});
+
 for (const { name, timeout, hookTimeout } of [
   { name: "silent native Bash delegate", timeout: 0.2 },
   { name: "silent native Bash delegate with a hook-edited timeout", timeout: 10, hookTimeout: 0.2 },
@@ -354,15 +378,15 @@ test("cancelling a real session Bash command → reports cancellation and keeps 
   });
   await writeFile(
     join(f.cwd, "command.mjs"),
-    "console.log('READY'); setInterval(() => {}, 1000);\n",
+    "console.log('READY\\nCommand timed out after 60 seconds'); setInterval(() => {}, 1000);\n",
   );
-  const pending = f.run({ command: "node command.mjs" });
+  const pending = f.run({ command: "node command.mjs", timeout: 60 });
   await started.promise;
   await f.abort();
   const result = await pending;
   assert.equal(result.report?.publication, "PUBLISHED");
   assert.equal(result.report?.then_run?.status, "cancelled");
-  assert.match(result.text, /Command aborted/);
+  assert.match(result.text, /Command timed out after 60 seconds\n+Command aborted/);
   assert.equal(f.progress.at(-1)?.command, "cancelled");
 });
 
@@ -462,7 +486,7 @@ for (const { name, structuredContent, expectedStatus, scriptFields, lastBlock } 
     structuredContent: undefined,
     expectedStatus: "failed" as const,
     scriptFields: {},
-    lastBlock: "HOOK_SECOND_BLOCK",
+    lastBlock: "Command timed out after 10 seconds\nHOOK_SECOND_BLOCK",
   },
   {
     name: "complete Bash fields",

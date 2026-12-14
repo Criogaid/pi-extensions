@@ -26,7 +26,6 @@ import { addAbortListener } from "node:events";
 import { realpath } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
-import { contentText } from "@earendil-works/pi-ai";
 import type {
   BashToolCallEvent,
   ExtensionToolContext,
@@ -306,9 +305,15 @@ function createBashCallCoordinator<TDetails extends object>({
     const timeout = launchTimeoutSeconds ?? bashTimeoutSeconds(hookInput?.timeout);
     if (timeout === undefined) return finishError(signal.aborted ? "cancelled" : "failed");
     const snapshot = snapshotOutput(result.content, recordObserverFailure);
-    const text = contentText(snapshot);
     const diagnostic = `Command timed out after ${timeout} seconds`;
-    if (text === diagnostic || text.endsWith(`\n${diagnostic}`))
+    // Result hooks can append blocks after Bash's diagnostic.
+    if (
+      snapshot.some(
+        (block) =>
+          block.type === "text" &&
+          (block.text === diagnostic || block.text.endsWith(`\n${diagnostic}`)),
+      )
+    )
       return finishError("timeout", snapshot);
     return finishError(signal.aborted ? "cancelled" : "failed", snapshot);
   }
