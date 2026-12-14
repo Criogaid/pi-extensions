@@ -844,7 +844,6 @@ test("missing required parameter → fix states the parameter's role from its sc
     runRgLines: discover,
   });
   const write = makeWriteOverride(process.cwd());
-  const edit = makeEditOverride(process.cwd(), DEFAULT_CONFIG);
   const cases = [
     {
       name: "grep literal",

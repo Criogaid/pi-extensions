@@ -20,7 +20,7 @@ import type { ArgumentIssue } from "./report-schema.ts";
 export type ReportArgumentIssue = (field: string, reason: string, fix?: string) => void;
 export type CheckArguments<Parsed> = (args: unknown, report: ReportArgumentIssue) => () => Parsed;
 
-export const noArgumentProduct = () => {};
+export const noArgumentProduct = () => undefined;
 
 /**
  * Report V8's diagnostics for a rule's flags and, in regex mode, for each pattern that

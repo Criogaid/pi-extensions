@@ -7,7 +7,7 @@
  */
 
 import { DEFAULT_MAX_LINES, getAgentDir } from "@earendil-works/pi-coding-agent";
-import * as fs from "node:fs";
+import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
@@ -117,7 +117,7 @@ function resolveSetting<T extends TSchema>(schema: T, value: unknown): Static<T>
 /** Parse JSON directly without stripping comments (standard JSON forbids comments; on error fall back to default). */
 function readSettings(filePath: string): Record<string, unknown> {
   try {
-    return asRecord(JSON.parse(fs.readFileSync(filePath, "utf-8")));
+    return asRecord(JSON.parse(readFileSync(filePath, "utf-8")));
   } catch {
     return {};
   }

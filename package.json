@@ -27,6 +27,7 @@
   "scripts": {
     "format": "biome format --write src/ bench/",
     "format:check": "biome format src/ bench/",
+    "lint": "biome lint src/ bench/",
     "typecheck": "tsc --noEmit",
     "test": "node src/testing/run-tests.ts unit",
     "test:integration": "node src/testing/run-tests.ts integration",

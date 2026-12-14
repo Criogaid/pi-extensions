@@ -73,7 +73,10 @@ test("registered tools with or without Fusion → expose prompt rules and conver
     await mkdir(join(dir, ".pi"));
     for (const actionFusion of [false, true]) {
       const tools = await registerTools(dir, actionFusion);
-      assert.equal(tools.length, 5);
+      assert.deepEqual(
+        tools.map(({ name }) => name),
+        ["write", "edit", "replace", "read", "grep"],
+      );
       for (const tool of tools) {
         const { name } = tool;
         if (name === "read" || name === "edit" || name === "grep") {
@@ -100,6 +103,13 @@ test("registered tools with or without Fusion → expose prompt rules and conver
             assert.partialDeepStrictEqual(strict, {
               properties: { anchors: { type: "boolean" } },
             });
+          }
+          if (tool.name === "replace") {
+            assert.ok(strict.properties && typeof strict.properties === "object");
+            assert.deepEqual(
+              Object.keys(strict.properties),
+              actionFusion ? ["path", "replacements", "then_run"] : ["path", "replacements"],
+            );
           }
           if (tool.name === "edit") {
             assert.partialDeepStrictEqual(strict, {

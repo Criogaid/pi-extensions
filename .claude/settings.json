@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(/**/*.test.ts)",
+      "Edit(/**/*.test.ts)",
+      "Read(/**/*.testing.ts)",
+      "Edit(/**/*.testing.ts)",
+      "Read(/src/integration/**)",
+      "Edit(/src/integration/**)",
+      "Read(/src/testing/**)",
+      "Edit(/src/testing/**)",
+      "Read(/src/core/pict-matrix.tsv)",
+      "Edit(/src/core/pict-matrix.tsv)"
+    ]
+  }
+}

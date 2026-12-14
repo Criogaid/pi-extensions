@@ -16,7 +16,6 @@ import {
   rm,
   stat,
   link,
-  type FileHandle,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { byteRevision } from "./file-revision.ts";

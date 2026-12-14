@@ -27,7 +27,7 @@ const { makeEditOverride } = await import("../pi/tool-factories.testing.ts");
 const { makeReadOverride } = await import("../pi/tool-factories.testing.ts");
 const { makeWriteOverride } = await import("../pi/tool-factories.testing.ts");
 const { makeReplaceTool } = await import("../pi/tool-factories.testing.ts");
-import { COMMON_RG_ARGS, runRgPaths } from "../pi/rg-process.ts";
+import { runRgPaths } from "../pi/rg-process.ts";
 const { DEFAULT_OUTPUT_BUDGETS } = await import("../pi/tool-factories.testing.ts");
 const MAX_RG_RECORD_BYTES = 16 * 1024 * 1024;
 import { computeLineHash } from "../core/hash.ts";
@@ -37,7 +37,7 @@ const { DEFAULT_CONFIG, makeGrepOverride } = await import("../pi/tool-factories.
 import { canonicalPath } from "../pi/path.ts";
 import { reportOf } from "../pi/report.ts";
 const { grepCounts } = await import("../pi/grep-output.testing.ts");
-import { hostCompiles, unsupportedByHost } from "../testing/regex-host.testing.ts";
+import { hostCompiles } from "../testing/regex-host.testing.ts";
 
 const invoke = (
   tool: any,

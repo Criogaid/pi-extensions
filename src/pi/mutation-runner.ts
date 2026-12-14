@@ -145,7 +145,7 @@ export function mutationToolBase<
     ): Promise<AgentToolResult<MutationFinalDetails<TDetails>>> {
       const signal = callSignal(piSignal);
       // Pi's agent loop always supplies a callback; a direct call without one has no display.
-      const onUpdate = piOnUpdate ?? (() => {});
+      const onUpdate = piOnUpdate ?? (() => undefined);
       const {
         args: mutationParams,
         parsed,
