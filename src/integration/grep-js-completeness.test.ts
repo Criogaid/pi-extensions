@@ -16,6 +16,39 @@ import { callTool } from "../pi/tool-call.testing.ts";
 
 const query = { pattern: "^..$", literal: false, anchors: true, ignoreCase: false };
 
+test("a match moves after rg lists candidate rows → grep checks the current file before applying limit", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "hl-grep-moved-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, "moving.txt");
+  for (const tail of ["c\n", "c\nhit\n"]) {
+    await writeFile(file, `a\nhit\n${tail}`);
+    let changed = false;
+    const tool = makeMockGrep(directory, DEFAULT_CONFIG, {
+      runRgLines(args, cwd, signal, maxLines, onFile) {
+        return runRgLines(args, cwd, signal, maxLines, async (path, lines) => {
+          assert.deepEqual(lines, tail === "c\n" ? [2] : [2, 4]);
+          await writeFile(file, `hit\na\n${tail}`);
+          changed = true;
+          return onFile(path, lines);
+        });
+      },
+    });
+    const result = await callTool(tool, {
+      path: file,
+      pattern: "hit",
+      literal: true,
+      anchors: false,
+      limit: 1,
+    });
+    assert.ok(changed);
+    assert.deepEqual(grepCounts(result), { matches: 1, files: 1 });
+    const body = result.content[0];
+    assert.ok(body.type === "text");
+    assert.equal(body.text.split("\n")[1], `1${ROW_SEPARATOR}hit`);
+    assert.equal(reportOf(result, "grep")?.diagnostics, undefined);
+  }
+});
+
 test("JS grep: rg discovery retains ignore, hidden, glob, and binary rules", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "hl-grep-js-scope-"));
   t.after(() => rm(directory, { recursive: true, force: true }));

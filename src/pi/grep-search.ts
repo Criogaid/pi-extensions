@@ -106,6 +106,7 @@ async function searchFile(
   const rows: Rows = [];
   let lineOffset = 0;
   let nextWanted = 0;
+  let skippedLines = false;
   let evaluationFailure: { error: unknown } | undefined;
   const send = async (source: string) => {
     const lines = countLines(source);
@@ -116,9 +117,10 @@ async function searchFile(
       candidates = end - nextWanted;
     }
     const limit = fileLimit - rows.length;
+    // Selecting most lines costs more than matching them all.
+    const sparse = wanted !== "all" && candidates * 2 <= lines;
+    if (sparse && lines > 0 && limit > 0) skippedLines = true;
     if (candidates > 0 && limit > 0) {
-      // Selecting most lines costs more than matching them all, with the same results.
-      const sparse = wanted !== "all" && candidates * 2 <= lines;
       const found = await run({
         source: sparse ? selectLines(source, lineOffset, wanted, nextWanted) : source,
         query,
@@ -192,6 +194,13 @@ async function searchFile(
   if (evaluationFailure) throw evaluationFailure.error;
   if (oversized || lineUnits > MAX_SEARCH_LINE_UNITS) throw new SearchFileLimitError();
   await send(pending);
+  // rg listings precede the first stable read. A missing candidate can be a relaxed regex
+  // or a moved match, including one before the first returned row. Recheck without hints.
+  if (skippedLines && wanted !== "all") {
+    const expected = Math.min(wanted.length, fileLimit);
+    if (rows.length !== expected || rows.some((row, i) => row.lineNumber !== wanted[i]))
+      return searchFile({ filePath, lines: "all" }, query, fileLimit, run, signal);
+  }
   if (!rows.length) return NO_MATCH;
   return {
     kind: "matched",
