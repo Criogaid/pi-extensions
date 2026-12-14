@@ -37,6 +37,12 @@ const cases: readonly RegexCase[] = [
   },
   { name: "standalone CR atom", patterns: ["\\r"], source: "head\rsolo\ntail", ignoreCase: false },
   {
+    name: "standalone CR in a raw CR and LF class",
+    patterns: ["[\r\n]"],
+    source: "a\rb\n",
+    ignoreCase: false,
+  },
+  {
     name: "BMP class excludes CR",
     patterns: ["a[A-Za-z]b"],
     source: "a\rb\naxb\nab",

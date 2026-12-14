@@ -213,6 +213,18 @@ test("literal replacement uses one LF view and preserves raw bytes across query 
     }
   }));
 
+test("replace regex character class matches both raw CR and LF in the pattern", async () =>
+  withDir(async (dir) => {
+    const path = join(dir, "f.txt");
+    await writeFile(path, "a\rb\n");
+    const result = await call(makeReplaceTool(dir, DEFAULT_CONFIG), {
+      path,
+      replacements: [{ find: "[\r\n]", replace: "X", literal: false }],
+    });
+    assert.equal(await readFile(path, "utf8"), "aXbX");
+    assert.equal(reportOf(result, "replace")?.matches, 2);
+  }));
+
 test("mixed literal and regex batches share raw offsets after CRLF normalization", async () =>
   withDir(async (dir) => {
     const file = join(dir, "f.txt");

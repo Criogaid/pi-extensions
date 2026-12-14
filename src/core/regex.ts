@@ -1,10 +1,10 @@
 /** JavaScript regex construction on the shared LF view, used by both grep and replace. */
 import { normalizeLineEndings } from "./lines.ts";
 
-/** JavaScript regex source on the shared LF view; literal text matches exactly. */
+/** Escape literal text for the shared LF view or return the original regex source. */
 export function regexSource(find: string, literal: boolean): string {
-  const logical = normalizeLineEndings(find);
-  return literal ? logical.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : logical;
+  if (!literal) return find;
+  return normalizeLineEndings(find).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /**
