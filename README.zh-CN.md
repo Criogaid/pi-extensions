@@ -131,7 +131,7 @@ pi install npm:@criogaid/pi-hashline-edit
 | `grep.defaultContext` | `0` | 每个匹配前后的上下文行数，0–20。 |
 | `grep.regexTimeoutMs` / `replace.regexTimeoutMs` | `5000` | 单次正则计算的时限，3000–300000 毫秒。 |
 
-项目中的 `hashlineEdit` 会整体替换全局配置，非法值回退为默认值。修改设置后需重新加载 Pi。以[配置 schema](src/pi/config.ts) 为准。
+Pi 信任当前项目时，插件才会读取项目设置。项目中的 `hashlineEdit` 会整体替换全局配置，非法值回退为默认值。未信任的项目只使用全局配置和默认值。修改设置后需重新加载 Pi。以[配置 schema](src/pi/config.ts) 为准。
 
 ## 输出预算
 
@@ -147,7 +147,7 @@ pi install npm:@criogaid/pi-hashline-edit
 
 ## 开发
 
-从工作区加载时，Pi 直接使用 TypeScript 源码，修改后执行 `/reload` 即可。`npm pack` 和 `npm publish` 会自动运行 `npm run build`，用 esbuild 预编译工具和两个正则工作线程。插件先读取工作区配置，`hashlineEdit.enabled` 为 `false` 时跳过工具初始化。
+从工作区加载时，Pi 直接使用 TypeScript 源码，修改后执行 `/reload` 即可。`npm pack` 和 `npm publish` 会自动运行 `npm run build`，用 esbuild 预编译工具和两个正则工作线程。插件在 Pi 提供会话的信任状态后读取配置，`hashlineEdit.enabled` 为 `false` 时跳过工具初始化。
 
 CI 运行 `npm run format:check`、`npm run lint`、`npm run typecheck` 和 `npm run test:all`。正则翻译或候选筛选相关改动还会触发 [`npm run test:cartesian`](.github/workflows/grep-matrices.yml)。借鉴的技术见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 

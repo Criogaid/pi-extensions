@@ -1,12 +1,13 @@
 import {
   type ExtensionAPI,
+  type ExtensionContext,
   SettingsManager,
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { Static, TSchema } from "typebox";
 import { createRenderArguments } from "./argument-validation.ts";
 import type { HashlineEditConfig } from "./config.ts";
-import { registerModelBudgets } from "./model-budgets.ts";
+import { modelBudgets } from "./model-budgets.ts";
 import { makeEditOverride } from "./edit-tool.ts";
 import { makeReadOverride } from "./read-tool.ts";
 import { makeGrepOverride } from "./grep-tool.ts";
@@ -18,12 +19,37 @@ import { registerFusionCards, withMutationStatus } from "./fusion-card.ts";
 import type { ToolGuidelines } from "./schema.ts";
 import { NEXT_GUIDELINE } from "./report-schema.ts";
 
-export function registerTools(pi: ExtensionAPI, cwd: string, config: HashlineEditConfig) {
-  const budgets = registerModelBudgets(pi);
+export function registerTools(pi: ExtensionAPI, ctx: ExtensionContext, config: HashlineEditConfig) {
+  const budgets = modelBudgets(ctx);
   // Saved then_run cards render even when Action Fusion is off.
-  const reportProgress = registerFusionCards(pi);
-  const schedule = config.actionFusion ? createActionFusionScheduler(reportProgress) : runAlone;
+  const cards = registerFusionCards(pi);
+  cards.start(ctx);
+  const schedule = config.actionFusion ? createActionFusionScheduler(cards.report) : runAlone;
   if (config.actionFusion) pi.on("tool_call", observeFusionToolCall);
+  // Pi restores built-in selections before session_start, and activates pending extension tools
+  // on registration. A branch which has never seen replace can still gain it on first install.
+  const active = pi.getActiveTools();
+  const narrowed = pi
+    .getAllTools()
+    .some(({ name }) => ["read", "edit", "write"].includes(name) && !active.includes(name));
+  let restored = false;
+  let knownReplace = false;
+  for (const entry of ctx.sessionManager.getBranch()) {
+    if (entry.type !== "message" || entry.message.role !== "system") continue;
+    restored = true;
+    const { toolsAdded, toolsRemoved } = entry.message;
+    if (
+      toolsAdded?.some(({ name }) => name === "replace") ||
+      toolsRemoved?.some(({ name }) => name === "replace")
+    ) {
+      knownReplace = true;
+      break;
+    }
+  }
+  const tools = new Map<
+    string,
+    Pick<ToolDefinition, "parameters" | "promptSnippet" | "promptGuidelines">
+  >();
   // Every tool returns a report; Pi prints this shared guideline once.
   const register = <TParams extends TSchema, TDetails, TState>(
     tool: ToolDefinition<TParams, TDetails, TState> & ToolGuidelines,
@@ -53,23 +79,29 @@ export function registerTools(pi: ExtensionAPI, cwd: string, config: HashlineEdi
           )),
     };
     pi.registerTool(registered);
+    tools.set(registered.name, registered);
   };
   const registerMutation = <TParams extends TSchema, TDetails>(
     tool: ToolDefinition<TParams, TDetails> & ToolGuidelines,
   ) => register(config.actionFusion ? withMutationStatus(tool) : tool);
-  const env = { cwd, config, budgets };
+  const env = { cwd: ctx.cwd, config, budgets };
   const mutationEnv = { ...env, schedule };
   registerMutation(makeWriteOverride(mutationEnv));
   registerMutation(makeEditOverride(mutationEnv));
-  registerMutation(makeReplaceTool(mutationEnv));
+  registerMutation({ ...makeReplaceTool(mutationEnv), defaultActive: !narrowed && !knownReplace });
 
-  let autoResizeImages: boolean | undefined;
-  const readAutoResize = () =>
-    (autoResizeImages ??= SettingsManager.inMemory(pi.getSettings()).getImageAutoResize());
-  // Pi snapshots the setting when it builds the native tool. Headless reload can skip session_start.
-  pi.on("session_start", () => {
-    readAutoResize();
-  });
-  register(makeReadOverride(env, readAutoResize));
-  register(makeGrepOverride(env));
+  const autoResizeImages = SettingsManager.inMemory(pi.getSettings()).getImageAutoResize();
+  register(makeReadOverride(env, autoResizeImages));
+  const grep = makeGrepOverride(env);
+  register(grep);
+  // A late override of grep inherits the inactive built-in's selection on a fresh session.
+  if (
+    !restored &&
+    !narrowed &&
+    !active.includes(grep.name) &&
+    pi.getAllTools().some((tool) => tool.name === grep.name && tool.parameters === grep.parameters)
+  ) {
+    pi.setActiveTools([...pi.getActiveTools(), grep.name]);
+  }
+  return { render: cards.render, tools };
 }

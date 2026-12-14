@@ -11,7 +11,7 @@ for (const source of ["source", "packed"] as const) {
     let entry = installation.entry;
     if (source === "packed") {
       await access(join(installation.packageDir, "THIRD_PARTY_NOTICES.md"));
-      await access(join(installation.packageDir, "src", "pi", "workspace-cwd.js"));
+      await access(join(installation.packageDir, "src", "pi", "replay.ts"));
       for (const name of ["diff", "regexpp", "pi-schema-typebox"]) {
         await access(join(installation.packageDir, "dist", "licenses", `${name}.txt`));
       }

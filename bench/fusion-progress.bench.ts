@@ -93,7 +93,7 @@ for (const size of [64, 4096, DEFAULT_MAX_BYTES]) {
       endpoints++;
     },
   };
-  const report = registerFusionCards(stub as ExtensionAPI);
+  const { report } = registerFusionCards(stub as ExtensionAPI);
   report(progress);
   console.log(
     `${size} output bytes, ${serialize(progress).byteLength} bytes in V8 serialization buffer`,

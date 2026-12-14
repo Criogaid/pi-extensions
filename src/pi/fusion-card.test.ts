@@ -29,7 +29,7 @@ function harness(entries: any[] = []) {
   const handlers = new Map<string, any>();
   const tui = new TuiMainScreen(new ProcessTerminal());
   tui.requestRender = () => {};
-  const report = registerFusionCards({
+  const { report } = registerFusionCards({
     getSettings() {
       return {};
     },

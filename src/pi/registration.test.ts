@@ -1,6 +1,8 @@
 import { rejectsArgument } from "./argument-error.testing.ts";
-import { createEditTool } from "@earendil-works/pi-coding-agent";
-import { validateToolArguments } from "@earendil-works/pi-ai";
+import { openTestSession } from "../testing/session.testing.ts";
+import { bindTui } from "../testing/tui.testing.ts";
+import { Value } from "typebox/value";
+import { Type } from "typebox";
 import { makeStrictJsonSchema } from "@earendil-works/pi-ai/api/constrained-sampling";
 import { makeEditOverride } from "./tool-factories.testing.ts";
 import { makeReadOverride } from "./tool-factories.testing.ts";
@@ -11,21 +13,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import registerHashline from "../index.ts";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-  ToolDefinition,
-} from "@earendil-works/pi-coding-agent";
+import { CustomEntryComponent } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/custom-entry.js";
 import { ProcessTerminal, TuiMainScreen } from "@earendil-works/pi-tui";
 import { ToolExecutionComponent } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/tool-execution.js";
 import { theme } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { computeLineHash } from "../core/hash.ts";
 import { callTool } from "./tool-call.testing.ts";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { ActionFusionProgress } from "./report-schema.ts";
+import { ACTION_FUSION_PROGRESS_SCHEMA, type ActionFusionProgress } from "./report-schema.ts";
 import { reportOf } from "./report.ts";
 import { formatByteSize } from "./budgets.ts";
 import { expectToolFailure } from "./report-failure.testing.ts";
@@ -34,28 +32,13 @@ import { NEXT_GUIDELINE } from "./report-schema.ts";
 import { ACTION_FUSION_GUIDELINES } from "./action-fusion.ts";
 import { generateMutationDetails } from "./mutation-result.ts";
 
-async function registerTools(dir: string, actionFusion: boolean): Promise<ToolDefinition[]> {
+async function registerTools(t: TestContext, dir: string, actionFusion: boolean) {
   await writeFile(
     join(dir, ".pi", "settings.json"),
     JSON.stringify({ hashlineEdit: { enabled: true, actionFusion } }),
   );
-  const tools: ToolDefinition[] = [];
-  const api: Pick<ExtensionAPI, "exec" | "on" | "registerEntryRenderer" | "registerTool"> = {
-    async exec() {
-      return { stdout: dir, stderr: "", code: 0, killed: false, truncated: false };
-    },
-    on() {
-      return () => {};
-    },
-    registerEntryRenderer() {},
-    registerTool(tool) {
-      // Pi's card receives heterogeneous tool definitions and calls them with raw arguments.
-      tools.push(tool as ToolDefinition);
-    },
-  };
-  // The fixture implements the API methods used during registration.
-  await registerHashline(api as ExtensionAPI);
-  return tools;
+  const { session } = await openTestSession(t, { cwd: dir, configure: registerHashline });
+  return session.extensionRunner.getAllRegisteredTools().map(({ definition }) => definition);
 }
 
 test("registered tools with or without Fusion → expose prompt rules and convertible strict schemas", async (t) => {
@@ -72,7 +55,7 @@ test("registered tools with or without Fusion → expose prompt rules and conver
   await withDir(async (dir) => {
     await mkdir(join(dir, ".pi"));
     for (const actionFusion of [false, true]) {
-      const tools = await registerTools(dir, actionFusion);
+      const tools = await registerTools(t, dir, actionFusion);
       assert.deepEqual(
         tools.map(({ name }) => name),
         ["write", "edit", "replace", "read", "grep"],
@@ -156,7 +139,7 @@ test("registered tools with or without Fusion → expose prompt rules and conver
 test("raw arguments Pi coerces → registered cards display the values used for execution", async (t) => {
   await withDir(async (dir) => {
     await mkdir(join(dir, ".pi"));
-    const tools = await registerTools(dir, false);
+    const tools = await registerTools(t, dir, false);
     initTheme("dark");
     const tui = new TuiMainScreen(new ProcessTerminal());
     tui.requestRender = () => {};
@@ -213,10 +196,10 @@ test("raw arguments Pi coerces → registered cards display the values used for 
   });
 });
 
-test("registered error card → expanded view preserves uncoerced raw arguments", async () => {
+test("registered error card → expanded view preserves uncoerced raw arguments", async (t) => {
   await withDir(async (dir) => {
     await mkdir(join(dir, ".pi"));
-    const tools = await registerTools(dir, true);
+    const tools = await registerTools(t, dir, true);
     const edit = tools.find((tool) => tool.name === "edit");
     assert.ok(edit);
     initTheme("dark");
@@ -258,7 +241,7 @@ test("registered error card → expanded view preserves uncoerced raw arguments"
   });
 });
 
-test("mutation cards use Fusion by default and explicit false removes command support", async () => {
+test("mutation cards use Fusion by default and explicit false removes command support", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "hashline-registration-"));
   try {
     await mkdir(join(dir, ".pi"));
@@ -266,35 +249,36 @@ test("mutation cards use Fusion by default and explicit false removes command su
       join(dir, ".pi", "settings.json"),
       JSON.stringify({ hashlineEdit: { enabled: true } }),
     );
-    const tools: any[] = [];
-    const entries: any[] = [];
-    const renderers = new Map<string, any>();
-    const startListeners: ((event: unknown, ctx: unknown) => void)[] = [];
-    await registerHashline({
-      async exec() {
-        return { stdout: dir, stderr: "", code: 0, killed: false, truncated: false };
-      },
-      on(event: string, handler: (event: unknown, ctx: unknown) => void) {
-        if (event === "session_start") startListeners.push(handler);
-      },
-      getSettings() {
-        return {};
-      },
-      registerEntryRenderer(type: string, renderer: any) {
-        renderers.set(type, renderer);
-      },
-      appendEntry(customType: string, data: unknown) {
-        entries.push({ customType, data });
-      },
-      registerTool(tool: any) {
-        tools.push(tool);
-      },
-    } as any);
+    initTheme("dark");
+    const { session, sessionManager } = await openTestSession(t, {
+      cwd: dir,
+      configure: registerHashline,
+    });
+    const tui = await bindTui(session);
+    const tools = session.extensionRunner
+      .getAllRegisteredTools()
+      .map(({ definition }) => definition);
+    const entries = () =>
+      sessionManager.getBranch().flatMap((entry) => {
+        if (entry.type !== "custom") return [];
+        assert.ok(Value.Check(ACTION_FUSION_PROGRESS_SCHEMA, entry.data));
+        return [{ ...entry, data: entry.data }];
+      });
+    const commandCard = (id: string) => {
+      const entry = entries().find(
+        (entry) => entry.customType === "hashline-then-run" && entry.data.toolCallId === id,
+      );
+      assert.ok(entry);
+      const renderer = session.extensionRunner.getEntryRenderer(entry.customType);
+      assert.ok(renderer);
+      return new CustomEntryComponent(entry, renderer);
+    };
     assert.deepEqual(
       tools.map((tool) => tool.name),
       ["write", "edit", "replace", "read", "grep"],
     );
     const grep = tools.find((tool) => tool.name === "grep");
+    assert.ok(grep && Type.IsObject(grep.parameters));
     assert.deepEqual(Object.keys(grep.parameters.properties).sort(), [
       "anchors",
       "context",
@@ -305,41 +289,22 @@ test("mutation cards use Fusion by default and explicit false removes command su
       "path",
       "pattern",
     ]);
-    assert.equal(grep.parameters.additionalProperties, false);
-    assert.match(
-      grep.parameters.properties.ignoreCase.description,
-      /no pattern contains an uppercase letter/,
-    );
-    assert.doesNotMatch(grep.parameters.properties.ignoreCase.description, /flag/);
+    assert.equal(Reflect.get(grep.parameters, "additionalProperties"), false);
+    const description: unknown = Reflect.get(grep.parameters.properties.ignoreCase, "description");
+    assert.ok(typeof description === "string");
+    assert.match(description, /no pattern contains an uppercase letter/);
+    assert.doesNotMatch(description, /flag/);
     await assert.rejects(
       callTool(grep, { pattern: "needle", literal: true, anchors: true, unexpected: true }),
       rejectsArgument("unexpected", /not allowed/),
     );
     for (const tool of tools.filter((tool) => ["edit", "replace", "write"].includes(tool.name))) {
       assert.ok(
-        tool.parameters.properties.then_run,
+        Type.IsObject(tool.parameters) && tool.parameters.properties.then_run,
         `${tool.name} should expose then_run when actionFusion is enabled`,
       );
       assert.doesNotMatch(tool.description, /then_run/);
     }
-    initTheme("dark");
-    const tui = new TuiMainScreen(new ProcessTerminal());
-    tui.requestRender = () => {};
-    assert.ok(startListeners.length);
-    for (const start of startListeners)
-      start(
-        {},
-        {
-          cwd: dir,
-          mode: "tui",
-          sessionManager: { getBranch: () => entries },
-          ui: {
-            setWidget(_key: string, content: Parameters<ExtensionContext["ui"]["setWidget"]>[1]) {
-              if (typeof content === "function") content(tui, theme);
-            },
-          },
-        },
-      );
     const cases = [
       { name: "write", args: { content: "published\n", mode: "create" } },
       { name: "edit", args: { steps: [{ action: "append", lines: ["appended"] }] } },
@@ -350,6 +315,7 @@ test("mutation cards use Fusion by default and explicit false removes command su
     ] as const;
     for (const { name, args } of cases) {
       const tool = tools.find((tool) => tool.name === name);
+      assert.ok(tool);
       const params = { path: "published.txt", ...args, then_run: { command: "exit 7" } };
       const card = new ToolExecutionComponent(name, name, params, {}, tool, tui, dir);
       card.setArgsComplete();
@@ -365,17 +331,14 @@ test("mutation cards use Fusion by default and explicit false removes command su
         toolCallId: name,
         onUpdate: (update: AgentToolResult<{ actionFusion: ActionFusionProgress }>) => {
           card.updateResult({ ...update, isError: false }, true);
-          const entry = entries.find(
-            (entry) => entry.customType === "hashline-then-run" && entry.data.toolCallId === name,
-          );
-          const commandCard = renderers.get(entry.customType)(entry, { expanded: false }, theme);
+          const command = commandCard(name);
           card.setExpanded(true);
           const expandedOutput = card.render(100).join("\n");
           card.setExpanded(false);
           frames.push({
             ...update.details.actionFusion,
             output: card.render(100).join("\n"),
-            commandOutput: commandCard.render(100).join("\n"),
+            commandOutput: command.render(100).join("\n"),
             expandedOutput,
           });
         },
@@ -443,7 +406,7 @@ test("mutation cards use Fusion by default and explicit false removes command su
       assert.equal(failed.isError, true);
       const report = reportOf(failed, name);
       assert.equal(report?.error, "PATH_NOT_FOUND");
-      failedCard.updateResult(failed);
+      failedCard.updateResult({ ...failed, isError: failed.isError });
       const output = failedCard.render(100).join("\n");
       assert.ok(
         output.includes(theme.getBgAnsi("toolErrorBg")),
@@ -455,24 +418,19 @@ test("mutation cards use Fusion by default and explicit false removes command su
       assert.ok(expandedError.includes(report?.message ?? ""));
       if (report?.cause?.message) assert.ok(expandedError.includes(report.cause.message));
       assert.match(output, /PATH_NOT_FOUND/);
-      const entry = entries.find(
-        (entry) =>
-          entry.customType === "hashline-then-run" && entry.data.toolCallId === `${name}-bad`,
-      );
-      const commandOutput = renderers
-        .get(entry.customType)(entry, { expanded: true }, theme)
-        .render(160)
-        .join("\n");
+      const command = commandCard(`${name}-bad`);
+      command.setExpanded(true);
+      const commandOutput = command.render(160).join("\n");
       assert.match(commandOutput, /skipped[\s\S]*Not run.*mutation did not complete/);
       assert.doesNotMatch(commandOutput, /Error reading|does not exist/);
       assert.ok(!commandOutput.includes(theme.getBgAnsi("toolErrorBg")));
     }
     assert.deepEqual(
-      entries.map((entry) => entry.data.command),
+      entries().map((entry) => entry.data.command),
       cases.flatMap(() => ["waiting", "failed", "waiting", "skipped"]),
     );
     assert.ok(
-      entries.every(
+      entries().every(
         (entry) =>
           !("publication" in entry.data) &&
           !("path" in entry.data) &&
@@ -481,6 +439,7 @@ test("mutation cards use Fusion by default and explicit false removes command su
     );
     await writeFile(join(dir, "stale.txt"), "header\ntarget\n");
     const edit = tools.find((tool) => tool.name === "edit");
+    assert.ok(edit);
     const stale = {
       path: "stale.txt",
       steps: [
@@ -497,15 +456,11 @@ test("mutation cards use Fusion by default and explicit false removes command su
     });
     assert.equal(failed.isError, true);
     assert.equal(reportOf(failed, "edit")?.failures?.[0].result, "shifted");
-    staleCard.updateResult(failed);
+    staleCard.updateResult({ ...failed, isError: failed.isError });
     assert.match(staleCard.render(160).join("\n"), /ANCHOR_MISMATCH/);
-    const entry = entries.find(
-      (entry) => entry.customType === "hashline-then-run" && entry.data.toolCallId === "stale",
-    );
-    const commandOutput = renderers
-      .get(entry.customType)(entry, { expanded: true }, theme)
-      .render(160)
-      .join("\n");
+    const command = commandCard("stale");
+    command.setExpanded(true);
+    const commandOutput = command.render(160).join("\n");
     assert.match(commandOutput, /skipped/);
     assert.doesNotMatch(commandOutput, /ANCHOR_MISMATCH|candidate/);
     assert.equal(await readFile(join(dir, "stale.txt"), "utf8"), "header\ntarget\n");
@@ -513,17 +468,10 @@ test("mutation cards use Fusion by default and explicit false removes command su
       join(dir, ".pi", "settings.json"),
       JSON.stringify({ hashlineEdit: { actionFusion: false } }),
     );
-    const disabledTools: any[] = [];
-    await registerHashline({
-      async exec() {
-        return { stdout: dir, stderr: "", code: 0, killed: false, truncated: false };
-      },
-      on() {},
-      registerEntryRenderer() {},
-      registerTool(tool: any) {
-        disabledTools.push(tool);
-      },
-    } as any);
+    await session.reload();
+    const disabledTools = session.extensionRunner
+      .getAllRegisteredTools()
+      .map(({ definition }) => definition);
     assert.deepEqual(
       disabledTools.map((tool) => tool.name),
       tools.map((tool) => tool.name),
@@ -531,6 +479,7 @@ test("mutation cards use Fusion by default and explicit false removes command su
     for (const tool of disabledTools.filter((tool) =>
       ["edit", "replace", "write"].includes(tool.name),
     )) {
+      assert.ok(Type.IsObject(tool.parameters));
       assert.equal(tool.parameters.properties.then_run, undefined);
       assert.equal(tool.renderShell, "default");
       assert.doesNotMatch(tool.description, /then_run/);
@@ -572,7 +521,7 @@ function anchorLine(block: string, line: number) {
   return `${line}#${m[1]}`;
 }
 
-test("disabled config registers no tools — built-ins remain", async () => {
+test("disabled config registers no tools — built-ins remain", async (t) => {
   await withDir(async (dir) => {
     await mkdir(join(dir, ".pi"));
     await writeFile(
@@ -580,28 +529,15 @@ test("disabled config registers no tools — built-ins remain", async () => {
       JSON.stringify({ hashlineEdit: { enabled: false } }),
     );
     await writeFile(join(dir, "f.txt"), "old value\n");
-    const registered: string[] = [];
-    await registerHashline({
-      async exec() {
-        return { stdout: dir, stderr: "", code: 0, killed: false, truncated: false };
-      },
-      on() {
-        assert.fail("Disabled extension must not subscribe to events");
-      },
-      registerEntryRenderer() {
-        assert.fail("Disabled extension must not register a replay renderer");
-      },
-      registerTool(tool: { name: string }) {
-        registered.push(tool.name);
-      },
-    } as any);
-    assert.deepEqual(registered, []);
-    const builtin = createEditTool(dir);
-    const params = validateToolArguments(builtin, {
-      name: "edit",
-      arguments: { path: "f.txt", edits: [{ oldText: "old value", newText: "new value" }] },
-    } as any);
-    await call(builtin, params);
+    const { session } = await openTestSession(t, { cwd: dir, configure: registerHashline });
+    assert.deepEqual(session.extensionRunner.getAllRegisteredTools(), []);
+    const builtin = session.getToolDefinition("edit");
+    assert.ok(builtin);
+    await callTool(
+      builtin,
+      { path: "f.txt", edits: [{ oldText: "old value", newText: "new value" }] },
+      { ctx: { cwd: dir } },
+    );
     assert.equal(await readFile(join(dir, "f.txt"), "utf-8"), "new value\n");
   });
 });

@@ -131,7 +131,7 @@ Add `hashlineEdit` to `~/.pi/agent/settings.json` or a project's `.pi/settings.j
 | `grep.defaultContext` | `0` | Context lines around each match, 0–20. |
 | `grep.regexTimeoutMs` / `replace.regexTimeoutMs` | `5000` | Time limit per regex evaluation, 3000–300000 ms. |
 
-A project's `hashlineEdit` replaces the global one as a whole, and invalid values fall back to their defaults. Reload Pi after changing settings. The [configuration schema](src/pi/config.ts) is the source of truth.
+The extension reads project settings only when Pi trusts the project. The project's `hashlineEdit` replaces the entire global group. Untrusted projects use global settings and defaults. Invalid values fall back to their defaults. Reload Pi after changing settings. See the [configuration schema](src/pi/config.ts).
 
 ## Output budgets
 
@@ -147,7 +147,7 @@ Budgets come from the model's declared context window, counted as one byte per t
 
 ## Development
 
-A checkout loads the TypeScript source directly. `npm pack` and `npm publish` run `npm run build` to precompile the tools and both regex workers with esbuild. The npm entry reads the workspace settings before loading the tools, so `hashlineEdit.enabled: false` skips their initialization. Changes to a checkout take effect on `/reload` without rebuilding.
+A checkout loads the TypeScript source directly. `npm pack` and `npm publish` run `npm run build` to precompile the tools and both regex workers with esbuild. The extension reads settings once Pi supplies the session's trust decision. Setting `hashlineEdit.enabled` to `false` skips tool initialization. Changes to a checkout take effect on `/reload` without rebuilding.
 
 CI runs `npm run format:check`, `npm run lint`, `npm run typecheck`, and `npm run test:all`. Changes to regex translation or candidate selection also trigger [`npm run test:cartesian`](.github/workflows/grep-matrices.yml). See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for borrowed techniques.
 

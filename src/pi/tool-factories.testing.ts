@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { loadConfig, type HashlineEditConfig } from "./config.ts";
 import { outputBudgetsFor, type OutputBudgetProvider } from "./budgets.ts";
 import { makeReadOverride as read } from "./read-tool.ts";
@@ -11,15 +8,8 @@ import { makeWriteOverride as write } from "./write-tool.ts";
 import { runAlone, type MutationToolEnvironment } from "./mutation-runner.ts";
 import type { MutationScheduler } from "./mutation-result.ts";
 
-// The runner isolates global settings; create an empty project root for schema defaults.
-const configRoot = mkdtempSync(join(tmpdir(), "hashline-default-config-"));
-export const DEFAULT_CONFIG = (() => {
-  try {
-    return loadConfig(configRoot);
-  } finally {
-    rmSync(configRoot, { recursive: true, force: true });
-  }
-})();
+// The test runner isolates global settings.
+export const DEFAULT_CONFIG = loadConfig(undefined);
 export const DEFAULT_OUTPUT_BUDGETS = outputBudgetsFor(undefined);
 export const defaultOutputBudgets = () => outputBudgetsFor(undefined);
 
@@ -35,7 +25,7 @@ export const makeReadOverride = (
   cwd: string,
   config: HashlineEditConfig,
   budgets = defaultOutputBudgets,
-) => read(toolEnvironment(cwd, config, budgets), () => true);
+) => read(toolEnvironment(cwd, config, budgets), true);
 export const makeGrepOverride = (
   cwd: string,
   config: HashlineEditConfig,

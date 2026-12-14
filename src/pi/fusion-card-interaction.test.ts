@@ -2,36 +2,23 @@ import { Value } from "typebox/value";
 import { ACTION_FUSION_PROGRESS_SCHEMA } from "./report-schema.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { initTheme, type AgentSession } from "@earendil-works/pi-coding-agent";
-import { ProcessTerminal, TuiMainScreen, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { initTheme } from "@earendil-works/pi-coding-agent";
+import type { TuiMouseEvent } from "@earendil-works/pi-tui";
 import { CustomEntryComponent } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/custom-entry.js";
-import { theme } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+import registerHashline from "../index.ts";
+import { bindTui } from "../testing/tui.testing.ts";
 import { openTestSession } from "../testing/session.testing.ts";
 import { registerFusionCards } from "./fusion-card.ts";
 
 const output = Array.from({ length: 20 }, (_, i) => `command output ${i}`).join("\n");
 
-async function bindTui(session: AgentSession) {
-  const tui = new TuiMainScreen(new ProcessTerminal());
-  tui.requestRender = () => {};
-  await session.bindExtensions({
-    mode: "tui",
-    uiContext: {
-      ...session.extensionRunner.createContext().ui,
-      setWidget: ((_, content) => {
-        if (typeof content === "function") assert.deepEqual(content(tui, theme).render(100), []);
-      }) satisfies ReturnType<typeof session.extensionRunner.createContext>["ui"]["setWidget"],
-    },
-  });
-}
-
 test("command cards share native mouse behavior and preserve independent expansion through updates and redraws", async (t) => {
   initTheme("dark");
-  let report: ReturnType<typeof registerFusionCards> | undefined;
+  let report: ReturnType<typeof registerFusionCards>["report"] | undefined;
   const { session, sessionManager } = await openTestSession(t, {
     tools: [],
     configure(pi) {
-      report = registerFusionCards(pi);
+      report = registerFusionCards(pi).report;
     },
   });
   await bindTui(session);
@@ -99,15 +86,16 @@ test("command cards share native mouse behavior and preserve independent expansi
 
 test("command entries rebuilt before session_start → remain visible and become interactive after UI binding", async (t) => {
   initTheme("dark");
-  let report: ReturnType<typeof registerFusionCards> | undefined;
-  const { session, sessionManager } = await openTestSession(t, {
-    tools: [],
-    configure(pi) {
-      report = registerFusionCards(pi);
-    },
+  const { session, sessionManager } = await openTestSession(t, { configure: registerHashline });
+  await bindTui(session);
+  const id = sessionManager.appendCustomEntry("hashline-then-run", {
+    toolCallId: "restored",
+    commandText: "check",
+    command: "running",
+    freshness: "unchanged",
+    mutationCompleted: true,
   });
-  assert.ok(report);
-  report({
+  sessionManager.appendCustomEntry("hashline-then-run-result", {
     toolCallId: "restored",
     commandText: "check",
     command: "succeeded",
@@ -115,14 +103,22 @@ test("command entries rebuilt before session_start → remain visible and become
     result: { content: [{ type: "text", text: output }] },
     mutationCompleted: true,
   });
-  const entry = sessionManager
-    .getBranch()
-    .find((entry) => entry.type === "custom" && entry.customType === "hashline-then-run");
-  const renderer = session.extensionRunner.getEntryRenderer("hashline-then-run");
-  assert.ok(entry?.type === "custom" && renderer);
-  const host = new CustomEntryComponent(entry, renderer);
-  assert.equal(host.hasContent(), true, "Pi discards entries without a component during reload");
-  await bindTui(session);
+  const entry = sessionManager.getEntry(id);
+  assert.ok(entry?.type === "custom");
+  let host: CustomEntryComponent | undefined;
+  await session.reload({
+    beforeSessionStart: () => {
+      const renderer = session.extensionRunner.getEntryRenderer("hashline-then-run");
+      assert.ok(renderer);
+      host = new CustomEntryComponent(entry, renderer);
+      assert.equal(
+        host.hasContent(),
+        true,
+        "Pi discards entries without a component during reload",
+      );
+    },
+  });
+  assert.ok(host);
   const rows = host.render(100);
   assert.match(rows.join("\n"), /succeeded[\s\S]*command output 19/);
   assert.equal(
@@ -154,11 +150,11 @@ const commandCard = {
 
 test("synchronous entry subscriber rewrites command output → live card retains the observed result", async (t) => {
   initTheme("dark");
-  let report: ReturnType<typeof registerFusionCards> | undefined;
+  let report: ReturnType<typeof registerFusionCards>["report"] | undefined;
   const { session, sessionManager } = await openTestSession(t, {
     tools: [],
     configure(pi) {
-      report = registerFusionCards(pi);
+      report = registerFusionCards(pi).report;
     },
   });
   await bindTui(session);
@@ -189,11 +185,11 @@ test("synchronous entry subscriber rewrites command output → live card retains
 
 test("override returns a formatter in its details → live and restored cards show the final output", async (t) => {
   initTheme("dark");
-  let report: ReturnType<typeof registerFusionCards> | undefined;
+  let report: ReturnType<typeof registerFusionCards>["report"] | undefined;
   const { session, sessionManager } = await openTestSession(t, {
     tools: [],
     configure(pi) {
-      report = registerFusionCards(pi);
+      report = registerFusionCards(pi).report;
     },
   });
   await bindTui(session);

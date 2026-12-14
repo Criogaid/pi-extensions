@@ -125,12 +125,13 @@ function readSettings(filePath: string): Record<string, unknown> {
 }
 
 /**
- * Load config. The `hashlineEdit` in project `cwd/.pi/settings.json` replaces
- * the global one wholesale; missing or invalid settings use their defaults.
+ * A trusted project's hashlineEdit group replaces the global group wholesale.
+ * Without a trusted project path, only global settings are read.
  */
-export function loadConfig(cwd: string): HashlineEditConfig {
+export function loadConfig(trustedCwd: string | undefined): HashlineEditConfig {
   const globalSettings = readSettings(path.join(getAgentDir(), "settings.json"));
-  const projectSettings = readSettings(path.join(cwd, ".pi", "settings.json"));
+  const projectSettings =
+    trustedCwd === undefined ? {} : readSettings(path.join(trustedCwd, ".pi", "settings.json"));
   // Any project value replaces the global one, even null or an invalid value, which yields defaults.
   const settings = Object.hasOwn(projectSettings, "hashlineEdit")
     ? projectSettings

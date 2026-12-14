@@ -41,12 +41,13 @@ test("disabled installation skips the tool bundle until project settings enable 
   let replayed = false;
   await session.reload({
     beforeSessionStart: () => {
-      assert.ok(session.getToolDefinition("read")?.prepareArguments);
+      assert.equal(loaded, false);
       assert.ok(session.extensionRunner.getEntryRenderer("hashline-then-run"));
       replayed = true;
     },
   });
   assert.ok(replayed);
+  assert.ok(session.getToolDefinition("read")?.prepareArguments);
   assert.equal(loaded, process.argv[3] === "packed");
 });
 

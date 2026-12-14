@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { test } from "node:test";
-import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { initTheme, ToolExecutionComponent } from "@earendil-works/pi-coding-agent";
+import { ProcessTerminal, TuiMainScreen } from "@earendil-works/pi-tui";
+import { withBuiltInRenderers } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/renderers/index.js";
+import { stripVTControlCharacters } from "node:util";
 import { Type } from "typebox";
 import registerHashline from "../index.ts";
 import { computeLineHash } from "../core/hash.ts";
@@ -14,62 +19,169 @@ import { DEFAULT_CONFIG } from "../pi/tool-factories.testing.ts";
 import { reportOf } from "../pi/report.ts";
 import { formatByteSize } from "../pi/budgets.ts";
 import { expectToolFailure } from "../pi/report-failure.testing.ts";
-import { openTestSession } from "../testing/session.testing.ts";
+import { openTestSession, responseStream } from "../testing/session.testing.ts";
 
-test("relative Node preload → registration uses the workspace", async (t) => {
-  const cwd = await mkdtemp(join(tmpdir(), "hashline-workspace-"));
+test("untrusted loader → ignore project overrides before and after binding, even for a shared cwd", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "hashline-trust-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  const previous = process.env.NODE_OPTIONS;
-  process.env.NODE_OPTIONS = "--require=./package.json";
-  try {
-    const { session } = await openTestSession(t, {
+  const global = join(cwd, "agent");
+  await mkdir(global);
+  await mkdir(join(cwd, ".pi"));
+  const project = join(cwd, ".pi", "settings.json");
+  const previous = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = global;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previous;
+  });
+  const open = (projectTrusted: boolean) =>
+    openTestSession(t, {
       cwd,
-      tools: ["read"],
+      tools: ["write", "edit", "replace"],
+      projectTrusted,
       configure: registerHashline,
     });
-    assert.ok(session.getToolDefinition("read")?.prepareArguments);
+  await writeFile(project, JSON.stringify({ hashlineEdit: {} }));
+  await writeFile(
+    join(global, "settings.json"),
+    JSON.stringify({ hashlineEdit: { enabled: false } }),
+  );
+  const reads = t.mock.method(fs, "readFileSync");
+  syncBuiltinESMExports();
+  try {
+    const { session } = await open(false);
+    assert.equal(session.getToolDefinition("replace"), undefined);
+    await writeFile(
+      join(global, "settings.json"),
+      JSON.stringify({ hashlineEdit: { actionFusion: false } }),
+    );
+    await session.bindExtensions({ onError: ({ error }) => assert.fail(error) });
+    await session.reload();
+    const write = session.getToolDefinition("write");
+    assert.ok(write?.prepareArguments && Type.IsObject(write.parameters));
+    assert.ok(!("then_run" in write.parameters.properties));
+    assert.equal(
+      reads.mock.calls.some(({ arguments: [path] }) => path === project),
+      false,
+    );
+    const trusted = await open(true);
+    const trustedWrite = trusted.session.getToolDefinition("write");
+    assert.ok(trustedWrite && Type.IsObject(trustedWrite.parameters));
+    assert.ok("then_run" in trustedWrite.parameters.properties);
+    assert.ok(reads.mock.calls.some(({ arguments: [path] }) => path === project));
+    assert.equal(session.getToolDefinition("write"), write);
   } finally {
-    if (previous === undefined) delete process.env.NODE_OPTIONS;
-    else process.env.NODE_OPTIONS = previous;
+    reads.mock.restore();
+    syncBuiltinESMExports();
   }
 });
 
-test("Windows without Script Host → Node reads the SDK workspace with Unicode and percent signs", {
-  skip: process.platform !== "win32",
-}, async (t) => {
-  const cwd = await mkdtemp(join(tmpdir(), "hashline-目录 % & 😀-"));
-  t.after(() => rm(cwd, { recursive: true, force: true }));
-  await writeFile(join(cwd, "workspace.txt"), "from the SDK workspace");
-  const { session } = await openTestSession(t, {
-    cwd,
-    tools: ["read"],
-    configure: (pi) =>
-      registerHashline({
-        ...pi,
-        async exec(command, args, options) {
-          if (basename(command) === "cscript.exe") {
-            return {
-              code: 1,
-              stdout: "",
-              stderr: "Script Host disabled",
-              killed: false,
-              truncated: false,
-            };
-          }
-          assert.equal(command, process.execPath);
-          return pi.exec(command, args, options);
-        },
-      }),
-  });
-  const read = session.getToolDefinition("read");
-  assert.ok(read?.prepareArguments);
-  const result = await callTool(read, { path: "workspace.txt", anchors: true }, { ctx: { cwd } });
-  assert.ok(
-    result.content.some(
-      (block) => block.type === "text" && block.text.includes("from the SDK workspace"),
-    ),
-  );
+test("default tools include all Hashline overrides and the allowlist still applies", async (t) => {
+  const { session } = await openTestSession(t, { configure: registerHashline });
+  for (const name of ["read", "grep", "edit", "write", "replace"]) {
+    assert.ok(session.getActiveToolNames().includes(name), `missing ${name}`);
+    assert.ok(session.getToolDefinition(name)?.prepareArguments);
+  }
+  const limited = await openTestSession(t, { tools: ["read"], configure: registerHashline });
+  assert.deepEqual(limited.session.getActiveToolNames(), ["read"]);
+  assert.equal(limited.session.getToolDefinition("replace"), undefined);
 });
+
+test("registration preserves an earlier extension's read-only selection", async (t) => {
+  const { session } = await openTestSession(t, {
+    configure(pi) {
+      pi.on("session_start", () => pi.setActiveTools(["read"]));
+      registerHashline(pi);
+    },
+  });
+  assert.deepEqual(session.getActiveToolNames(), ["read"]);
+  assert.ok(session.getToolDefinition("read")?.prepareArguments);
+});
+
+test("registration keeps the transcript's selected tools, including a pending replace", async (t) => {
+  const initial = ["read", "edit", "write", "grep", "replace"];
+  for (const selected of [["read"], ["read", "edit", "write"], ["read", "replace"]]) {
+    const { session } = await openTestSession(t, {
+      configure: registerHashline,
+      systemMessages: [
+        {
+          role: "system",
+          content: "Initial selection",
+          timestamp: 1,
+          toolsAdded: initial.map((name) => ({
+            name,
+            description: name,
+            parameters: Type.Object({}),
+          })),
+        },
+        {
+          role: "system",
+          content: "",
+          timestamp: 2,
+          toolsRemoved: initial
+            .filter((name) => !selected.includes(name))
+            .map((name) => ({ name })),
+        },
+      ],
+    });
+    assert.deepEqual(session.getActiveToolNames(), selected);
+    assert.ok(session.getToolDefinition("replace")?.prepareArguments);
+  }
+});
+
+test("first install on a branch with built-in tools still activates the new replace tool", async (t) => {
+  const initial = ["read", "bash", "edit", "write"];
+  const { session } = await openTestSession(t, {
+    configure: registerHashline,
+    systemMessages: [
+      {
+        role: "system",
+        content: "Built-in tools",
+        timestamp: 1,
+        toolsAdded: initial.map((name) => ({
+          name,
+          description: name,
+          parameters: Type.Object({}),
+        })),
+      },
+    ],
+  });
+  assert.deepEqual(session.getActiveToolNames(), [...initial, "replace"]);
+});
+
+for (const trigger of ["custom message", "concurrent prompts"] as const) {
+  test(`headless reload → matching tools and prompt rules on first request for ${trigger}`, async (t) => {
+    const { session, model } = await openTestSession(t, { configure: registerHashline });
+    await session.reload();
+    const seen: { prompt: string; tools: string[] }[] = [];
+    session.agent.streamFunction = () => {
+      seen.push({ prompt: session.systemPrompt, tools: session.getActiveToolNames() });
+      return responseStream(model, { stopReason: "stop", content: [{ type: "text", text: "OK" }] });
+    };
+    if (trigger === "custom message") {
+      await session.sendCustomMessage(
+        { customType: "test", content: "Start", display: false },
+        { triggerTurn: true },
+      );
+    } else {
+      await Promise.all(
+        ["first", "second"].map((text) => session.prompt(text, { streamingBehavior: "followUp" })),
+      );
+    }
+    assert.ok(seen.length);
+    for (const { tools, prompt } of seen) {
+      for (const name of ["edit", "replace"]) {
+        assert.ok(tools.includes(name));
+        const definition = session.getToolDefinition(name);
+        assert.ok(definition?.promptSnippet && prompt.includes(definition.promptSnippet), name);
+        assert.ok(
+          definition.promptGuidelines?.every((rule) => prompt.includes(rule)),
+          name,
+        );
+      }
+    }
+  });
+}
 
 test("SDK cwd differs from process cwd → project settings and relative tools use the workspace", async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), "hashline-目录 % & 😀-"));
@@ -80,24 +192,10 @@ test("SDK cwd differs from process cwd → project settings and relative tools u
   await writeFile(join(cwd, "workspace.txt"), "from the SDK workspace\n");
   const hostCwd = process.cwd();
   assert.notEqual(cwd, hostCwd);
-  const workspaceQueries: { command: string; code: number }[] = [];
   const { session } = await openTestSession(t, {
     cwd,
-    tools: ["read", "write", "edit"],
-    configure: (pi) =>
-      registerHashline({
-        ...pi,
-        async exec(command, args, options) {
-          const result = await pi.exec(command, args, options);
-          workspaceQueries.push({ command: basename(command), code: result.code });
-          return result;
-        },
-      }),
+    configure: registerHashline,
   });
-  if (process.platform === "win32") {
-    assert.equal(workspaceQueries[0]?.command, "cscript.exe");
-    if (workspaceQueries[0]?.code === 0) assert.equal(workspaceQueries.length, 1);
-  }
   await session.bindExtensions({ onError: ({ error }) => assert.fail(error) });
   const read = session.getToolDefinition("read");
   assert.ok(read);
@@ -118,24 +216,35 @@ test("SDK cwd differs from process cwd → project settings and relative tools u
   assert.equal(reportOf(written, "write")?.publication, "PUBLISHED");
   assert.equal(await readFile(join(cwd, "workspace.txt"), "utf8"), "written\n");
 
-  let replayChecks = 0;
+  initTheme("dark");
+  const tui = new TuiMainScreen(new ProcessTerminal());
+  tui.requestRender = () => {};
+  const args = { path: "workspace.txt", steps: [{ action: "append", lines: ["more"] }] };
+  const edit = session.getToolDefinition("edit");
+  assert.ok(edit);
+  const edited = await callTool(edit, args, { ctx: { cwd } });
+  assert.equal(edited.isError, undefined);
+  let replay: ToolExecutionComponent | undefined;
   await session.reload({
     beforeSessionStart: () => {
-      assert.ok(session.getToolDefinition("edit")?.prepareArguments);
-      assert.ok(session.extensionRunner.getEntryRenderer("hashline-then-run"));
-      replayChecks++;
+      const renderers = session.extensionRunner.resolveToolRenderers("edit", () =>
+        withBuiltInRenderers("edit", session.getToolDefinition("edit")),
+      );
+      replay = new ToolExecutionComponent("edit", "restored", args, {}, renderers, tui, cwd);
+      replay.setArgsComplete();
+      replay.updateResult({ ...edited, isError: false });
+      replay.render(100);
     },
   });
+  assert.ok(session.getToolDefinition("edit")?.prepareArguments);
+  assert.ok(replay);
+  assert.match(stripVTControlCharacters(replay.render(100).join("\n")), /append ×1/);
+  replay.setExpanded(true);
+  assert.match(stripVTControlCharacters(replay.render(100).join("\n")), /more/);
 
   await writeFile(settings, JSON.stringify({ hashlineEdit: { enabled: false } }));
-  await session.reload({
-    beforeSessionStart: () => {
-      assert.equal(session.getToolDefinition("replace"), undefined);
-      assert.equal(session.extensionRunner.getEntryRenderer("hashline-then-run"), undefined);
-      replayChecks++;
-    },
-  });
-  assert.equal(replayChecks, 2);
+  await session.reload();
+  assert.equal(session.getToolDefinition("replace"), undefined);
   const builtin = session.getToolDefinition("edit");
   assert.ok(builtin && Type.IsObject(builtin.parameters));
   assert.ok("edits" in builtin.parameters.properties);
@@ -151,17 +260,12 @@ test("registered tools retain their configuration when another tool set is regis
         join(directory, ".pi", "settings.json"),
         JSON.stringify({ hashlineEdit: config }),
       );
-      const tools = new Map<string, ToolDefinition>();
-      await registerHashline({
-        async exec() {
-          return { stdout: directory, stderr: "", code: 0, killed: false, truncated: false };
-        },
-        on() {},
-        registerEntryRenderer() {},
-        registerTool(tool: ToolDefinition) {
-          tools.set(tool.name, tool);
-        },
-      } as unknown as ExtensionAPI);
+      const { session } = await openTestSession(t, { cwd: directory, configure: registerHashline });
+      const tools = new Map(
+        session.extensionRunner
+          .getAllRegisteredTools()
+          .map(({ definition }) => [definition.name, definition]),
+      );
       return { tools, config };
     };
     const registrations = [

@@ -16,7 +16,7 @@ import { formatByteSize, leadingEntriesWithin, outputBudgetsFor } from "./budget
 import { DEFAULT_CONFIG } from "./tool-factories.testing.ts";
 import { makeEditOverride } from "./tool-factories.testing.ts";
 import { describeEditFailure } from "./failure-context.ts";
-import { registerModelBudgets } from "./model-budgets.ts";
+import { modelBudgets } from "./model-budgets.ts";
 import { describeMutationFailure } from "./mutation-result.ts";
 import { reportOf } from "./report.ts";
 import { workerFailure } from "./report-cause.ts";
@@ -151,15 +151,8 @@ test("model switches while a mutation waits → failure uses its starting budget
   const path = join(dir, "queued.txt");
   const text = "中文🙂".repeat(800);
   await writeFile(path, text);
-  let budgets: ReturnType<typeof registerModelBudgets> | undefined;
-  const { session, model } = await openTestSession(t, {
-    cwd: dir,
-    tools: [],
-    configure(pi) {
-      budgets = registerModelBudgets(pi);
-    },
-  });
-  assert.ok(budgets);
+  const { session, model } = await openTestSession(t, { cwd: dir, tools: [] });
+  const budgets = modelBudgets(session.extensionRunner.createContext());
   await session.setModel({ ...model, id: "small", contextWindow: 65_536 });
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();

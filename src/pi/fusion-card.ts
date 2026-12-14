@@ -6,6 +6,7 @@
  */
 
 import type {
+  EntryRenderer,
   ExtensionAPI,
   ExtensionContext,
   ThemeBg,
@@ -28,8 +29,8 @@ import { ACTION_FUSION_PROGRESS_SCHEMA, type ActionFusionProgress } from "./repo
 import { nativeBash } from "./native-bash.ts";
 import type { MutationRenderState } from "./render.ts";
 import type { ToolGuidelines } from "./schema.ts";
+import { CARD_TYPE, deferComponent } from "./replay.ts";
 
-const CARD_TYPE = "hashline-then-run";
 const RESULT_TYPE = "hashline-then-run-result";
 
 type CommandCardData = ActionFusionProgress;
@@ -175,7 +176,7 @@ export function registerFusionCards(pi: ExtensionAPI) {
       if (data) states.set(data.toolCallId, data);
     }
   };
-  pi.on("session_start", (_event, ctx) => {
+  const start = (ctx: ExtensionContext) => {
     restore(ctx);
     tui = undefined;
     if (ctx.mode !== "tui") return;
@@ -190,20 +191,12 @@ export function registerFusionCards(pi: ExtensionAPI) {
       { placement: "belowEditor" },
     );
     ctx.ui.setWidget(bridge, undefined);
-  });
+  };
+  pi.on("session_start", (_event, ctx) => start(ctx));
   pi.on("session_tree", (_event, ctx) => restore(ctx));
 
   function renderCard(initial: CommandCardData, expanded: boolean): Component {
-    if (!tui) {
-      // Pi may rebuild history before session_start supplies its UI context.
-      let component: Component | undefined;
-      const ready = () => (component ??= tui ? renderCard(initial, expanded) : undefined);
-      return {
-        render: (width) => ready()?.render(width) ?? [],
-        invalidate: () => component?.invalidate(),
-        handleMouse: (event) => ready()?.handleMouse?.(event),
-      };
-    }
+    if (!tui) return deferComponent(() => (tui ? renderCard(initial, expanded) : undefined));
     let card = cards.get(initial.toolCallId);
     const settings = SettingsManager.inMemory(pi.getSettings());
     if (!card) {
@@ -289,12 +282,13 @@ export function registerFusionCards(pi: ExtensionAPI) {
     return card;
   }
 
-  pi.registerEntryRenderer(CARD_TYPE, (entry, { expanded }) => {
+  const render: EntryRenderer = (entry, { expanded }) => {
     const data = decodeCard(() => entry.data);
     return data && renderCard(data, expanded);
-  });
+  };
+  pi.registerEntryRenderer(CARD_TYPE, render);
 
-  return (input: ActionFusionProgress) => {
+  const report = (input: ActionFusionProgress) => {
     const progress = decodeCard(() => input);
     if (!progress) throw new Error("Invalid then_run card progress.");
     const first = !states.has(progress.toolCallId);
@@ -306,6 +300,7 @@ export function registerFusionCards(pi: ExtensionAPI) {
     if (first) pi.appendEntry(CARD_TYPE, structuredClone(progress));
     if (!pending) pi.appendEntry(RESULT_TYPE, structuredClone(progress));
   };
+  return { report, render, start };
 }
 
 type MutationCardProgress = Partial<Pick<ActionFusionProgress, "mutationCompleted">>;

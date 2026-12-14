@@ -41,7 +41,7 @@ const scenarios: readonly {
 }[] = [
   {
     label: "read",
-    tool: makeReadOverride(env, () => true),
+    tool: makeReadOverride(env, true),
     args: { path: "file.txt", anchors: true },
   },
   { label: `edit (${editOperations} ops)`, tool: edit, args: editArgs },

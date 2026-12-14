@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, SystemMessage } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import {
   createAgentSession,
@@ -55,9 +55,11 @@ export async function openTestSession(
   t: TestContext,
   options: {
     readonly cwd?: string;
-    readonly tools: readonly string[];
+    readonly tools?: readonly string[];
     readonly configure?: (pi: ExtensionAPI, cwd: string) => void | Promise<void>;
     readonly images?: ImageSettings;
+    readonly projectTrusted?: boolean;
+    readonly systemMessages?: readonly SystemMessage[];
   },
 ) {
   const cwd = options.cwd ?? (await mkdtemp(join(tmpdir(), "hashline-session-")));
@@ -108,8 +110,12 @@ export async function openTestSession(
     noContextFiles: true,
     extensionFactories: configure ? [(pi) => configure(pi, cwd)] : [],
   });
-  await loader.reload();
+  const { projectTrusted } = options;
+  await loader.reload(
+    projectTrusted === undefined ? undefined : { resolveProjectTrust: async () => projectTrusted },
+  );
   const sessionManager = SessionManager.inMemory(cwd);
+  for (const message of options.systemMessages ?? []) sessionManager.appendMessage(message);
   const { session, extensionsResult } = await createAgentSession({
     cwd,
     agentDir: cwd,
@@ -118,7 +124,7 @@ export async function openTestSession(
     settingsManager,
     resourceLoader: loader,
     sessionManager,
-    tools: [...options.tools],
+    tools: options.tools ? [...options.tools] : undefined,
   });
   dispose = () => session.dispose();
   assert.deepEqual(extensionsResult.errors, []);

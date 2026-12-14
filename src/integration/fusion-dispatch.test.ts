@@ -35,7 +35,7 @@ async function openSession(
   const { cwd, session, model, sessionManager } = await openTestSession(t, {
     tools: ["write", "bash"],
     configure(pi, cwd) {
-      const reportCard = registerFusionCards(pi);
+      const { report: reportCard } = registerFusionCards(pi);
       pi.on("tool_call", (event) => {
         calls.push({ name: event.toolName, parent: event.parentToolCallId });
       });

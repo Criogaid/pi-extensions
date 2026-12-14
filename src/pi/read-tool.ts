@@ -149,7 +149,7 @@ const BYTES_PER_KIB = 1024;
 /** Build the read override (a ToolDefinition fragment for registerTool). */
 export function makeReadOverride(
   { cwd, config, budgets }: ToolEnvironment,
-  readAutoResize: () => boolean,
+  autoResizeImages: boolean,
 ) {
   const { hashLen } = config;
   const { defaultLimit, maxKiB } = config.read;
@@ -252,7 +252,7 @@ export function makeReadOverride(
         const readNative = async () => {
           // Bind I/O to our target: native resolution may normalize or try filename variants.
           const native = createReadToolDefinition(cwd, {
-            autoResizeImages: readAutoResize(),
+            autoResizeImages,
             operations: {
               access: () => access(absPath, constants.R_OK),
               readFile: () => readFile(absPath),

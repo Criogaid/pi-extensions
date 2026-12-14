@@ -34,7 +34,7 @@ test("read delegation → only images and NUL use native read on the canonical t
   const { makeReadOverride } = await import("./read-tool.ts");
   const tool = makeReadOverride(
     { cwd: dir, config: loadConfig(dir), budgets: () => outputBudgetsFor(undefined) },
-    () => true,
+    true,
   );
   const image = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
   await writeFile(join(dir, "image.gif"), image);

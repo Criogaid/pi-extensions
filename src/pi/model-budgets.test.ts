@@ -3,18 +3,11 @@ import { test } from "node:test";
 import { MAX_CONTENT_KIB, outputBudgetsFor } from "./budgets.ts";
 import { DEFAULT_OUTPUT_BUDGETS } from "./tool-factories.testing.ts";
 import { openTestSession } from "../testing/session.testing.ts";
-import { registerModelBudgets } from "./model-budgets.ts";
+import { modelBudgets } from "./model-budgets.ts";
 
 test("session start and model selection → budgets follow the live model", async (t) => {
-  let get: ReturnType<typeof registerModelBudgets> | undefined;
-  const { session, model } = await openTestSession(t, {
-    tools: [],
-    configure(pi) {
-      get = registerModelBudgets(pi);
-      assert.deepEqual(get(), DEFAULT_OUTPUT_BUDGETS);
-    },
-  });
-  assert.ok(get);
+  const { session, model } = await openTestSession(t, { tools: [] });
+  const get = modelBudgets(session.extensionRunner.createContext());
   assert.deepEqual(get(), outputBudgetsFor(model.contextWindow));
   const selected = { ...model, id: "small", contextWindow: 65_536 };
   await session.setModel(selected);

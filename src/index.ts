@@ -10,14 +10,18 @@
  */
 
 import { existsSync } from "node:fs";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type {
+  BeforeAgentStartEvent,
+  ExtensionAPI,
+  ExtensionContext,
+  InputEvent,
+  SessionStartEvent,
+} from "@earendil-works/pi-coding-agent";
 import { loadConfig } from "./pi/config.ts";
-import { resolveWorkspace } from "./pi/workspace.ts";
+import { prepareReplay } from "./pi/replay.ts";
 
-export default async function (pi: ExtensionAPI) {
-  // Reload replays history before session_start, so tools must be ready when the factory returns.
-  const cwd = await resolveWorkspace(pi);
-  const config = loadConfig(cwd);
+async function activate(pi: ExtensionAPI, ctx: ExtensionContext) {
+  const config = loadConfig(ctx.isProjectTrusted() ? ctx.cwd : undefined);
   if (!config.enabled) return;
 
   // Source installs include the tools directly. npm archives contain the precompiled entry.
@@ -25,5 +29,36 @@ export default async function (pi: ExtensionAPI) {
     ? "./pi/register.ts"
     : "../dist/register.ts";
   const { registerTools }: typeof import("./pi/register.ts") = await import(tools);
-  registerTools(pi, cwd, config);
+  return registerTools(pi, ctx, config);
+}
+
+export default function hashlineEdit(pi: ExtensionAPI) {
+  // Global extensions may load before Pi asks whether to trust the project.
+  const finishReplay = prepareReplay(pi);
+  let activation: ReturnType<typeof activate> | undefined;
+  const start = async (
+    event: SessionStartEvent | InputEvent | BeforeAgentStartEvent,
+    ctx: ExtensionContext,
+  ) => {
+    const registration = await (activation ??= activate(pi, ctx).then((result) => {
+      for (const stop of subscriptions) stop();
+      finishReplay(result?.render);
+      return result;
+    }));
+    // A custom message can skip input. Pi already copied the prompt options for this turn.
+    if (event.type !== "before_agent_start" || !registration) return;
+    const { toolSnippets, toolGuidelines } = event.systemPromptOptions;
+    for (const { name, parameters } of pi.getAllTools()) {
+      const tool = registration.tools.get(name);
+      if (!tool || tool.parameters !== parameters) continue;
+      if (tool.promptSnippet) toolSnippets[name] = tool.promptSnippet;
+      if (tool.promptGuidelines) toolGuidelines[name] = [...tool.promptGuidelines];
+    }
+  };
+  // A headless SDK reload can skip session_start. Bind before the next prompt in that case.
+  const subscriptions = [
+    pi.on("session_start", start),
+    pi.on("input", start),
+    pi.on("before_agent_start", start),
+  ];
 }
