@@ -1,4 +1,4 @@
-import { isAbsolute, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExecResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -26,6 +26,15 @@ export async function resolveWorkspace(pi: Pick<ExtensionAPI, "exec">): Promise<
       // If the script host emits a diagnostic on stdout, the payload may not be URI-encoded.
       if (!(error instanceof URIError)) throw error;
     }
+
+    // Pi inherits the environment in exec. A second Node process must never run host preloads
+    // in the project directory, and a standalone Pi executable cannot evaluate Node scripts.
+    if (!process.env.NODE_OPTIONS && basename(process.execPath).toLowerCase() === "node.exe") {
+      const node = await pi.exec(process.execPath, ["-e", "process.stdout.write(process.cwd())"]);
+      const cwd = workspaceFrom(node, node.stdout);
+      if (cwd !== undefined) return cwd;
+    }
+
     result = await pi.exec(join(system32, "WindowsPowerShell/v1.0/powershell.exe"), [
       "-NoProfile",
       "-NonInteractive",

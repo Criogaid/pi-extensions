@@ -34,6 +34,43 @@ test("relative Node preload → registration uses the workspace", async (t) => {
   }
 });
 
+test("Windows without Script Host → Node reads the SDK workspace with Unicode and percent signs", {
+  skip: process.platform !== "win32",
+}, async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "hashline-目录 % & 😀-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, "workspace.txt"), "from the SDK workspace");
+  const { session } = await openTestSession(t, {
+    cwd,
+    tools: ["read"],
+    configure: (pi) =>
+      registerHashline({
+        ...pi,
+        async exec(command, args, options) {
+          if (basename(command) === "cscript.exe") {
+            return {
+              code: 1,
+              stdout: "",
+              stderr: "Script Host disabled",
+              killed: false,
+              truncated: false,
+            };
+          }
+          assert.equal(command, process.execPath);
+          return pi.exec(command, args, options);
+        },
+      }),
+  });
+  const read = session.getToolDefinition("read");
+  assert.ok(read?.prepareArguments);
+  const result = await callTool(read, { path: "workspace.txt", anchors: true }, { ctx: { cwd } });
+  assert.ok(
+    result.content.some(
+      (block) => block.type === "text" && block.text.includes("from the SDK workspace"),
+    ),
+  );
+});
+
 test("SDK cwd differs from process cwd → project settings and relative tools use the workspace", async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), "hashline-目录 % & 😀-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
