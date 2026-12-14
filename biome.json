@@ -130,6 +130,7 @@
       }
     }
   ],
+  "plugins": [{ "path": "./src/testing/regex-flags.grit", "includes": ["**/src/core/regex.ts"] }],
   "javascript": {
     "formatter": {
       "quoteStyle": "double",

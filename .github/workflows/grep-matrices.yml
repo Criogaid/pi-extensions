@@ -1,0 +1,37 @@
+name: Grep matrices
+
+on:
+  push:
+    branches: [main]
+    paths: &matrix-inputs
+      - .github/workflows/grep-matrices.yml
+      - src/core/case-fold*.ts
+      - src/core/character-set*.ts
+      - src/core/regex.ts
+      - src/core/search*.ts
+      - src/pi/grep-candidates*.ts
+      - src/pi/grep-matrix.test.ts
+      - src/pi/rg-regex*.ts
+      - src/integration/grep-line-candidates.test.ts
+      - src/integration/grep-*matrix.test.ts
+      - src/integration/grep-prefilter-coverage.test.ts
+  pull_request:
+    paths: *matrix-inputs
+
+permissions:
+  contents: read
+
+jobs:
+  cartesian:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:cartesian

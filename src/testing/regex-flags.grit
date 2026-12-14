@@ -1,0 +1,3 @@
+`new Set($flags.split(""))` as $set where {
+  register_diagnostic(span=$set, message="Preserve repeated flags so RegExp can report invalid input.")
+}
