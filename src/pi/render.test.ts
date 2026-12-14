@@ -22,7 +22,10 @@ import {
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
-import { theme } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+import {
+  theme,
+  Theme,
+} from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { makeEditOverride } from "./tool-factories.testing.ts";
 import { makeReplaceTool } from "./tool-factories.testing.ts";
 import { MUTATION_CARD_SHOWN, diffCardRenderers, reportLines } from "./render.ts";
@@ -821,6 +824,57 @@ test("collapsed diff or output that hides rows → shows the host's expand hint,
     assert.ok(card(false).at(-1)?.includes(hint));
     assert.ok(card(true).every((line) => !line.includes(hint)));
     assert.ok(card(false).length < card(true).length);
+  }
+});
+
+test("long mutation pairs → retain both rows without word highlighting", (t) => {
+  initTheme("dark");
+  // Pi 条件启用反色，让测试在没有 TTY 的环境也能看到高亮。
+  t.mock.method(Theme.prototype, "inverse", (text: string) => `\u001b[7m${text}\u001b[27m`);
+  const source = (word: string, count: number) =>
+    [
+      `\t${`${word} `.repeat(count)}\u0007end`,
+      "context",
+      `keep these ${word} words`,
+      "separator",
+      ...Array(25).fill(word),
+    ].join("\n");
+  for (const [before, after] of [
+    [5000, 5000],
+    [100, 5000],
+    [5000, 100],
+  ]) {
+    const details = generateMutationDetails(source("alpha", before), source("bravo", after), []);
+    const originalDiff = details.diff;
+    const [removed, added, ...rest] = originalDiff.split("\n");
+    const expected = [
+      renderDiff(removed.replace("\u0007", String.raw`\u0007`)),
+      renderDiff(added.replace("\u0007", String.raw`\u0007`)),
+      ...renderDiff(rest.join("\n")).split("\n"),
+    ];
+    const { renderResult } = diffCardRenderers("edit", "Editing…", () => "");
+    const width = 31_000;
+    const visible = 24;
+    for (const expanded of [false, true]) {
+      const output = renderResult({ content: [], details }, { isPartial: false, expanded }, theme, {
+        isError: false,
+        args: {},
+        state: {},
+        cwd: process.cwd(),
+        ...hints,
+      }).render(width);
+      const shown = expanded ? expected : expected.slice(0, visible);
+      const expectedRows = new Text(shown.join("\n"), 0, 0).render(width);
+      assert.equal(output.length, expectedRows.length + (expanded ? 0 : 1));
+      for (const [index, row] of expectedRows.entries()) {
+        assert.ok(
+          output[index] === row,
+          `Themed row ${index + 1} differs (${expanded ? "expanded" : "collapsed"})`,
+        );
+      }
+      if (!expanded) assert.match(output.at(-1) ?? "", /<app\.tools\.expand>/);
+    }
+    assert.ok(details.diff === originalDiff);
   }
 });
 

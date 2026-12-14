@@ -28,6 +28,8 @@ import { renderReport, reportEntries, reportOf, detailsReport } from "./report.t
 
 /** Max diff lines shown when a result is rendered collapsed. */
 const MAX_COLLAPSED_DIFF_LINES = 24;
+/** Bound the combined input to Pi's synchronous word comparison, in UTF-16 code units. */
+const MAX_WORD_DIFF_PAIR_UNITS = 2_048;
 /** Collapsed tool output and errors share a bounded preview. */
 const MAX_COLLAPSED_OUTPUT_LINES = 15;
 
@@ -58,8 +60,20 @@ function renderDiffPreview(
   const hidden = expanded ? 0 : Math.max(0, rows.length - MAX_COLLAPSED_DIFF_LINES);
   // Pi emits one row per input row and highlights only a run of one deletion followed by
   // one addition. Two lookahead rows distinguish an offscreen partner from a longer run.
-  const input = hidden ? rows.slice(0, MAX_COLLAPSED_DIFF_LINES + 2).join("\n") : diff;
-  const body = renderDiff(escapeControls(input));
+  const end = expanded ? rows.length : Math.min(rows.length, MAX_COLLAPSED_DIFF_LINES + 2);
+  let body = "";
+  let start = 0;
+  for (let i = 1; i < end; i++) {
+    const added = rows[i];
+    const removed = rows[i - 1];
+    if (added[0] !== "+" || removed[0] !== "-") continue;
+    if (added.length + removed.length <= MAX_WORD_DIFF_PAIR_UNITS) continue;
+    // Split at the pair boundary so Pi styles both rows without diffing their words.
+    body += `${renderDiff(escapeControls(rows.slice(start, i).join("\n")))}\n`;
+    start = i;
+  }
+  const tail = start > 0 || hidden > 0 ? rows.slice(start, end).join("\n") : diff;
+  body += renderDiff(escapeControls(tail));
   const shown = hidden ? body.split("\n", MAX_COLLAPSED_DIFF_LINES) : [body];
   return renderCardBody(shown, theme, hints, facts, hidden);
 }
