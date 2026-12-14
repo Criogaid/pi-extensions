@@ -1,11 +1,54 @@
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import type { ToolCall } from "@earendil-works/pi-ai";
 import { loadInstalledExtension } from "../testing/extension-loader.testing.ts";
 import { openTestSession, responseStream, SESSION_TIMEOUT_MS } from "../testing/session.testing.ts";
 import { reportOf } from "../pi/report.ts";
+
+test("disabled installation skips the tool bundle until project settings enable it on reload", {
+  timeout: SESSION_TIMEOUT_MS,
+}, async (t) => {
+  const workspace = join(process.cwd(), "工作区 % & 😀");
+  await mkdir(join(workspace, ".pi"), { recursive: true });
+  const global = join(process.cwd(), "agent", "settings.json");
+  await writeFile(global, JSON.stringify({ hashlineEdit: { enabled: false } }), { flag: "wx" });
+  t.after(() => rm(global));
+
+  const bundle = pathToFileURL(join(dirname(process.argv[2]), "../dist/tools.cjs"));
+  let loaded = false;
+  const hook = registerHooks({
+    load(url, context, next) {
+      if (url === bundle.href) loaded = true;
+      return next(url, context);
+    },
+  });
+  t.after(() => hook.deregister());
+  const factory = await loadInstalledExtension(process.argv[2]);
+  const { session } = await openTestSession(t, {
+    cwd: workspace,
+    tools: ["read"],
+    configure: (pi) => factory(pi),
+  });
+  assert.equal(session.getToolDefinition("replace"), undefined);
+  assert.equal(loaded, false);
+
+  await writeFile(join(workspace, ".pi", "settings.json"), JSON.stringify({ hashlineEdit: {} }));
+  await session.bindExtensions({ onError: ({ error }) => assert.fail(error) });
+  let replayed = false;
+  await session.reload({
+    beforeSessionStart: () => {
+      assert.ok(session.getToolDefinition("read")?.prepareArguments);
+      assert.ok(session.extensionRunner.getEntryRenderer("hashline-then-run"));
+      replayed = true;
+    },
+  });
+  assert.ok(replayed);
+  assert.equal(loaded, process.argv[3] === "packed");
+});
 
 test("installed extension completes file, worker, and command operations", {
   timeout: SESSION_TIMEOUT_MS,

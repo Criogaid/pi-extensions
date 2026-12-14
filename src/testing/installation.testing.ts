@@ -12,7 +12,7 @@ import { runTestProcess } from "./process.testing.ts";
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 
 export async function installedExtension(t: TestContext, source: "source" | "packed" = "source") {
-  const root = await mkdtemp(join(tmpdir(), "hashline-install-"));
+  const root = await mkdtemp(join(tmpdir(), "hashline-install 目录 %-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const packageDir = join(root, "node_modules", manifest.name);
   const agentDir = join(root, "agent");
@@ -57,7 +57,7 @@ export async function installedExtension(t: TestContext, source: "source" | "pac
       );
     await runTestProcess(
       process.execPath,
-      [npmCli, "pack", "--ignore-scripts", "--pack-destination", root],
+      [npmCli, "pack", "--pack-destination", root],
       repository,
       agentDir,
     );

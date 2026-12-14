@@ -1,7 +1,6 @@
 /**
  * Cause transport shared by reports and the regex workers, without Pi runtime imports.
- * Workers load this module on plain jiti, which lacks the host's typebox
- * mapping, so it must not import typebox at runtime.
+ * Workers have no access to Pi's virtual TypeBox modules.
  * External boundaries validate cause data before restoreCause.
  */
 import {

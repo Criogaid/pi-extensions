@@ -1,4 +1,34 @@
-# Regex translation sources and notices
+# Third-party notices
+
+## Bundled code
+
+The npm package includes code from `diff`, `@eslint-community/regexpp`, and `@earendil-works/pi-schema`. The licenses for diff, regexpp and the TypeBox formats adapted by pi-schema accompany the bundle in `dist/licenses/`. The [Pi license](https://github.com/earendil-works/pi/blob/main/LICENSE) for pi-schema follows.
+
+```text
+MIT License
+
+Copyright (c) 2025 Mario Zechner
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Regex translation sources and notices
 
 The JS-to-ripgrep candidate translator adapts the following analysis techniques to this project's byte-preserving reads and JavaScript final verification. These projects are references, not runtime dependencies. Unicode membership comes from the running JavaScript engine rather than copied Unicode tables.
 

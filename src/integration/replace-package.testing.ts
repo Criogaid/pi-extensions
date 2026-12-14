@@ -25,7 +25,7 @@ for (const { entry, input, expected } of [
     expected: { lines: [{ lineNumber: 1, column: 0 }] },
   },
 ]) {
-  const worker = new Worker(join(process.argv[2], "src", "pi", entry));
+  const worker = new Worker(join(process.argv[2], entry));
   try {
     const result = await new Promise<unknown>((resolve, reject) => {
       worker.once("message", resolve);

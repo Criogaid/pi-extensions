@@ -19,6 +19,6 @@
     "allowImportingTsExtensions": true,
     "declaration": false
   },
-  "include": ["src/**/*.ts", "bench/**/*.ts"],
+  "include": ["src/**/*.ts", "bench/**/*.ts", "scripts/**/*.ts"],
   "exclude": ["node_modules"]
 }

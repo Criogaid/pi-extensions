@@ -118,7 +118,7 @@
                   },
                   {
                     "group": ["fs", "node:fs", "fs/promises", "node:fs/promises"],
-                    "importNamePattern": "(access|stat|realpath|open|readFile|readFileSync|constants|BigIntStats|Stats|createReadStream)",
+                    "importNamePattern": "(access|existsSync|stat|realpath|open|readFile|readFileSync|constants|BigIntStats|Stats|createReadStream)",
                     "invertImportNamePattern": true,
                     "message": "Publish changes through file-commit.ts."
                   }

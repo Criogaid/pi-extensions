@@ -147,6 +147,8 @@ pi install npm:@criogaid/pi-hashline-edit
 
 ## 开发
 
+从工作区加载时，Pi 直接使用 TypeScript 源码，修改后执行 `/reload` 即可。`npm pack` 和 `npm publish` 会自动运行 `npm run build`，用 esbuild 预编译工具和两个正则工作线程。插件先读取工作区配置，`hashlineEdit.enabled` 为 `false` 时跳过工具初始化。
+
 CI 运行 `npm run format:check`、`npm run lint`、`npm run typecheck` 和 `npm run test:all`。正则翻译或候选筛选相关改动还会触发 [`npm run test:cartesian`](.github/workflows/grep-matrices.yml)。借鉴的技术见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 
 提问和报告缺陷请到 [GitHub issues](https://github.com/Criogaid/pi-hashline-edit/issues)。欢迎提交 pull request。

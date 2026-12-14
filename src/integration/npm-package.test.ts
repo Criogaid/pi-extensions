@@ -11,12 +11,30 @@ for (const source of ["source", "packed"] as const) {
     if (source === "packed") {
       await access(join(installation.packageDir, "THIRD_PARTY_NOTICES.md"));
       await access(join(installation.packageDir, "src", "pi", "workspace-cwd.js"));
+      for (const name of ["diff", "regexpp", "pi-schema-typebox"]) {
+        await access(join(installation.packageDir, "dist", "licenses", `${name}.txt`));
+      }
     }
     await runTestProcess(
       process.execPath,
-      [fileURLToPath(new URL("./npm-package.testing.ts", import.meta.url)), installation.entry],
+      [
+        fileURLToPath(new URL("./npm-package.testing.ts", import.meta.url)),
+        installation.entry,
+        source,
+      ],
       installation.root,
       installation.agentDir,
     );
+    await t.test("both regex workers start with only installed dependencies", async () => {
+      await runTestProcess(
+        process.execPath,
+        [
+          fileURLToPath(new URL("./replace-package.testing.ts", import.meta.url)),
+          join(installation.packageDir, source === "packed" ? "dist" : "src/pi"),
+        ],
+        installation.root,
+        installation.agentDir,
+      );
+    });
   });
 }

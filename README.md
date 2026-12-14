@@ -147,6 +147,8 @@ Budgets come from the model's declared context window, counted as one byte per t
 
 ## Development
 
+A checkout loads the TypeScript source directly. `npm pack` and `npm publish` run `npm run build` to precompile the tools and both regex workers with esbuild. The npm entry reads the workspace settings before loading the tools, so `hashlineEdit.enabled: false` skips their initialization. Changes to a checkout take effect on `/reload` without rebuilding.
+
 CI runs `npm run format:check`, `npm run lint`, `npm run typecheck`, and `npm run test:all`. Changes to regex translation or candidate selection also trigger [`npm run test:cartesian`](.github/workflows/grep-matrices.yml). See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for borrowed techniques.
 
 Questions and bug reports go to [GitHub issues](https://github.com/Criogaid/pi-hashline-edit/issues). Pull requests are welcome.
