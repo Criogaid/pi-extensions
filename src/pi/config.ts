@@ -114,11 +114,12 @@ function resolveSetting<T extends TSchema>(schema: T, value: unknown): Static<T>
   ) as Static<T>;
 }
 
-/** Parse JSON directly without stripping comments (standard JSON forbids comments; on error fall back to default). */
+/** Pi settings permit a leading UTF-8 BOM. TextDecoder consumes it before JSON parsing. */
 function readSettings(filePath: string): Record<string, unknown> {
   try {
-    return asRecord(JSON.parse(readFileSync(filePath, "utf-8")));
+    return asRecord(JSON.parse(new TextDecoder().decode(readFileSync(filePath))));
   } catch {
+    // A missing, unreadable or malformed settings file contributes no settings.
     return {};
   }
 }

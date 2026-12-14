@@ -42,6 +42,15 @@ test("defaults come from the settings schema", () => {
   });
 });
 
+test("a UTF-8 BOM preserves global settings and project replacement", () =>
+  withSettings(async (_write, root, agentDir) => {
+    const settings = (config: unknown) => `\uFEFF${JSON.stringify({ hashlineEdit: config })}`;
+    await writeFile(join(agentDir, "settings.json"), settings({ enabled: false }));
+    assert.equal(loadConfig(root).enabled, false);
+    await writeFile(join(root, ".pi", "settings.json"), settings({ actionFusion: false }));
+    assert.deepEqual(loadConfig(root), { ...DEFAULT_CONFIG, actionFusion: false });
+  }));
+
 test("actionFusion defaults on and honors explicit disabling", () =>
   withSettings(async (write, root) => {
     for (const [actionFusion, expected] of [
