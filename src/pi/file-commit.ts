@@ -14,8 +14,10 @@ import {
   realpath,
   rename,
   rm,
+  rmdir,
   stat,
   link,
+  unlink,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { byteRevision } from "./file-revision.ts";
@@ -340,6 +342,7 @@ export async function commitFile(
     });
   }
   const tempPath = join(tempDir, "content");
+  let result: CommitResult | undefined;
   try {
     try {
       await writeAndSyncTemp(tempPath, bytes, signal);
@@ -364,14 +367,33 @@ export async function commitFile(
         { cause: error },
       );
     });
-    return {
+    result = {
       publication: "PUBLISHED",
       publishedRevision,
       freshness: await publishedFreshness(path, publishedRevision),
     };
+    return result;
   } finally {
-    // Best effort: a leftover temporary directory changes neither the publication nor the recovery.
-    await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+    await rm(tempDir, { recursive: true, force: true }).catch(async () => {
+      if (plan.kind !== "create") return;
+      // A published create shares its inode with the staging entry until that entry is removed.
+      try {
+        await unlink(tempPath);
+      } catch (error) {
+        if (errnoCode(error) !== "ENOENT") {
+          // Keep an earlier publication or post-publication error as the reported failure.
+          if (!result) return;
+          throw new FileMutationError(
+            "POST_PROCESS_FAILED",
+            "PUBLISHED",
+            "Unable to remove the temporary publication link.",
+            { cause: error },
+          );
+        }
+      }
+      // An empty staging directory can be cleaned up on a best-effort basis.
+      await rmdir(tempDir).catch(() => undefined);
+    });
   }
 }
 

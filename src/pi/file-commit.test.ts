@@ -15,7 +15,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawn } from "node:child_process";
@@ -28,6 +28,7 @@ import { commandCompletion } from "./action-fusion.testing.ts";
 import { makeWriteOverride } from "./tool-factories.testing.ts";
 import { callTool } from "./tool-call.testing.ts";
 import { reportOf } from "./report.ts";
+import { expectToolFailure } from "./report-failure.testing.ts";
 
 // Checked by tsc; this state cannot be returned by the commit layer.
 const signal = new AbortController().signal;
@@ -136,6 +137,93 @@ test("create never overwrites an existing target", async () =>
     assert.equal(byteRevision(await readFile(target)), revision);
     assert.equal(await readFile(target, "utf8"), "original\n");
   }));
+
+test("write create cleanup → recovers the temporary link or reports a published failure", async (t) => {
+  const removeFailure = Object.assign(new Error("temporary directory removal denied"), {
+    code: "EPERM",
+  });
+  const unlinkFailure = Object.assign(new Error("temporary link removal denied"), {
+    code: "EPERM",
+  });
+  const cases = [
+    { name: "directory removal denied", links: 1 },
+    { name: "directory removal fails after removing the link", links: 1 },
+    { name: "link removal denied", links: 2 },
+    { name: "post-publication read also fails", links: 2 },
+  ] as const;
+  for (const { name, links } of cases) {
+    await t.test(name, (t) =>
+      withTemp(async (dir) => {
+        const target = join(dir, "created.txt");
+        const write = makeWriteOverride(dir);
+        const nativeRm = fsPromises.rm;
+        const nativeUnlink = fsPromises.unlink;
+        let stagedContent: string | undefined;
+        t.mock.method(fsPromises, "rm", async (...args: Parameters<typeof nativeRm>) => {
+          const [path] = args;
+          if (
+            typeof path === "string" &&
+            dirname(path) === dir &&
+            basename(path).startsWith(".hashline-commit-")
+          ) {
+            stagedContent = join(path, "content");
+            if (name === "directory removal fails after removing the link") {
+              await nativeUnlink(stagedContent);
+            }
+            throw removeFailure;
+          }
+          return nativeRm(...args);
+        });
+        if (links === 2) {
+          t.mock.method(fsPromises, "unlink", async (...args: Parameters<typeof nativeUnlink>) => {
+            if (args[0] === stagedContent) throw unlinkFailure;
+            return nativeUnlink(...args);
+          });
+        }
+        const readFailure = Object.assign(new Error("final read failed"), { code: "EIO" });
+        if (name === "post-publication read also fails") {
+          const nativeOpen = fsPromises.open;
+          t.mock.method(fsPromises, "open", async (...args: Parameters<typeof nativeOpen>) => {
+            if (args[0] === target) throw readFailure;
+            return nativeOpen(...args);
+          });
+        }
+        syncBuiltinESMExports();
+        let result: Awaited<ReturnType<typeof write.execute>>;
+        try {
+          result = await callTool(write, { path: target, content: "created\n", mode: "create" });
+        } finally {
+          t.mock.restoreAll();
+          syncBuiltinESMExports();
+        }
+
+        assert.ok(stagedContent, "the staging directory cleanup must encounter the injected fault");
+        assert.equal(await readFile(target, "utf8"), "created\n");
+        assert.equal((await stat(target)).nlink, links);
+        if (links === 2) {
+          assert.equal(await readFile(stagedContent, "utf8"), "created\n");
+          const cause = name === "post-publication read also fails" ? readFailure : unlinkFailure;
+          await expectToolFailure(Promise.resolve(result), "POST_PROCESS_FAILED", (report) => {
+            assert.equal(report.publication, "PUBLISHED");
+            assert.equal(report.cause?.message, cause.message);
+            assert.equal(report.cause?.code, cause.code);
+          });
+        } else {
+          await assert.rejects(lstat(dirname(stagedContent)), { code: "ENOENT" });
+          assert.equal(result.isError, undefined);
+          assert.equal(reportOf(result, "write")?.publication, "PUBLISHED");
+          const next = await callTool(write, {
+            path: target,
+            content: "overwritten\n",
+            mode: "overwrite",
+          });
+          assert.equal(next.isError, undefined);
+          assert.equal(await readFile(target, "utf8"), "overwritten\n");
+        }
+      }),
+    );
+  }
+});
 
 test("short low-level reads → complete mutation snapshots before revision binding", async (t) =>
   withTemp(async (dir) => {
