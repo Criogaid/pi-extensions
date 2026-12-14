@@ -147,9 +147,9 @@ pi install npm:@criogaid/pi-hashline-edit
 
 ## 开发
 
-`npm run format:check`、`npm run typecheck` 和 `npm run test:all`（两套测试，与 CI 一致）。模块职责见 [`src/core/AGENTS.md`](src/core/AGENTS.md) 与 [`src/pi/AGENTS.md`](src/pi/AGENTS.md)；[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 列出借鉴的技术。
+CI 运行 `npm run format:check`、`npm run lint`、`npm run typecheck` 和 `npm run test:all`。正则翻译或候选筛选相关改动还会触发 [`npm run test:cartesian`](.github/workflows/grep-matrices.yml)。借鉴的技术见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 
-提问和报告缺陷请到 [GitHub issues](https://github.com/Criogaid/pi-hashline-edit/issues)。欢迎提交 pull request，请遵循 [`AGENTS.md`](AGENTS.md) 中的约定。
+提问和报告缺陷请到 [GitHub issues](https://github.com/Criogaid/pi-hashline-edit/issues)。欢迎提交 pull request。
 
 ## 许可证
 

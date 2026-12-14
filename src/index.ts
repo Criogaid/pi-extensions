@@ -5,7 +5,6 @@
  * read and grep emit `LINE#HASH§content` anchors that edit uses for structured
  * operations. Write publishes whole files through the same commit layer.
  * Adds `replace` for literal or JavaScript-regex replacement across a file.
- * Each tool carries its own renderer; src/pi/AGENTS.md maps the modules.
  *
  * @module pi-hashline-edit
  */

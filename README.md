@@ -147,9 +147,9 @@ Budgets come from the model's declared context window, counted as one byte per t
 
 ## Development
 
-`npm run format:check`, `npm run typecheck`, and `npm run test:all` (both test suites, as in CI). Module responsibilities are in [`src/core/AGENTS.md`](src/core/AGENTS.md) and [`src/pi/AGENTS.md`](src/pi/AGENTS.md); [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) lists borrowed techniques.
+CI runs `npm run format:check`, `npm run lint`, `npm run typecheck`, and `npm run test:all`. Changes to regex translation or candidate selection also trigger [`npm run test:cartesian`](.github/workflows/grep-matrices.yml). See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for borrowed techniques.
 
-Questions and bug reports go to [GitHub issues](https://github.com/Criogaid/pi-hashline-edit/issues). Pull requests are welcome; follow the conventions in [`AGENTS.md`](AGENTS.md).
+Questions and bug reports go to [GitHub issues](https://github.com/Criogaid/pi-hashline-edit/issues). Pull requests are welcome.
 
 ## License
 
