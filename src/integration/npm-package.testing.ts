@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -18,7 +18,7 @@ test("disabled installation skips the tool bundle until project settings enable 
   await writeFile(global, JSON.stringify({ hashlineEdit: { enabled: false } }), { flag: "wx" });
   t.after(() => rm(global));
 
-  const bundle = pathToFileURL(join(dirname(process.argv[2]), "../dist/tools.cjs"));
+  const bundle = pathToFileURL(join(dirname(await realpath(process.argv[2])), "../dist/tools.cjs"));
   let loaded = false;
   const hook = registerHooks({
     load(url, context, next) {
