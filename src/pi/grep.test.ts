@@ -1820,6 +1820,7 @@ test("line query → use line candidates with ordered arguments", async () =>
       "--case-sensitive",
       "--encoding=none",
       ...LINE_LISTING_ARGS,
+      "--max-count=65537",
       ...candidates.flatMap((pattern) => ["-e", pattern]),
     ];
     assert.deepEqual(fake.calls[0].args, [

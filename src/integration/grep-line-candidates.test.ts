@@ -105,6 +105,30 @@ const sortedRows = (files: readonly Pick<GrepFileMatch, "filePath" | "rows">[]) 
     .flatMap(({ filePath, rows }) => rows.map((row) => ({ ...row, filePath })))
     .sort((a, b) => a.filePath.localeCompare(b.filePath) || a.lineNumber - b.lineNumber);
 
+test("the first candidate beyond the row budget triggers full review, including later matches", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "hl-grep-dense-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const filePath = join(directory, "matches.txt");
+  await writeFile(filePath, "hit\n".repeat(candidateLineLimit + 1) + "hit!\n");
+  const actual = await searchWithMockRg({
+    backend: {
+      runRgLines: (args, cwd, signal, maxLines, onFile) =>
+        runRgLines(args, cwd, signal, maxLines, (path, lines) => {
+          assert.equal(lines, "all");
+          return onFile(path, lines);
+        }),
+    },
+    scope: { cwd: directory, globs: [], searchPaths: [filePath] },
+    query: { patterns: ["hit(?=!)"], ignoreCase: false, literal: false },
+    limit: 1,
+    timeoutMs: processTimeoutMs,
+    signal: AbortSignal.timeout(processTimeoutMs),
+  });
+  assert.deepEqual(sortedRows(actual.files), [
+    { filePath, lineNumber: candidateLineLimit + 2, column: 0 },
+  ]);
+});
+
 test("Cartesian adversarial bytes × syntax × case mode × assertion positions → rg rows contain JS and final rows equal JS", {
   timeout: matrixTimeoutMs,
 }, async (t) => {

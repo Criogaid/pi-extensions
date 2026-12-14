@@ -118,6 +118,8 @@ export async function listCandidates(options: {
               ...COMMON_RG_ARGS,
               ...BYTE_PATTERN_ARGS,
               ...LINE_LISTING_ARGS,
+              // The first overflow record requests all-line review; later records add nothing.
+              `--max-count=${MAX_CANDIDATE_LINES + 1}`,
               ...patternArgs,
               ...scoped,
             ],
