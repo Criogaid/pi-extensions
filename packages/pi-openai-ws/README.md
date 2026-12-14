@@ -23,16 +23,13 @@
 ## Quick start
 
 ```bash
-git clone https://github.com/Criogaid/pi-openai-ws.git
-cd pi-openai-ws
-npm ci
-pi install .
+pi install git:github.com/Criogaid/pi-openai-ws
 ```
 
 Set `"transport": "websocket-cached"` in Pi's `settings.json`, then run `/reload` (or start a new Pi session).
 
 > [!NOTE]
-> Local Pi package installs do not install dependencies automatically; run `npm ci` with Node.js 26 and keep the repository directory intact. Set your gateway `baseUrl` up to `/v1` (the extension appends `/responses`), and use HTTPS/WSS on public networks.
+> Set your gateway `baseUrl` up to `/v1` (the extension appends `/responses`), and use HTTPS/WSS on public networks. For local development, run `npm ci && npm run build && pi install .`.
 
 ## Transport modes
 
@@ -56,6 +53,7 @@ Run `/ws` in a Pi session to inspect connection creation/reuse, full vs. increme
 ## Development
 
 ```bash
+npm run build
 npm run typecheck
 npm test
 npm run format

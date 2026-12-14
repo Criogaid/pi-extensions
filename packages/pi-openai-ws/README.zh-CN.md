@@ -23,16 +23,13 @@
 ## 快速开始
 
 ```bash
-git clone https://github.com/Criogaid/pi-openai-ws.git
-cd pi-openai-ws
-npm ci
-pi install .
+pi install git:github.com/Criogaid/pi-openai-ws
 ```
 
 在 Pi 的 `settings.json` 中设置 `"transport": "websocket-cached"`，然后运行 `/reload`（或重启 Pi）。
 
 > [!NOTE]
-> Pi 的本地包安装不会自动安装依赖，请使用 Node.js 26 运行 `npm ci` 并保留仓库目录。网关 `baseUrl` 填到 `/v1`（扩展自动追加 `/responses`），公网请使用 HTTPS/WSS。
+> 网关 `baseUrl` 填到 `/v1`（扩展自动追加 `/responses`），公网请使用 HTTPS/WSS。本地开发可执行 `npm ci && npm run build && pi install .`。
 
 ## 传输模式
 
@@ -56,6 +53,7 @@ pi install .
 ## 开发
 
 ```bash
+npm run build
 npm run typecheck
 npm test
 npm run format
