@@ -199,13 +199,12 @@ async function planPublication(
   }
 }
 
-/** Before replacing: an update's base revision still holds and the path names the inspected file. */
-async function recheckReplace(
+/** Confirm that the requested path still names the inspected target. */
+async function recheckTargetPath(
   path: string,
   plan: Extract<PublishPlan, { readonly kind: "replace" }>,
   signal: AbortSignal,
 ): Promise<void> {
-  if (plan.mode === "update") await requireBaseRevision(path, plan.beforeRevision, signal);
   const current = await requireExistingTarget(path, plan.mode);
   throwIfCancelled(signal);
   if (current.publishPath !== plan.target.publishPath)
@@ -325,9 +324,10 @@ export async function commitFile(
   // no-change decision below.
   const publishedRevision = byteRevision(bytes);
   const plan = await planPublication(path, intent, signal);
-  // Check a bound snapshot even when the transformation produced no change.
+  // Confirm the requested bytes are still present before reporting no change.
   if (plan.kind === "replace" && plan.beforeRevision === publishedRevision) {
-    await recheckReplace(path, plan, signal);
+    await recheckTargetPath(path, plan, signal);
+    await requireBaseRevision(path, publishedRevision, signal);
     return { publication: "NOT_PUBLISHED", publishedRevision, freshness: "unchanged" };
   }
 
@@ -348,7 +348,8 @@ export async function commitFile(
       await writeAndSyncTemp(tempPath, bytes, signal);
       if (plan.kind === "replace") {
         await chmod(tempPath, plan.target.modeBits & 0o7777);
-        await recheckReplace(path, plan, signal);
+        if (plan.mode === "update") await requireBaseRevision(path, plan.beforeRevision, signal);
+        await recheckTargetPath(path, plan, signal);
         await publishReplace(tempPath, publishPath, signal);
       } else {
         await publishCreate(tempPath, publishPath, signal);

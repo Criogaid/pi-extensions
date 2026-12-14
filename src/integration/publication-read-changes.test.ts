@@ -343,6 +343,48 @@ test("concurrent change during pre-publication revision read → rejects without
   }
 });
 
+test("concurrent change during the final path check → only explicit replacement proceeds", async (t) => {
+  const cases = [
+    { tool: "write", args: { mode: "overwrite", content: BEFORE }, unchanged: true },
+    { tool: "write", args: { mode: "overwrite", content: PUBLISHED }, unchanged: false },
+    { tool: "replace", args: prePublicationCases[2].mutation.args, unchanged: true },
+  ] as const;
+  for (const { tool, args, unchanged } of cases) {
+    await t.test(`${tool} ${unchanged ? "same content" : "different content"}`, async (t) => {
+      const { directory, path } = await targetFile(t, BEFORE);
+      const nativeLstat = fs.promises.lstat;
+      let inspections = 0;
+      t.mock.method(fs.promises, "lstat", async (...args: Parameters<typeof nativeLstat>) => {
+        if (args[0] === path && ++inspections === 2) fs.writeFileSync(path, CONCURRENT_APPEND);
+        return nativeLstat(...args);
+      });
+      syncBuiltinESMExports();
+      try {
+        const mutation =
+          tool === "write"
+            ? makeWriteOverride(directory)
+            : makeReplaceTool(directory, DEFAULT_CONFIG);
+        const result = await callTool(mutation, { path, ...args });
+        assert.ok(inspections >= 2, "the intervening writer must run during the path recheck");
+        const report = reportOf(result, tool);
+        if (unchanged) {
+          assert.equal(report?.error, "FILE_CHANGED");
+          assert.equal(result.isError, true);
+          assert.equal(report.publication, "NOT_PUBLISHED");
+          assert.equal(await readFile(path, "utf8"), CONCURRENT_APPEND);
+        } else {
+          assert.equal(result.isError, undefined);
+          assert.equal(report?.publication, "PUBLISHED");
+          assert.equal(await readFile(path, "utf8"), PUBLISHED);
+        }
+      } finally {
+        t.mock.restoreAll();
+        syncBuiltinESMExports();
+      }
+    });
+  }
+});
+
 test("target disappears or becomes a directory before publication → keeps the path error without publishing", async (t) => {
   for (const { phase, mutation, observation } of prePublicationCases) {
     for (const disturbance of ["missing", "directory"] as const) {
