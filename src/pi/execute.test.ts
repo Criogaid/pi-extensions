@@ -68,6 +68,44 @@ function failureReport(
   return report;
 }
 
+test("README examples → both languages show the same working edit and recovery", async () =>
+  withDir(async (dir) => {
+    const examples = async (file: string) => {
+      const doc = await readFile(new URL("../../" + file, import.meta.url), "utf8");
+      return [...doc.matchAll(/^```\w+\n([\s\S]*?)\n```$/gm)].map((match) => match[1]);
+    };
+    const blocks = await examples("README.md");
+    assert.deepEqual(await examples("README.zh-CN.md"), blocks);
+    const [sample, request, stale, , replacement, settings] = blocks;
+    assert.deepEqual(
+      JSON.parse(settings),
+      JSON.parse(JSON.stringify({ hashlineEdit: DEFAULT_CONFIG })),
+    );
+    const fusion = createActionFusionScheduler(() => {});
+    const replace = makeReplaceTool(dir, DEFAULT_CONFIG, fusion);
+    assert.ok(Value.Check(replace.parameters, JSON.parse(replacement)));
+
+    const args: unknown = JSON.parse(request);
+    const path = "greet.ts";
+    assert.partialDeepStrictEqual(args, { path });
+    const file = join(dir, path);
+    const source =
+      sample
+        .split("\n")
+        .slice(1)
+        .map((row) => row.slice(row.indexOf(ROW_SEPARATOR) + 1))
+        .join("\n") + "\n";
+    await writeFile(file, source);
+    const read = await callTool(makeReadOverride(dir, DEFAULT_CONFIG), { path, anchors: true });
+    assert.deepEqual(read.content, [{ type: "text", text: sample }]);
+    const edit = makeEditOverride(dir, DEFAULT_CONFIG);
+    assert.equal(reportOf(await callTool(edit, args), "edit")?.publication, "PUBLISHED");
+
+    await writeFile(file, "// added\n" + source);
+    const rejected = await callTool(edit, args);
+    assert.partialDeepStrictEqual(failureReport(rejected), JSON.parse(stale));
+  }));
+
 test("edit guidance → refreshes mutation anchors with an edit-only exception above changes", () => {
   const guidance = makeEditOverride(process.cwd(), DEFAULT_CONFIG).promptGuidelines.join("\n");
   assert.match(guidance, /before citing a line after write, edit, or replace/i);
