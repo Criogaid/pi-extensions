@@ -28,6 +28,7 @@ function ambiguous(lines: readonly string[], positions: number[], hashLen = 4): 
       line,
       hash: computeLineHash(line, lines[line - 1], hashLen),
     })),
+    omittedCandidates: 0,
   });
 }
 function neighborhoods(text: string, failures: readonly AnchorFailure[], hashLen = 4) {
@@ -67,8 +68,24 @@ test("shifted and unresolved failures → nearby rows exclude content already sh
 });
 
 test("ambiguous CRLF and BOM context → merges sorted windows with copyable anchors", () => {
-  const lines = ["\uFEFFfirst", "a", "", "c", "d", "e", "f", "last"];
-  const result = neighborhoods(lines.join("\r\n"), [ambiguous(lines, [6, 2], 6)], 6);
+  const lines = ["\uFEFFfirst", "early", "", "early", "late", "late", "f", "last"];
+  const text = lines.join("\r\n");
+  const hashLen = 6;
+  const applied = applyEdits(
+    text,
+    [
+      { op: "delete", anchor: { line: 20, hash: computeLineHash(20, "late", hashLen) } },
+      { op: "delete", anchor: { line: 21, hash: computeLineHash(21, "early", hashLen) } },
+    ],
+    hashLen,
+    DEFAULT_CONFIG.shiftRadius,
+  );
+  assert.ok(!applied.ok);
+  const result = neighborhoods(text, applied.failures, hashLen);
+  for (const failure of result.failures) {
+    assert.ok(failure.result === "ambiguous");
+    assert.equal(failure.omittedCandidates, undefined);
+  }
   assert.deepEqual(
     result.candidateNeighborhoods?.map((group) => group.lines),
     ["1-8"],
@@ -77,7 +94,7 @@ test("ambiguous CRLF and BOM context → merges sorted windows with copyable anc
     rows(result),
     lines.map(
       (content, index) =>
-        `${index + 1}#${computeLineHash(index + 1, content, 6)}${ROW_SEPARATOR}${content}`,
+        `${index + 1}#${computeLineHash(index + 1, content, hashLen)}${ROW_SEPARATOR}${content}`,
     ),
   );
   assert.doesNotMatch(rows(result).join("\n"), /\r/);
@@ -110,9 +127,20 @@ test("more than forty context rows and repeated windows → no row cap or duplic
 
 test("more than eight ambiguous candidates → context uses the same candidate prefix", () => {
   const lines = Array.from({ length: 90 }, (_, index) => `line-${index + 1}`);
-  const result = neighborhoods(lines.join("\n"), [
-    ambiguous(lines, [4, 14, 24, 34, 44, 54, 64, 74, 84]),
-  ]);
+  for (const line of [4, 14, 24, 34, 44, 54, 64, 74, 84]) lines[line - 1] = "target";
+  const text = lines.join("\n");
+  const { hashLen, shiftRadius } = DEFAULT_CONFIG;
+  const applied = applyEdits(
+    text,
+    [{ op: "delete", anchor: { line: 200, hash: computeLineHash(200, "target", hashLen) } }],
+    hashLen,
+    shiftRadius,
+  );
+  assert.ok(!applied.ok);
+  const result = neighborhoods(text, applied.failures, hashLen);
+  const [failure] = result.failures;
+  assert.ok(failure.result === "ambiguous");
+  assert.equal(failure.omittedCandidates, 1);
   assert.equal(rows(result).length, 56);
   assert.ok(rows(result).some((row) => /^77#[0-9A-Z]+§line-77$/.test(row)));
   assert.ok(rows(result).every((row) => !/^8[1-7]#/.test(row)));

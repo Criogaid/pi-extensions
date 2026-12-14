@@ -43,8 +43,8 @@ export type Edit =
  *
  * - `found` — exactly one line matches; the caller checks its content before
  *   resending with the provided anchor.
- * - `ambiguous` — several lines match; the caller inspects the candidates
- *   and chooses the intended target.
+ * - `ambiguous` — several lines match. The caller inspects the retained prefix.
+ *   `omittedCandidates` counts matches after the prefix and is zero when all are retained.
  * - `none` — no candidate found, or recovery disabled; the caller checks the
  *   current cited line, if any, or re-reads.
  */
@@ -56,7 +56,8 @@ export type AnchorRecovery =
     }
   | {
       readonly kind: "ambiguous";
-      readonly candidates: ReadonlyArray<{ readonly line: number; readonly hash: string }>;
+      readonly candidates: readonly Anchor[];
+      readonly omittedCandidates: number;
     }
   | { readonly kind: "none" };
 

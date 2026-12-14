@@ -511,8 +511,36 @@ test("full-file recovery collects both sides while preserving local candidate pr
               line,
               hash: computeLineHash(line, "target", 4),
             })),
+            omittedCandidates: 0,
           },
     );
+  }
+});
+
+test("ambiguous recovery keeps the first eight anchors and counts every match in the chosen search", () => {
+  const nearby = [35, 36, 38, 40, 42, 44, 46, 48, 49, 51, 53];
+  const distant = [3, 5, 7, 9, 11, 13, 15, 17, 19, 80, 95];
+  for (const { matches, ignored } of [
+    { matches: distant, ignored: [] },
+    { matches: nearby, ignored: distant },
+    { matches: nearby.slice(0, 8), ignored: distant },
+  ]) {
+    const lines = Array.from({ length: 100 }, () => "filler");
+    for (const line of [...matches, ...ignored]) lines[line - 1] = "target";
+    const result = applyEdits(
+      lines.join("\n"),
+      [{ op: "delete", anchor: { line: 50, hash: computeLineHash(50, "target", 4) } }],
+      4,
+      15,
+    );
+    assert.ok(!result.ok);
+    const { recovery } = result.failures[0];
+    assert.ok(recovery.kind === "ambiguous");
+    assert.deepEqual(
+      recovery.candidates,
+      matches.slice(0, 8).map((line) => ({ line, hash: computeLineHash(line, "target", 4) })),
+    );
+    assert.equal(recovery.omittedCandidates, matches.length - 8);
   }
 });
 

@@ -12,7 +12,7 @@
 
 import { type AnchorFormatter, displayCarriageReturns } from "./anchor-format.ts";
 import { splitLines } from "../core/lines.ts";
-import type { Anchor, AnchorFailure } from "../core/types.ts";
+import type { AnchorFailure } from "../core/types.ts";
 import { mergeRanges } from "../core/ranges.ts";
 import { HashlineError } from "../core/errors.ts";
 import { formatByteSize, leadingEntriesWithin, type OutputBudgets } from "./budgets.ts";
@@ -21,12 +21,6 @@ import type { AnchorFailureFact, ErrorFacts } from "./report-schema.ts";
 type MismatchFacts = ErrorFacts<"ANCHOR_MISMATCH">;
 
 const CONTEXT_RADIUS = 3;
-const MAX_AMBIGUOUS_CANDIDATES = 8;
-
-/** Select the shared candidate prefix for detail lists and observation neighborhoods. */
-function selectAmbiguousCandidates(candidates: readonly Anchor[]): readonly Anchor[] {
-  return candidates.slice(0, MAX_AMBIGUOUS_CANDIDATES);
-}
 
 /** Keep complete observation rows in contiguous neighborhoods, lowest lines first. */
 function collectNeighborhoods(
@@ -112,15 +106,14 @@ function failureEntry(
         : { ...shifted, notShown: rowTooLarge };
     }
     case "ambiguous": {
-      const candidates = selectAmbiguousCandidates(f.recovery.candidates);
-      const omitted = f.recovery.candidates.length - candidates.length;
+      const { candidates, omittedCandidates } = f.recovery;
       return {
         ...cited,
         result: "ambiguous",
         candidates: candidates.map((candidate) =>
           anchors.reference(candidate.line, candidate.hash),
         ),
-        ...(omitted ? { omittedCandidates: omitted } : {}),
+        ...(omittedCandidates > 0 ? { omittedCandidates } : {}),
       };
     }
     case "none": {
@@ -156,7 +149,7 @@ export function describeEditFailure(
         if (entry && "content" in entry) shownLines.add(recovery.newLine);
         break;
       case "ambiguous":
-        for (const { line } of selectAmbiguousCandidates(recovery.candidates)) {
+        for (const { line } of recovery.candidates) {
           candidateLines.add(line);
         }
         break;

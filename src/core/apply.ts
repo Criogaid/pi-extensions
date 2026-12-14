@@ -42,6 +42,8 @@ import type { Anchor, AnchorFailure, AnchorRecovery, ApplyResult, Edit } from ".
 import { HashlineError } from "./errors.ts";
 import { findSortedRangeConflict } from "./ranges.ts";
 
+const MAX_RECOVERY_CANDIDATES = 8;
+
 /** Replace `[lo, hi)` with caller text. */
 interface SpanOp {
   readonly lo: number;
@@ -73,13 +75,17 @@ function verifyAnchor(
   if (line <= lines.length && computeLineHash(line, lines.content(line - 1), hashLen) === hash)
     return null;
 
-  const candidates: { line: number; hash: string }[] = [];
+  const candidates: Anchor[] = [];
+  let omittedCandidates = 0;
   const scan = (start: number, end: number) => {
     for (let c = start; c <= end; c++) {
       if (c === line) continue;
       const content = lines.content(c - 1);
-      if (computeLineHash(line, content, hashLen) === hash) {
+      if (computeLineHash(line, content, hashLen) !== hash) continue;
+      if (candidates.length < MAX_RECOVERY_CANDIDATES) {
         candidates.push({ line: c, hash: computeLineHash(c, content, hashLen) });
+      } else {
+        omittedCandidates++;
       }
     }
   };
@@ -98,7 +104,7 @@ function verifyAnchor(
   if (candidates.length === 1) {
     recovery = { kind: "found", newLine: candidates[0].line, newHash: candidates[0].hash };
   } else if (candidates.length > 1) {
-    recovery = { kind: "ambiguous", candidates };
+    recovery = { kind: "ambiguous", candidates, omittedCandidates };
   } else {
     recovery = { kind: "none" };
   }
