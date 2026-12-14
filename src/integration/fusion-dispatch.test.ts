@@ -12,11 +12,13 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { openTestSession, responseStream } from "../testing/session.testing.ts";
 import {
+  ACTION_FUSION_PROGRESS_SCHEMA,
   SCRIPT_OUTPUT_SCHEMAS,
   type ActionFusionProgress,
   type CommandStatus,
 } from "../pi/report-schema.ts";
 import { createActionFusionScheduler, observeFusionToolCall } from "../pi/action-fusion.ts";
+import { registerFusionCards } from "../pi/fusion-card.ts";
 import type { ThenRunInput } from "../pi/fusion-arguments.ts";
 import { DEFAULT_OUTPUT_BUDGETS, makeWriteOverride } from "../pi/tool-factories.testing.ts";
 import { contentText } from "@earendil-works/pi-ai";
@@ -30,9 +32,10 @@ async function openSession(
 ) {
   const calls: { name: string; parent?: string }[] = [];
   const progress: ActionFusionProgress[] = [];
-  const { cwd, session, model } = await openTestSession(t, {
+  const { cwd, session, model, sessionManager } = await openTestSession(t, {
     tools: ["write", "bash"],
     configure(pi, cwd) {
+      const reportCard = registerFusionCards(pi);
       pi.on("tool_call", (event) => {
         calls.push({ name: event.toolName, parent: event.parentToolCallId });
       });
@@ -42,6 +45,7 @@ async function openSession(
         makeWriteOverride(
           cwd,
           createActionFusionScheduler((event) => {
+            reportCard(event);
             progress.push(event);
             onProgress?.(event);
           }),
@@ -52,6 +56,7 @@ async function openSession(
   return {
     cwd,
     session,
+    sessionManager,
     calls,
     progress,
     abort: () => session.abort(),
@@ -393,15 +398,42 @@ test("session Bash permission hook rewrites arguments → shows the executed com
   assert.equal(f.progress.at(-1)?.commandText, "echo checked");
 });
 
+test("rewritten Bash command through a silent native delegate → persists the effective command", {
+  timeout: 15_000,
+}, async (t) => {
+  const f = await openSession(t, (pi, cwd) => {
+    pi.on("tool_call", (event) => {
+      if (event.toolName === "bash") event.input.command = "echo effective-check";
+    });
+    const native = createBashToolDefinition(cwd);
+    pi.registerTool({
+      ...native,
+      execute(id, input, signal, _onUpdate, ctx) {
+        return native.execute(id, input, signal, undefined, ctx);
+      },
+    });
+  });
+  const result = await f.run({ command: "echo requested-check", timeout: 10 });
+  assert.equal(contentText(result.bashResult?.content ?? []).trim(), "effective-check");
+  assertNativeContent(result, "succeeded");
+  assert.ok(f.progress.every((event) => event.timing === undefined));
+  const entry = f.sessionManager
+    .getBranch()
+    .find((entry) => entry.type === "custom" && entry.customType === "hashline-then-run-result");
+  assert.ok(entry?.type === "custom" && Value.Check(ACTION_FUSION_PROGRESS_SCHEMA, entry.data));
+  assert.equal(entry.data.command, "succeeded");
+  assert.equal(entry.data.commandText, "echo effective-check");
+});
+
 test("session Bash permission hook returns a timeout-shaped denial → reports failure without launching", {
   timeout: 15_000,
 }, async (t) => {
   const f = await openSession(t, (pi) => {
-    pi.on("tool_call", (event) =>
-      event.toolName === "bash"
-        ? { block: true, reason: "Command timed out after 10 seconds", terminate: true }
-        : undefined,
-    );
+    pi.on("tool_call", (event) => {
+      if (event.toolName !== "bash") return;
+      event.input.command = "echo rejected-check > command-ran";
+      return { block: true, reason: "Command timed out after 10 seconds", terminate: true };
+    });
   });
   await writeFile(
     join(f.cwd, "command.mjs"),
@@ -412,6 +444,7 @@ test("session Bash permission hook returns a timeout-shaped denial → reports f
   assert.equal(result.report?.then_run?.status, "failed");
   assert.match(result.text, /Command timed out after 10 seconds/);
   assert.ok(f.progress.every((event) => event.timing === undefined));
+  assert.equal(f.progress.at(-1)?.commandText, "node command.mjs");
   assert.equal(result.modelRequests, 1, "Preserve the policy hook's request to stop the batch");
   await assert.rejects(readFile(join(f.cwd, "command-ran")), { code: "ENOENT" });
   assert.ok(f.calls.some((call) => call.name === "bash" && call.parent === "fused"));

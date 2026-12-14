@@ -277,6 +277,9 @@ function createBashCallCoordinator<TDetails extends object>({
     hookInput: BashCallScope["input"],
     signal: AbortSignal,
   ): CommandFacts {
+    // Pi supplies a duration only after execution; a delegate may omit launch updates.
+    if (durationMs !== undefined && typeof hookInput?.command === "string")
+      displayedCommand = hookInput.command;
     // Keep a safe terminal card even if reading the final output fails.
     commandResult = { content: [] };
     if (!isError) recordStatus("succeeded");
