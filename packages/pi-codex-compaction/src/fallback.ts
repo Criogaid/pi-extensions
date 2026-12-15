@@ -41,7 +41,6 @@ function selectFallback(summary: SummaryModel | undefined, registry: ModelRegist
 export async function requestFallbackCompaction(request: FallbackCompactionRequest) {
   request.signal.throwIfAborted();
   const selection = selectFallback(request.summaryModel, request.modelRegistry) ?? request.defaultModel;
-  request.signal.throwIfAborted();
   if (!selection) return undefined;
   request.onPrepared(selection);
   const settings = SettingsManager.inMemory(request.settings);

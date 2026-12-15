@@ -112,15 +112,17 @@ test("aligns origins only with user message items and returns their original ref
   const input = [{ role: "developer", content: [] }, hidden,
     { type: "function_call", role: "user" }, visible];
   const contextual = contextUserItems(input, ["context", "user"]);
+  assert.ok(contextual);
   assert.deepEqual([...contextual], [hidden]);
   assert.ok(contextual.has(hidden));
   assert.ok(!contextual.has(structuredClone(hidden)));
 });
 
-test("falls back to no contextual items when the provider changes user item counts", () => {
+test("returns undefined when the provider changes user item counts", () => {
   const input = [user("first"), user("second")];
-  for (const origins of [undefined, [], ["context"], ["context", "context", "context"]] as const) {
-    assert.equal(contextUserItems(input, origins).size, 0);
+  assert.equal(contextUserItems(input, undefined)?.size, 0);
+  for (const origins of [[], ["context"], ["context", "context", "context"]] as const) {
+    assert.equal(contextUserItems(input, origins), undefined);
   }
 });
 

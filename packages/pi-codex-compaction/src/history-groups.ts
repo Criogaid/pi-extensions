@@ -1,6 +1,6 @@
 // Own Codex's history item groups and the marked-text matching that contextual fragments share.
 // Reference: openai/codex, compact_remote_history.rs and context-fragments/src/fragment.rs.
-import type { JsonObject } from "./protocol.ts";
+import { isObject, type JsonObject } from "./protocol.ts";
 
 const RESIZE_NOTICE_MARKERS = ["<image_resize_notice>", "</image_resize_notice>"] as const;
 
@@ -23,8 +23,8 @@ export function matchesMarkedText(text: string, [open, close]: readonly [string,
 
 /** Trimmed text of an input_text part, or undefined for any other part. */
 export function inputText(value: unknown): string | undefined {
-  return typeof value === "object" && value !== null && "type" in value && value.type === "input_text" &&
-    "text" in value && typeof value.text === "string" ? trimWhiteSpace(value.text) : undefined;
+  return isObject(value) && value.type === "input_text" && typeof value.text === "string"
+    ? trimWhiteSpace(value.text) : undefined;
 }
 
 export function isUserItem(item: JsonObject): boolean {

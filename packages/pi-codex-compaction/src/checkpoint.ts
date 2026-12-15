@@ -28,7 +28,7 @@ import {
 } from "./capability.ts";
 
 const CHECKPOINT_KIND = "pi-codex-compaction";
-export const CHECKPOINT_VERSION = 1;
+const CHECKPOINT_VERSION = 1;
 const EXTENSION_PACKAGE = "@criogaid/pi-codex-compaction";
 
 interface CheckpointBase extends ProviderIdentity {

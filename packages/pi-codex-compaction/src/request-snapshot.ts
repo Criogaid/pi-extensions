@@ -9,7 +9,7 @@ import { type CodexCheckpointDetails, fingerprintMessage, projectCheckpointReque
 import { isUserItem } from "./history-groups.ts";
 import { hideClockTools } from "./persistent-clock.ts";
 import { BLOCKED_IMAGE_TEXT, CodexCompactionProtocolError, type CompactionPayload, isObject, isObjectArray, type JsonObject } from "./protocol.ts";
-import { contextUserItems, UNMATCHED_USER_ITEMS, userItemOrigins } from "./retention-input.ts";
+import { contextUserItems, userItemOrigins } from "./retention-input.ts";
 
 /**
  * These Pi 1.5.0 settings affect presentation, so their changes preserve the wire snapshot.
@@ -46,7 +46,7 @@ interface PromptOverride {
 }
 
 /** Snapshots apply only to the session, model, and backend that produced them. */
-export function snapshotFor<T extends SnapshotScope>(
+function snapshotFor<T extends SnapshotScope>(
   snapshot: T | undefined,
   sessionId: string,
   target: CapableModel,
@@ -74,7 +74,7 @@ function projectionOnlyFingerprints(source: readonly AgentMessage[], projected: 
   return unmatched;
 }
 
-export function captureContextSnapshot(
+function captureContextSnapshot(
   sessionId: string,
   target: CapableModel,
   source: readonly AgentMessage[],
@@ -199,7 +199,7 @@ function captureProviderRequest(
   const mode = isObject(prompt_cache_options) ? prompt_cache_options.mode : undefined;
   const ttl = isObject(prompt_cache_options) ? prompt_cache_options.ttl : undefined;
   if ((instructions !== undefined && typeof instructions !== "string") ||
-    (tools !== undefined && (!Array.isArray(tools) || !tools.every(isObject))) ||
+    (tools !== undefined && !isObjectArray(tools)) ||
     (reasoning !== undefined && !isObject(reasoning)) ||
     (parallel_tool_calls !== undefined && typeof parallel_tool_calls !== "boolean") ||
     (format !== undefined && !isObject(format)) ||
@@ -220,7 +220,7 @@ function captureProviderRequest(
     systemPrompt: inputs.systemPrompt, inputsKey: requestInputsKey(target, inputs),
     fields: structuredClone({ instructions, tools, reasoning, parallel_tool_calls, text, prompt_cache_key,
       prompt_cache_retention, prompt_cache_options: cachePolicy, service_tier }),
-    prefix: contextual && contextual !== UNMATCHED_USER_ITEMS ? {
+    prefix: contextual ? {
       boundary: `PI_CODEX_REQUEST_BOUNDARY_${randomUUID()}`, contextLength: context.messages.length,
       input: structuredClone(payload.input), contextual: payload.input.map((item) => contextual.has(item)),
     } : undefined,
@@ -255,12 +255,11 @@ function configurationUpdates(input: readonly JsonObject[], end: number): number
 /** Replace the serialized prefix up to the private boundaries; never let a boundary reach the provider. */
 export function applyProviderRequest(
   payload: CompactionPayload, target: CapableModel, snapshot: ProviderRequestSnapshot | undefined,
-  contextItems: ReadonlySet<JsonObject>,
+  contextItems: ReadonlySet<JsonObject> | undefined,
 ): { readonly payload: CompactionPayload; readonly contextual: readonly boolean[]; readonly requestTailLength: number } {
   const { input } = payload;
   // Without user-item provenance, exclude those items from plaintext retention.
-  const hasOrigins = contextItems !== UNMATCHED_USER_ITEMS;
-  const isContextual = hasOrigins ? (item: JsonObject) => contextItems.has(item) : isUserItem;
+  const isContextual = contextItems ? (item: JsonObject) => contextItems.has(item) : isUserItem;
   const responses = RESPONSES_APIS.includes(target.model.api);
   const compatible = snapshot !== undefined && sameBackend(snapshot.identity, target.identity) &&
     sameModel(snapshot.identity, target.model) && payload.model === target.model.id;
@@ -288,7 +287,7 @@ export function applyProviderRequest(
       : tail.length === 1 && freshEffort !== undefined)
     : tail.length === 0 && freshEffort === undefined;
   // A hook can append another update at the end. Removing it alone can leave the original behind.
-  if (!compatible || !hasOrigins || !safeTail || (observedEffort !== undefined &&
+  if (!compatible || !contextItems || !safeTail || (observedEffort !== undefined &&
       configurationUpdates(prefix.input, kept) > configurationUpdates(input, start))) {
     const unmarked = [...input.slice(0, start), ...suffix, ...tail];
     return { payload: { ...payload, input: unmarked }, contextual: unmarked.map(isContextual), requestTailLength: tail.length };
