@@ -1,4 +1,6 @@
 import { once, on } from "node:events";
+import { Agent as HttpAgent } from "node:http";
+import { Agent as HttpsAgent } from "node:https";
 import type { Socket } from "node:net";
 import WebSocket from "ws";
 import type { Continuation } from "./continuation.ts";
@@ -36,8 +38,10 @@ export async function connect(
   timeout = CONNECT_MS,
 ): Promise<Connection> {
   signal?.throwIfAborted();
+  const Agent = route.ws.startsWith("wss:") ? HttpsAgent : HttpAgent;
   const socket = new WebSocket(route.ws, {
     headers: Object.fromEntries(route.headers),
+    agent: route.proxyEnv ? new Agent({ proxyEnv: route.proxyEnv }) : undefined,
     perMessageDeflate: { zlibDeflateOptions: { level: COMPRESSION_LEVEL } },
   });
   // Idle socket errors are followed by close. Active readers handle errors via events.on/once.

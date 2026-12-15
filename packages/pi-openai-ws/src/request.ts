@@ -49,11 +49,26 @@ export function websocketRoute(input: RequestInfo | URL, init: RequestInit) {
   if (!headers.has("originator")) headers.set("originator", "pi");
   headers.set("openai-beta", "responses_websockets=2026-02-06");
   const stable = [...headers].filter(([name]) => !REQUEST_HEADERS.has(name));
+  // Pi configures its HTTP dispatcher through the process proxy environment.
+  // Match its HTTPS fallback to HTTP_PROXY; Node's Agent handles NO_PROXY.
+  const http = process.env.http_proxy ?? process.env.HTTP_PROXY;
+  const proxy =
+    url.protocol === "wss:"
+      ? (process.env.https_proxy ?? process.env.HTTPS_PROXY) || http
+      : http;
+  const proxyEnv = proxy
+    ? {
+        HTTP_PROXY: proxy,
+        HTTPS_PROXY: proxy,
+        NO_PROXY: process.env.no_proxy ?? process.env.NO_PROXY,
+      }
+    : undefined;
   return {
     ws: url.href,
     headers,
     supplied,
-    key: digest([url.href, ...stable]),
+    proxyEnv,
+    key: digest([url.href, proxyEnv, ...stable]),
   };
 }
 
