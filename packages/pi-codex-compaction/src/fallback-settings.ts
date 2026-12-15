@@ -7,7 +7,7 @@ import lockfile from "proper-lockfile";
 import { isObject, type JsonObject } from "./protocol.ts";
 
 export const COMPACTION_SETTINGS_RELATIVE_PATH = "extensions/pi-codex-compaction/config.json";
-export const DEFAULT_REMOTE_COMPACTION_ENABLED = true;
+const DEFAULT_REMOTE_COMPACTION_ENABLED = true;
 export const DEFAULT_REASONING_EFFORT_UPDATES_ENABLED = false;
 const SETTINGS_VERSION = 2;
 const LEGACY_SETTINGS_VERSION = 1;
@@ -117,7 +117,7 @@ function parseSettings(bytes: Buffer | undefined, path: string): ParsedSettings 
       ? "Version 1 compaction settings must be an object with version and optional remoteCompaction and fallback fields"
       : "Compaction settings must be an object with version and optional remoteCompaction, reasoningEffortUpdates, and summaryModel fields");
   }
-  if (keys.slice(1).some((key) => key in settings) && !legacy && settings.version !== SETTINGS_VERSION) {
+  if (Object.keys(settings).length > 0 && !legacy && settings.version !== SETTINGS_VERSION) {
     throw new Error(`version must be ${SETTINGS_VERSION} when compaction settings are configured`);
   }
   const remoteCompactionEnabled = parseSwitch(settings, "remoteCompaction", DEFAULT_REMOTE_COMPACTION_ENABLED);
