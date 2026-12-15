@@ -79,7 +79,7 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
         reset();
         active = new PersistentSession(pi, ctx, ctx.model, websocket
           ? { protocol: "detect", clocks: activateClocks() }
-          : { protocol: "responses" });
+          : { protocol: "responses" }, deactivateClocks);
       }
       ctx.ui.notify("Persistent reasoning on for this session. Extended tasks can use more tokens.", "info");
     },
@@ -104,6 +104,16 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
       if (active.retainDeadline(details, ctx)) return;
       reset();
       ctx.ui.notify("Persistent reasoning off. Text compaction dropped this task's deadline. Continuing with Pi's thinking level.", "warning");
+    },
+    afterTree(ctx: ExtensionContext) {
+      if (!active) return;
+      if (!active.reconcileBranch(ctx)) {
+        const notify = active.enabled;
+        reset();
+        if (notify) {
+          ctx.ui.notify("Persistent reasoning off. Switching branches dropped this task's deadline. Continuing with Pi's thinking level.", "warning");
+        }
+      }
     },
     select(model: Model<Api>, ctx: ExtensionContext) {
       if (!active || active.matches(model, ctx)) return;
@@ -135,7 +145,7 @@ class PersistentSession {
 
   constructor(
     pi: ExtensionAPI, private readonly ctx: ExtensionContext, private readonly model: Model<Api>,
-    private route: PersistentRoute,
+    private route: PersistentRoute, private readonly deactivateClocks: () => void,
   ) {
     this.websocket = route.protocol === "detect";
     this.sessionId = ctx.sessionManager.getSessionId();
@@ -183,7 +193,10 @@ class PersistentSession {
     if (this.route.protocol === "codex" && !hasCodexWebSocketBaseline(payload)) return;
     if (this.route.protocol === "detect") {
       if (hasCodexWebSocketBaseline(payload)) this.route.protocol = "codex";
-      else this.route = { protocol: "responses" };
+      else {
+        this.route = { protocol: "responses" };
+        this.deactivateClocks();
+      }
     }
     if (this.route.protocol === "responses") return { protocol: "responses", history: this.history };
     if (!this.enabled) this.sample ??= "off";
@@ -205,6 +218,22 @@ class PersistentSession {
     return { protocol: "responses", history: this.history.slice() };
   }
 
+  private retainedResponseIds(ctx: ExtensionContext): Set<string> {
+    const retained = new Set<string>();
+    for (const message of ctx.sessionManager.buildSessionProjection().messages) {
+      if (message.role === "assistant" && message.responseId) retained.add(message.responseId);
+    }
+    return retained;
+  }
+
+  private pruneHistory(retained: ReadonlySet<string>): void {
+    if (this.route.protocol === "codex") {
+      for (const [key, record] of this.records) if (!retained.has(record.responseId)) this.records.delete(key);
+      return;
+    }
+    this.history = this.history.filter((group) => retained.has(group.responseId));
+  }
+
   retainDeadline(details: CodexCheckpointDetails | undefined, ctx: ExtensionContext): boolean {
     // A V2 base covers every submitted item. A text layer only covers the dropped
     // plaintext, so a deadline must survive in its retained tail or opaque base.
@@ -214,17 +243,19 @@ class PersistentSession {
       this.deadlineResponseId = undefined;
       return true;
     }
-    const retained = new Set<string>();
-    for (const message of ctx.sessionManager.buildSessionProjection().messages) {
-      if (message.role === "assistant" && message.responseId) retained.add(message.responseId);
-    }
-    if (this.route.protocol === "codex") {
-      for (const [key, record] of this.records) if (!retained.has(record.responseId)) this.records.delete(key);
-      return true;
-    }
-    this.history = this.history.filter((group) => retained.has(group.responseId));
+    const retained = this.retainedResponseIds(ctx);
+    this.pruneHistory(retained);
+    if (this.route.protocol === "codex") return true;
     if (this.deadline === undefined) return true;
     return this.deadlineResponseId ? retained.has(this.deadlineResponseId) : details?.version === 2;
+  }
+
+  reconcileBranch(ctx: ExtensionContext): boolean {
+    const retained = this.retainedResponseIds(ctx);
+    this.pruneHistory(retained);
+    if (!this.enabled) return this.records.size > 0;
+    if (this.route.protocol !== "responses" || this.deadline === undefined) return true;
+    return this.deadlineResponseId !== undefined && retained.has(this.deadlineResponseId);
   }
 
   private observe({ provider, api, model, data }: ProviderStreamEvent): void {

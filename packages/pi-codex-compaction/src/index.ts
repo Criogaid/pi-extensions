@@ -522,6 +522,12 @@ export default function codexCompaction(pi: ExtensionAPI): void {
     await (switches = readSwitches(ctx));
   });
 
+  pi.on("session_tree", (_event, ctx) => {
+    snapshots.reset();
+    turnState.reset();
+    persistent.afterTree(ctx);
+  });
+
   pi.on("session_before_compact", async (event, ctx) => {
     if (!live) return { cancel: true };
     const runNumber = ++latestRun;
@@ -659,10 +665,10 @@ export default function codexCompaction(pi: ExtensionAPI): void {
     let replay: "applied" | "skipped" | "failed" = "failed";
     try {
       const active = currentSwitches(ctx);
-      const timedRequest = persistent.current?.request(event.payload);
       const payload = await replayCheckpoint(event.payload, ctx, pi.getSettings().images?.blockImages ?? false);
       replay = payload === undefined ? "skipped" : "applied";
       // Apply the same reasoning policy to the expanded chat and V2 histories.
+      const timedRequest = persistent.current?.request(event.payload);
       const mode = timedRequest ?? ((await active).reasoningEffortUpdatesEnabled ? "codex" : "pi");
       const rewritten = applyRequestReasoning(payload ?? event.payload, ctx.model?.api, mode);
       return rewritten === event.payload ? undefined : rewritten;

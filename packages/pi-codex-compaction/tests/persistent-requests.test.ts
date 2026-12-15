@@ -342,9 +342,68 @@ test("a WebSocket preference with a standalone effort rewrite still uses public 
     serializePayload: (payload) => Object.defineProperty(payload, Symbol.for("@criogaid/pi-codex-reasoning-effort/rewritten"), { value: true }),
   });
   t.after(() => fixture.close());
+  const tools = fixture.session.getActiveToolNames();
   await fixture.session.prompt("/persistent");
   await fixture.session.prompt("Use the public API.");
   persistentInput(fixture.requests[0].payload);
   assert.doesNotMatch(JSON.stringify(fixture.requests[0].payload), /curr_time/);
+  assert.deepEqual(fixture.session.getActiveToolNames(), tools);
+  assert.deepEqual(fixture.errors, []);
+});
+
+test("a checkpoint replay failure does not record an unsent Codex persistent sample", async (t) => {
+  let duplicateMarker = false;
+  const fixture = await sessionFixture({
+    extensions: [(pi) => {
+      pi.on("before_provider_request", ({ payload }) => {
+        if (!duplicateMarker || !isObject(payload) || !isObjectArray(payload.input)) return;
+        const marker = payload.input.find((item) => JSON.stringify(item).includes("PI_CODEX_REMOTE_CHECKPOINT"));
+        if (!marker) return;
+        duplicateMarker = false;
+        return { ...payload, input: [...payload.input, structuredClone(marker)] };
+      });
+    }, codexCompaction],
+    models: (base) => [astraModel(base)],
+    settings: { transport: "websocket-cached" },
+    serializePayload: (payload) => codexWebSocketPayload(payload),
+  });
+  t.after(() => fixture.close());
+  await fixture.session.prompt("Seed history for compaction. ".repeat(80));
+  await fixture.session.prompt("Second turn for compaction. ".repeat(80));
+  await fixture.session.compact();
+  await fixture.session.prompt("/persistent");
+  duplicateMarker = true;
+  await fixture.session.prompt("Turn whose checkpoint replay throws.");
+  const failedTurn = fixture.requests.at(-1)?.payload;
+  assert.ok(failedTurn && isObjectArray(failedTurn.input));
+  assert.doesNotMatch(JSON.stringify(failedTurn.input), /task deadline/);
+  await fixture.session.prompt("Next turn after replay failure.");
+  const nextTurn = fixture.requests.at(-1)?.payload;
+  assert.ok(nextTurn && isObjectArray(nextTurn.input));
+  const deadlineItems = nextTurn.input.filter((item) => item.role === "developer" && JSON.stringify(item).includes("task deadline"));
+  assert.equal(deadlineItems.length, 1);
+  assert.ok(nextTurn.input.some((item) => item.type === "additional_tools"));
+});
+
+test("navigating to an earlier branch drops abandoned Codex persistent history", async (t) => {
+  const fixture = await sessionFixture({
+    extensions: [codexCompaction],
+    models: (base) => [astraModel(base)],
+    settings: { transport: "websocket-cached" },
+    serializePayload: (payload) => codexWebSocketPayload(payload),
+  });
+  t.after(() => fixture.close());
+  await fixture.session.prompt("Base turn before persistent mode.");
+  const baseLeaf = fixture.session.sessionManager.getLeafId();
+  assert.ok(baseLeaf);
+  await fixture.session.prompt("/persistent");
+  await fixture.session.prompt("Turn with persistent enabled.");
+  await fixture.session.prompt("/persistent");
+  const nav = await fixture.session.navigateTree(baseLeaf, { summarize: false });
+  assert.equal(nav.cancelled, false);
+  await fixture.session.prompt("Continue on the earlier branch.");
+  const payload = fixture.requests.at(-1)?.payload;
+  assert.ok(payload && isObjectArray(payload.input));
+  assert.doesNotMatch(JSON.stringify(payload.input), /previous reasoning budget and deadline no longer apply/i);
   assert.deepEqual(fixture.errors, []);
 });
