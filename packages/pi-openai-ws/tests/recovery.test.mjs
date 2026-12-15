@@ -1,5 +1,8 @@
 import test from "node:test";
-import { isRetryableAssistantError } from "@earendil-works/pi-ai";
+import {
+  getCacheWarmingRequestOptions,
+  isRetryableAssistantError,
+} from "@earendil-works/pi-ai";
 import assert from "node:assert/strict";
 import { events } from "./server.mjs";
 import { setup, user } from "./setup.mjs";
@@ -339,6 +342,31 @@ test("only three consecutive post-commit closes pause WS", async (t) => {
   assert.match(await stats(), /已启用/);
 });
 
+test("three pre-commit interruptions with no budget left pause WS until the next probe", async (t) => {
+  const { g, request, call, stats } = await setup(t);
+  const advance = clock(t);
+  const options = { maxRetries: 0 };
+  g.onFrame = (ws) => {
+    send(ws, ...empty);
+    ws.close(1011, "before output");
+    return true;
+  };
+  for (let i = 0; i < 3; i++) {
+    const reply = await request(options);
+    assert.equal(reply.stopReason, "error");
+    assert.equal(reply.diagnostics[0].details.eventsEmitted, false);
+  }
+  assert.equal(g.frames.length, 3);
+  assert.equal(g.posts.length, 0);
+  assert.match(await stats(), /暂停，30 秒/);
+  assert.equal((await call(options)).responseId, "resp_99");
+  assert.equal(g.frames.length, 3);
+  advance(30);
+  g.onFrame = undefined;
+  assert.equal((await call(options)).responseId, "resp_4");
+  assert.match(await stats(), /已启用/);
+});
+
 test("cooldown belongs to the header and credential pair and expires on session shutdown", async (t) => {
   const { g, call, close, stats } = await setup(t);
   g.reject = true;
@@ -371,15 +399,27 @@ test("cache warmers cannot borrow or replace continuation state or pause the con
   assert.equal(g.frames[2].input.length, 1);
 });
 
-test("warmers can use WS during a pause without resetting it", async (t) => {
-  const { g, call } = await setup(t);
+test("warmers follow only the matching channel's pause without changing it", async (t) => {
+  const { g, call, stats } = await setup(t);
+  const advance = clock(t);
   g.reject = true;
   await call();
   g.reject = false;
-  await call({ disableContinuation: true });
-  await call();
-  assert.equal(g.requests.length, 2);
-  assert.equal(g.posts.length, 2);
+  advance(10);
+  const before = await stats();
+  assert.match(before, /暂停，20 秒/);
+  const warm = getCacheWarmingRequestOptions({}, t.signal);
+  assert.equal((await call(warm)).responseId, "resp_99");
+  assert.equal(g.requests.length, 1);
+  assert.equal(
+    (await call({ ...warm, apiKey: "sk-other" })).responseId,
+    "resp_1",
+  );
+  assert.equal(await stats(), before);
+  assert.equal((await call()).responseId, "resp_99");
+  assert.equal(g.posts.length, 3);
+  advance(20);
+  assert.equal((await call()).responseId, "resp_2");
 });
 
 test("abort during an uncommitted attempt discards held events and closes the socket", async (t) => {

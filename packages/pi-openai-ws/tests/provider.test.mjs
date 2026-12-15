@@ -227,6 +227,94 @@ for (const fallback of [false, true])
     assert.deepEqual(seen, [fallback ? 200 : 101, ...all]);
   });
 
+test("Pi shrinking max_output_tokens near the context limit keeps the delta", async (t) => {
+  const { model, g, call, messages } = await setup(t);
+  model.contextWindow = 10_000;
+  messages.push(await call(), user("more text ".repeat(1600)));
+  await call();
+  const [first, next] = g.frames;
+  assert.ok(
+    next.max_output_tokens > 0 &&
+      next.max_output_tokens < first.max_output_tokens,
+  );
+  assert.equal(next.previous_response_id, "resp_1");
+  assert.equal(next.input.length, 1);
+});
+
+test("a compaction trigger without max_output_tokens continues the previous response", async (t) => {
+  const { g, call, messages } = await setup(t);
+  messages.push(await call());
+  const trigger = { type: "compaction_trigger" };
+  await call({
+    onPayload({ max_output_tokens, ...body }) {
+      assert.ok(max_output_tokens > 0);
+      return { ...body, input: [...body.input, trigger] };
+    },
+  });
+  assert.ok(!("max_output_tokens" in g.frames[1]));
+  assert.equal(g.frames[1].previous_response_id, "resp_1");
+  assert.deepEqual(g.frames[1].input, [trigger]);
+});
+
+for (const terminal of ["empty", "inconsistent"])
+  test(`out-of-order output_item.done events take precedence over ${terminal} terminal output`, async (t) => {
+    const { g, call, messages } = await setup(t);
+    const items = ["first", "second"].map((text, i) => ({
+      ...events(i + 1).at(-1).response.output[0],
+      content: [{ type: "output_text", text, annotations: [] }],
+    }));
+    g.onFrame = (ws) => {
+      if (g.frames.length !== 1) return false;
+      const send = (event) => ws.send(JSON.stringify(event));
+      items.forEach((item, output_index) =>
+        send({
+          type: "response.output_item.added",
+          output_index,
+          item: { ...item, status: "in_progress", content: [] },
+        }),
+      );
+      for (const output_index of [1, 0])
+        send({
+          type: "response.output_item.done",
+          output_index,
+          item: items[output_index],
+        });
+      send({
+        type: "response.completed",
+        response: {
+          id: "resp_1",
+          status: "completed",
+          output: terminal === "empty" ? [] : [items[1]],
+        },
+      });
+      return true;
+    };
+    const reply = await call();
+    assert.deepEqual(
+      reply.content.map((block) => block.text),
+      ["first", "second"],
+    );
+    messages.push(reply, user("next"));
+    await call();
+    assert.equal(g.frames[1].previous_response_id, "resp_1");
+    assert.equal(g.frames[1].input.length, 1);
+  });
+
+test("terminal output still supports continuation when there are no output_item.done events", async (t) => {
+  const { g, call, messages } = await setup(t);
+  g.onFrame = (ws) => {
+    if (g.frames.length !== 1) return false;
+    for (const event of events(1))
+      if (event.type !== "response.output_item.done")
+        ws.send(JSON.stringify(event));
+    return true;
+  };
+  messages.push(await call(), user("next"));
+  await call();
+  assert.equal(g.frames[1].previous_response_id, "resp_1");
+  assert.equal(g.frames[1].input.length, 1);
+});
+
 test("reasoning id, combined message text, phase and parsed tool arguments match Pi replay", async (t) => {
   const { g, call, messages } = await setup(t);
   const reasoning = {

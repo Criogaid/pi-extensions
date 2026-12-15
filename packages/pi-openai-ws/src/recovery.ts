@@ -3,7 +3,7 @@ import {
   type AssistantMessageDiagnostic,
   type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import { continuationBody } from "./continuation.ts";
+import { continuationBody, responseContinuation } from "./continuation.ts";
 import {
   hasTurnOverride,
   record,
@@ -159,10 +159,14 @@ export class Recovery {
       }),
     );
     if (stats) stats.failures++;
-    if (this.committed) channel.interrupted(unsupported);
-    else if (fallback || unsupported) channel.pause(unsupported);
-    if (!canRetry) throw error;
-    if (!reconnect) return "fallback";
+    if (!canRetry) {
+      channel.interrupted(unsupported);
+      throw error;
+    }
+    if (fallback) {
+      channel.pause(unsupported);
+      return "fallback";
+    }
     this.reconnected = true;
     return "retry";
   }
@@ -203,6 +207,7 @@ export class Recovery {
     };
 
     const held: WireEvent[] = [];
+    const completed: WireEvent[] = [];
     for await (const event of exchange(
       this.conn,
       JSON.stringify(frame),
@@ -212,6 +217,8 @@ export class Recovery {
       options.timeoutMs,
     )) {
       if (event.type === "response.metadata") observeTurn(turn, event.headers);
+      if (incremental && event.type === "response.output_item.done")
+        completed.push(event);
       const error = apiError(event);
       if (error && !this.committed && this.remaining > 0) {
         if (error.limit) {
@@ -241,16 +248,9 @@ export class Recovery {
       yield event;
       if (error) return "done";
       if (terminal) {
-        const response = event.response;
-        this.conn.last =
-          incremental &&
-          record(response) &&
-          typeof response.id === "string" &&
-          response.id &&
-          Array.isArray(response.output) &&
-          response.output.length
-            ? { id: response.id, body, output: response.output }
-            : undefined;
+        this.conn.last = incremental
+          ? responseContinuation(body, event.response, completed)
+          : undefined;
         return "done";
       }
     }

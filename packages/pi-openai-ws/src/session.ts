@@ -147,8 +147,15 @@ class Session {
 const sessions = new Map<string, Session>();
 
 export function channelFor(route: Route, options: SimpleStreamOptions) {
-  if (!route.id || options.disableContinuation)
-    return { channel: new Channel(), signal: options.signal, pooled: false };
+  if (!route.id || options.disableContinuation) {
+    const channel = new Channel();
+    // Warm the conversation's current transport without sharing its mutable state.
+    if (route.id) {
+      const conversation = sessions.get(route.id)?.channels.get(route.key);
+      if (conversation) channel.pausedUntil = conversation.pausedUntil;
+    }
+    return { channel, signal: options.signal, pooled: false };
+  }
   const session = sessions.get(route.id) ?? new Session();
   sessions.set(route.id, session);
   const channel = session.channels.get(route.key) ?? new Channel();

@@ -152,6 +152,8 @@ for (const withCompaction of [false, true]) {
         assert.equal(g.posts.length, 0);
         assert.equal(g.requests.length, 1);
         assert.equal(g.features, "remote_compaction_v2");
+        assert.ok(g.frames[2].max_output_tokens > 0);
+        assert.ok(!("max_output_tokens" in g.frames[3]));
         assert.equal(g.frames[3].previous_response_id, "resp_3");
         assert.deepEqual(g.frames[3].input, [{ type: "compaction_trigger" }]);
         await send({ type: "prompt", message: "continue" }, "agent_end");
