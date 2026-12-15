@@ -21,8 +21,45 @@ import {
   type Connection,
 } from "./socket.ts";
 
+const MAX_REBUILDS = 2;
 const LIMIT_CODE = "websocket_connection_limit_reached";
 const MISSING_PARENT = "previous_response_not_found";
+
+function nonempty(value: unknown) {
+  return typeof value === "string" && value.length > 0;
+}
+
+function visible(event: WireEvent) {
+  const { type, item, part } = event;
+  if (type.startsWith("response.output_item.") && record(item)) {
+    if (
+      item.type === "message" ||
+      (typeof item.type === "string" && item.type.endsWith("_call"))
+    )
+      return true;
+    if (item.type === "reasoning") {
+      return [item.summary, item.content].some(
+        (parts) =>
+          Array.isArray(parts) &&
+          parts.some((p) => record(p) && nonempty(p.text)),
+      );
+    }
+  }
+  if (
+    type.startsWith("response.function_call_arguments.") ||
+    type.startsWith("response.custom_tool_call_input.")
+  )
+    return true;
+  return (
+    /^response\.(output_text|refusal|reasoning_text|reasoning_summary_text|reasoning_summary_part|content_part)\./.test(
+      type,
+    ) &&
+    (nonempty(event.delta) ||
+      nonempty(event.text) ||
+      nonempty(event.refusal) ||
+      (record(part) && (nonempty(part.text) || nonempty(part.refusal))))
+  );
+}
 
 function apiError(event: WireEvent) {
   if (event.type !== "error" && event.type !== "response.failed") return;
@@ -31,7 +68,11 @@ function apiError(event: WireEvent) {
   const code = typeof event.code === "string" ? event.code : error.code;
   const message =
     typeof event.message === "string" ? event.message : error.message;
-  const limit = code === LIMIT_CODE;
+  const limit =
+    code === LIMIT_CODE ||
+    (!code &&
+      typeof message === "string" &&
+      /responses websocket connection limit reached/i.test(message));
   return {
     limit,
     missing: code === MISSING_PARENT,
@@ -49,8 +90,9 @@ export class Recovery {
   private conn?: Connection;
   private owner = false;
   private committed = false;
-  private retriedLimit = false;
+  private rebuilds = 0;
   private retriedParent = false;
+  private reconnected = false;
   remaining: number;
   private readonly options;
   private readonly model;
@@ -74,7 +116,7 @@ export class Recovery {
   // The first yield commits the response. Returning without yielding hands it to HTTP.
   async *frames(body: Body, bytes: number): AsyncGenerator<WireEvent, void> {
     const { channel, signal, stats, pooled } = this.state;
-    if (!channel.fallback) {
+    if (Date.now() >= channel.pausedUntil) {
       if (pooled && !channel.busy) {
         this.owner = channel.busy = true;
         this.conn = channel.take();
@@ -92,6 +134,7 @@ export class Recovery {
         this.conn?.socket.terminate();
         this.conn = undefined;
         if (action === "fallback") break;
+        if (stats) stats.reconnects++;
       }
     }
     if (stats) stats.fallbacks++;
@@ -99,7 +142,11 @@ export class Recovery {
 
   private transportFailure(error: TransportFailure, bytes: number) {
     const { channel, stats } = this.state;
-    const fallback = !this.committed && this.remaining > 0;
+    const unsupported = error.policy === "unsupported";
+    const canRetry = !this.committed && this.remaining > 0;
+    const reconnect =
+      canRetry && !this.reconnected && error.policy === "reconnect";
+    const fallback = canRetry && !reconnect;
     this.diagnostics.push(
       createAssistantMessageDiagnostic("provider_transport_failure", error, {
         configuredTransport: this.options.transport ?? "auto",
@@ -112,9 +159,12 @@ export class Recovery {
       }),
     );
     if (stats) stats.failures++;
-    channel.fallback = true;
-    if (!fallback) throw error;
-    return "fallback";
+    if (this.committed) channel.interrupted(unsupported);
+    else if (fallback || unsupported) channel.pause(unsupported);
+    if (!canRetry) throw error;
+    if (!reconnect) return "fallback";
+    this.reconnected = true;
+    return "retry";
   }
 
   private async *attempt(
@@ -152,6 +202,7 @@ export class Recovery {
       else stats.full++;
     };
 
+    const held: WireEvent[] = [];
     for await (const event of exchange(
       this.conn,
       JSON.stringify(frame),
@@ -164,11 +215,8 @@ export class Recovery {
       const error = apiError(event);
       if (error && !this.committed && this.remaining > 0) {
         if (error.limit) {
-          if (!this.retriedLimit) {
-            this.retriedLimit = true;
-            return "retry";
-          }
-          channel.fallback = true;
+          if (this.rebuilds++ < MAX_REBUILDS) return "retry";
+          channel.pause();
           return "fallback";
         }
         if (error.missing && !this.retriedParent) {
@@ -181,7 +229,15 @@ export class Recovery {
         event.type === "response.completed" ||
         event.type === "response.done" ||
         event.type === "response.incomplete";
-      this.committed = true;
+      if (!this.committed) {
+        if (!error && !terminal && !visible(event)) {
+          held.push(event);
+          continue;
+        }
+        this.committed = true;
+        yield* held;
+        held.length = 0;
+      }
       yield event;
       if (error) return "done";
       if (terminal) {
@@ -208,6 +264,7 @@ export class Recovery {
     const conn = this.conn;
     if (!conn) return;
     if (success && !signal?.aborted) {
+      channel.succeeded();
       if (this.owner && conn.socket.readyState === conn.socket.OPEN) {
         channel.save(conn);
         return;

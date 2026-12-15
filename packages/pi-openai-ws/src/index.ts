@@ -31,12 +31,14 @@ export default function openAIWS(pi: ExtensionAPI) {
         ctx.ui.notify("当前会话暂无 OpenAI WebSocket 统计。", "info");
         return;
       }
-      const { stats, fallback } = report;
+      const { stats, seconds } = report;
       const last = stats.lastUpload;
       ctx.ui.notify(
         [
-          fallback ? "已回退到 HTTP SSE" : "OpenAI WebSocket",
-          `新建连接 ${stats.created}，复用 ${stats.reused}`,
+          seconds
+            ? `OpenAI WebSocket 暂停，${seconds} 秒后可重试（当前使用 HTTP SSE）`
+            : "OpenAI WebSocket 已启用",
+          `新建连接 ${stats.created}，复用 ${stats.reused}，重连 ${stats.reconnects}`,
           `完整请求 ${stats.full}，增量请求 ${stats.delta}`,
           ...(last
             ? [

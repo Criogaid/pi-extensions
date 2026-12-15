@@ -164,8 +164,9 @@ test("a rejected reconnect after a missing parent leaves one HTTP send at maxRet
 for (const [options, expectedFrames, expectedPosts] of [
   [{ maxRetries: 0 }, 1, 0],
   [{ maxRetries: 1 }, 2, 0],
-  [{ maxRetries: 2 }, 2, 1],
-  [{}, 2, 1],
+  [{ maxRetries: 2 }, 3, 0],
+  [{ maxRetries: 3 }, 3, 1],
+  [{}, 3, 1],
 ]) {
   test(`a connection limit spends the shared budget at maxRetries=${options.maxRetries}`, async (t) => {
     const { g, request } = await setup(t);
@@ -199,7 +200,7 @@ for (const [options, expectedFrames, expectedPosts] of [
   });
 }
 
-test("zero retries prevents HTTP replay after a WS frame and retains session fallback", async (t) => {
+test("zero retries prevents HTTP replay but the next request still tries WS", async (t) => {
   const { g, request } = await setup(t);
   g.onFrame = (socket) => {
     socket.close(1011, "before output");
@@ -211,21 +212,23 @@ test("zero retries prevents HTTP replay after a WS frame and retains session fal
   assert.equal(reply.stopReason, "error");
   assert.match(reply.errorMessage, /before output/);
 
-  assert.equal((await request({ maxRetries: 0 })).responseId, "resp_99");
-  assert.equal(g.frames.length, 1);
-  assert.equal(g.posts.length, 1);
+  const next = await request({ maxRetries: 0 });
+  assert.match(next.errorMessage, /before output/);
+  assert.equal(g.frames.length, 2);
+  assert.equal(g.posts.length, 0);
 
   assert.equal((await request({ sessionId: undefined })).responseId, "resp_99");
-  assert.equal(g.frames.length, 2);
-  assert.equal(g.posts.length, 2);
+  assert.equal(g.frames.length, 4);
+  assert.equal(g.posts.length, 1);
 });
 
 for (const [options, expectedPosts] of [
-  [{ maxRetries: 1 }, 1],
-  [{ maxRetries: 2 }, 2],
+  [{ maxRetries: 1 }, 0],
+  [{ maxRetries: 2 }, 1],
+  [{ maxRetries: 3 }, 2],
   [{}, 1],
 ]) {
-  test(`HTTP retries use the budget left after a WS frame at maxRetries=${options.maxRetries}`, async (t) => {
+  test(`HTTP retries use the budget left after a WS reconnect at maxRetries=${options.maxRetries}`, async (t) => {
     const { g, request } = await setup(t);
     g.onFrame = (socket) => {
       socket.close(1011, "before output");
@@ -238,9 +241,12 @@ for (const [options, expectedPosts] of [
       return true;
     };
     const reply = await request(options);
-    assert.equal(g.frames.length, 1);
+    assert.equal(g.frames.length, 2);
     assert.equal(g.posts.length, expectedPosts);
-    if (expectedPosts === 1) {
+    if (expectedPosts === 0) {
+      assert.equal(reply.stopReason, "error");
+      assert.match(reply.errorMessage, /before output/);
+    } else if (expectedPosts === 1) {
       assert.equal(reply.stopReason, "error");
       assert.match(reply.errorMessage, /fixture unavailable/);
     } else {

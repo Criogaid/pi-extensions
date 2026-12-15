@@ -6,9 +6,21 @@ import { record, type Route } from "./request.ts";
 import type { Stats } from "./session.ts";
 
 const CONNECT_MS = 15_000;
+const UNSUPPORTED = new Set([400, 404, 405, 426, 501]);
+const TOO_BIG = 1009;
 const COMPRESSION_LEVEL = 4;
 
-export class TransportFailure extends Error {}
+export class TransportFailure extends Error {
+  readonly policy: "reconnect" | "fallback" | "unsupported";
+  constructor(
+    message: string,
+    policy: TransportFailure["policy"] = "reconnect",
+    cause?: unknown,
+  ) {
+    super(message, { cause });
+    this.policy = policy;
+  }
+}
 
 export interface Connection {
   readonly socket: WebSocket;
@@ -59,14 +71,20 @@ export async function connect(
     if (rejection)
       throw new TransportFailure(
         `WebSocket handshake rejected with HTTP ${rejection}`,
-        { cause },
+        UNSUPPORTED.has(rejection) ? "unsupported" : "fallback",
+        cause,
       );
     if (deadline?.aborted)
       throw new TransportFailure(
         `WebSocket connect timeout after ${timeout}ms`,
-        { cause },
+        "fallback",
+        cause,
       );
-    throw new TransportFailure("WebSocket handshake failed", { cause });
+    throw new TransportFailure(
+      "WebSocket handshake failed",
+      "reconnect",
+      cause,
+    );
   }
 }
 
@@ -98,6 +116,7 @@ export async function* exchange(
   const closed = (code: number, reason: Buffer) => {
     failure ??= new TransportFailure(
       `WebSocket closed ${code} ${reason}`.trim(),
+      code === TOO_BIG ? "unsupported" : "reconnect",
     );
   };
   socket.once("close", closed);
@@ -108,7 +127,7 @@ export async function* exchange(
     sent();
     socket.send(data, (error) => {
       if (error) {
-        failure = new TransportFailure(error.message, { cause: error });
+        failure = new TransportFailure(error.message, "reconnect", error);
         socket.terminate();
       } else if (stats) {
         const writtenBytes = wire.bytesWritten - before;
@@ -136,7 +155,8 @@ export async function* exchange(
           failure ??
           new TransportFailure(
             cause instanceof Error ? cause.message : "WebSocket error",
-            { cause },
+            "reconnect",
+            cause,
           )
         );
       });

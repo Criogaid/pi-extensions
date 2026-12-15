@@ -11,6 +11,9 @@ import type { Connection } from "./socket.ts";
 
 const IDLE_MS = 5 * 60_000;
 const MAX_AGE_MS = 45 * 60_000;
+const INITIAL_PAUSE_MS = 30_000;
+const MAX_PAUSE_MS = 5 * 60_000;
+const FAILURE_THRESHOLD = 3;
 
 export interface Turn {
   owner?: string;
@@ -29,7 +32,7 @@ export function currentTurn(
   options: SimpleStreamOptions,
 ) {
   const id = options.sessionId;
-  if (!id || !options.apiKey) return;
+  if (!id || options.disableContinuation || !options.apiKey) return;
   const turn = turns.get(id);
   if (!turn) return;
   const owner = digest([model.baseUrl, model.id, options.apiKey]);
@@ -66,6 +69,7 @@ export function observeTurn(turn: Turn | undefined, headers: unknown) {
 export class Stats {
   created = 0;
   reused = 0;
+  reconnects = 0;
   full = 0;
   delta = 0;
   failures = 0;
@@ -84,7 +88,28 @@ class Channel {
   busy = false;
   idle?: Connection;
   timer?: NodeJS.Timeout;
-  fallback = false;
+  pausedUntil = 0;
+  delay = INITIAL_PAUSE_MS;
+  interruptions = 0;
+
+  pause(longest = false) {
+    const duration = longest ? MAX_PAUSE_MS : this.delay;
+    this.pausedUntil = Date.now() + duration;
+    this.delay = Math.min(MAX_PAUSE_MS, duration * 2);
+    this.interruptions = 0;
+    this.discard();
+  }
+
+  interrupted(longest: boolean) {
+    if (longest || ++this.interruptions >= FAILURE_THRESHOLD)
+      this.pause(longest);
+  }
+
+  succeeded() {
+    this.pausedUntil = 0;
+    this.delay = INITIAL_PAUSE_MS;
+    this.interruptions = 0;
+  }
 
   discard() {
     clearTimeout(this.timer);
@@ -122,7 +147,7 @@ class Session {
 const sessions = new Map<string, Session>();
 
 export function channelFor(route: Route, options: SimpleStreamOptions) {
-  if (!route.id)
+  if (!route.id || options.disableContinuation)
     return { channel: new Channel(), signal: options.signal, pooled: false };
   const session = sessions.get(route.id) ?? new Session();
   sessions.set(route.id, session);
@@ -138,7 +163,11 @@ export function channelFor(route: Route, options: SimpleStreamOptions) {
 export function sessionStats(id: string) {
   const session = sessions.get(id);
   if (!session) return;
-  return { stats: session.stats, fallback: session.latest?.fallback };
+  const seconds = Math.max(
+    0,
+    Math.ceil(((session.latest?.pausedUntil ?? 0) - Date.now()) / 1000),
+  );
+  return { stats: session.stats, seconds };
 }
 
 export function clearSession(id: string) {

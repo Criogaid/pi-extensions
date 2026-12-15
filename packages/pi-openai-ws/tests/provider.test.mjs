@@ -176,7 +176,6 @@ test("null turn override suppresses routing on frames and HTTP fallback", async 
   lifecycle("agent_start");
   g.metadata = "first";
   await call();
-  g.metadata = undefined;
   const headers = { "X-Codex-Turn-State": null };
   await call({ headers });
   assert.equal(g.frames[1].client_metadata, undefined);

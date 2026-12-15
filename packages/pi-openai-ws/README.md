@@ -2,7 +2,7 @@
   <h1>pi-openai-ws</h1>
   <p>
     <strong>Incremental WebSocket transport for OpenAI Responses gateways.</strong><br />
-    Persistent connections, incremental input, and SSE fallback for <a href="https://github.com/earendil-works/pi-coding-agent">Pi</a>.
+    Persistent connections, automatic reconnection, and temporary SSE fallback for <a href="https://github.com/earendil-works/pi-coding-agent">Pi</a>.
   </p>
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license" /></a>
@@ -30,17 +30,20 @@ The gateway must accept Bearer authentication and Codex-style request fields, in
 | `websocket` | Reuse WS and send full input on each request. |
 | `sse`, omitted | Go directly to Pi's built-in OpenAI Responses provider. |
 
-If a history edit, compaction, or tool change breaks the match, the extension sends full input. Models supporting mid-conversation effort updates keep the initial effort as the baseline and record only changes in the input.
+If a history edit, compaction, or tool change breaks the match, the extension sends full input. Models supporting mid-conversation effort updates keep the initial effort as the baseline and record only changes in the input. Cache warming (`disableContinuation`) uses a separate connection and leaves the conversation's continuation and recovery state intact.
 
-## Fallback and limits
+## How recovery works
 
-- WS transport failures before the first response event can fall back to HTTP SSE. Partial output is never replayed.
+- **Before output**, a disconnect, network handshake failure, or idle timeout gets one fresh WS attempt with full input. If that fails, the request falls back to HTTP SSE. A handshake timeout or HTTP rejection goes straight to SSE. Lifecycle events, metadata, and empty reasoning are buffered and discarded if the attempt is replaced.
+- **At the 60-minute connection limit**, the extension opens a fresh socket [up to twice per request](src/recovery.ts#L24). Expiration does not count as a WS failure. A further expiration falls back to SSE if the send budget permits. A missing parent response gets one full resend.
+- **After output**, the extension never replays a request once it sees text, nonempty reasoning, a message item, or a tool call. Interruptions preserve partial content and the error. Pi can recognize the original connection-limit message and retry on a new socket. Cancellation, callback failures, and other WS API errors also stop the request.
 - **Send budget.** When `retry.provider.maxRetries` is set, WS generation frames and HTTP POSTs together are limited to `1 + maxRetries`. With `0`, a handshake that sends no frame still leaves one HTTP attempt. Pi handles HTTP retries, including `Retry-After`.
-- Connections are scoped to the session, endpoint, and auth/header digest and cleared on session shutdown. Each new connection reports status 101 and handshake headers to `after_provider_response`.
+- **Temporary fallback.** The [cooldown](src/session.ts#L14-L16) starts at 30 seconds and doubles on consecutive fallbacks up to five minutes. Requests during the pause use SSE without extending it. The next request after expiry tries WS. Success resets the backoff. Three consecutive interruptions after output also start a pause. Close code 1009 and [handshake statuses 400, 404, 405, 426, and 501](src/socket.ts#L9-L10) use the longest pause immediately.
+- **Isolation.** Connections and cooldowns are scoped to the session, endpoint, and auth/header digest and cleared on session shutdown. Sockets [close after five idle minutes and rotate before reuse at 45 minutes](src/session.ts#L12-L13). Each new connection reports status 101 and handshake headers to `after_provider_response`. Same-turn WS and HTTP fallback requests propagate `x-codex-turn-state` until the model, endpoint, credentials, or turn changes.
 
 ## Inspecting sessions
 
-Run `/ws` to inspect connection creation and reuse, full and incremental requests, compression, bytes uploaded, failures and fallbacks.
+Run `/ws` to see whether the last connection is paused, seconds remaining, and session totals for new connections, reuse, reconnects, full and incremental requests, failures, and fallbacks. Upload counts compare UTF-8 JSON payloads with socket bytes written, excluding handshake, TLS, IP, and HTTP fallback traffic. WS negotiates `permessage-deflate` ([zlib level 4](src/socket.ts#L11)) and uses uncompressed frames when unavailable.
 
 ## Development
 

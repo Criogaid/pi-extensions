@@ -2,7 +2,7 @@
   <h1>pi-openai-ws</h1>
   <p>
     <strong>为 OpenAI Responses 网关提供 WebSocket 增量续接。</strong><br />
-    为 <a href="https://github.com/earendil-works/pi-coding-agent">Pi</a> 提供持久连接、增量输入和 SSE 回退。
+    为 <a href="https://github.com/earendil-works/pi-coding-agent">Pi</a> 提供持久连接、断线重连和临时 SSE 回退。
   </p>
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license" /></a>
@@ -30,17 +30,20 @@ pi install git:github.com/Criogaid/pi-openai-ws
 | `websocket` | 复用 WS，每次发送完整输入。 |
 | `sse`、未设置 | 直接交由 Pi 内置的 OpenAI Responses 实现。 |
 
-编辑历史、压缩上下文或改变工具定义后，无法确认前缀匹配时会发完整输入。启用会话中途调整思考强度的模型保留初始强度，只在输入里记录变化。
+编辑历史、压缩上下文或改变工具定义后，无法确认前缀匹配时会发完整输入。启用会话中途调整思考强度的模型保留初始强度，只在输入里记录变化。缓存预热（`disableContinuation`）单独建连，不占用主对话的连接或修改其恢复状态。
 
-## 回退与限制
+## 断线后会发生什么
 
-- 在首个响应事件之前遇到 WS 传输故障时，可以回退到 HTTP SSE。已有输出时不会重发。
+- **尚未输出时**，普通断线、网络握手故障或流空闲超时会先换一条 WS 发完整输入，再失败才转 HTTP SSE。握手超时或收到 HTTP 拒绝时直接转 SSE。生命周期事件、元数据和空推理会暂存，换连接时丢弃。
+- **连接到期时**，收到 60 分钟连接上限提示会用新 WS 重建，单次请求[最多两次](src/recovery.ts#L24)，不计为 WS 失败。仍然到期且发送预算允许时才转 SSE。父响应失效时只尝试一次全量重发。
+- **已有输出时**，出现正文、非空推理、消息项或工具调用后，扩展不再重发。断线时保留已有内容和错误信息。连接到期的原始提示会交给 Pi 判断是否重试，下一次请求使用新连接。取消、回调异常和其他 WS API 错误也不会触发重发。
 - **发送预算**由 WS 生成帧和 HTTP POST 共享。设置 `retry.provider.maxRetries` 后合计最多发送 `1 + maxRetries` 次。设为 `0` 时，未发帧的握手失败仍可发送一次 HTTP 请求。HTTP 重试由 Pi 处理，包括 `Retry-After`。
-- 连接按会话、端点和认证请求头摘要划分，关闭会话时清理。每次新连接将 101 握手头交给 `after_provider_response`。
+- **临时回退**后，[冷却时间](src/session.ts#L14-L16)从 30 秒起，连续回退时翻倍，最长 5 分钟。冷却中的请求直接走 SSE，不延长计时。冷却结束后的下一次请求再试 WS，成功后重置。输出后连续中断 3 次也会进入冷却。关闭码 1009 或握手状态 [400、404、405、426、501](src/socket.ts#L9-L10) 直接使用最长冷却。
+- **连接隔离**按会话、端点和认证请求头摘要划分，关闭会话时清理。连接[空闲 5 分钟后关闭，达到 45 分钟后在下次使用前轮换](src/session.ts#L12-L13)。每次新连接将 101 握手头交给 `after_provider_response`。同一轮内的 WS 和 HTTP 回退沿用 `x-codex-turn-state`，切换模型、端点、凭据或结束该轮后清除。
 
 ## 查看会话统计
 
-运行 `/ws` 查看连接新建和复用次数、全量和增量请求、压缩、上行字节数、失败及回退次数。
+运行 `/ws` 查看最近使用的连接是否处于冷却、剩余秒数，以及本会话新建、复用、重连、全量和增量请求、失败及回退次数。上行统计比较 UTF-8 JSON 大小与套接字写入字节数，不含握手、TLS、IP 和 HTTP 回退。WS 协商 `permessage-deflate`（[zlib 等级 4](src/socket.ts#L11)），网关不支持时使用普通帧。
 
 ## 开发
 
