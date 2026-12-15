@@ -73,14 +73,7 @@ function apiError(event: WireEvent) {
     (!code &&
       typeof message === "string" &&
       /responses websocket connection limit reached/i.test(message));
-  return {
-    limit,
-    missing: code === MISSING_PARENT,
-    message:
-      typeof message === "string"
-        ? message
-        : String(code ?? "Responses request failed"),
-  };
+  return { limit, missing: code === MISSING_PARENT };
 }
 
 export class Recovery {
@@ -97,7 +90,6 @@ export class Recovery {
   private readonly options;
   private readonly model;
   private readonly route;
-  terminalError?: { event: WireEvent; message: string };
 
   constructor(
     model: ResponsesModel,
@@ -243,7 +235,6 @@ export class Recovery {
           return "retry";
         }
       }
-      if (error) this.terminalError = { event, message: error.message };
       const terminal =
         event.type === "response.completed" ||
         event.type === "response.done" ||

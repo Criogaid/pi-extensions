@@ -1,5 +1,12 @@
 import http from "node:http";
 import { WebSocketServer } from "ws";
+
+export const connectionLimit = {
+  code: "websocket_connection_limit_reached",
+  message:
+    "Responses websocket connection limit reached (60 minutes). Create a new websocket connection to continue.",
+};
+
 export function events(i, tool = false, inputTokens = 3) {
   const item = tool
     ? {

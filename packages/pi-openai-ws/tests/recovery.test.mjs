@@ -4,12 +4,9 @@ import {
   isRetryableAssistantError,
 } from "@earendil-works/pi-ai";
 import assert from "node:assert/strict";
-import { events } from "./server.mjs";
+import { events, connectionLimit } from "./server.mjs";
 import { setup, user } from "./setup.mjs";
 
-const limit =
-  "Responses websocket connection limit reached (60 minutes). Create a new websocket connection to continue.";
-const code = "websocket_connection_limit_reached";
 const empty = [
   events(0)[0],
   { type: "response.in_progress" },
@@ -43,11 +40,20 @@ function clock(t) {
 }
 
 for (const [name, event] of [
-  ["code", { type: "error", error: { code, message: "expired" } }],
-  ["message", { type: "error", message: limit }],
+  [
+    "code",
+    {
+      type: "error",
+      error: { code: connectionLimit.code, message: "expired" },
+    },
+  ],
+  ["message", { type: "error", message: connectionLimit.message }],
   [
     "failed response",
-    { type: "response.failed", response: { error: { message: limit } } },
+    {
+      type: "response.failed",
+      response: { error: { message: connectionLimit.message } },
+    },
   ],
 ])
   test(`limit by ${name} after empty reasoning rebuilds with full input and hides discarded events`, async (t) => {
@@ -90,7 +96,7 @@ for (const [name, event] of [
 
 test("a limit after text preserves the actual error and next request opens a fresh WS", async (t) => {
   const { g, request, call, stats } = await setup(t);
-  const failure = { type: "error", error: { code, message: limit } };
+  const failure = { type: "error", error: connectionLimit };
   const seen = [];
   g.onFrame = (ws) => send(ws, ...events(1).slice(0, 4), failure);
   const result = await request({
@@ -100,7 +106,7 @@ test("a limit after text preserves the actual error and next request opens a fre
     },
   });
   assert.equal(result.stopReason, "error");
-  assert.equal(result.errorMessage, limit);
+  assert.equal(result.errorMessage, connectionLimit.message);
   assert.equal(isRetryableAssistantError(result), true);
   assert.equal(result.content[0].text, "测试成功");
   assert.deepEqual(seen.at(-1), failure);

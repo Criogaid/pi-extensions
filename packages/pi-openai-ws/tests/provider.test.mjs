@@ -76,10 +76,14 @@ for (const [timeoutMs, override] of [[undefined], [4200], [5000, "custom"]])
     model.compat = { sessionAffinityFormat: "openrouter" };
     if (override) model.headers = { "X-Stainless-Timeout": override };
     const requests = [];
+    let payloadCalls = 0;
     const options = {
       timeoutMs,
       headers: { "x-custom": "from caller", "OpenAI-Beta": "custom-beta" },
-      onPayload: (body) => ({ ...body, metadata: { caller: "hook" } }),
+      onPayload: (body) => {
+        payloadCalls++;
+        return { ...body, metadata: { caller: "hook" } };
+      },
       fetch: async (url, init) => {
         requests.push({
           url: String(url),
@@ -96,6 +100,7 @@ for (const [timeoutMs, override] of [[undefined], [4200], [5000, "custom"]])
     assert.equal(g.requests.length, 1);
     assert.equal(g.requests[0].path, g.posts[0].path);
     assert.equal(requests.length, 2);
+    assert.equal(payloadCalls, 2);
     assert.deepEqual(requests[1], requests[0]);
     assert.equal(g.headers["x-session-id"], t.name);
     assert.equal(g.headers["session-id"], undefined);
@@ -471,14 +476,17 @@ test("HTTP retry-after is capped and real response headers reach the observer", 
   assert.equal(seen[0].headers["retry-after"], "10");
 });
 
-test("fallback header timeout aborts the HTTP request without retrying WS", async (t) => {
+test("fallback header timeout has the same SDK error as direct SSE", async (t) => {
   const { g, request } = await setup(t);
   g.reject = true;
   g.onPost = () => true;
-  const result = await request({ timeoutMs: 100, maxRetries: 0 });
+  const options = { timeoutMs: 100, maxRetries: 0 };
+  const direct = await request({ ...options, transport: "sse" });
+  const result = await request(options);
   assert.equal(result.stopReason, "error");
-  assert.match(result.errorMessage, /headers timed out/);
-  assert.equal(g.posts.length, 1);
+  assert.match(direct.errorMessage, /timed out/i);
+  assert.equal(result.errorMessage, direct.errorMessage);
+  assert.equal(g.posts.length, 2);
   assert.equal(g.requests.length, 1);
 });
 
@@ -585,25 +593,40 @@ test("invalid timeout options fail before connecting", async (t) => {
   assert.equal(g.requests.length, 0);
 });
 
-test("an exhausted quota is terminal even with an HTTP retry budget", async (t) => {
-  const { g, request } = await setup(t);
-  g.reject = true;
-  g.onPost = (res) => {
-    res.writeHead(429, {
-      "content-type": "application/json",
-      "retry-after": "0",
-    });
-    res.end(
-      JSON.stringify({
-        error: { code: "insufficient_quota", message: "quota exceeded" },
-      }),
-    );
-    return true;
-  };
-  const reply = await request({ maxRetries: 2 });
-  assert.match(reply.errorMessage, /quota exceeded/);
-  assert.equal(g.posts.length, 1);
-});
+for (const directive of [undefined, "false", "true"])
+  test(`fallback delegates 429 quota retries to Pi with x-should-retry=${directive}`, async (t) => {
+    const { g, request } = await setup(t);
+    g.reject = true;
+    g.onPost = (res) => {
+      res.writeHead(429, {
+        "content-type": "application/json",
+        "retry-after": "0",
+        ...(directive ? { "x-should-retry": directive } : {}),
+      });
+      res.end(
+        JSON.stringify({
+          error: { code: "insufficient_quota", message: "quota exceeded" },
+        }),
+      );
+      return true;
+    };
+    async function run(transport) {
+      const seen = [];
+      const reply = await request({
+        transport,
+        maxRetries: 2,
+        onResponse: (r) => {
+          seen.push([r.status, r.headers["x-should-retry"]]);
+        },
+      });
+      return { seen, message: reply.errorMessage };
+    }
+    const direct = await run("sse");
+    assert.equal(direct.seen.length, directive === "false" ? 1 : 3);
+    assert.match(direct.message, /quota exceeded/);
+    assert.deepEqual(await run("websocket-cached"), direct);
+    assert.equal(g.posts.length, direct.seen.length * 2);
+  });
 
 test("turn-scoped HTTP fallback uses the caller's complete payload and real headers", async (t) => {
   const { g, call, messages, lifecycle } = await setup(t);

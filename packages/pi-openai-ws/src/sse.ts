@@ -20,7 +20,11 @@ export class ResponsesSse {
     return JSON.stringify(event);
   }
 
-  fromSocket(first: WireEvent, frames: AsyncGenerator<WireEvent, void>) {
+  fromSocket(
+    first: WireEvent,
+    frames: AsyncGenerator<WireEvent, void>,
+    observe: (event: WireEvent) => void | Promise<void>,
+  ) {
     let initial: WireEvent | undefined = first;
     const stream = new ReadableStream<Uint8Array>(
       {
@@ -28,10 +32,11 @@ export class ResponsesSse {
           const event = initial ?? (await frames.next()).value;
           initial = undefined;
           if (!event) return controller.close();
-          // The SDK intercepts nested error objects before Pi can notify observers.
-          // Keep the original in Recovery for the provider callback.
-          const data = event.type === "error" ? { type: "error" } : event;
-          controller.enqueue(Buffer.from(`data: ${this.encode(data)}\n\n`));
+          // The SDK throws on a nested error before Pi sees it. Notify the
+          // observer in pull order, then give the SDK the unmodified frame.
+          const data = this.encode(event);
+          if (event.type === "error" && event.error) await observe(event);
+          controller.enqueue(Buffer.from(`data: ${data}\n\n`));
         },
         async cancel() {
           await frames.return();
@@ -57,7 +62,13 @@ export class ResponsesSse {
         .map((line) => line.slice(5))
         .join("\n");
       if (!data.includes("response.done")) return frame;
-      const event: unknown = JSON.parse(data);
+      let event: unknown;
+      try {
+        event = JSON.parse(data);
+      } catch {
+        // Let the SDK report malformed SSE using the same error as direct HTTP.
+        return frame;
+      }
       if (!record(event) || event.type !== "response.done") return frame;
       return "data: " + this.encode({ ...event, type: event.type });
     };
