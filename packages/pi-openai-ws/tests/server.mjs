@@ -117,9 +117,11 @@ export async function gateway(t) {
       auth: req.headers.authorization,
       account: req.headers["chatgpt-account-id"],
     });
+    log.headers = req.headers;
+    if (log.onUpgrade?.(socket)) return;
     if (log.reject) {
       socket.end(
-        "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n",
+        `HTTP/1.1 ${log.reject === true ? 503 : log.reject} Rejected\r\nConnection: close\r\n\r\n`,
       );
       return;
     }
