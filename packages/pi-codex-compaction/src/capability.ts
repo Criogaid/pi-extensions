@@ -35,11 +35,25 @@ export function deriveEndpoint(baseUrl: string, api: Api): string {
   return `${baseUrl}/codex/responses`;
 }
 
+// Pi preserves extension metadata but its built-in compatibility type does not declare it.
+function modelCompat(model: Model<Api>) {
+  const compat: unknown = model.compat;
+  return isObject(compat) ? compat : undefined;
+}
+
+export function persistentProtocol(model: Model<Api>): "responses" | "codex" | undefined {
+  const configured = modelCompat(model)?.persistentReasoning;
+  if (configured === undefined) {
+    return URL.parse(model.baseUrl)?.origin === "https://api.openai.com" ? "responses" : "codex";
+  }
+  if (isObject(configured) && (configured.protocol === "responses" || configured.protocol === "codex")) {
+    return configured.protocol;
+  }
+}
+
 export function capableModel(model: Model<Api> | undefined, effectiveBaseUrl?: string): CapableModel | undefined {
   if (!model) return undefined;
-  // Pi preserves extension metadata but its built-in compatibility type does not declare it.
-  const compat: unknown = model.compat;
-  const configured = isObject(compat) ? compat.remoteCompaction : undefined;
+  const configured = modelCompat(model)?.remoteCompaction;
   if (configured === undefined) {
     if (!RESPONSES_APIS.includes(model.api) || !model.id.toLowerCase().includes("gpt")) return undefined;
   } else if (!isObject(configured) || configured.protocol !== "v2" ||

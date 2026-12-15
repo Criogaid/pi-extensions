@@ -60,7 +60,20 @@ pi install npm:@criogaid/pi-codex-compaction
 
 使用 `openai-responses` 的 `gpt-6.3-astra` 时，执行 `/persistent` 开启当前会话的持续推理，再次执行即可关闭。页脚显示 `Persistent` 和剩余时间。切换模型或重载 Pi 后自动关闭。
 
-使用 `pi-openai-ws` 时，同一任务每满 12 小时，在下一次请求模型时刷新 24 小时预算。[公开 Responses API](https://developers.openai.com/api/docs/guides/persistent-reasoning) 由服务端管理截止时间。长时间运行可能增加费用。
+开启时，扩展根据模型的 `baseUrl` 选择协议。在 SSE 和 WebSocket 之间切换会保留持续模式和历史记录。
+
+- 与 `https://api.openai.com` 同源的地址（包括 `/v1`）使用[公开 Responses API](https://developers.openai.com/api/docs/guides/persistent-reasoning)，由服务端提供时钟并管理截止时间。
+- 其他地址使用 Codex 协议。扩展把当前思考等级设为 `disabled`，提供本地工具 `clock.curr_time` 和 `clock.sleep`。同一任务每满 12 小时，在下一次请求模型时刷新 24 小时预算。长时间运行可能增加费用。
+
+如需覆盖默认协议，在 Pi 的 `models.json` 中，将模型或对应 `modelOverrides` 条目下的 `compat.persistentReasoning.protocol` 设为 `"responses"` 或 `"codex"`。配置无效时无法开启持续模式。例如，支持公开协议的网关可在服务商配置中加入以下内容。
+
+```json
+{
+  "modelOverrides": {
+    "gpt-6.3-astra": { "compat": { "persistentReasoning": { "protocol": "responses" } } }
+  }
+}
+```
 
 ## 自定义网关
 
@@ -86,7 +99,7 @@ pi install npm:@criogaid/pi-codex-compaction
 ## 使用限制
 
 - 加密检查点只能在相同的服务商、API 和请求地址下重放。关闭 V2 后，已有检查点仍可使用，下一次文字压缩会丢弃其中的加密历史。
-- 使用 `openai-responses` 默认端点时，V2 跟随 Pi 的传输设置。选择 `auto` 或 `websocket-cached` 时，支持增量续接的服务商可只发送新增内容。自定义压缩端点和 `openai-codex-responses` 使用 SSE。
+- 使用 `openai-responses` 默认端点时，V2 跟随 Pi 的传输设置。选择 `auto` 或 `websocket-cached` 时，如果历史前缀和请求设置一致，支持 WebSocket 续接的服务商可只发送新增内容。自定义压缩端点和 `openai-codex-responses` 使用 SSE。
 - 如果其他扩展隐藏工具后，Pi 返回的工具信息没有变化，V2 仍可能复用原来的声明。
 - `/compact` 后附加的要求只对文字摘要生效。
 - 开启思考等级更新前，请先停用独立的 `@criogaid/pi-codex-reasoning-effort` 扩展。

@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import codexCompaction from "../src/index.js";
 import { isObject, isObjectArray, type JsonObject } from "../src/protocol.js";
-import { astraModel, codexWebSocketPayload, isolateAgentConfig, sessionFixture, sseResponse, textEvents } from "./helpers.js";
+import { astraModel, isolateAgentConfig, sessionFixture, sseResponse, textEvents } from "./helpers.js";
 
 isolateAgentConfig();
 const start = Date.UTC(2026, 11, 10, 12);
 const hour = 3_600_000;
 const websocket = {
   settings: { transport: "websocket-cached" },
-  serializePayload: codexWebSocketPayload,
 } satisfies Partial<Parameters<typeof sessionFixture>[0]>;
 
 function input(payload: JsonObject) {
@@ -21,11 +20,35 @@ function updates(items: JsonObject[]) {
   return items.flatMap((item) => item.type === "configuration_update" && isObject(item.reasoning) ? [item.reasoning.effort] : []);
 }
 
+test("toggling Codex off before its first sample keeps ordinary Pi requests untouched", async (t) => {
+  const f = await sessionFixture({ extensions: [codexCompaction], models: (base) => [astraModel(base)] });
+  t.after(() => f.close());
+  const tools = f.session.getActiveToolNames();
+  await f.session.prompt("First task.");
+  await f.session.prompt("/persistent");
+  await f.session.prompt("/persistent");
+  assert.deepEqual(f.session.getActiveToolNames(), tools);
+  await f.session.prompt("Continue.");
+  const { payload } = f.requests[1];
+  assert.deepEqual(payload.reasoning, { effort: "medium", summary: "auto" });
+  assert.deepEqual(updates(input(payload)), ["low", "low"]);
+  assert.doesNotMatch(JSON.stringify(payload), /curr_time|<persistent_mode>/);
+  assert.deepEqual(f.errors, []);
+});
+
 test("Codex preserves each sampled prefix when enabling, continuing and restoring the selected effort", async (t) => {
-  const f = await sessionFixture({ ...websocket, extensions: [codexCompaction], models: (base) => [astraModel(base)] });
+  const originals: JsonObject[] = [];
+  const f = await sessionFixture({
+    ...websocket, extensions: [codexCompaction], models: (base) => [astraModel(base)],
+    serializePayload(payload) {
+      originals.push(structuredClone(payload));
+      return payload;
+    },
+  });
   t.after(() => f.close());
   t.mock.timers.enable({ apis: ["Date"], now: start });
   await f.session.prompt("First task.");
+  await f.session.prompt("Continue at low effort.");
   await f.session.prompt("/persistent");
   await f.session.prompt("Second task.");
   t.mock.timers.tick(2 * hour);
@@ -37,17 +60,20 @@ test("Codex preserves each sampled prefix when enabling, continuing and restorin
   await f.session.prompt("/persistent");
   await f.session.prompt("Resume persistent mode.");
   const frames = f.requests.map(({ payload }) => input(payload));
-  assert.equal(frames.length, 6);
+  assert.equal(frames.length, 7);
+  assert.equal(originals.length, frames.length);
   for (const [i, frame] of frames.entries()) {
     const { reasoning } = f.requests[i].payload;
     assert.ok(isObject(reasoning));
-    if (i > 0) assert.equal(reasoning.effort, "low");
+    assert.deepEqual(originals[i].reasoning, { effort: "medium", summary: "auto" });
+    assert.deepEqual(updates(input(originals[i])), ["low", "low", "low", "low", "high", "high", "high"].slice(0, i + 1));
+    assert.equal(reasoning.effort, i < 2 ? "medium" : "low");
     if (i) assert.deepEqual(frame.slice(0, frames[i - 1].length), frames[i - 1]);
   }
-  assert.deepEqual(updates(frames[2]), ["low", "disabled"]);
-  assert.deepEqual(updates(frames[4]), ["low", "disabled", "high"]);
-  assert.deepEqual(updates(frames[5]), ["low", "disabled", "high", "disabled"]);
-  const active = JSON.stringify(frames[2]);
+  assert.deepEqual(updates(frames[3]), ["low", "low", "disabled"]);
+  assert.deepEqual(updates(frames[5]), ["low", "low", "disabled", "high"]);
+  assert.deepEqual(updates(frames[6]), ["low", "low", "disabled", "high", "disabled"]);
+  const active = JSON.stringify(frames[3]);
   assert.equal(active.split("<persistent_mode>").length - 1, 1);
   assert.equal(active.split("<developer_instructions>").length - 1, 2);
   assert.match(active, /2026-12-11 12:00:00 UTC/);
@@ -56,16 +82,9 @@ test("Codex preserves each sampled prefix when enabling, continuing and restorin
   assert.deepEqual(f.errors, []);
 });
 
-// With an unchanged Pi level the WebSocket adapter pins it and emits no per-output changes.
-function pinnedLow(payload: Parameters<typeof codexWebSocketPayload>[0]) {
-  return codexWebSocketPayload({
-    ...payload, reasoning: { effort: "low" }, input: payload.input.filter((item) => item.type !== "configuration_update"),
-  });
-}
-
 test("re-enabling after reload preserves the ordinary prefix without exposing historical clock executors", async (t) => {
   const f = await sessionFixture({
-    settings: websocket.settings, serializePayload: pinnedLow, models: (base) => [astraModel(base)],
+    ...websocket, models: (base) => [astraModel(base)],
     extensions: [codexCompaction, (pi) => {
       pi.registerTool({ name: "sleep", label: "Sleep", description: "Another extension's tool.",
         parameters: { type: "object", properties: {} }, execute: async () => ({ content: [], details: {} }) });
@@ -94,7 +113,7 @@ test("a registered clock from another extension stays visible even with the same
         parameters: { type: "object", properties: {}, additionalProperties: false },
         execute: async () => ({ content: [], details: {} }) });
     }, codexCompaction],
-    settings: websocket.settings, serializePayload: pinnedLow, models: (base) => [astraModel(base)],
+    ...websocket, models: (base) => [astraModel(base)],
   });
   t.after(() => f.close());
   await f.session.prompt("First.");
@@ -108,10 +127,8 @@ test("a registered clock from another extension stays visible even with the same
 });
 
 test("V2 after reload keeps local clock functions out of the transcript without a chat snapshot", async (t) => {
-  let compacting = false;
   const f = await sessionFixture({
     extensions: [codexCompaction], models: (base) => [astraModel(base)], settings: websocket.settings,
-    serializePayload: (payload) => compacting ? payload : pinnedLow(payload),
   });
   t.after(() => f.close());
   await f.session.prompt("Start. ".repeat(100));
@@ -120,7 +137,6 @@ test("V2 after reload keeps local clock functions out of the transcript without 
   await f.session.prompt("/persistent");
   await f.session.prompt("Finish. ".repeat(100));
   await f.session.reload();
-  compacting = true;
   await f.session.compact();
   const v2 = f.requests.at(-1)?.payload;
   assert.ok(v2);
@@ -133,10 +149,8 @@ test("Codex keeps a checkpoint and carried tasks in the prefix across tool, inst
   const task = "Resume the carried task.";
   const saved = "Keep the saved task too.";
   const update = "Follow the updated project instructions.";
-  let compacting = false;
   const f = await sessionFixture({
     ...websocket, models: (base) => [astraModel(base)],
-    serializePayload: (payload) => compacting ? payload : pinnedLow(payload),
     extensions: [codexCompaction, (pi) => {
       pi.on("context", ({ messages }) => {
         const summary = messages.findIndex((message) => message.role === "compactionSummary");
@@ -155,9 +169,7 @@ test("Codex keeps a checkpoint and carried tasks in the prefix across tool, inst
   });
   t.after(() => f.close());
   for (let i = 0; i < 3; i++) await f.session.prompt(`Task ${i}. ${"Keep the project constraints. ".repeat(80)}`);
-  compacting = true;
   await f.session.compact();
-  compacting = false;
   await f.session.sendCustomMessage({ customType: "tasks", content: saved, display: false }, { triggerTurn: false });
   await f.session.prompt("Start.");
   await f.session.prompt("/persistent");
@@ -226,13 +238,12 @@ test("Codex reminds before sampling and refreshes only at the first request afte
   assert.deepEqual(f.errors, []);
 });
 
-test("a pinned WebSocket prefix survives streamed-only outputs and returns to Pi effort on disable", async (t) => {
+test("the Codex prefix survives streamed-only outputs and returns to Pi effort on disable", async (t) => {
   let number = 0;
   let compacting = false;
   const fixture = await sessionFixture({
     ...websocket, extensions: [codexCompaction], models: (base) => [astraModel(base)],
     settings: { ...websocket.settings, compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 1 } },
-    serializePayload: (payload) => compacting ? payload : pinnedLow(payload),
     respond() {
       if (compacting) return;
       const events = textEvents(++number, "done");
@@ -251,22 +262,24 @@ test("a pinned WebSocket prefix survives streamed-only outputs and returns to Pi
   await fixture.session.prompt("Normal again.");
   const frames = fixture.requests.map(({ payload }) => input(payload));
   assert.equal(frames.length, 4);
-  for (const { payload } of fixture.requests) assert.deepEqual(payload.reasoning, { effort: "low" });
+  for (const [i, { payload }] of fixture.requests.entries()) {
+    assert.deepEqual(payload.reasoning, { effort: i ? "low" : "medium", summary: "auto" });
+  }
   for (let i = 1; i < frames.length; i++) assert.deepEqual(frames[i].slice(0, frames[i - 1].length), frames[i - 1]);
-  assert.deepEqual(updates(frames[3]), ["disabled", "low"]);
+  assert.deepEqual(updates(frames[3]), ["low", "disabled", "low"]);
   compacting = true;
   await fixture.session.compact();
   const v2 = input(fixture.requests[4].payload);
   assert.equal(v2.at(-1)?.type, "compaction_trigger");
-  assert.deepEqual(updates(v2), ["disabled", "low"]);
+  assert.deepEqual(fixture.requests[4].payload.reasoning, { effort: "low", summary: "auto" });
+  assert.deepEqual(updates(v2), ["low", "disabled", "low"]);
   assert.deepEqual(v2.slice(0, frames[3].length), frames[3]);
   assert.deepEqual(fixture.errors, []);
 });
 
-test("switching to SSE cannot replay the previous Codex route after disabling Persistent", async (t) => {
+test("switching to SSE after disabling Persistent retains the Codex prefix and restores Pi effort", async (t) => {
   const f = await sessionFixture({
     ...websocket, extensions: [codexCompaction], models: (base) => [astraModel(base)],
-    serializePayload: (payload) => f.session.settingsManager.getTransport() === "sse" ? payload : codexWebSocketPayload(payload),
   });
   t.after(() => f.close());
   await f.session.prompt("/persistent");
@@ -275,7 +288,10 @@ test("switching to SSE cannot replay the previous Codex route after disabling Pe
   f.session.settingsManager.setTransport("sse");
   await f.session.prompt("Regular HTTP request.");
   const next = input(f.requests[1].payload);
-  assert.doesNotMatch(JSON.stringify(next), /<persistent_mode>|current_time_reminder|curr_time/);
-  assert.ok(!updates(next).includes("disabled"));
+  const first = input(f.requests[0].payload);
+  assert.deepEqual(next.slice(0, first.length), first);
+  assert.deepEqual(updates(next), ["disabled", "low"]);
+  assert.match(JSON.stringify(next.slice(first.length)), /previous reasoning budget and deadline no longer apply/i);
+  assert.deepEqual(f.requests[1].payload.reasoning, { effort: "disabled", summary: "auto" });
   assert.deepEqual(f.errors, []);
 });

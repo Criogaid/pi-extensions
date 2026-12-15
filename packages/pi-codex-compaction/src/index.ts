@@ -40,7 +40,7 @@ import {
   resolveLatestCheckpoint,
   restoreSystemUpdates,
 } from "./checkpoint.ts";
-import { applyRequestReasoning, type ReasoningMode } from "./effort-updates.ts";
+import { applyRequestReasoning, selectReasoningMode, type ReasoningMode } from "./effort-updates.ts";
 import { hideClockTools } from "./persistent-clock.ts";
 import { registerPersistentCommand } from "./persistent-session.ts";
 import { hasCheckpointMarker, type JsonObject, REMOTE_COMPACTION_PROTOCOL, rewriteCheckpointMarker, withoutInputImages } from "./protocol.ts";
@@ -554,7 +554,7 @@ export default function codexCompaction(pi: ExtensionAPI): void {
         }
         return { cancel: true };
       }
-      const reasoningMode = timedRequest ?? ((await active).reasoningEffortUpdatesEnabled ? "codex" : "pi");
+      const reasoningMode = selectReasoningMode(timedRequest, (await active).reasoningEffortUpdatesEnabled);
       if (!owned()) return { cancel: true };
 
       const run = createCompactionRun(pi, event, ctx, configuration, {
@@ -669,7 +669,7 @@ export default function codexCompaction(pi: ExtensionAPI): void {
       replay = payload === undefined ? "skipped" : "applied";
       // Apply the same reasoning policy to the expanded chat and V2 histories.
       const timedRequest = persistent.current?.request(event.payload);
-      const mode = timedRequest ?? ((await active).reasoningEffortUpdatesEnabled ? "codex" : "pi");
+      const mode = selectReasoningMode(timedRequest, (await active).reasoningEffortUpdatesEnabled);
       const rewritten = applyRequestReasoning(payload ?? event.payload, ctx.model?.api, mode);
       return rewritten === event.payload ? undefined : rewritten;
     } finally {

@@ -139,11 +139,10 @@ test("rewriting is idempotent on the returned payload and a copy is rewritten ag
   }
 });
 
-test("a payload marked by the standalone extension is passed through", () => {
+test("the rewrite keeps no shared marker on the payload", () => {
   const low = update("low");
   const payload = { input: [low, low], reasoning: { effort: "medium" } };
-  assert.deepEqual(rewrite({ ...payload }), { input: [low], reasoning: { effort: "low" } });
-  // The shared marker is the compatibility contract between the two extensions.
-  Object.defineProperty(payload, Symbol.for("@criogaid/pi-codex-reasoning-effort/rewritten"), { value: true });
-  assert.equal(rewrite(payload), payload);
+  const result = rewrite(payload);
+  assert.deepEqual(result, { input: [low], reasoning: { effort: "low" } });
+  assert.deepEqual(Object.getOwnPropertySymbols(result), []);
 });

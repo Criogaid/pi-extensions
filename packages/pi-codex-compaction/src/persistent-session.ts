@@ -1,8 +1,9 @@
 // Own the session-only Persistent toggle, provider stream subscription and footer timer.
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ProviderStreamEvent } from "@earendil-works/pi-coding-agent";
+import { persistentProtocol } from "./capability.ts";
 import type { CodexCheckpointDetails } from "./checkpoint.ts";
-import { hasCodexWebSocketBaseline } from "./effort-updates.ts";
+import { selectedEffort } from "./effort-updates.ts";
 import { createPersistentFooter } from "./persistent-footer.ts";
 import { createClockTools } from "./persistent-clock.ts";
 import { BUDGET_HOURS, REFRESH_HOURS } from "./persistent-instructions.ts";
@@ -24,7 +25,6 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
   let clocks: ClockTool[] | undefined;
 
   // Pi snapshots executable tools before the adapter builds its first payload.
-  // Declare the tool on the wire only after the Codex adapter identifies itself.
   function activateClocks(): ClockTool[] {
     if (!clocks) {
       const existing = new Set(pi.getAllTools().map((tool) => tool.name));
@@ -51,11 +51,6 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
     deactivateClocks();
   }
 
-  function usesWebSocket(model: Model<Api> | undefined) {
-    const transport = pi.getSettings().transport;
-    return model?.provider === "openai" && !!transport && transport !== "sse";
-  }
-
   pi.registerCommand("persistent", {
     description: `Toggle persistent reasoning for ${PERSISTENT_MODEL} in this session`,
     handler: async (args, ctx) => {
@@ -73,13 +68,17 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
         ctx.ui.notify(`Persistent reasoning requires ${PERSISTENT_MODEL} on openai-responses.`, "warning");
         return;
       }
-      const websocket = usesWebSocket(ctx.model);
-      if (active && websocket && active.matches(ctx.model, ctx)) active.enable(activateClocks());
+      const protocol = persistentProtocol(ctx.model);
+      if (!protocol) {
+        ctx.ui.notify('Invalid compat.persistentReasoning. Set protocol to "responses" or "codex".', "warning");
+        return;
+      }
+      if (active && protocol === "codex" && active.matches(ctx.model, ctx)) active.enable(activateClocks());
       else {
         reset();
-        active = new PersistentSession(pi, ctx, ctx.model, websocket
-          ? { protocol: "detect", clocks: activateClocks() }
-          : { protocol: "responses" }, deactivateClocks);
+        active = new PersistentSession(pi, ctx, ctx.model, protocol === "codex"
+          ? { protocol, clocks: activateClocks() }
+          : { protocol });
       }
       ctx.ui.notify("Persistent reasoning on for this session. Extended tasks can use more tokens.", "info");
     },
@@ -89,11 +88,7 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
     reset,
     get current() { return active; },
     forRequest(ctx: ExtensionContext) {
-      if (!active || !active.matches(ctx.model, ctx)) return;
-      if (active.websocket === usesWebSocket(ctx.model)) return active;
-      const notify = active.enabled;
-      reset();
-      if (notify) ctx.ui.notify("Persistent reasoning off because the request transport changed.", "info");
+      return active?.matches(ctx.model, ctx) ? active : undefined;
     },
     afterCompaction(details: CodexCheckpointDetails | undefined, ctx: ExtensionContext) {
       if (!active) return;
@@ -124,7 +119,7 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
   };
 }
 
-type PersistentRoute = { protocol: "responses" } | { protocol: "detect" | "codex"; readonly clocks: readonly ClockTool[] };
+type PersistentRoute = { readonly protocol: "responses" } | { readonly protocol: "codex"; readonly clocks: readonly ClockTool[] };
 
 class PersistentSession {
   private readonly sessionId: string;
@@ -140,14 +135,12 @@ class PersistentSession {
   private readonly records = new Map<string, CodexRecord>();
   private turn = Symbol();
   private sample?: CodexSample;
-  readonly websocket: boolean;
   requesting = false;
 
   constructor(
     pi: ExtensionAPI, private readonly ctx: ExtensionContext, private readonly model: Model<Api>,
-    private route: PersistentRoute, private readonly deactivateClocks: () => void,
+    private route: PersistentRoute,
   ) {
-    this.websocket = route.protocol === "detect";
     this.sessionId = ctx.sessionManager.getSessionId();
     this.unsubscribe = pi.on("provider_stream_event", (event) => this.observe(event));
     this.showFooter();
@@ -166,7 +159,7 @@ class PersistentSession {
   }
 
   keepHistoryOnDisable(): boolean {
-    if (this.route.protocol !== "codex") return false;
+    if (this.route.protocol !== "codex" || !this.records.size) return false;
     clearTimeout(this.timer);
     this.footer?.dispose();
     this.footer = undefined;
@@ -188,18 +181,8 @@ class PersistentSession {
 
   request(payload: unknown): PersistentRequest | undefined {
     if (!this.requesting) return;
-    // pi-openai-ws marks the pinned baseline before onPayload. Compaction
-    // replays the selected protocol without starting another sample.
-    if (this.route.protocol === "codex" && !hasCodexWebSocketBaseline(payload)) return;
-    if (this.route.protocol === "detect") {
-      if (hasCodexWebSocketBaseline(payload)) this.route.protocol = "codex";
-      else {
-        this.route = { protocol: "responses" };
-        this.deactivateClocks();
-      }
-    }
     if (this.route.protocol === "responses") return { protocol: "responses", history: this.history };
-    if (!this.enabled) this.sample ??= "off";
+    if (!this.enabled) this.sample ??= { mode: "off", effort: selectedEffort(payload) };
     if (!this.sample) {
       // Refresh the model-visible budget only when sampling again. A long wait
       // consumes one interval, regardless of how many intervals it spanned.
@@ -207,13 +190,12 @@ class PersistentSession {
       const deadline = this.deadline === undefined || time - (this.deadline - TASK_BUDGET_MS) >= RENEW_AFTER_MS
         ? time + TASK_BUDGET_MS : this.deadline;
       this.setDeadline(deadline);
-      this.sample = { turn: this.turn, time, deadline, clocks: this.route.clocks };
+      this.sample = { mode: "on", turn: this.turn, time, deadline, clocks: this.route.clocks };
     }
     return { protocol: "codex", history: this.records, sample: this.sample };
   }
 
-  compactionRequest(): PersistentRequest | undefined {
-    if (this.route.protocol === "detect") return;
+  compactionRequest(): PersistentRequest {
     if (this.route.protocol === "codex") return { protocol: "codex", history: new Map(this.records) };
     return { protocol: "responses", history: this.history.slice() };
   }

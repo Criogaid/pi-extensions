@@ -3,7 +3,7 @@ import { test, type TestContext } from "node:test";
 import { FooterComponent, initTheme, type ExtensionUIContext, type ReadonlyFooterDataProvider } from "@earendil-works/pi-coding-agent";
 import { Container, ProcessTerminal, stripTerminalSequences, TuiAltScreen, TuiMainScreen, visibleWidth, type Component } from "@earendil-works/pi-tui";
 import codexCompaction from "../src/index.js";
-import { astraModel, isolateAgentConfig, sessionFixture, sseResponse, textEvents } from "./helpers.js";
+import { isolateAgentConfig, publicAstraModel, sessionFixture, sseResponse, textEvents } from "./helpers.js";
 
 isolateAgentConfig();
 initTheme("dark");
@@ -59,7 +59,7 @@ async function bindTerminal(fixture: Awaited<ReturnType<typeof sessionFixture>>,
 }
 
 async function startFixture(t: TestContext, options: Pick<Parameters<typeof sessionFixture>[0], "extensions" | "respond">) {
-  const fixture = await sessionFixture({ ...options, models: (base) => [astraModel(base)] });
+  const fixture = await sessionFixture({ ...options, models: (base) => [publicAstraModel(base)] });
   t.after(() => fixture.close());
   fixture.session.setThinkingLevel("xhigh");
   assert.equal(fixture.session.thinkingLevel, "xhigh");

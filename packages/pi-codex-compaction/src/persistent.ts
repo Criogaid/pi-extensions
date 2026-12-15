@@ -6,7 +6,7 @@ import { BUDGET_HOURS, PERSISTENT_INSTRUCTIONS, turnInstructions } from "./persi
 import { isObject, isObjectArray, type JsonObject } from "./protocol.ts";
 
 export const PERSISTENT_MODEL = "gpt-6.3-astra";
-export const PERSISTENT_EFFORT = "disabled";
+const PERSISTENT_EFFORT = "disabled";
 const TIMING_TYPES = new Set(["reasoning_deadline", "current_time_reminder", "clock_call", "clock_call_output"]);
 
 interface OutputGroup {
@@ -17,7 +17,7 @@ interface OutputGroup {
 
 export type PersistentHistory = readonly OutputGroup[];
 
-export interface CodexRequest {
+interface CodexRequest {
   readonly protocol: "codex";
   readonly history: ReadonlyMap<string, CodexRecord>;
   /** Only sampling appends an event. Compaction replays the captured history. */
@@ -28,12 +28,15 @@ export type PersistentRequest = { readonly protocol: "responses"; readonly histo
 
 export type ClockTool = ReturnType<typeof createClockTools>[number];
 
-export type CodexSample = "off" | {
+interface ActiveSample {
+  readonly mode: "on";
   readonly turn: symbol;
   readonly time: number;
   readonly deadline: number;
   readonly clocks: readonly ClockTool[];
-};
+}
+
+export type CodexSample = ActiveSample | { readonly mode: "off"; readonly effort: string | undefined };
 
 export interface CodexRecord {
   readonly responseId: string;
@@ -48,7 +51,7 @@ function developer(text: string): JsonObject {
 
 // A full request rebuilds the same events at their original assistant boundaries.
 // Tool calls and WebSocket continuations can then append just the new suffix.
-function codexInput(input: readonly JsonObject[], request: CodexRequest, initialEffort: unknown) {
+export function codexInput(input: readonly JsonObject[], request: CodexRequest) {
   const samples = new Map<number, CodexSample>();
   if (request.history.size) {
     // A repeated output ID cannot uniquely identify a historical request.
@@ -69,18 +72,19 @@ function codexInput(input: readonly JsonObject[], request: CodexRequest, initial
   if (request.sample) samples.set(input.length, request.sample);
 
   const result: JsonObject[] = [];
-  let previous: CodexSample = "off";
+  let previous: ActiveSample | undefined;
   let lastReminder: number | undefined;
-  let selected = initialEffort;
+  let prefixLength: number | undefined;
   function appendSample(sample: CodexSample) {
-    if (sample === "off") {
-      if (previous !== "off") {
+    prefixLength ??= result.length;
+    if (sample.mode === "off") {
+      if (previous) {
         result.push(developer("<persistent_mode>\nThe previous persistent-mode instructions no longer apply.\n</persistent_mode>"));
         result.push(developer("The previous reasoning budget and deadline no longer apply."));
         if (previous.clocks.length) result.push(developer("The local clock tools are no longer available. Do not call them."));
       }
     } else {
-      if (previous === "off") {
+      if (!previous) {
         if (sample.clocks.length) {
           result.push({ type: "additional_tools", role: "developer", tools: [{
             type: "namespace", name: "clock", description: "Tools for reading and waiting on time.",
@@ -89,9 +93,9 @@ function codexInput(input: readonly JsonObject[], request: CodexRequest, initial
         }
         result.push(developer(PERSISTENT_INSTRUCTIONS));
       }
-      if (previous === "off" || previous.turn !== sample.turn || previous.deadline !== sample.deadline) {
+      const renewal = previous?.turn === sample.turn;
+      if (!renewal || previous?.deadline !== sample.deadline) {
         const deadline = `The task deadline is ${utcTime(sample.deadline)}.`;
-        const renewal = previous !== "off" && previous.turn === sample.turn;
         const text = renewal
           ? `<developer_instructions>${deadline} This replaces the previous task deadline.</developer_instructions>`
           : `<developer_instructions>${turnInstructions(sample.clocks.some((tool) => tool.name === "curr_time"))}</developer_instructions>\n\n${deadline}`;
@@ -102,26 +106,22 @@ function codexInput(input: readonly JsonObject[], request: CodexRequest, initial
         lastReminder = sample.time;
       }
     }
-    const effort = sample === "off" ? selected : PERSISTENT_EFFORT;
-    if (typeof effort === "string") result.push({ type: "configuration_update", reasoning: { effort } });
-    previous = sample;
+    const effort = sample.mode === "off" ? sample.effort : PERSISTENT_EFFORT;
+    if (effort !== undefined) result.push({ type: "configuration_update", reasoning: { effort } });
+    previous = sample.mode === "on" ? sample : undefined;
   }
 
   for (let i = 0; i <= input.length; i++) {
-    const item = input[i];
-    if (item?.type === "configuration_update" && isObject(item.reasoning) && typeof item.reasoning.effort === "string") {
-      selected = item.reasoning.effort;
-      if (samples.has(i + 1)) {
-        const rest = withoutEffort(item, item.reasoning);
-        if (rest) result.push(rest);
-        continue;
-      }
-    }
     const sample = samples.get(i);
     if (sample) appendSample(sample);
-    if (item) result.push(item);
+    const item = input[i];
+    if (item?.type === "configuration_update" && isObject(item.reasoning) &&
+        typeof item.reasoning.effort === "string" && samples.has(i + 1)) {
+      const rest = withoutEffort(item, item.reasoning);
+      if (rest) result.push(rest);
+    } else if (item) result.push(item);
   }
-  return result;
+  return { input: result, prefixLength: prefixLength ?? result.length };
 }
 
 function withoutEffort(item: JsonObject, reasoning: JsonObject): JsonObject | undefined {
@@ -220,18 +220,13 @@ function persistentInput(input: readonly JsonObject[], history: PersistentHistor
   return result;
 }
 
-export function applyPersistentReasoning(payload: unknown, request: PersistentRequest): unknown {
-  if (!isObject(payload) || payload.model !== PERSISTENT_MODEL || !isObjectArray(payload.input)) return payload;
-  if (request.protocol === "codex") {
-    const initial = isObject(payload.reasoning) ? payload.reasoning.effort : undefined;
-    return { ...payload, input: codexInput(payload.input, request, initial) };
-  }
+export function applyPublicPersistentReasoning(payload: JsonObject, input: readonly JsonObject[], history: PersistentHistory) {
   const { effort: _effort, experimental, ...reasoning } = isObject(payload.reasoning) ? payload.reasoning : {};
   const tools = isObjectArray(payload.tools) ? payload.tools : [];
   const include: unknown[] = Array.isArray(payload.include) ? payload.include : [];
   return {
     ...payload,
-    input: persistentInput(payload.input, request.history),
+    input: persistentInput(input, history),
     reasoning: {
       ...reasoning,
       experimental: { ...(isObject(experimental) ? experimental : {}), persistent: { deadline: `${BUDGET_HOURS}h` } },

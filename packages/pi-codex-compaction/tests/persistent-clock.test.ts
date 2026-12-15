@@ -3,7 +3,7 @@ import { setImmediate } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 import codexCompaction from "../src/index.js";
 import { isObjectArray } from "../src/protocol.js";
-import { astraModel, codexWebSocketPayload, isolateAgentConfig, sessionFixture, sseResponse } from "./helpers.js";
+import { astraModel, isolateAgentConfig, sessionFixture, sseResponse } from "./helpers.js";
 
 isolateAgentConfig();
 
@@ -19,7 +19,6 @@ async function clockFixture(t: TestContext, calls: ReturnType<typeof clockCall>[
   const fixture = await sessionFixture({
     extensions: [codexCompaction], models: (base) => [astraModel(base)],
     settings: { transport: "websocket-cached" },
-    serializePayload: codexWebSocketPayload,
     async respond() {
       if (sent) return;
       sent = true;

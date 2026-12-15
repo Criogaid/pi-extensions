@@ -4,7 +4,7 @@ import { createAssistantMessageEventStream, type Api, type AssistantMessage, typ
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { requestRemoteCompaction } from "../src/remote.js";
 import { TurnStateSlot } from "../src/turn-state.js";
-import { assertTrimmedOutput, codexWebSocketPayload, mockFetch, testRegistry } from "./helpers.js";
+import { assertTrimmedOutput, mockFetch, testRegistry } from "./helpers.js";
 import { CodexCompactionProtocolError, isObject, type JsonObject } from "../src/protocol.js";
 import { prepareRetention } from "../src/retention-input.js";
 import { buildReplacementHistory } from "../src/retention.js";
@@ -143,11 +143,11 @@ for (const [fault, attempts] of [
     const registry = await testRegistry(eventProvider(model, async (options, message) => {
       assert.equal(options.maxRetries, 0);
       assert.equal(options.transport, "websocket-cached");
-      const body = await options.onPayload?.(codexWebSocketPayload({
-        model: model.id, reasoning: { effort: "high" },
+      const body = await options.onPayload?.({
+        model: model.id, reasoning: { effort: "medium" },
         input: [{ role: "user", content: "start" }, { type: "configuration_update", reasoning: { effort: "xhigh" } },
-          { role: "assistant", content: "reply" }],
-      }), model);
+          { role: "assistant", content: "reply" }, { type: "configuration_update", reasoning: { effort: "high" } }],
+      }, model);
       assert.ok(isObject(body));
       sent.push(structuredClone(body));
       if (sent.length === 1) {
@@ -167,7 +167,7 @@ for (const [fault, attempts] of [
     if (attempts === 1) await assert.rejects(result, /Provider stream failed/);
     else {
       assert.equal((await result).item.encrypted_content, "socket-opaque");
-      assert.deepEqual(sent[0].reasoning, { effort: "high" });
+      assert.deepEqual(sent[0].reasoning, { effort: "xhigh" });
       assert.deepEqual(sent[1], sent[0]);
     }
     assert.equal(sent.length, attempts);

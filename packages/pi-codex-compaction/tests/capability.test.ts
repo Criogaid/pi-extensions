@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Api, Model } from "@earendil-works/pi-ai";
-import { capableModel, deriveEndpoint, normalizeUrl, sameBackend, sameModel } from "../src/capability.js";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { InMemoryCredentialStore, InMemoryModelsStore, type Api, type Model } from "@earendil-works/pi-ai";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { capableModel, deriveEndpoint, normalizeUrl, persistentProtocol, sameBackend, sameModel } from "../src/capability.js";
 
 function model(overrides: Record<string, unknown> = {}): Model<Api> {
   return {
@@ -25,6 +29,43 @@ const configuredCompat = {
     endpoint: "https://codex-gateway.example/v1/responses",
   },
 };
+
+test("Persistent uses the exact HTTPS origin unless a valid model declaration overrides it", () => {
+  for (const baseUrl of ["https://api.openai.com", "https://API.OPENAI.COM:443/v1/"]) {
+    assert.equal(persistentProtocol(model({ baseUrl })), "responses");
+  }
+  for (const baseUrl of ["https://api.openai.com.example/v1", "http://api.openai.com", "https://api.openai.com:9000"]) {
+    assert.equal(persistentProtocol(model({ provider: "openai", baseUrl })), "codex");
+  }
+  for (const persistentReasoning of [null, false, {}, "codex", { protocol: "auto" }, { protocol: 1 }]) {
+    const current = model({ compat: { ...configuredCompat, persistentReasoning } });
+    assert.equal(persistentProtocol(current), undefined);
+    assert.ok(capableModel(current));
+  }
+});
+
+test("Pi loads the Persistent protocol from models.json and applies modelOverrides last", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "pi-persistent-models-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const modelsPath = join(directory, "models.json");
+  const compat = { remoteCompaction: { protocol: "v2" }, persistentReasoning: { protocol: "responses" } };
+  await writeFile(modelsPath, JSON.stringify({ providers: { fixture: {
+    baseUrl: "https://gateway.example/v1", api: "openai-responses", apiKey: "fixture-key",
+    models: [{ id: "declared", compat }, { id: "overridden", compat }],
+    modelOverrides: { overridden: { compat: { persistentReasoning: { protocol: "codex" } } } },
+  } } }));
+  const runtime = await ModelRuntime.create({
+    credentials: new InMemoryCredentialStore(), modelsStore: new InMemoryModelsStore(), modelsPath, refreshOnCreate: false,
+  });
+  for (const [id, protocol] of [["declared", "responses"], ["overridden", "codex"]]) {
+    const current = runtime.getModel("fixture", id);
+    assert.ok(current);
+    assert.ok(current.compat && "persistentReasoning" in current.compat);
+    assert.deepEqual(current.compat.persistentReasoning, { protocol });
+    assert.equal(persistentProtocol(current), protocol);
+    assert.ok(capableModel(current));
+  }
+});
 
 test("defaults to a case-insensitive GPT substring in the model ID on Responses APIs regardless of provider", () => {
   for (const api of ["openai-responses", "openai-codex-responses"]) {

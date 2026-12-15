@@ -1,28 +1,32 @@
 // Own the optional Codex reasoning-effort rewrite of a finished OpenAI Responses payload.
 import type { Api } from "@earendil-works/pi-ai";
-import { CODEX_API, isCompactionType, isObject, type JsonObject, PI_COMPACTION_SUMMARY_PREFIX, PI_COMPACTION_SUMMARY_SUFFIX } from "./protocol.ts";
-import { applyPersistentReasoning, PERSISTENT_EFFORT, responseAnchor, type CodexRequest, type PersistentRequest } from "./persistent.ts";
+import { CODEX_API, isCompactionType, isObject, isObjectArray, type JsonObject, PI_COMPACTION_SUMMARY_PREFIX, PI_COMPACTION_SUMMARY_SUFFIX } from "./protocol.ts";
+import { applyPublicPersistentReasoning, codexInput, PERSISTENT_MODEL, type PersistentRequest } from "./persistent.ts";
 
-export type ReasoningMode = "pi" | "codex" | PersistentRequest;
+export function selectReasoningMode(persistent: PersistentRequest | undefined, codexUpdates: boolean) {
+  if (persistent?.protocol === "codex") return { ...persistent, preservePiPrefix: !codexUpdates };
+  return persistent ?? (codexUpdates ? "codex" : "pi");
+}
+
+export type ReasoningMode = ReturnType<typeof selectReasoningMode>;
+
+// A compacted window's first update survives only as reasoning.effort. A second
+// ordinary payload hook must not promote the next change to the baseline.
+const rewritten = new WeakSet<object>();
 
 export function applyRequestReasoning(payload: unknown, api: Api | undefined, mode: ReasoningMode): unknown {
   if (mode === "pi" || api === CODEX_API) return payload;
-  if (mode === "codex") return isObject(payload) && REWRITTEN in payload ? payload : applyCodexEffortUpdates(payload);
-  const projected = applyPersistentReasoning(payload, mode);
-  return mode.protocol === "codex" && projected !== payload ? applyCodexEffortUpdates(projected, mode) : projected;
-}
-
-/**
- * Marks rewritten payloads. A compacted window's dropped update survives only as the request
- * baseline, which can have the same shape as an unmodified Responses payload. The shared symbol
- * also covers reloads and the standalone @criogaid/pi-codex-reasoning-effort extension.
- */
-const REWRITTEN = Symbol.for("@criogaid/pi-codex-reasoning-effort/rewritten");
-
-// Only pi-openai-ws makes the marker survive object spread. Ordinary effort
-// rewrites use the same symbol but keep it non-enumerable.
-export function hasCodexWebSocketBaseline(payload: unknown): boolean {
-  return isObject(payload) && Object.prototype.propertyIsEnumerable.call(payload, REWRITTEN);
+  if (!isObject(payload)) return payload;
+  if (mode === "codex") {
+    if (rewritten.has(payload)) return payload;
+    const result = applyCodexEffortUpdates(payload);
+    if (result !== payload) rewritten.add(result);
+    return result;
+  }
+  if (payload.model !== PERSISTENT_MODEL || !isObjectArray(payload.input)) return payload;
+  if (mode.protocol === "responses") return applyPublicPersistentReasoning(payload, payload.input, mode.history);
+  const { input, prefixLength } = codexInput(payload.input, mode);
+  return applyCodexEffortUpdates({ ...payload, input }, mode.preservePiPrefix ? prefixLength : 0);
 }
 
 function updateEffort(item: JsonObject): string | undefined {
@@ -31,6 +35,15 @@ function updateEffort(item: JsonObject): string | undefined {
   if (!isObject(reasoning)) return undefined;
   const { effort } = reasoning;
   return typeof effort === "string" ? effort : undefined;
+}
+
+// Pi puts the current selection in the final update when mid-conversation
+// effort is supported. Otherwise only the request carries the selection.
+export function selectedEffort(payload: unknown): string | undefined {
+  if (!isObject(payload)) return;
+  const last: unknown = Array.isArray(payload.input) ? payload.input.at(-1) : undefined;
+  if (isObject(last) && last.type === "configuration_update") return updateEffort(last);
+  if (isObject(payload.reasoning) && typeof payload.reasoning.effort === "string") return payload.reasoning.effort;
 }
 
 /** Codex starts a fresh context window after any compaction, remote or local. */
@@ -56,14 +69,14 @@ function startsCompactedWindow(item: JsonObject): boolean {
  * A shared history prefix rewrites identically in later requests, except that a
  * `compaction_trigger` drops the run of retained updates immediately before it.
  * Everything before that run stays stable for prompt caching.
- * Rewriting a returned payload again returns it unchanged; a copy loses the mark.
+ * When chat used Pi's dense updates, keep them up to the first Persistent
+ * sample. They still establish the baseline and the latest effort.
  */
-function applyCodexEffortUpdates(payload: unknown, websocket?: CodexRequest): unknown {
-  if (!isObject(payload) || !Array.isArray(payload.input)) return payload;
+function applyCodexEffortUpdates(payload: JsonObject, preserveUntil = 0): JsonObject {
+  if (!Array.isArray(payload.input)) return payload;
   const input: unknown[] = payload.input;
   if (!input.some((item) => isObject(item) && updateEffort(item) !== undefined)) return payload;
 
-  const pinned = websocket && isObject(payload.reasoning) ? payload.reasoning.effort : undefined;
   type WindowState = "fresh" | "compacted" | { baseline: string; latest: string };
   let windowState: WindowState = "fresh";
   const kept: unknown[] = [];
@@ -72,11 +85,6 @@ function applyCodexEffortUpdates(payload: unknown, websocket?: CodexRequest): un
     const raw = input[i];
     const item = isObject(raw) ? raw : undefined;
     if (item && startsCompactedWindow(item)) windowState = "compacted";
-    // pi-openai-ws omits the initial update. An assistant before any explicit
-    // change uses the baseline already pinned by that adapter.
-    if (typeof windowState === "string" && typeof pinned === "string" && item && responseAnchor(item)) {
-      windowState = { baseline: pinned, latest: pinned };
-    }
     const effort = item && updateEffort(item);
     if (effort === undefined) {
       // The extension trims the preceding run of retained updates to mirror Codex V2,
@@ -87,13 +95,11 @@ function applyCodexEffortUpdates(payload: unknown, websocket?: CodexRequest): un
       continue;
     }
     if (typeof windowState === "string") {
-      // V2's SSE adapter emits an extra initial update when rebuilding a
-      // WebSocket window. Only a Persistent start explicitly sent that item.
-      const keepFirst = windowState === "fresh" && (!websocket || websocket.sample !== undefined || effort === PERSISTENT_EFFORT);
+      const compacted = windowState === "compacted";
       windowState = { baseline: effort, latest: effort };
-      if (!keepFirst) continue;
+      if (compacted && i >= preserveUntil) continue;
     } else {
-      if (effort === windowState.latest) continue;
+      if (effort === windowState.latest && i >= preserveUntil) continue;
       windowState.latest = effort;
     }
     kept.push(raw);
@@ -105,7 +111,5 @@ function applyCodexEffortUpdates(payload: unknown, websocket?: CodexRequest): un
     ? { ...payload.reasoning, effort: baseline }
     : payload.reasoning;
   if (!changed && reasoning === payload.reasoning) return payload;
-  const rewritten = { ...payload, input: changed ? kept : input, reasoning };
-  // Non-enumerable, so serialization and later spreads leave no trace on the wire.
-  return Object.defineProperty(rewritten, REWRITTEN, { value: true });
+  return { ...payload, input: changed ? kept : input, reasoning };
 }

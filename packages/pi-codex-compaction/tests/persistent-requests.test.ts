@@ -6,7 +6,7 @@ import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { COMPACTION_SETTINGS_RELATIVE_PATH } from "../src/fallback-settings.js";
 import codexCompaction from "../src/index.js";
 import { isObject, isObjectArray, type JsonObject } from "../src/protocol.js";
-import { astraModel, codexWebSocketPayload, isolateAgentConfig, isCompactionRequest, sessionFixture, sseResponse } from "./helpers.js";
+import { astraModel, isolateAgentConfig, isCompactionRequest, publicAstraModel, sessionFixture, sseResponse, textEvents } from "./helpers.js";
 
 const settings = join(isolateAgentConfig(), COMPACTION_SETTINGS_RELATIVE_PATH);
 mkdirSync(dirname(settings), { recursive: true });
@@ -65,7 +65,7 @@ test("a tool continuation replays the clock in order, counts down and settles wi
   const statuses: (string | undefined)[] = [];
   let attempts = 0;
   const fixture = await sessionFixture({
-    extensions: [ping, codexCompaction], models: (base) => [astraModel(base)],
+    extensions: [ping, codexCompaction], models: (base) => [publicAstraModel(base)],
     respond() {
       if (++attempts === 1) return callResponse();
       if (attempts === 2) t.mock.timers.tick(minute);
@@ -106,7 +106,7 @@ test("aborting a task clears its timer and does not replay the abandoned respons
         }
       });
     }],
-    models: (base) => [astraModel(base)],
+    models: (base) => [publicAstraModel(base)],
     respond: () => fixture.requests.length === 1 ? callResponse() : undefined,
   });
   t.after(() => fixture.close());
@@ -130,7 +130,7 @@ test("mid-turn V2 keeps the timing items on retry and continues from the opaque 
   let ordinary = 0;
   let attempts = 0;
   const fixture = await sessionFixture({
-    extensions: [ping, codexCompaction], models: (base) => [astraModel(base)],
+    extensions: [ping, codexCompaction], models: (base) => [publicAstraModel(base)],
     settings: { compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 128 },
       retry: { enabled: false, provider: { maxRetries: 1 } } },
     respond(request) {
@@ -167,7 +167,7 @@ test("an earlier hook's clock, other tools and unrelated reasoning fields surviv
           include: ["web_search_call.action.sources"], reasoning: { effort: "high", summary: "auto" } };
       });
     }, codexCompaction],
-    models: (base) => [astraModel(base)],
+    models: (base) => [publicAstraModel(base)],
   });
   t.after(() => fixture.close());
   await fixture.session.prompt("/persistent");
@@ -183,7 +183,7 @@ test("an earlier hook's clock, other tools and unrelated reasoning fields surviv
 test("a truncated tool call replays the original deadline before Pi's failed tool result", async (t) => {
   let attempts = 0;
   const fixture = await sessionFixture({
-    extensions: [ping, codexCompaction], models: (base) => [astraModel(base)],
+    extensions: [ping, codexCompaction], models: (base) => [publicAstraModel(base)],
     respond: () => ++attempts === 1 ? callResponse(500, "incomplete") : undefined,
   });
   t.after(() => fixture.close());
@@ -223,7 +223,7 @@ test("a text fallback dropping the active deadline cannot silently grant another
   const notices: string[] = [];
   let requests = 0;
   const fixture = await sessionFixture({
-    extensions: [ping, codexCompaction], models: (base) => [astraModel(base)],
+    extensions: [ping, codexCompaction], models: (base) => [publicAstraModel(base)],
     settings: { compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 1 } },
     respond(request) {
       if (isCompactionRequest(request)) return Response.json({ error: { message: "No V2 support" } }, { status: 400 });
@@ -259,16 +259,17 @@ test("a text fallback dropping the active deadline cannot silently grant another
   assert.deepEqual(fixture.errors, []);
 });
 
-test("a Codex WebSocket gateway gets disabled effort and a local clock through tools, V2 and restoration", async (t) => {
+test("a Codex gateway gets disabled effort and a local clock through tools, V2 retry and restoration", async (t) => {
   let ordinary = 0;
+  let attempts = 0;
   const statuses: (string | undefined)[] = [];
   const fixture = await sessionFixture({
     extensions: [ping, codexCompaction], models: (base) => [astraModel(base)],
-    settings: { transport: "websocket-cached", compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 128 } },
-    // pi-openai-ws marks its pinned effort before the ordinary payload hook. The fixture uses Pi's HTTP adapter for V2.
-    serializePayload: codexWebSocketPayload,
+    settings: { transport: "websocket-cached", compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 128 },
+      retry: { enabled: false, provider: { maxRetries: 1 } } },
     respond(request) {
       if (isCompactionRequest(request)) {
+        if (++attempts === 1) return new Response("Busy", { status: 503, headers: { "retry-after-ms": "1" } });
         t.mock.timers.tick(5 * minute);
         return;
       }
@@ -296,14 +297,15 @@ test("a Codex WebSocket gateway gets disabled effort and a local clock through t
   t.mock.timers.enable({ apis: ["Date"], now: start });
   await fixture.session.prompt("/persistent");
   await fixture.session.prompt("Check the current time.");
-  assert.deepEqual(fixture.requests.map(isCompactionRequest), [false, false, false, true, false]);
+  assert.deepEqual(fixture.requests.map(isCompactionRequest), [false, false, false, true, true, false]);
+  assert.deepEqual(fixture.requests[4].bodyBytes, fixture.requests[3].bodyBytes);
   for (const [index, { payload }] of fixture.requests.slice(2).entries()) {
     assert.ok(isObjectArray(payload.input));
     const updates = payload.input.filter((item) => item.type === "configuration_update");
     const effective = updates.at(-1)?.reasoning ?? payload.reasoning;
     assert.ok(isObject(effective));
     assert.equal(effective.effort, "disabled");
-    assert.deepEqual(payload.reasoning, { effort: index === 2 ? "disabled" : "low", summary: "auto" });
+    assert.deepEqual(payload.reasoning, { effort: index === 3 ? "disabled" : "low", summary: "auto" });
     assert.ok(!isObjectArray(payload.tools) || !payload.tools.some((tool) => tool.type === "clock"));
     const clocks = payload.input.flatMap((item) => item.type === "additional_tools" && isObjectArray(item.tools)
       ? item.tools.filter((tool) => tool.type === "namespace" && tool.name === "clock") : []);
@@ -317,37 +319,137 @@ test("a Codex WebSocket gateway gets disabled effort and a local clock through t
   const v2 = fixture.requests[3].payload.input;
   assert.ok(isObjectArray(v2));
   assert.equal(v2.at(-1)?.type, "compaction_trigger");
+  const before = fixture.requests[2].payload.input;
+  assert.ok(isObjectArray(before));
+  assert.deepEqual(v2.slice(0, before.length), before);
   assert.match(JSON.stringify(v2.find((item) => item.type === "function_call_output")?.output), /2026-12-10 12:00:00 UTC/);
   assert.ok(statuses.includes("Persistent · 24h 0m remaining"));
   assert.equal(statuses.at(-1), "Persistent");
-  await fixture.session.prompt("Start a fresh task.");
+  await fixture.session.prompt("Start a fresh task. ".repeat(100));
   assert.match(JSON.stringify(fixture.requests.at(-1)?.payload.input), /2026-12-11 12:05:00 UTC/);
   await fixture.session.prompt("/persistent");
   assert.deepEqual(fixture.session.getActiveToolNames(), tools);
   await fixture.session.prompt("Continue normally.");
   const restored = fixture.requests.at(-1)?.payload;
   assert.ok(restored && isObject(restored.reasoning));
+  assert.equal(restored.reasoning.effort, "disabled");
   assert.ok(isObjectArray(restored.input));
   const restoration = restored.input.at(-1);
   assert.equal(restoration?.type, "configuration_update");
   assert.deepEqual(restoration?.reasoning, { effort: "low" });
   assert.doesNotMatch(JSON.stringify(restored.tools ?? []), /curr_time/);
   assert.match(JSON.stringify(restored.input), /previous reasoning budget and deadline no longer apply/i);
+
+  // The next V2 window has no explicit disabled update. Only its request baseline carries it.
+  attempts = 0;
+  const count = fixture.requests.length;
+  await fixture.session.compact();
+  const second = fixture.requests.slice(count);
+  assert.equal(second.length, 2);
+  assert.deepEqual(second[0].bodyBytes, second[1].bodyBytes);
+  const compacted = second[0].payload;
+  assert.deepEqual(compacted.reasoning, restored.reasoning);
+  assert.ok(isObjectArray(compacted.input));
+  assert.deepEqual(compacted.input.slice(0, restored.input.length), restored.input);
+  assert.deepEqual(compacted.input.filter((item) => item.type === "configuration_update"), [restoration]);
+  assert.equal(compacted.input.at(-1)?.type, "compaction_trigger");
   assert.deepEqual(fixture.errors, []);
 });
 
-test("a WebSocket preference with a standalone effort rewrite still uses public Responses", async (t) => {
+for (const [name, baseUrl, override, protocol, transport] of [
+  ["official", "https://api.openai.com/v1", undefined, "responses", "websocket-cached"],
+  ["gateway", "https://gateway.example/v1", undefined, "codex", "sse"],
+  ["public gateway", "https://gateway.example/v1", "responses", "responses", "sse"],
+  ["Codex override", "https://api.openai.com/v1", "codex", "codex", "websocket-cached"],
+] as const) {
+  test(`${name} selects ${protocol} and keeps its clock state across a transport switch`, async (t) => {
+    const fixture = await sessionFixture({
+      extensions: [codexCompaction], settings: { transport },
+      models: (base) => {
+        const model = astraModel(base);
+        const compat = override ? { ...model.compat, persistentReasoning: { protocol: override } } : model.compat;
+        return [{ ...model, baseUrl, compat }];
+      },
+    });
+    t.after(() => fixture.close());
+    const { session, requests } = fixture;
+    const tools = session.getActiveToolNames();
+    const active = protocol === "codex" ? [...tools, "curr_time", "sleep"] : tools;
+    await session.prompt("/persistent");
+    assert.deepEqual(session.getActiveToolNames(), active);
+    await session.prompt("First task.");
+    session.settingsManager.setTransport(transport === "sse" ? "websocket-cached" : "sse");
+    await session.prompt("Continue on the other transport.");
+    assert.equal(requests.length, 2);
+    for (const { payload } of requests) {
+      if (protocol === "responses") {
+        persistentInput(payload);
+        assert.doesNotMatch(JSON.stringify(payload), /curr_time/);
+      } else {
+        assert.deepEqual(payload.reasoning, { effort: "disabled", summary: "auto" });
+        assert.match(JSON.stringify(payload.input), /curr_time/);
+        assert.doesNotMatch(JSON.stringify(payload.tools ?? []), /clock/);
+      }
+    }
+    const [first, second] = requests.map(({ payload }) => payload.input);
+    assert.ok(isObjectArray(first) && isObjectArray(second));
+    assert.deepEqual(second.slice(0, first.length), first);
+    assert.deepEqual(session.getActiveToolNames(), active);
+    await session.prompt("/persistent");
+    assert.deepEqual(session.getActiveToolNames(), tools);
+    await session.prompt("Back at low effort.");
+    session.setThinkingLevel("high");
+    await session.prompt("Increase effort.");
+    const restored = requests[3].payload;
+    assert.ok(isObjectArray(restored.input) && isObject(restored.reasoning));
+    if (protocol === "codex") {
+      const efforts = restored.input.filter((item) => item.type === "configuration_update").map((item) => item.reasoning);
+      assert.deepEqual(efforts, [{ effort: "disabled" }, { effort: "low" }, { effort: "high" }]);
+    } else {
+      assert.equal(restored.reasoning.experimental, undefined);
+      assert.doesNotMatch(JSON.stringify(restored.tools ?? []), /clock/);
+    }
+    assert.deepEqual(fixture.errors, []);
+  });
+}
+
+test("Codex effort updates keep the full request and reply prefix eligible for WebSocket continuation", async (t) => {
+  const replies: JsonObject[] = [];
   const fixture = await sessionFixture({
     extensions: [codexCompaction], models: (base) => [astraModel(base)], settings: { transport: "websocket-cached" },
-    serializePayload: (payload) => Object.defineProperty(payload, Symbol.for("@criogaid/pi-codex-reasoning-effort/rewritten"), { value: true }),
+    respond() {
+      const events = textEvents(replies.length + 1, "Continue.");
+      const reply = events.find((event) => event.type === "response.output_item.done")?.item;
+      assert.ok(isObject(reply));
+      replies.push(reply);
+      return sseResponse(events);
+    },
   });
   t.after(() => fixture.close());
-  const tools = fixture.session.getActiveToolNames();
-  await fixture.session.prompt("/persistent");
-  await fixture.session.prompt("Use the public API.");
-  persistentInput(fixture.requests[0].payload);
-  assert.doesNotMatch(JSON.stringify(fixture.requests[0].payload), /curr_time/);
-  assert.deepEqual(fixture.session.getActiveToolNames(), tools);
+  const { session, requests } = fixture;
+  await session.prompt("First task.");
+  await session.prompt("Same effort.");
+  session.setThinkingLevel("high");
+  await session.prompt("Higher effort.");
+  await session.prompt("/persistent");
+  await session.prompt("Enable.");
+  await session.prompt("Continue.");
+  await session.prompt("/persistent");
+  await session.prompt("Restore.");
+  assert.equal(requests.length, 6);
+  const { input: first, ...fields } = requests[0].payload;
+  assert.deepEqual(fields.reasoning, { effort: "low", summary: "auto" });
+  assert.ok(isObjectArray(first));
+  let previous = first;
+  for (const [index, { payload }] of requests.slice(1).entries()) {
+    const { input, ...nextFields } = payload;
+    assert.ok(isObjectArray(input));
+    assert.deepEqual(nextFields, fields);
+    assert.deepEqual(input.slice(0, previous.length + 1), [...previous, replies[index]]);
+    previous = input;
+  }
+  assert.deepEqual(previous.filter((item) => item.type === "configuration_update").map((item) => item.reasoning),
+    [{ effort: "low" }, { effort: "high" }, { effort: "disabled" }, { effort: "high" }]);
   assert.deepEqual(fixture.errors, []);
 });
 
@@ -365,7 +467,6 @@ test("a checkpoint replay failure does not record an unsent Codex persistent sam
     }, codexCompaction],
     models: (base) => [astraModel(base)],
     settings: { transport: "websocket-cached" },
-    serializePayload: (payload) => codexWebSocketPayload(payload),
   });
   t.after(() => fixture.close());
   await fixture.session.prompt("Seed history for compaction. ".repeat(80));
@@ -390,7 +491,6 @@ test("navigating to an earlier branch drops abandoned Codex persistent history",
     extensions: [codexCompaction],
     models: (base) => [astraModel(base)],
     settings: { transport: "websocket-cached" },
-    serializePayload: (payload) => codexWebSocketPayload(payload),
   });
   t.after(() => fixture.close());
   await fixture.session.prompt("Base turn before persistent mode.");

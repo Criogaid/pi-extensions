@@ -152,8 +152,7 @@ async function prepareFirstAttempt(
   }
   const sent = body.input.slice(0, -1);
   const contextual = sent.map((item) => contextItems.has(item));
-  // Preserve the final wire projection. Cloning before rewriting loses provider-only
-  // metadata and can pin a different initial effort on a retry.
+  // Retries reuse the final wire projection, including the compacted window's effort baseline.
   const wire = applyRequestReasoning(body, model.api, request.reasoningMode);
   return {
     prepared: { promptInput: structuredClone(sent), images: estimates, contextual, wire: structuredClone(wire) },

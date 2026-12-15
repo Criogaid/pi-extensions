@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import codexCompaction from "../src/index.js";
 import { isObject, type JsonObject } from "../src/protocol.js";
-import { astraModel, isolateAgentConfig, sessionFixture } from "./helpers.js";
+import { astraModel, isolateAgentConfig, publicAstraModel, sessionFixture } from "./helpers.js";
 
 isolateAgentConfig();
 
@@ -29,7 +29,7 @@ function deadline(payload: JsonObject | undefined): unknown {
 
 async function startFixture(t: TestContext) {
   const fixture = await sessionFixture({ extensions: [codexCompaction], models: (base) => [
-    astraModel(base), base,
+    publicAstraModel(base), base,
   ] });
   t.after(() => fixture.close());
   return fixture;
@@ -70,6 +70,28 @@ test("a provider that omits the deadline triggers a single warning without a cou
   await fixture.session.prompt("Another turn without timing data.");
   assert.equal(notices.filter(({ level, message }) => level === "warning" && /deadline/i.test(message)).length, 1);
   assert.equal(statuses.get("codex-persistent"), "Persistent");
+  assert.deepEqual(fixture.errors, []);
+});
+
+test("an invalid persistent override warns without starting a task or activating clocks", async (t) => {
+  const fixture = await sessionFixture({
+    extensions: [codexCompaction],
+    models: (base) => {
+      const model = astraModel(base);
+      const compat = { ...model.compat, supportsMidConvoEffort: true, persistentReasoning: { protocol: "auto" } };
+      return [{ ...model, compat }];
+    },
+  });
+  t.after(() => fixture.close());
+  const { statuses, notices } = await observeUI(fixture);
+  const tools = fixture.session.getActiveToolNames();
+  await fixture.session.prompt("/persistent");
+  assert.ok(notices.some(({ level, message }) => level === "warning" && message.includes("compat.persistentReasoning")));
+  assert.deepEqual(persistentStatus(statuses), []);
+  assert.deepEqual(fixture.session.getActiveToolNames(), tools);
+  assert.equal(fixture.requests.length, 0);
+  await fixture.session.prompt("Continue normally.");
+  assert.doesNotMatch(JSON.stringify(fixture.requests[0].payload), /persistent|disabled|curr_time/);
   assert.deepEqual(fixture.errors, []);
 });
 

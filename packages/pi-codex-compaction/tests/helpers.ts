@@ -47,13 +47,12 @@ export function midConversationEffortModel(base: Model<Api>): Model<Api> {
   return { ...base, baseUrl: "https://gateway.example/v1", compat: { ...base.compat, supportsMidConvoEffort: true } };
 }
 
-export function astraModel(base: Model<Api>): Model<Api> {
-  return { ...midConversationEffortModel(base), id: "gpt-6.3-astra" };
+export function publicAstraModel(base: Model<Api>): Model<Api> {
+  return { ...base, id: "gpt-6.3-astra" };
 }
 
-// pi-openai-ws adds this enumerable marker before invoking the payload hook.
-export function codexWebSocketPayload(payload: CompactionPayload): CompactionPayload {
-  return { ...payload, [Symbol.for("@criogaid/pi-codex-reasoning-effort/rewritten")]: true };
+export function astraModel(base: Model<Api>): Model<Api> {
+  return midConversationEffortModel(publicAstraModel(base));
 }
 
 // Overlapping overrides in one process must be disposed in reverse order.
