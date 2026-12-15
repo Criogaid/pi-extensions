@@ -8,11 +8,11 @@ import {
   hasTurnOverride,
   record,
   TURN_STATE,
-  type Body,
+  isBody,
   type ResponsesModel,
   type Route,
 } from "./request.ts";
-import { channelFor, currentTurn, observeTurn } from "./session.ts";
+import { currentTurn, observeTurn, type transportSession } from "./session.ts";
 import {
   connect,
   exchange,
@@ -103,18 +103,22 @@ export class Recovery {
     model: ResponsesModel,
     options: SimpleStreamOptions,
     route: Route,
+    session: ReturnType<typeof transportSession>,
   ) {
     this.options = options;
     this.model = model;
     this.route = route;
-    this.state = channelFor(route, options);
-    this.turn = currentTurn(model, options);
+    this.state = session.channelFor(route.key);
+    this.turn = currentTurn(model, options, route.headers);
     this.remaining =
       options.maxRetries === undefined ? Infinity : 1 + options.maxRetries;
   }
 
   // The first yield commits the response. Returning without yielding hands it to HTTP.
-  async *frames(body: Body, bytes: number): AsyncGenerator<WireEvent, void> {
+  async *frames(
+    body: Record<string, unknown>,
+    bytes: number,
+  ): AsyncGenerator<WireEvent, void> {
     const { channel, signal, stats, pooled } = this.state;
     if (Date.now() >= channel.pausedUntil) {
       if (pooled && !channel.busy) {
@@ -172,7 +176,7 @@ export class Recovery {
   }
 
   private async *attempt(
-    body: Body,
+    body: Record<string, unknown>,
   ): AsyncGenerator<WireEvent, "done" | "retry" | "fallback"> {
     const { channel, signal, stats } = this.state;
     const { options, route, turn } = this;
@@ -190,9 +194,13 @@ export class Recovery {
       observeTurn(turn, headers);
       await options.onResponse?.({ status: 101, headers }, this.model);
     } else if (stats) stats.reused++;
-    const incremental = this.owner && options.transport !== "websocket";
+    const incremental =
+      this.owner && options.transport !== "websocket" && isBody(body);
     const request = incremental ? continuationBody(body, this.conn.last) : body;
-    const frame: Body = { type: "response.create", ...request };
+    const frame: Record<string, unknown> = {
+      ...request,
+      type: "response.create",
+    };
     if (state)
       frame.client_metadata = {
         [TURN_STATE]: state,
@@ -201,7 +209,11 @@ export class Recovery {
     const sent = () => {
       this.remaining--;
       if (!stats) return;
-      stats.lastInput = request.input.length;
+      stats.lastInput = isBody(request)
+        ? request.input.length
+        : typeof request.input === "string"
+          ? 1
+          : 0;
       if (request.previous_response_id) stats.delta++;
       else stats.full++;
     };

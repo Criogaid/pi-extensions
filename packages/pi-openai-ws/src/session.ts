@@ -5,7 +5,6 @@ import {
   record,
   TURN_STATE,
   type ResponsesModel,
-  type Route,
 } from "./request.ts";
 import type { Connection } from "./socket.ts";
 
@@ -15,7 +14,7 @@ const INITIAL_PAUSE_MS = 30_000;
 const MAX_PAUSE_MS = 5 * 60_000;
 const FAILURE_THRESHOLD = 3;
 
-export interface Turn {
+interface Turn {
   owner?: string;
   value?: string;
 }
@@ -30,12 +29,19 @@ export function endTurn(id: string) {
 export function currentTurn(
   model: ResponsesModel,
   options: SimpleStreamOptions,
+  headers: Headers,
 ) {
   const id = options.sessionId;
-  if (!id || options.disableContinuation || !options.apiKey) return;
+  if (!id || options.disableContinuation) return;
   const turn = turns.get(id);
   if (!turn) return;
-  const owner = digest([model.baseUrl, model.id, options.apiKey]);
+  const owner = digest([
+    model.baseUrl,
+    model.id,
+    headers.get("authorization"),
+    headers.get("cf-aig-authorization"),
+    headers.get("chatgpt-account-id"),
+  ]);
   if (owner === turn.owner) return turn;
   // A late reply must not populate the new model's slot.
   const next: Turn = { owner };
@@ -46,10 +52,35 @@ export function currentTurn(
 export function withTurnState(
   model: ResponsesModel,
   options: SimpleStreamOptions,
+): SimpleStreamOptions {
+  if (
+    !options.sessionId ||
+    !turns.has(options.sessionId) ||
+    options.disableContinuation
+  )
+    return options;
+  return {
+    ...options,
+    fetch(url, init = {}) {
+      const headers = new Headers(init.headers);
+      const turn = currentTurn(model, options, headers);
+      return (options.fetch ?? globalThis.fetch)(url, {
+        ...init,
+        headers: turnHeaders(headers, options, turn),
+      });
+    },
+  };
+}
+
+export function turnHeaders(
+  headers: Headers,
+  options: SimpleStreamOptions,
+  turn?: Turn,
 ) {
-  const value = currentTurn(model, options)?.value;
-  if (!value || hasTurnOverride(options)) return options;
-  return { ...options, headers: { ...options.headers, [TURN_STATE]: value } };
+  if (turn?.value && !hasTurnOverride(options) && !headers.has(TURN_STATE)) {
+    headers.set(TURN_STATE, turn.value);
+  }
+  return headers;
 }
 
 export function observeTurn(turn: Turn | undefined, headers: unknown) {
@@ -146,25 +177,37 @@ class Session {
 }
 const sessions = new Map<string, Session>();
 
-export function channelFor(route: Route, options: SimpleStreamOptions) {
-  if (!route.id || options.disableContinuation) {
-    const channel = new Channel();
-    // Warm the conversation's current transport without sharing its mutable state.
-    if (route.id) {
-      const conversation = sessions.get(route.id)?.channels.get(route.key);
-      if (conversation) channel.pausedUntil = conversation.pausedUntil;
-    }
-    return { channel, signal: options.signal, pooled: false };
+// The SDK needs the shutdown signal before it prepares the request headers.
+// Select the matching channel only once those headers are available in fetch.
+export function transportSession(options: SimpleStreamOptions) {
+  const id = options.cacheRetention === "none" ? undefined : options.sessionId;
+  const session =
+    id && !options.disableContinuation
+      ? (sessions.get(id) ?? new Session())
+      : undefined;
+  if (id && session) sessions.set(id, session);
+  let signal = options.signal;
+  if (session) {
+    const shutdown = session.shutdown.signal;
+    signal = signal ? AbortSignal.any([signal, shutdown]) : shutdown;
   }
-  const session = sessions.get(route.id) ?? new Session();
-  sessions.set(route.id, session);
-  const channel = session.channels.get(route.key) ?? new Channel();
-  session.channels.set(route.key, channel);
-  session.latest = channel;
-  const signal = options.signal
-    ? AbortSignal.any([options.signal, session.shutdown.signal])
-    : session.shutdown.signal;
-  return { channel, signal, pooled: true, stats: session.stats };
+  return {
+    signal,
+    channelFor(key: string) {
+      if (!session) {
+        // A warmer follows the matching cooldown without borrowing its connection.
+        const channel = new Channel();
+        if (id)
+          channel.pausedUntil =
+            sessions.get(id)?.channels.get(key)?.pausedUntil ?? 0;
+        return { channel, signal, pooled: false };
+      }
+      const channel = session.channels.get(key) ?? new Channel();
+      session.channels.set(key, channel);
+      session.latest = channel;
+      return { channel, signal, pooled: true, stats: session.stats };
+    },
+  };
 }
 
 export function sessionStats(id: string) {

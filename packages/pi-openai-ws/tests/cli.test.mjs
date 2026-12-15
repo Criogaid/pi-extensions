@@ -5,18 +5,56 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   writeFileSync,
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { gateway } from "./server.mjs";
+import { events, gateway } from "./server.mjs";
+
+// Exercise the public Responses protocol, including server-side clock output
+// that the sibling restores when Pi sends the lookup result.
+function persistentLookup(g) {
+  const timing = [
+    {
+      type: "reasoning_deadline",
+      id: "rd_1",
+      deadline: "2030-01-02T00:00:00Z",
+      reason: "activated",
+    },
+    { type: "clock_call", id: "cc_1", call_id: "call_clock" },
+    {
+      type: "clock_call_output",
+      id: "cco_1",
+      call_id: "call_clock",
+      output: "2030-01-01T00:00:00Z",
+    },
+  ];
+  g.onFrame = (socket) => {
+    g.onFrame = undefined;
+    const response = events(g.frames.length, true).at(-1).response;
+    const call = {
+      ...response.output[0],
+      id: "fc_persistent",
+      call_id: "call_persistent",
+    };
+    const output = [...timing, call];
+    const send = (event) => socket.send(JSON.stringify(event));
+    output.forEach((item, output_index) =>
+      send({ type: "response.output_item.done", output_index, item }),
+    );
+    send({ type: "response.completed", response: { ...response, output } });
+    return true;
+  };
+  return timing;
+}
 
 const compaction = resolve("../pi-codex-compaction");
 for (const withCompaction of [false, true]) {
   test(
-    `Pi preserves the effort baseline and continues over WS ${withCompaction ? "with compaction" : "alone"}`,
+    `Pi continues over WS with ${withCompaction ? "compaction effort updates" : "native effort updates"}`,
     {
       skip:
         withCompaction &&
@@ -42,9 +80,14 @@ for (const withCompaction of [false, true]) {
       mkdirSync(join(dir, "extensions"), { recursive: true });
       writeFileSync(
         join(dir, "extensions", "lookup.ts"),
-        `export default function(pi){
+        `import { writeFileSync } from "node:fs";
+        export default function(pi){
         pi.registerTool({name:"lookup",label:"lookup",description:"Look up a test value",parameters:{type:"object",properties:{id:{type:"integer"}}},async execute(){return {content:[{type:"text",text:"lookup result"}],details:{}}}})
         pi.on("session_start",()=>pi.setActiveTools(["lookup"]))
+        // Leave dynamic tools available so the persistent command can activate its clocks.
+        for(const hook of ["before_agent_start","agent_end"]) {
+          pi.on(hook,()=>writeFileSync(hook+".json",JSON.stringify(pi.getActiveTools())))
+        }
       }`,
       );
       put("settings", {
@@ -74,8 +117,6 @@ for (const withCompaction of [false, true]) {
           "rpc",
           "--session-dir",
           mkdtempSync(join(tmpdir(), "openai-ws-sessions-")),
-          "--tools",
-          "lookup",
           "--no-skills",
           "--no-approve",
         ],
@@ -133,14 +174,24 @@ for (const withCompaction of [false, true]) {
       assert.equal(g.requests.length, 1);
       assert.equal(g.requests[0].auth, "Bearer sk-local-test");
       assert.equal(g.frames[1].previous_response_id, "resp_1");
-      assert.equal(g.frames[1].reasoning.effort, "low");
+      assert.equal(g.frames[0].input.at(-1).type, "configuration_update");
+      assert.equal(g.frames[0].input.at(-1).reasoning.effort, "low");
+      assert.equal(
+        g.frames[1].reasoning.effort,
+        withCompaction ? "low" : "medium",
+      );
       assert.deepEqual(
         g.frames[1].input.map((i) => i.type ?? i.role),
         ["user", "configuration_update"],
       );
       assert.equal(g.frames[1].input[1].reasoning.effort, "high");
       assert.equal(g.frames[2].previous_response_id, "resp_2");
-      assert.equal(g.frames[2].input.length, 1);
+      assert.deepEqual(
+        g.frames[2].input.map((i) => i.type ?? i.role),
+        withCompaction ? ["user"] : ["user", "configuration_update"],
+      );
+      if (!withCompaction)
+        assert.equal(g.frames[2].input.at(-1).reasoning.effort, "high");
       const commands = await send({ type: "get_commands" }, "response");
       assert.ok(commands.data.commands.some((c) => c.name === "ws"));
       if (withCompaction)
@@ -207,12 +258,65 @@ for (const withCompaction of [false, true]) {
       assert.equal(g.requests.length, 1);
       if (withCompaction) {
         await send({ type: "prompt", message: "/persistent" }, "response");
+        const start = g.frames.length;
+        const timing = persistentLookup(g);
         await send(
           { type: "prompt", message: "continue in persistent mode" },
           "agent_end",
         );
-        const latest = g.frames.at(-1);
-        assert.equal(latest.input.at(-1).reasoning.effort, "disabled");
+        assert.equal(g.frames.length, start + 2);
+        const [latest, lookupResult] = g.frames.slice(start);
+        const position = lookupResult.input.findIndex(
+          (i) => i.id === timing[0].id,
+        );
+        assert.ok(position >= 0);
+        assert.deepEqual(
+          lookupResult.input.slice(position, position + timing.length),
+          timing,
+        );
+        assert.equal(lookupResult.input.at(-1).type, "function_call_output");
+        assert.equal(lookupResult.previous_response_id, undefined);
+        const toolsAt = (hook) =>
+          JSON.parse(readFileSync(join(dir, hook + ".json"), "utf8")).sort();
+        assert.deepEqual(toolsAt("before_agent_start"), [
+          "curr_time",
+          "lookup",
+          "sleep",
+        ]);
+        assert.deepEqual(toolsAt("agent_end"), ["lookup"]);
+        const checkPersistent = (frame) => {
+          assert.equal(frame.reasoning.effort, undefined);
+          assert.equal(frame.reasoning.experimental.persistent.deadline, "24h");
+          assert.deepEqual(
+            frame.tools.filter((t) => t.type === "clock"),
+            [{ type: "clock" }],
+          );
+          assert.ok(
+            !frame.input.some(
+              (i) => i.type === "configuration_update" && i.reasoning?.effort,
+            ),
+          );
+          const tools = [
+            ...frame.tools,
+            ...frame.input.flatMap((i) => i.tools ?? []),
+          ];
+          assert.ok(
+            !tools.some((tool) => ["curr_time", "sleep"].includes(tool.name)),
+          );
+        };
+        checkPersistent(latest);
+        checkPersistent(lookupResult);
+        await send(
+          { type: "prompt", message: "stay in persistent mode" },
+          "agent_end",
+        );
+        assert.deepEqual(toolsAt("before_agent_start"), ["lookup"]);
+        assert.deepEqual(toolsAt("agent_end"), ["lookup"]);
+        checkPersistent(g.frames.at(-1));
+        assert.equal(
+          g.frames.at(-1).previous_response_id,
+          "resp_" + (g.frames.length - 1),
+        );
         const before = g.frames.length;
         g.expire = true;
         await send({ type: "compact" }, "response");
@@ -221,15 +325,17 @@ for (const withCompaction of [false, true]) {
         assert.deepEqual(delta.input, [{ type: "compaction_trigger" }]);
         assert.equal(delta.previous_response_id, "resp_" + before);
         assert.equal(full.previous_response_id, undefined);
-        assert.equal(full.reasoning.effort, latest.reasoning.effort);
-        assert.ok(
-          full.input.some(
-            (i) =>
-              i.type === "configuration_update" &&
-              i.reasoning.effort === "disabled",
-          ),
-        );
+        assert.deepEqual(full.reasoning, latest.reasoning);
+        checkPersistent(full);
         assert.equal(full.input.at(-1).type, "compaction_trigger");
+        assert.equal(g.posts.length, 0);
+        g.expire = false;
+        await send({ type: "prompt", message: "/persistent" }, "response");
+        await send({ type: "prompt", message: "normal mode" }, "agent_end");
+        const normal = g.frames.at(-1);
+        assert.deepEqual(toolsAt("agent_end"), ["lookup"]);
+        assert.ok(!normal.tools?.some((t) => t.type === "clock"));
+        assert.equal(normal.reasoning.experimental?.persistent, undefined);
         assert.equal(g.posts.length, 0);
       }
     },

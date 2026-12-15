@@ -8,7 +8,7 @@ export default function openAIWS(pi: ExtensionAPI) {
     streamSimple(model, context, options) {
       if (model.api !== "openai-responses")
         throw new Error("Expected openai-responses");
-      return stream({ ...model, api: "openai-responses" }, context, options);
+      return stream(model, context, options);
     },
   });
   pi.on("agent_start", (_event, ctx) =>

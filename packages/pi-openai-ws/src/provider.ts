@@ -3,20 +3,12 @@ import {
   lazyStream,
   type AssistantMessage,
   type SimpleStreamOptions,
+  type Api,
   type StreamFunction,
 } from "@earendil-works/pi-ai";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/compat";
-import {
-  gatewayRequest,
-  gatewayRoute,
-  hasTurnOverride,
-  isBody,
-  record,
-  TURN_STATE,
-  type ResponsesModel,
-  type Route,
-} from "./request.ts";
-import { withTurnState } from "./session.ts";
+import { websocketRoute, record, type ResponsesModel } from "./request.ts";
+import { transportSession, withTurnState, turnHeaders } from "./session.ts";
 import { Recovery } from "./recovery.ts";
 import { ResponsesSse } from "./sse.ts";
 
@@ -26,31 +18,27 @@ const responses = openAIResponsesApi();
 const SDK_TIMEOUT_MS = 2_147_483_647;
 
 async function post(
-  route: Route,
+  url: RequestInfo | URL,
+  init: RequestInit,
   options: SimpleStreamOptions,
   recovery: Recovery,
-  body: string,
 ) {
   const { signal } = recovery.state;
   signal?.throwIfAborted();
-  const headers = route.sse;
-  if (
-    recovery.turn?.value &&
-    !hasTurnOverride(options) &&
-    !headers.has(TURN_STATE)
-  ) {
-    headers.set(TURN_STATE, recovery.turn.value);
-  }
+  const headers = turnHeaders(
+    new Headers(init.headers),
+    options,
+    recovery.turn,
+  );
   const deadline = new AbortController();
   const timer = options.timeoutMs
     ? setTimeout(() => deadline.abort(), options.timeoutMs)
     : undefined;
   try {
     recovery.remaining--;
-    return await (options.fetch ?? globalThis.fetch)(route.http, {
-      method: "POST",
+    return await (options.fetch ?? globalThis.fetch)(url, {
+      ...init,
       headers,
-      body,
       signal: signal
         ? AbortSignal.any([signal, deadline.signal])
         : deadline.signal,
@@ -83,8 +71,14 @@ function bridge(model: ResponsesModel, input: SimpleStreamOptions) {
       input.websocketConnectTimeoutMs,
     ),
   };
-  const route = gatewayRoute(model, options);
-  const recovery = new Recovery(model, options, route);
+  const session = transportSession(options);
+  const timeoutHeader = "x-stainless-timeout";
+  const customTimeout = [model.headers, options.headers].some((headers) =>
+    Object.keys(headers ?? {}).some(
+      (key) => key.toLowerCase() === timeoutHeader,
+    ),
+  );
+  let recovery: Recovery | undefined;
   const sse = new ResponsesSse();
   let frames: ReturnType<Recovery["frames"]> | undefined;
   let http = false;
@@ -93,23 +87,37 @@ function bridge(model: ResponsesModel, input: SimpleStreamOptions) {
   let endTurn: boolean | undefined;
   const hooks: SimpleStreamOptions = {
     ...options,
-    signal: recovery.state.signal,
+    signal: session.signal,
     timeoutMs: SDK_TIMEOUT_MS,
-    samplingParams: undefined,
-    async fetch(_url, init) {
+    // Keep the SDK's timeout header identical to direct SSE despite the internal timer.
+    headers: customTimeout
+      ? options.headers
+      : {
+          [timeoutHeader]: options.timeoutMs
+            ? String(Math.trunc(options.timeoutMs / 1000))
+            : null,
+          ...options.headers,
+        },
+    async fetch(url, init) {
       try {
         if (typeof init?.body !== "string")
           throw new Error("Expected a JSON Responses request");
-        if (!http) {
+        if (!recovery) {
+          recovery = new Recovery(
+            model,
+            options,
+            websocketRoute(url, init),
+            session,
+          );
           const body: unknown = JSON.parse(init.body);
-          if (!isBody(body))
-            throw new Error("Expected Responses input to be an array");
+          if (!record(body))
+            throw new Error("Expected a Responses request object");
           frames = recovery.frames(body, Buffer.byteLength(init.body));
           const first = await frames.next();
           if (!first.done) return sse.fromSocket(first.value, frames);
           http = true;
         }
-        const response = await post(route, options, recovery, init.body);
+        const response = await post(url, init, options, recovery);
         originalHeaders = response.headers;
         if (response.ok) return sse.fromHttp(response);
         // Pi owns HTTP backoff, Retry-After and status handling. Stop its retry
@@ -134,7 +142,12 @@ function bridge(model: ResponsesModel, input: SimpleStreamOptions) {
         }
         return response;
       } catch (error) {
-        if (http && options.maxRetries !== undefined && recovery.remaining > 0)
+        if (
+          http &&
+          recovery &&
+          options.maxRetries !== undefined &&
+          recovery.remaining > 0
+        )
           throw error;
         // A rejected fetch becomes a retryable SDK connection error. Surface
         // non-retryable failures outside Pi's request loop, before "start".
@@ -153,7 +166,7 @@ function bridge(model: ResponsesModel, input: SimpleStreamOptions) {
         );
     },
     async onProviderStreamEvent(event) {
-      const error = recovery.terminalError;
+      const error = recovery?.terminalError;
       if (error && record(event) && event.type === error.event.type) {
         await options.onProviderStreamEvent?.(error.event, model);
         throw new Error(error.message);
@@ -173,6 +186,7 @@ function bridge(model: ResponsesModel, input: SimpleStreamOptions) {
     hooks,
     async finish(message: AssistantMessage, success: boolean) {
       await frames?.return();
+      if (!recovery) return;
       recovery.finish(success);
       if (endTurn !== undefined) message.endTurn = endTurn;
       for (const diagnostic of recovery.diagnostics)
@@ -181,7 +195,7 @@ function bridge(model: ResponsesModel, input: SimpleStreamOptions) {
   };
 }
 
-export const stream: StreamFunction<"openai-responses", SimpleStreamOptions> = (
+export const stream: StreamFunction<Api, SimpleStreamOptions> = (
   model,
   context,
   options = {},
@@ -194,13 +208,8 @@ export const stream: StreamFunction<"openai-responses", SimpleStreamOptions> = (
     );
   return lazyStream(model, async () => forward(), undefined, options.signal);
   async function* forward() {
-    const request = gatewayRequest(model, options);
     const transport = bridge(model, options);
-    const source = responses.streamSimple(request.target, context, {
-      ...transport.hooks,
-      reasoning: request.reasoning,
-      onPayload: request.onPayload,
-    });
+    const source = responses.streamSimple(model, context, transport.hooks);
     for await (const event of source) {
       if (event.type === "done") await transport.finish(event.message, true);
       else if (event.type === "error")

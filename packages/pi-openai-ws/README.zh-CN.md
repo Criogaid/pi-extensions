@@ -12,15 +12,17 @@
 
 **pi-openai-ws** 让 Pi 的 `openai` Provider（`openai-responses` API）通过网关的 `/v1/responses` WebSocket 发送请求。Pi 继续管理模型、API Key 和 `models.json`，并用内置的 OpenAI Responses 实现处理消息、工具调用和用量。其他 Provider（包括 `openai-codex`）不受影响。
 
+**这个扩展只负责传输。** 思考强度和历史更新策略由 Pi 或其他扩展决定。WS 发送的请求体与 Pi 直接走 SSE 时一致，也会保留 `onPayload` 返回的替换内容。传输层只添加 `response.create` 帧类型、按需附带轮次状态，并在增量续接时用 `previous_response_id` 代替匹配的输入前缀。
+
 ## 快速开始
 
 ```bash
 pi install git:github.com/Criogaid/pi-openai-ws
 ```
 
-在 Pi 的 `settings.json` 中设置 `"transport": "websocket-cached"`，然后运行 `/reload` 或重启 Pi。网关 `baseUrl` 填到 `/v1`，扩展自动追加 `/responses`。公网请使用 HTTPS/WSS。
+在 Pi 的 `settings.json` 中设置 `"transport": "websocket-cached"`，然后运行 `/reload` 或重启 Pi。网关 `baseUrl` 填到 `/v1`，由 Pi 使用的 SDK 解析 Responses 端点。公网请使用 HTTPS/WSS。
 
-网关需要接受 Bearer 认证和 Codex 风格的请求字段，包括 `store: false` 和加密推理内容。网关日志中的 WS 只说明客户端到网关这一段使用了 WS。
+网关需要支持 Pi 和其他扩展生成的请求。WS 握手沿用 SDK 准备的认证和会话请求头，去掉 POST 专用头与 SDK 遥测头，并设置 Responses WebSocket 的 beta 头。回退 HTTP 时沿用 SDK 的地址、请求头和完整请求体，按需补充轮次状态。
 
 ## 传输模式
 
@@ -32,7 +34,7 @@ pi install git:github.com/Criogaid/pi-openai-ws
 
 Pi 会在上下文接近上限时调低 `max_output_tokens`，压缩请求也会省略这个字段。两种情况都可以继续增量发送。扩展按 `output_index` 顺序核对流中的 `response.output_item.done`，只有没收到这些事件时才使用终态响应的 `output`。编辑历史、压缩上下文或改变工具定义后，如果前缀不再匹配，就发送完整输入。
 
-支持中途调整思考强度的模型保留初始强度，只在输入里记录变化。缓存预热（`disableContinuation`）在对应连接冷却期间走 HTTP SSE，其余时间单独建连。预热不会改动主对话的连接、续接或冷却状态。
+缓存预热（`disableContinuation`）在对应连接冷却期间走 HTTP SSE，其余时间单独建连。预热不会改动主对话的连接、续接或冷却状态。
 
 ## 断线后会发生什么
 
@@ -40,8 +42,8 @@ Pi 会在上下文接近上限时调低 `max_output_tokens`，压缩请求也会
 - **连接到期时**，收到 60 分钟连接上限提示会用新 WS 重建，单次请求[最多两次](src/recovery.ts#L24)，不计为 WS 失败。仍然到期且发送预算允许时才转 SSE。父响应失效时只尝试一次全量重发。
 - **已有输出时**，出现正文、非空推理、消息项或工具调用后，扩展不再重发。断线时保留已有内容和错误信息。连接到期的原始提示会交给 Pi 判断是否重试，下一次请求使用新连接。取消、回调异常和其他 WS API 错误也不会触发重发。
 - **发送预算**由 WS 生成帧和 HTTP POST 共享。设置 `retry.provider.maxRetries` 后合计最多发送 `1 + maxRetries` 次。设为 `0` 时，未发帧的握手失败仍可发送一次 HTTP 请求。HTTP 重试由 Pi 处理，包括 `Retry-After`。
-- **临时回退**后，[冷却时间](src/session.ts#L14-L16)从 30 秒起，连续回退时翻倍，最长 5 分钟。冷却中的请求直接走 SSE，不延长计时。冷却结束后的下一次请求再试 WS，成功后重置。连续 3 次因已有输出或发送预算耗尽而无法重发，也会进入冷却。关闭码 1009 或握手状态 [400、404、405、426、501](src/socket.ts#L9-L10) 直接使用最长冷却。
-- **连接隔离**按会话、端点和认证请求头摘要划分，关闭会话时清理。连接[空闲 5 分钟后关闭，达到 45 分钟后在下次使用前轮换](src/session.ts#L12-L13)。每次新连接将 101 握手头交给 `after_provider_response`。同一轮内的 WS 和 HTTP 回退沿用 `x-codex-turn-state`，切换模型、端点、凭据或结束该轮后清除。
+- **临时回退**后，[冷却时间](src/session.ts#L13-L15)从 30 秒起，连续回退时翻倍，最长 5 分钟。冷却中的请求直接走 SSE，不延长计时。冷却结束后的下一次请求再试 WS，成功后重置。连续 3 次因已有输出或发送预算耗尽而无法重发，也会进入冷却。关闭码 1009 或握手状态 [400、404、405、426、501](src/socket.ts#L9-L10) 直接使用最长冷却。
+- **连接隔离**按会话、端点和认证请求头摘要划分，关闭会话时清理。连接[空闲 5 分钟后关闭，达到 45 分钟后在下次使用前轮换](src/session.ts#L11-L12)。每次新连接将 101 握手头交给 `after_provider_response`。同一轮内的 WS 和 HTTP 回退沿用 `x-codex-turn-state`，切换模型、端点、凭据或结束该轮后清除。
 
 ## 查看会话统计
 

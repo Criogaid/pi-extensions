@@ -3,141 +3,157 @@ import assert from "node:assert/strict";
 import { setup, user } from "./setup.mjs";
 import { events } from "./server.mjs";
 
-const marker = Symbol.for("@criogaid/pi-codex-reasoning-effort/rewritten");
 const lookup = {
   name: "lookup",
   description: "lookup by id",
   parameters: { type: "object", properties: { id: { type: "integer" } } },
 };
 
-for (const off of [undefined, "disabled", null])
-  test(`off mapped to ${off} keeps the initial effort and marks only rewritten requests`, async (t) => {
+for (const scenario of [
+  "off",
+  "low",
+  "mid-session change",
+  "inline tools",
+  "replacement",
+]) {
+  test(`full WS payload matches Pi SSE for ${scenario}`, async (t) => {
     const { g, model, messages, call } = await setup(t);
     model.reasoning = true;
-    model.compat = { supportsMidConvoEffort: true };
-    model.thinkingLevelMap = { off, minimal: null };
-    const native = off === null ? undefined : (off ?? "none");
-    const markers = [];
+    model.thinkingLevelMap = { off: "disabled" };
+    model.compat = {
+      supportsMidConvoEffort: true,
+      supportsMidConvoSystemMessages: true,
+      supportsAdditionalTools: scenario === "inline tools",
+      supportsStrictMode: scenario === "inline tools",
+      supportsExplicitPromptCacheMode: scenario === "low",
+    };
+    model.samplingParams = { top_p: 0.7 };
+    model.samplingParamsByThinkingLevel = { high: { temperature: 0.2 } };
+    messages[0].content = [
+      { type: "text", text: "describe" },
+      { type: "image", mimeType: "image/png", data: "aGVsbG8=" },
+    ];
+    const context = { systemPrompt: "act", tools: [lookup] };
+    if (scenario === "mid-session change")
+      messages.push(await call({ reasoning: "low" }, context), user("switch"));
+    const received = [];
     const options = {
-      onPayload: (body, target) => {
-        assert.deepEqual(target.thinkingLevelMap, model.thinkingLevelMap);
-        markers.push({ ...body }[marker]);
+      cacheRetention: "long",
+      reasoning:
+        scenario === "off" ? undefined : scenario === "low" ? "low" : "high",
+      samplingParams: { custom_value: 42 },
+      async onPayload(body, target) {
+        assert.equal(target, model);
+        received.push([
+          Object.getOwnPropertySymbols(body),
+          structuredClone(body),
+        ]);
+        if (scenario === "replacement")
+          return {
+            model: body.model,
+            stream: true,
+            input: "replacement",
+            metadata: { by: "hook" },
+          };
       },
     };
-    const first = await call(options);
-    assert.equal(first.providerThinkingLevel, native);
-    assert.equal(g.frames[0].reasoning?.effort, native);
-    messages.push(first, user("second"));
-    const second = await call({ ...options, reasoning: "high" });
-    assert.equal(second.providerThinkingLevel, "high");
-    messages.push(second, user("same"));
-    const third = await call({ ...options, reasoning: "high" });
-    messages.push(third, user("off"));
-    const last = await call(options);
-    assert.equal(last.providerThinkingLevel, native);
-    assert.deepEqual(markers, [
-      native ? true : undefined,
-      true,
-      true,
-      native ? true : undefined,
-    ]);
-    assert.equal(g.frames[1].reasoning.effort, native ?? "high");
-    assert.equal(g.frames[2].previous_response_id, "resp_2");
-    assert.equal(g.frames[2].input.length, 1);
-    if (native) {
-      assert.equal(g.frames[1].previous_response_id, "resp_1");
-      assert.equal(g.frames[1].input.at(-1).reasoning.effort, "high");
-      assert.equal(g.frames[3].previous_response_id, "resp_3");
-      assert.equal(g.frames[3].input.at(-1).reasoning.effort, native);
-      assert.equal(g.frames[3].reasoning.effort, native);
-      await call({ ...options, transport: "websocket", reasoning: "low" });
-      assert.deepEqual(
-        g.frames[4].input.map((i) => i.reasoning?.effort ?? i.role),
-        [
-          "user",
-          "assistant",
-          "user",
-          "high",
-          "assistant",
-          "user",
-          "assistant",
-          "user",
-          "low",
-        ],
-      );
-    } else assert.equal(g.frames[3].reasoning, undefined);
+    const direct = await call({ ...options, transport: "sse" }, context);
+    const ws = await call({ ...options, transport: "websocket" }, context);
+    assert.equal(received.length, 2);
+    assert.deepEqual(received[1], received[0]);
+    assert.equal(ws.providerThinkingLevel, direct.providerThinkingLevel);
+    assert.equal(g.posts.length, 1);
+    const { type, ...body } = g.frames.at(-1);
+    assert.equal(type, "response.create");
+    assert.deepEqual(body, g.posts[0].body);
+  });
+}
+
+for (const [timeoutMs, override] of [[undefined], [4200], [5000, "custom"]])
+  test(`fallback forwards the SDK URL, headers and serialized body at timeoutMs=${timeoutMs}`, async (t) => {
+    const { g, model, call } = await setup(t);
+    model.baseUrl += "?tenant=test";
+    model.compat = { sessionAffinityFormat: "openrouter" };
+    if (override) model.headers = { "X-Stainless-Timeout": override };
+    const requests = [];
+    const options = {
+      timeoutMs,
+      headers: { "x-custom": "from caller", "OpenAI-Beta": "custom-beta" },
+      onPayload: (body) => ({ ...body, metadata: { caller: "hook" } }),
+      fetch: async (url, init) => {
+        requests.push({
+          url: String(url),
+          method: init.method,
+          headers: Object.fromEntries(new Headers(init.headers)),
+          body: init.body,
+        });
+        return fetch(url, init);
+      },
+    };
+    await call({ ...options, transport: "sse" });
+    g.reject = true;
+    await call(options);
+    assert.equal(g.requests.length, 1);
+    assert.equal(g.requests[0].path, g.posts[0].path);
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[1], requests[0]);
+    assert.equal(g.headers["x-session-id"], t.name);
+    assert.equal(g.headers["session-id"], undefined);
   });
 
-for (const mode of [
-  "top",
-  "additional_tools",
-  "tool_search_output",
-  "no strict",
-])
-  test(`gateway body defaults and tool strictness in ${mode} precede the caller hook`, async (t) => {
-    const { model, call, g, messages } = await setup(t);
-    model.reasoning = true;
-    model.compat = {
-      supportsMidConvoSystemMessages: true,
-      supportsAdditionalTools: mode === "additional_tools",
-      supportsToolSearch: mode === "tool_search_output",
-      supportsExplicitPromptCacheMode: mode !== "top",
-      ...(mode === "no strict" ? { supportsStrictMode: false } : {}),
-    };
-    const strict = {
-      ...lookup,
-      name: "strict",
-      constrainedSampling: { type: "json_schema", strict: "require" },
-    };
-    const tools = mode === "no strict" ? [lookup] : [lookup, strict];
-    const inline = mode === "tool_search_output";
-    if (inline)
-      messages.push(
-        { role: "system", content: "added", toolsAdded: tools, timestamp: 1 },
-        user("continue"),
-      );
-    await call(
-      {
-        cacheRetention: "long",
-        maxTokens: 8,
-        temperature: 0.4,
-        onPayload(body) {
-          assert.deepEqual(body.text, { verbosity: "low" });
-          assert.deepEqual(body.include, ["reasoning.encrypted_content"]);
-          assert.equal(body.tool_choice, "auto");
-          assert.equal(body.parallel_tool_calls, true);
-          assert.equal(body.store, false);
-          assert.equal(body.max_output_tokens, 16);
-          assert.equal(body.temperature, 0.4);
-          assert.equal(
-            body.prompt_cache_key,
-            Array.from(t.name).slice(0, 64).join(""),
-          );
-          assert.ok(!("prompt_cache_retention" in body));
-          assert.ok(!("prompt_cache_options" in body));
-          assert.equal(body[marker], undefined);
-          assert.deepEqual(body.reasoning, { effort: "none", summary: "auto" });
-          const declared =
-            body.tools ?? body.input.find((item) => item.type === mode).tools;
-          assert.equal(
-            declared[0].strict,
-            mode === "no strict" ? undefined : null,
-          );
-          if (declared[1]) assert.equal(declared[1].strict, true);
-          return {
-            ...body,
-            tool_choice: "required",
-            text: { verbosity: "medium" },
-            metadata: { custom: "yes" },
-          };
+test("changing request IDs and SDK metadata leaves the same WS available for continuation", async (t) => {
+  const { g, messages, call } = await setup(t);
+  for (const id of ["a", "b"]) {
+    messages.push(
+      await call({
+        headers: {
+          "x-client-request-id": id,
+          "x-request-id": id,
+          "x-stainless-custom": id,
+          originator: "caller",
+          "content-length": "12",
         },
-      },
-      { systemPrompt: "act", tools: inline ? [] : tools },
+      }),
+      user("next"),
     );
-    assert.equal(g.frames[0].tool_choice, "required");
-    assert.equal(g.frames[0].text.verbosity, "medium");
-    assert.equal(g.frames[0].metadata.custom, "yes");
-  });
+  }
+  assert.equal(g.requests.length, 1);
+  assert.equal(g.headers.originator, "caller");
+  assert.equal(g.headers["x-client-request-id"], "a");
+  assert.equal(g.headers["x-stainless-custom"], undefined);
+  assert.equal(g.headers["content-length"], undefined);
+  assert.equal(g.frames[1].previous_response_id, "resp_1");
+});
+
+test("SDK authorization headers work without an API key and isolate connections", async (t) => {
+  const { g, call } = await setup(t);
+  for (const id of ["a", "b"])
+    await call({
+      apiKey: undefined,
+      headers: { authorization: "Bearer test-" + id },
+    });
+  assert.deepEqual(
+    g.requests.map((r) => r.auth),
+    ["Bearer test-a", "Bearer test-b"],
+  );
+});
+
+test("turn routing follows the SDK credentials including header-only auth", async (t) => {
+  const { g, call, lifecycle } = await setup(t);
+  lifecycle("agent_start");
+  const headers = { authorization: "Bearer first" };
+  g.metadata = "routing";
+  await call({ apiKey: undefined, headers });
+  g.metadata = undefined;
+  await call({ apiKey: undefined, headers, transport: "sse" });
+  assert.equal(g.posts[0].turnState, "routing");
+  await call({ headers: { authorization: "Bearer second" } });
+  assert.equal(g.frames[1].client_metadata, undefined);
+  g.metadata = "second";
+  await call({ headers: { authorization: "Bearer second" } });
+  await call({ headers: { authorization: "Bearer third" }, transport: "sse" });
+  assert.equal(g.posts[1].turnState, undefined);
+});
 
 test("gateway headers use Pi identity, session correlation, caller overrides and no SDK headers", async (t) => {
   const { g, call, model } = await setup(t);
@@ -155,7 +171,7 @@ test("gateway headers use Pi identity, session correlation, caller overrides and
   assert.equal(headers["user-agent"], "pi-test");
   assert.equal(headers["openai-beta"], "responses_websockets=2026-02-06");
   assert.equal(headers.originator, "pi");
-  assert.equal(headers["session-id"], t.name.slice(0, 64));
+  assert.equal(headers["session-id"], t.name);
   assert.equal(headers["x-client-request-id"], headers["session-id"]);
   assert.equal(headers.authorization, "Bearer sk-test");
   assert.equal(headers["x-model"], "custom");
@@ -164,6 +180,7 @@ test("gateway headers use Pi identity, session correlation, caller overrides and
     "x-remove",
     "x-codex-turn-state",
     "content-type",
+    "content-length",
     "accept",
   ])
     assert.equal(headers[key], undefined);
@@ -549,10 +566,10 @@ test("a non-limit code wins over matching message text", async (t) => {
   assert.equal(g.posts.length, 0);
 });
 
-test("a null authorization override cannot drop the gateway bearer header", async (t) => {
+test("a null authorization override removes the SDK bearer header on WS", async (t) => {
   const { g, call } = await setup(t);
   await call({ headers: { authorization: null } });
-  assert.equal(g.requests[0].auth, "Bearer sk-test");
+  assert.equal(g.requests[0].auth, undefined);
 });
 
 test("invalid timeout options fail before connecting", async (t) => {
