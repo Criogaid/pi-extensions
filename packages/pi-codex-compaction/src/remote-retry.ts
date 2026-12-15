@@ -352,12 +352,16 @@ export class CompactionAttempt {
       if (!response.ok) this.failure = httpFailure(response, retryAt, undefined);
       return response;
     }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
     // Pi requests a stream explicitly, so successful bodies are SSE regardless of response headers.
-    const sse = response.ok ? new SseEvidenceObserver(this, this.api) : undefined;
-    let errorBody = "";
-    let errorBodyTooLarge = false;
+    const body = response.ok
+      ? this.observeSseBody(response.body, signal, completed)
+      : this.observeErrorBody(response, response.body, retryAt, signal);
+    return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+  }
+
+  private observeSseBody(source: ReadableStream<Uint8Array>, signal: AbortSignal, completed: () => boolean): ReadableStream<Uint8Array> {
+    const reader = source.getReader();
+    const sse = new SseEvidenceObserver(this, this.api);
     let chunk: Uint8Array | undefined;
     let offset = 0;
     let closed = false;
@@ -371,6 +375,76 @@ export class CompactionAttempt {
       cleanup();
       // A tee peer can keep cancellation pending after this consumer has stopped.
       // The wrapper already delivered its outcome, so observe and ignore a later cancellation error.
+      void reader.cancel(reason).catch(() => {});
+      reader.releaseLock();
+    };
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        abort = () => {
+          if (closed) return;
+          controller.error(signal.reason);
+          cancelSource(signal.reason);
+        };
+        signal.addEventListener("abort", abort, { once: true });
+        if (signal.aborted) abort();
+      },
+      pull: async (controller) => {
+        try {
+          if (completed()) {
+            controller.close();
+            cancelSource();
+            return;
+          }
+          if (!chunk) {
+            const result = await reader.read();
+            if (closed) return;
+            if (result.done) {
+              sse.finish();
+              this.eof = true;
+              cleanup();
+              reader.releaseLock();
+              controller.close();
+              return;
+            }
+            chunk = result.value;
+          }
+          // Observe each record before delivery: the SDK can intercept named errors before Pi sees them.
+          const end = sse.recordEnd(chunk, offset);
+          controller.enqueue(offset === 0 && end === chunk.length ? chunk : chunk.subarray(offset, end));
+          if (end === chunk.length) {
+            chunk = undefined;
+            offset = 0;
+          } else offset = end;
+        } catch (error) {
+          if (closed) return;
+          this.fetchFailed(error);
+          cleanup();
+          reader.releaseLock();
+          controller.error(error);
+        }
+      },
+      cancel(reason) {
+        if (closed) return;
+        cancelSource(reason);
+      },
+    }, { highWaterMark: 0 });
+  }
+
+  private observeErrorBody(
+    response: Response, source: ReadableStream<Uint8Array>, retryAt: number | undefined, signal: AbortSignal,
+  ): ReadableStream<Uint8Array> {
+    const reader = source.getReader();
+    const decoder = new TextDecoder();
+    let errorBody = "";
+    let errorBodyTooLarge = false;
+    let closed = false;
+    let abort: () => void;
+    const cleanup = () => {
+      closed = true;
+      signal.removeEventListener("abort", abort);
+    };
+    const cancelSource = (reason?: unknown) => {
+      cleanup();
       void reader.cancel(reason).catch(() => {});
       reader.releaseLock();
     };
@@ -393,7 +467,7 @@ export class CompactionAttempt {
       }
       this.failure = httpFailure(response, retryAt, value);
     };
-    const body = new ReadableStream<Uint8Array>({
+    return new ReadableStream<Uint8Array>({
       start(controller) {
         abort = () => {
           if (closed) return;
@@ -405,37 +479,20 @@ export class CompactionAttempt {
       },
       pull: async (controller) => {
         try {
-          if (sse && completed()) {
+          const result = await reader.read();
+          if (closed) return;
+          if (result.done) {
+            finishErrorBody();
+            cleanup();
+            reader.releaseLock();
             controller.close();
-            cancelSource();
             return;
           }
-          if (!chunk) {
-            const result = await reader.read();
-            if (closed) return;
-            if (result.done) {
-              if (sse) sse.finish();
-              else finishErrorBody();
-              this.eof = Boolean(sse);
-              cleanup();
-              reader.releaseLock();
-              controller.close();
-              return;
-            }
-            chunk = result.value;
-            if (!sse) inspectErrorBody(decoder.decode(chunk, { stream: true }));
-          }
-          // Observe each record before delivery: the SDK can intercept named errors before Pi sees them.
-          const end = sse?.recordEnd(chunk, offset) ?? chunk.length;
-          controller.enqueue(offset === 0 && end === chunk.length ? chunk : chunk.subarray(offset, end));
-          if (end === chunk.length) {
-            chunk = undefined;
-            offset = 0;
-          } else offset = end;
+          inspectErrorBody(decoder.decode(result.value, { stream: true }));
+          controller.enqueue(result.value);
         } catch (error) {
           if (closed) return;
-          if (sse) this.fetchFailed(error);
-          else finishErrorBody();
+          finishErrorBody();
           cleanup();
           reader.releaseLock();
           controller.error(error);
@@ -446,6 +503,5 @@ export class CompactionAttempt {
         cancelSource(reason);
       },
     }, { highWaterMark: 0 });
-    return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
   }
 }

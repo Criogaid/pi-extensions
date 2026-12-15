@@ -106,6 +106,61 @@ function parseCompactionPayload(
   return payload as CompactionPayload;
 }
 
+type PreparedCompaction = Pick<RemoteCompactionResponse, "promptInput" | "images" | "contextual"> & { readonly wire: unknown };
+
+async function prepareFirstAttempt(
+  payload: unknown,
+  request: RemoteCompactionRequest,
+  model: Model<Api>,
+  resolved: NonNullable<ReturnType<typeof capableModel>>,
+  contextWindow: number,
+): Promise<{ readonly prepared: PreparedCompaction; readonly wire: unknown }> {
+  const parsed = parseCompactionPayload(payload, request.providerRequest);
+  const applied = applyProviderRequest(parsed, resolved, request.providerRequest,
+    contextUserItems(parsed.input, request.userItemOrigins));
+  const adapted = request.blockImages
+    ? { ...applied.payload, input: withoutInputImages(applied.payload.input) } : applied.payload;
+  const checkpoint = request.priorCheckpoint && request.blockImages
+    ? { ...request.priorCheckpoint, replacementHistory: withoutInputImages(request.priorCheckpoint.replacementHistory) }
+    : request.priorCheckpoint;
+  const contextItems = new Set(adapted.input.filter((_, index) => applied.contextual[index]));
+  const estimates = await estimateImages([...adapted.input, ...checkpoint?.replacementHistory ?? []], request.signal);
+  const trackedCheckpoint = checkpoint && {
+    ...checkpoint,
+    onReplay: (items: readonly JsonObject[]) => {
+      // Track injected object identities, never user-visible text equality.
+      if (checkpoint.contextualFrom === undefined) return;
+      for (const item of items.slice(checkpoint.contextualFrom)) contextItems.add(item);
+    },
+  };
+  const body = prepareRemoteCompactionPayload(adapted, trackedCheckpoint, (current) => {
+    // Codex estimates instructions and history before adding request-level items.
+    const historyEnd = current.input.length - applied.requestTailLength;
+    const history = applied.requestTailLength ? current.input.slice(0, historyEnd) : current.input;
+    const input = trimToolOutputsToContextWindow(history, current.instructions, contextWindow, estimates);
+    if (applied.requestTailLength) input.push(...current.input.slice(historyEnd));
+    return { ...current, input };
+  });
+  // Boundary, marker, and trigger errors take precedence over a payload model mismatch.
+  if (body.model !== model.id) throw new CodexCompactionProtocolError(UNEXPECTED_PAYLOAD_MODEL);
+  // Legacy models write summaries on the final channel, where a chat schema constrains them.
+  const { text } = body;
+  if (isObject(text) && isObject(text.format) && text.format.type === "json_schema" && usesLegacyCompaction(model.id)) {
+    const { format: _schema, ...controls } = text;
+    if (Object.keys(controls).length) body.text = controls;
+    else delete body.text;
+  }
+  const sent = body.input.slice(0, -1);
+  const contextual = sent.map((item) => contextItems.has(item));
+  // Preserve the final wire projection. Cloning before rewriting loses provider-only
+  // metadata and can pin a different initial effort on a retry.
+  const wire = applyRequestReasoning(body, model.api, request.reasoningMode);
+  return {
+    prepared: { promptInput: structuredClone(sent), images: estimates, contextual, wire: structuredClone(wire) },
+    wire,
+  };
+}
+
 export async function requestRemoteCompaction(request: RemoteCompactionRequest): Promise<RemoteCompactionResponse> {
   request.signal.throwIfAborted();
   const model = structuredClone(request.model);
@@ -114,7 +169,7 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
   if (!configured) throw new CodexCompactionProtocolError("Model is not configured for remote compaction");
   const { turnState, maxRetries } = request;
   const transport = configured.transport === "provider" ? request.transport : "sse";
-  let prepared: (Pick<RemoteCompactionResponse, "promptInput" | "images" | "contextual"> & { readonly wire: unknown }) | undefined;
+  let prepared: PreparedCompaction | undefined;
   let identity: ProviderIdentity | undefined;
   const baseFetch = globalThis.fetch;
   for (let retry = 0; ; retry++) {
@@ -124,10 +179,11 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
     let usage: Usage | undefined;
     let fetched = false;
     const routedFetch: typeof globalThis.fetch = async (input, init) => {
+      let actual: string;
       try {
         request.signal.throwIfAborted();
         if (!identity) throw new CodexCompactionProtocolError(MISSING_PAYLOAD_MESSAGE);
-        const actual = normalizeUrl(input instanceof Request ? input.url : String(input));
+        actual = normalizeUrl(input instanceof Request ? input.url : String(input));
         const defaultEndpoint = deriveEndpoint(identity.baseUrl, identity.api);
         if (actual !== defaultEndpoint && actual !== identity.endpoint) {
           throw new CodexCompactionProtocolError(`Provider requested unexpected compaction endpoint ${actual}`);
@@ -142,7 +198,6 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
       }
       try {
         // Endpoint overrides are same-origin HTTP routes; authentication remains assembled by Pi.
-        const actual = normalizeUrl(input instanceof Request ? input.url : String(input));
         const response = actual === identity!.endpoint ? await baseFetch(input, init)
           : input instanceof Request
             ? await baseFetch(new Request(identity!.endpoint, new Request(input, init)))
@@ -197,49 +252,10 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
               request.onPrepared?.();
               return structuredClone(prepared.wire);
             }
-            const parsed = parseCompactionPayload(payload, request.providerRequest);
-            const applied = applyProviderRequest(parsed, resolved, request.providerRequest,
-              contextUserItems(parsed.input, request.userItemOrigins));
-            const adapted = request.blockImages
-              ? { ...applied.payload, input: withoutInputImages(applied.payload.input) } : applied.payload;
-            const checkpoint = request.priorCheckpoint && request.blockImages
-              ? { ...request.priorCheckpoint, replacementHistory: withoutInputImages(request.priorCheckpoint.replacementHistory) }
-              : request.priorCheckpoint;
-            const contextItems = new Set(adapted.input.filter((_, index) => applied.contextual[index]));
-            const estimates = await estimateImages([...adapted.input, ...checkpoint?.replacementHistory ?? []], request.signal);
-            const trackedCheckpoint = checkpoint && {
-              ...checkpoint,
-              onReplay: (items: readonly JsonObject[]) => {
-                // Track injected object identities, never user-visible text equality.
-                if (checkpoint.contextualFrom === undefined) return;
-                for (const item of items.slice(checkpoint.contextualFrom)) contextItems.add(item);
-              },
-            };
-            const body = prepareRemoteCompactionPayload(adapted, trackedCheckpoint, (payload) => {
-              // Codex estimates instructions and history before adding request-level items.
-              const historyEnd = payload.input.length - applied.requestTailLength;
-              const history = applied.requestTailLength ? payload.input.slice(0, historyEnd) : payload.input;
-              const input = trimToolOutputsToContextWindow(history, payload.instructions, preparedModel.contextWindow, estimates);
-              if (applied.requestTailLength) input.push(...payload.input.slice(historyEnd));
-              return { ...payload, input };
-            });
-            // Boundary, marker, and trigger errors take precedence over a payload model mismatch.
-            if (body.model !== model.id) throw new CodexCompactionProtocolError(UNEXPECTED_PAYLOAD_MODEL);
-            // Legacy models write summaries on the final channel, where a chat schema constrains them.
-            const { text } = body;
-            if (isObject(text) && isObject(text.format) && text.format.type === "json_schema" && usesLegacyCompaction(model.id)) {
-              const { format: _schema, ...controls } = text;
-              if (Object.keys(controls).length) body.text = controls;
-              else delete body.text;
-            }
-            const sent = body.input.slice(0, -1);
-            const contextual = sent.map((item) => contextItems.has(item));
-            // Preserve the final wire projection. Cloning before rewriting loses provider-only
-            // metadata and can pin a different initial effort on a retry.
-            const wire = applyRequestReasoning(body, model.api, request.reasoningMode);
-            prepared = { promptInput: structuredClone(sent), images: estimates, contextual, wire: structuredClone(wire) };
+            const first = await prepareFirstAttempt(payload, request, model, resolved, preparedModel.contextWindow);
+            prepared = first.prepared;
             request.onPrepared?.();
-            return wire;
+            return first.wire;
           } catch (error) {
             attempt.blockRetry(error);
             throw error;
