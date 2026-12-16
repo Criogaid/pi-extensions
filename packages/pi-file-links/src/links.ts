@@ -42,8 +42,19 @@ export function toFileUrl(href: string, cwd: string, home: string = homedir()): 
 			return undefined;
 		}
 	}
+	return localFileUrl(target, cwd, home)?.href;
+}
+
+/** Code spans contain literal paths, so percent signs and fragments belong to the filename. */
+export function codePathUrl(text: string, cwd: string): URL | undefined {
+	if (!/[.\\/]/.test(text) || text.trim() !== text) return undefined;
+	return localFileUrl(text.replace(LINE_SUFFIX, ""), cwd, homedir());
+}
+
+function localFileUrl(target: string, cwd: string, home: string): URL | undefined {
 	// Markdown can collapse the leading double backslash of a UNC path into one.
-	if (!target || target.includes("\0") || target.startsWith("\\") || target.startsWith("//")) return undefined;
+	if (!target || target.includes("\0") || /^(?:\\|\/[\\/])/.test(target)) return undefined;
+	if (/^[\\/]{2}/.test(cwd)) return undefined;
 	if (target.startsWith("/") && DRIVE.test(target.slice(1))) target = target.slice(1);
 	if (SCHEME.test(target) && !DRIVE.test(target)) return undefined;
 
@@ -52,7 +63,7 @@ export function toFileUrl(href: string, cwd: string, home: string = homedir()): 
 		target = home + target.slice(1);
 	}
 	const absolute = (windows ? win32 : posix).resolve(cwd, target);
-	return pathToFileURL(absolute, { windows }).href;
+	return pathToFileURL(absolute, { windows });
 }
 
 type ResolveLink = (href: string) => string | undefined;
@@ -60,12 +71,12 @@ type ResolveLink = (href: string) => string | undefined;
 /**
  * Rewrite local-file link destinations in Markdown to absolute `file://` URLs.
  *
- * Links are found with Pi's lexer settings, so links inside code, math, and
- * escaped brackets are never touched. Each link is rewritten in place as an inline link; its label and
+ * Pi's lexer separates explicit links and optional file code spans from code blocks, math and
+ * escaped brackets. Each link is rewritten in place as an inline link; its label and
  * title keep their original source text. If a token can't be placed in the source, the rest of that
  * block is left alone rather than risk editing the wrong span.
  */
-export function rewriteFileLinks(markdown: string, toUrl: ResolveLink): string {
+export function rewriteFileLinks(markdown: string, toUrl: ResolveLink, codeUrl?: ResolveLink): string {
 	// Lex what Pi lexes: Pi swaps tabs for three spaces before parsing, and marked folds CRLF into LF.
 	const source = markdown.replace(/\r\n?/g, "\n").replace(/\t/g, "   ");
 	const edits: Array<{ start: number; end: number; text: string }> = [];
@@ -82,6 +93,13 @@ export function rewriteFileLinks(markdown: string, toUrl: ResolveLink): string {
 			const span = locate(source, token.raw, cursor, blockEnd);
 			if (!span) break;
 			cursor = span.end;
+			if (codeUrl && token.type === "codespan" && typeof token.text === "string") {
+				// A leading bang would turn the generated link into an image.
+				if (source[span.start - 1] === "!" || token.raw.includes("\n")) continue;
+				const url = codeUrl(token.text);
+				if (url) edits.push({ ...span, text: `[${source.slice(span.start, span.end)}](<${url}>)` });
+				continue;
+			}
 			if (token.type !== "link" || !("href" in token) || typeof token.href !== "string") continue;
 			const text = rebuildLink(token.href, token.title, source.slice(span.start, span.end), toUrl);
 			if (text !== undefined) edits.push({ ...span, text });
@@ -127,9 +145,9 @@ function escapeRegExp(text: string): string {
 	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Leaf tokens in source order. Links count as leaves so their labels are not searched separately. */
+/** Leave link labels and image descriptions intact, even when they contain code spans. */
 function* leafTokens(token: Token): Generator<Token> {
-	if (token.type === "link") {
+	if (token.type === "link" || token.type === "image") {
 		yield token;
 		return;
 	}

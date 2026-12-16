@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import type { MarkdownTransformContext, MarkdownTransformer } from "@earendil-works/pi-coding-agent";
 import { Markdown, setCapabilityOverrides } from "@earendil-works/pi-tui";
 import extension from "../extensions/file-links.ts";
@@ -76,6 +78,54 @@ describe("extension", () => {
 				"https://pi.dev",
 			],
 		);
+	});
+
+	it("links existing files in completed assistant code spans and preserves the visible path", () => {
+		setCapabilityOverrides({ hyperlinks: true });
+		const { transform, startSession } = load();
+		startSession(import.meta.dirname);
+		const file = join(import.meta.dirname, "extension.test.ts");
+		const target = pathToFileURL(file).href;
+		const markdown = "见 `./extension.test.ts:42:7`，以及 `" + file + "`";
+		const output = transform(markdown, context("assistant"));
+		assert.equal(output, "见 [`./extension.test.ts:42:7`](<" + target + ">)，以及 [`" + file + "`](<" + target + ">)");
+		assert.deepEqual(
+			osc8Targets(markdown, (md) => transform(md, context("assistant"))),
+			[target, target],
+		);
+		assert.equal(transform(output, context("assistant")), output);
+	});
+
+	it("leaves missing files, directories, code examples and existing labels alone", () => {
+		setCapabilityOverrides({ hyperlinks: true });
+		const { transform, startSession } = load();
+		startSession(import.meta.dirname);
+		const markdown = [
+			"`missing-file.md` `../src` `npm test` `https://pi.dev` `//server/share.md`",
+			"[`extension.test.ts`](https://pi.dev) ![`extension.test.ts`](image.png)",
+			"!`extension.test.ts`",
+			"```ts\n`extension.test.ts`\n```",
+		].join("\n\n");
+		assert.equal(transform(markdown, context("assistant")), markdown);
+	});
+
+	it("only infers paths after a reply finishes and keeps explicit links during streaming", () => {
+		setCapabilityOverrides({ hyperlinks: true });
+		const { transform, startSession } = load();
+		startSession(import.meta.dirname);
+		const code = "`extension.test.ts`";
+		for (const type of ["assistant-thinking", "user"] as const) {
+			assert.equal(transform(code, context(type)), code);
+		}
+		const input = code + " [source](extension.test.ts)";
+		const streaming = { ...context("assistant"), isStreaming: true };
+		assert.equal(
+			transform(input, streaming),
+			code + " [source](<" + new URL("./extension.test.ts", import.meta.url).href + ">)",
+		);
+		assert.equal(transform(input, context("user")), input);
+		setCapabilityOverrides({ hyperlinks: false });
+		assert.equal(transform(input, context("assistant")), input);
 	});
 
 	it("does nothing when the terminal has no hyperlink support", () => {

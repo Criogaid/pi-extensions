@@ -1,6 +1,18 @@
+import { statSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getCapabilities } from "@earendil-works/pi-tui";
-import { rewriteFileLinks, toFileUrl } from "../src/links.ts";
+import { codePathUrl, rewriteFileLinks, toFileUrl } from "../src/links.ts";
+
+function existingFileUrl(text: string, cwd: string): string | undefined {
+	const url = codePathUrl(text, cwd);
+	if (!url) return undefined;
+	try {
+		return statSync(url, { throwIfNoEntry: false })?.isFile() ? url.href : undefined;
+	} catch {
+		// An inaccessible or invalid path should leave the code span and other links usable.
+		return undefined;
+	}
+}
 
 /**
  * Make local file links in assistant replies clickable.
@@ -19,6 +31,12 @@ export default function (pi: ExtensionAPI) {
 	pi.registerMarkdownTransformer((markdown, context) => {
 		// Without hyperlink support Pi prints the destination inline, where the short relative path reads better.
 		if (context.messageType === "user" || !getCapabilities().hyperlinks) return markdown;
-		return rewriteFileLinks(markdown, (href) => toFileUrl(href, cwd));
+		// Never probe the filesystem on each streaming update.
+		const inferFiles = context.messageType === "assistant" && !context.isStreaming;
+		return rewriteFileLinks(
+			markdown,
+			(href) => toFileUrl(href, cwd),
+			inferFiles ? (text) => existingFileUrl(text, cwd) : undefined,
+		);
 	});
 }
