@@ -295,3 +295,26 @@ test("switching to SSE after disabling Persistent retains the Codex prefix and r
   assert.deepEqual(f.requests[1].payload.reasoning, { effort: "disabled", summary: "auto" });
   assert.deepEqual(f.errors, []);
 });
+
+test("Codex persistent keeps encrypted reasoning and post-compaction disabled effort when thinking is off", async (t) => {
+  const f = await sessionFixture({
+    ...websocket, extensions: [codexCompaction],
+    models: (base) => [{ ...astraModel(base), thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high" } }],
+  });
+  t.after(() => f.close());
+  f.session.setThinkingLevel("off");
+  await f.session.prompt("/persistent");
+  await f.session.prompt("First persistent turn with thinking off. ".repeat(80));
+  await f.session.prompt("Second persistent turn with thinking off. ".repeat(80));
+  const first = f.requests[0].payload;
+  assert.ok(Array.isArray(first.include) && first.include.includes("reasoning.encrypted_content"));
+  assert.deepEqual(updates(input(first)), ["disabled"]);
+
+  await f.session.compact();
+  await f.session.prompt("Continue after compaction.");
+  const after = f.requests.at(-1)?.payload;
+  assert.ok(after && isObject(after.reasoning));
+  assert.equal(after.reasoning.effort, "disabled");
+  assert.ok(Array.isArray(after.include) && after.include.includes("reasoning.encrypted_content"));
+  assert.deepEqual(f.errors, []);
+});

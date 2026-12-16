@@ -26,7 +26,12 @@ export function applyRequestReasoning(payload: unknown, api: Api | undefined, mo
   if (payload.model !== mode.modelId || !isObjectArray(payload.input)) return payload;
   if (mode.protocol === "responses") return applyPublicPersistentReasoning(payload, payload.input, mode.history);
   const { input, prefixLength } = codexInput(payload.input, mode);
-  return applyCodexEffortUpdates({ ...payload, input }, mode.preservePiPrefix ? prefixLength : 0);
+  const active = mode.sample?.mode === "on" || [...mode.history.values()].some(({ sample }) => sample.mode === "on");
+  const include: unknown[] = Array.isArray(payload.include) ? payload.include : [];
+  const withInclude = active && !include.includes("reasoning.encrypted_content")
+    ? { ...payload, input, include: [...include, "reasoning.encrypted_content"] }
+    : { ...payload, input };
+  return applyCodexEffortUpdates(withInclude, mode.preservePiPrefix ? prefixLength : 0);
 }
 
 function updateEffort(item: JsonObject): string | undefined {
@@ -79,12 +84,16 @@ function applyCodexEffortUpdates(payload: JsonObject, preserveUntil = 0): JsonOb
 
   type WindowState = "fresh" | "compacted" | { baseline: string; latest: string };
   let windowState: WindowState = "fresh";
+  let droppedCompactedBaseline = false;
   const kept: unknown[] = [];
   let runStart = 0;
   for (let i = 0; i < input.length; i++) {
     const raw = input[i];
     const item = isObject(raw) ? raw : undefined;
-    if (item && startsCompactedWindow(item)) windowState = "compacted";
+    if (item && startsCompactedWindow(item)) {
+      windowState = "compacted";
+      droppedCompactedBaseline = false;
+    }
     const effort = item && updateEffort(item);
     if (effort === undefined) {
       // The extension trims the preceding run of retained updates to mirror Codex V2,
@@ -97,7 +106,10 @@ function applyCodexEffortUpdates(payload: JsonObject, preserveUntil = 0): JsonOb
     if (typeof windowState === "string") {
       const compacted = windowState === "compacted";
       windowState = { baseline: effort, latest: effort };
-      if (compacted && i >= preserveUntil) continue;
+      if (compacted && i >= preserveUntil) {
+        droppedCompactedBaseline = true;
+        continue;
+      }
     } else {
       if (effort === windowState.latest && i >= preserveUntil) continue;
       windowState.latest = effort;
@@ -107,9 +119,11 @@ function applyCodexEffortUpdates(payload: JsonObject, preserveUntil = 0): JsonOb
 
   const changed = kept.length !== input.length;
   const baseline = typeof windowState === "string" ? undefined : windowState.baseline;
-  const reasoning = isObject(payload.reasoning) && baseline !== undefined && payload.reasoning.effort !== baseline
-    ? { ...payload.reasoning, effort: baseline }
-    : payload.reasoning;
+  const reasoning = baseline !== undefined && isObject(payload.reasoning)
+    ? payload.reasoning.effort !== baseline ? { ...payload.reasoning, effort: baseline } : payload.reasoning
+    : baseline !== undefined && droppedCompactedBaseline
+      ? { effort: baseline }
+      : payload.reasoning;
   if (!changed && reasoning === payload.reasoning) return payload;
   return { ...payload, input: changed ? kept : input, reasoning };
 }
