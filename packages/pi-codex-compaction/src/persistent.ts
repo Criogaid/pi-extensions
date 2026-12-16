@@ -158,13 +158,18 @@ export function responseAnchor(item: JsonObject): string | undefined {
 /** Preserve the provider's output order without resurrecting content removed by a hook. */
 export function captureOutput(responseId: string, output: readonly JsonObject[]): OutputGroup | undefined {
   const anchors: string[] = [];
+  const captured: JsonObject[] = [];
   for (const item of output) {
-    if (isTiming(item)) continue;
+    if (isTiming(item)) {
+      captured.push(item);
+      continue;
+    }
     const key = responseAnchor(item);
-    if (!key) return;
+    if (!key) continue;
     anchors.push(key);
+    captured.push(item);
   }
-  if (anchors.length) return { responseId, anchors, output: structuredClone(output) };
+  if (anchors.length) return { responseId, anchors, output: structuredClone(captured) };
 }
 
 // Pi compacts JSON arguments and collapses output_text parts. Restore their wire shape
@@ -197,7 +202,7 @@ function persistentInput(input: readonly JsonObject[], history: PersistentHistor
       continue;
     }
     if (history.length) {
-      if (isTiming(item)) present.add(item.id);
+      if (isTiming(item) && item.id !== undefined) present.add(item.id);
       const key = responseAnchor(item);
       if (key) positions.set(key, positions.has(key) ? -1 : items.length);
     }
@@ -213,7 +218,7 @@ function persistentInput(input: readonly JsonObject[], history: PersistentHistor
     const start = positions.get(anchors[0]);
     if (start === undefined || start < cursor ||
       !anchors.every((key, index) => positions.get(key) === start + index) ||
-      output.some((item) => isTiming(item) && present.has(item.id))) continue;
+      output.some((item) => isTiming(item) && item.id !== undefined && present.has(item.id))) continue;
     while (cursor < start) result.push(items[cursor++]);
     for (const item of output) {
       result.push(isTiming(item) ? structuredClone(item) : replayItem(item, items[cursor++]));

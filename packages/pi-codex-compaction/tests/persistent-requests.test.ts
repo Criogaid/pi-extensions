@@ -507,3 +507,61 @@ test("navigating to an earlier branch drops abandoned Codex persistent history",
   assert.doesNotMatch(JSON.stringify(payload.input), /previous reasoning budget and deadline no longer apply/i);
   assert.deepEqual(fixture.errors, []);
 });
+
+test("responses replays timing items from streamed output_item.done even with hosted items and omitted terminal output", async (t) => {
+  let attempts = 0;
+  const webSearch = { type: "web_search_call", id: "ws_1", status: "completed" };
+  const output = [deadline, webSearch, reasoning, reminder, clock, time, call];
+  const fixture = await sessionFixture({
+    extensions: [ping, codexCompaction],
+    models: (base) => [publicAstraModel(base)],
+    respond() {
+      if (++attempts !== 1) return;
+      return sseResponse([
+        { type: "response.created", response: { id: "resp_streamed" } },
+        ...output.map((item, output_index) => ({ type: "response.output_item.done", output_index, item })),
+        { type: "response.completed", response: { id: "resp_streamed", status: "completed",
+          usage: { input_tokens: 500, output_tokens: 20, total_tokens: 520 } } },
+      ]);
+    },
+  });
+  t.after(() => fixture.close());
+  await fixture.session.prompt("/persistent");
+  await fixture.session.prompt("Search and ping.");
+  assert.equal(fixture.requests.length, 2);
+  const continued = persistentInput(fixture.requests[1].payload);
+  assertTiming(continued);
+  assert.ok(!continued.some((item) => item.type === "web_search_call"));
+  assert.deepEqual(fixture.errors, []);
+});
+
+test("codex anchors on the first anchored output item when output[0] has no anchor", async (t) => {
+  let attempts = 0;
+  const hosted = { type: "web_search_call", id: "ws_1", status: "completed" };
+  const fixture = await sessionFixture({
+    extensions: [ping, codexCompaction],
+    models: (base) => [astraModel(base)],
+    settings: { transport: "websocket-cached" },
+    respond() {
+      if (++attempts !== 1) return;
+      return sseResponse([
+        { type: "response.created", response: { id: "resp_hosted" } },
+        { type: "response.output_item.done", output_index: 0, item: hosted },
+        { type: "response.output_item.done", output_index: 1, item: call },
+        { type: "response.completed", response: { id: "resp_hosted", status: "completed",
+          usage: { input_tokens: 500, output_tokens: 20, total_tokens: 520 } } },
+      ]);
+    },
+  });
+  t.after(() => fixture.close());
+  await fixture.session.prompt("/persistent");
+  await fixture.session.prompt("Use hosted search and ping.");
+  assert.equal(fixture.requests.length, 2);
+  const [first, second] = fixture.requests.map(({ payload }) => payload.input);
+  assert.ok(isObjectArray(first) && isObjectArray(second));
+  assert.deepEqual(second.slice(0, first.length), first);
+  const clockTools = second.filter((item) => item.type === "additional_tools" && isObjectArray(item.tools) &&
+    item.tools.some((tool) => tool.type === "namespace" && tool.name === "clock"));
+  assert.equal(clockTools.length, 1);
+  assert.deepEqual(fixture.errors, []);
+});

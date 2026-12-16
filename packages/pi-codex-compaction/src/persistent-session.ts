@@ -125,6 +125,7 @@ class PersistentSession {
   private readonly sessionId: string;
   private readonly unsubscribe: () => void;
   private readonly outputs = new Map<string, readonly JsonObject[]>();
+  private readonly streamedOutputs = new Map<string, (JsonObject | undefined)[]>();
   private streamId?: string;
   private history: PersistentHistory[number][] = [];
   private timer?: NodeJS.Timeout;
@@ -175,6 +176,7 @@ class PersistentSession {
   beginRequest(): void {
     this.requesting = true;
     this.outputs.clear();
+    this.streamedOutputs.clear();
     this.streamId = undefined;
     this.sample = undefined;
   }
@@ -242,36 +244,52 @@ class PersistentSession {
 
   private observe({ provider, api, model, data }: ProviderStreamEvent): void {
     if (!this.requesting || provider !== this.model.provider || api !== this.model.api || model !== this.model.id || !isObject(data)) return;
-    if (this.route.protocol === "codex") {
-      // Codex may omit response.output from the terminal event. Pi receives
-      // individual completed items even when there is no terminal echo.
-      if (data.type === "response.created" && isObject(data.response) && typeof data.response.id === "string") {
-        this.streamId = data.response.id;
+    if (data.type === "response.created" && isObject(data.response) && typeof data.response.id === "string") {
+      this.streamId = data.response.id;
+    }
+    // Providers may omit response.output from the terminal event; collect completed items as a fallback.
+    if (data.type === "response.output_item.done" && this.streamId && isObject(data.item)) {
+      let items = this.streamedOutputs.get(this.streamId);
+      if (!items) {
+        items = [];
+        this.streamedOutputs.set(this.streamId, items);
       }
-      if (data.type === "response.output_item.done" && data.output_index === 0 && this.streamId && isObject(data.item)) {
-        this.outputs.set(this.streamId, [data.item]);
+      if (typeof data.output_index === "number" && Number.isInteger(data.output_index) && data.output_index >= 0) {
+        items[data.output_index] = data.item;
+      } else {
+        items.push(data.item);
       }
-    } else if ((data.type === "response.output_item.added" || data.type === "response.output_item.done") && isObject(data.item)) {
+    }
+    if (this.route.protocol === "responses" &&
+      (data.type === "response.output_item.added" || data.type === "response.output_item.done") && isObject(data.item)) {
       this.observeDeadline(data.item);
     }
     // A max_output_tokens stop can still lead to a tool result and a continuation.
     if ((data.type !== "response.completed" && data.type !== "response.done" && data.type !== "response.incomplete") ||
       !isObject(data.response)) return;
     const { id, output } = data.response;
-    if (typeof id === "string" && isObjectArray(output) && (output.length || this.route.protocol === "responses")) {
+    if (typeof id !== "string") return;
+    if (isObjectArray(output) && output.length) {
       this.outputs.set(id, output);
+      return;
     }
+    const streamed = this.streamedOutputs.get(id)?.filter((item): item is JsonObject => item !== undefined);
+    if (streamed?.length) this.outputs.set(id, streamed);
+    else if (this.route.protocol === "responses" && isObjectArray(output)) this.outputs.set(id, output);
   }
 
   endRequest(message: AssistantMessage): void {
     this.requesting = false;
     // Cache warmers share the provider hooks. Only Pi's own completed assistant owns the output.
     const { responseId } = message;
-    const output = responseId && this.outputs.get(responseId);
+    const output = responseId
+      ? this.outputs.get(responseId) ?? this.streamedOutputs.get(responseId)?.filter((item): item is JsonObject => item !== undefined)
+      : undefined;
     this.outputs.clear();
+    this.streamedOutputs.clear();
     if (!responseId || !output || message.stopReason === "aborted" || message.stopReason === "error") return;
     if (this.route.protocol === "codex") {
-      const key = responseAnchor(output[0]);
+      const key = output.map(responseAnchor).find((anchor) => anchor !== undefined);
       if (key && this.sample) this.records.set(key, { responseId, sample: this.sample });
       return;
     }
@@ -315,6 +333,7 @@ class PersistentSession {
   settle(): void {
     this.requesting = false;
     this.outputs.clear();
+    this.streamedOutputs.clear();
     clearTimeout(this.timer);
     this.deadline = undefined;
     this.deadlineResponseId = undefined;
