@@ -9,10 +9,7 @@ const rewrite = (markdown: string) => rewriteFileLinks(markdown, url);
 
 describe("toFileUrl", () => {
 	it("resolves the reported relative path against the session cwd", () => {
-		assert.equal(
-			url("build/runs/42/evidence/report.txt"),
-			"file:///work/project/build/runs/42/evidence/report.txt",
-		);
+		assert.equal(url("build/runs/42/evidence/report.txt"), "file:///work/project/build/runs/42/evidence/report.txt");
 	});
 
 	it("resolves ./, ../, absolute, and home paths", () => {
@@ -21,6 +18,31 @@ describe("toFileUrl", () => {
 		assert.equal(url("/etc/hosts"), "file:///etc/hosts");
 		assert.equal(url("~/notes.md"), "file:///home/me/notes.md");
 		assert.equal(url("~"), "file:///home/me");
+	});
+
+	it("uses the Windows session drive and respects explicit drives", () => {
+		const windowsUrl = (href: string) => toFileUrl(href, "E:\\Github\\repo", "C:\\Users\\me");
+		assert.equal(windowsUrl("src/app.ts:42:7"), "file:///E:/Github/repo/src/app.ts");
+		assert.equal(windowsUrl("..\\docs\\guide.md"), "file:///E:/Github/docs/guide.md");
+		assert.equal(windowsUrl("/docs/index.html"), "file:///E:/docs/index.html");
+		assert.equal(windowsUrl("C:\\My Docs\\a.md#L8"), "file:///C:/My%20Docs/a.md");
+		assert.equal(windowsUrl("D:/a%20b.md:20"), "file:///D:/a%20b.md");
+		assert.equal(windowsUrl("/D:/work/a.md"), "file:///D:/work/a.md");
+		assert.equal(windowsUrl("~\\notes.md"), "file:///C:/Users/me/notes.md");
+	});
+
+	it("leaves network, device, ambiguous drive and protocol targets alone", () => {
+		for (const href of [
+			"\\\\host\\share\\a.md",
+			"\\\\?\\C:\\a",
+			"%5C%5Chost%5Cshare",
+			"C:foo",
+			"x://host/a",
+			"file:///C:/x",
+			"a%00.md",
+		]) {
+			assert.equal(toFileUrl(href, "E:/repo"), undefined, href);
+		}
 	});
 
 	it("drops line suffixes, fragments, and queries", () => {
@@ -72,10 +94,7 @@ describe("toFileUrl", () => {
 
 describe("rewriteFileLinks", () => {
 	it("rewrites an inline file link", () => {
-		assert.equal(
-			rewrite("See [report](out/report.txt)."),
-			"See [report](<file:///work/project/out/report.txt>).",
-		);
+		assert.equal(rewrite("See [report](out/report.txt)."), "See [report](<file:///work/project/out/report.txt>).");
 	});
 
 	it("keeps the label and title source text intact", () => {
@@ -133,8 +152,12 @@ describe("rewriteFileLinks", () => {
 		assert.equal(rewrite("> `x\n> [a](a.md)` [a](a.md)"), "> `x\n> [a](a.md)` [a](<file:///work/project/a.md>)");
 	});
 
+	it("resolves links after a dollar amount", () => {
+		assert.equal(rewrite("costs $5 see [a](a.md)"), "costs $5 see [a](<file:///work/project/a.md>)");
+	});
+
 	it("leaves links inside math alone, as Pi does", () => {
-		for (const markdown of ["costs $5 see [a](a.md)", "$$\n[a](a.md)\n$$"]) {
+		for (const markdown of ["$x + [a](a.md)", "$$\n[a](a.md)\n$$"]) {
 			assert.equal(rewrite(markdown), markdown);
 		}
 	});

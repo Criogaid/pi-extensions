@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { isAbsolute, resolve } from "node:path";
+import { posix, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Token, Tokens } from "@earendil-works/pi-tui";
 import { createPiParser } from "./pi-parser.ts";
@@ -8,6 +8,7 @@ const parser = createPiParser();
 const inlineRules = parser.Lexer.rules.inline.gfm;
 
 const SCHEME = /^[a-zA-Z][a-zA-Z\d+.-]*:/;
+const DRIVE = /^[a-zA-Z]:[\\/](?![\\/])/;
 // `localhost:5173`, `127.0.0.1:8080/x`, `[::1]:3000`: dev servers, not `file:line` references.
 const HOST = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[\da-fA-F:]+\])(?::\d+)?(?:[/?#]|$)/i;
 const WEB = /^www\./i;
@@ -22,18 +23,17 @@ const PERCENT_ESCAPE = /%[0-9a-fA-F]{2}/;
 /**
  * Map a Markdown link destination to an absolute `file://` URL, or return undefined to leave it alone.
  *
- * Converted: relative paths, `./` and `../` paths, absolute paths, and `~/` paths.
+ * Converted: relative paths, absolute paths (including Windows drive letters), and home paths.
  * Left alone: anything with a URI scheme, `#anchors`, `?queries`, `//network` references,
  * `localhost` and IP addresses, `www.` hosts, and email addresses.
  * A trailing `:line`, `:line:col`, or `:start-end` is dropped because file URLs have no line syntax.
  * A `#fragment` or `?query` after a file extension is dropped for the same reason.
  */
 export function toFileUrl(href: string, cwd: string, home: string = homedir()): string | undefined {
-	if (!href || href.startsWith("#") || href.startsWith("?") || href.startsWith("//")) return undefined;
+	if (!href || href.startsWith("#") || href.startsWith("?")) return undefined;
 	if (HOST.test(href) || WEB.test(href) || EMAIL.test(href)) return undefined;
 
 	let target = href.replace(FRAGMENT, "$1").replace(LINE_SUFFIX, "");
-	if (!target || SCHEME.test(target)) return undefined;
 
 	if (PERCENT_ESCAPE.test(target)) {
 		try {
@@ -42,10 +42,20 @@ export function toFileUrl(href: string, cwd: string, home: string = homedir()): 
 			return undefined;
 		}
 	}
-	if (target === "~" || target.startsWith("~/")) target = home + target.slice(1);
+	// Markdown can collapse the leading double backslash of a UNC path into one.
+	if (!target || target.includes("\0") || target.startsWith("\\") || target.startsWith("//")) return undefined;
+	if (target.startsWith("/") && DRIVE.test(target.slice(1))) target = target.slice(1);
+	if (SCHEME.test(target) && !DRIVE.test(target)) return undefined;
 
-	return pathToFileURL(isAbsolute(target) ? target : resolve(cwd, target)).href;
+	const windows = DRIVE.test(cwd) || DRIVE.test(target);
+	if (target === "~" || target.startsWith("~/") || (windows && target.startsWith("~\\"))) {
+		target = home + target.slice(1);
+	}
+	const absolute = (windows ? win32 : posix).resolve(cwd, target);
+	return pathToFileURL(absolute, { windows }).href;
 }
+
+type ResolveLink = (href: string) => string | undefined;
 
 /**
  * Rewrite local-file link destinations in Markdown to absolute `file://` URLs.
@@ -55,7 +65,7 @@ export function toFileUrl(href: string, cwd: string, home: string = homedir()): 
  * title keep their original source text. If a token can't be placed in the source, the rest of that
  * block is left alone rather than risk editing the wrong span.
  */
-export function rewriteFileLinks(markdown: string, toUrl: (href: string) => string | undefined): string {
+export function rewriteFileLinks(markdown: string, toUrl: ResolveLink): string {
 	// Lex what Pi lexes: Pi swaps tabs for three spaces before parsing, and marked folds CRLF into LF.
 	const source = markdown.replace(/\r\n?/g, "\n").replace(/\t/g, "   ");
 	const edits: Array<{ start: number; end: number; text: string }> = [];
@@ -72,11 +82,8 @@ export function rewriteFileLinks(markdown: string, toUrl: (href: string) => stri
 			const span = locate(source, token.raw, cursor, blockEnd);
 			if (!span) break;
 			cursor = span.end;
-			if (token.type !== "link") continue;
-
-			const link = token as Tokens.Link;
-			const url = toUrl(link.href);
-			const text = url === undefined ? undefined : rebuildLink(link, source.slice(span.start, span.end), url);
+			if (token.type !== "link" || !("href" in token) || typeof token.href !== "string") continue;
+			const text = rebuildLink(token.href, token.title, source.slice(span.start, span.end), toUrl);
 			if (text !== undefined) edits.push({ ...span, text });
 		}
 	}
@@ -147,17 +154,29 @@ function* children(tokens: Token[]): Generator<Token> {
 	for (const token of tokens) yield* leafTokens(token);
 }
 
-function rebuildLink(link: Tokens.Link, raw: string, url: string): string | undefined {
+function rebuildLink(
+	href: string,
+	title: string | null | undefined,
+	raw: string,
+	toUrl: ResolveLink,
+): string | undefined {
 	const inline = inlineRules.link.exec(raw);
 	if (inline && inline[0] === raw) {
-		const title = inline[3] ? ` ${inline[3]}` : "";
-		return `[${inline[1]}](<${url}>${title})`;
+		// Marked unescapes \. and \_ even when they separate Windows path components.
+		const destination = inline[2].startsWith("<") ? inline[2].slice(1, -1) : inline[2];
+		const backslashPath = /^(?:[a-z]:|[^:/\\]+)\\(?![()])/i.test(destination);
+		const url = toUrl(backslashPath ? destination : href);
+		if (!url) return undefined;
+		const suffix = inline[3] ? ` ${inline[3]}` : "";
+		return `[${inline[1]}](<${url}>${suffix})`;
 	}
 	// Reference links (`[label][ref]`, `[label][]`, `[label]`) take their destination from a definition elsewhere.
 	const reference = inlineRules.reflink.exec(raw) ?? inlineRules.nolink.exec(raw);
 	if (reference && reference[0] === raw) {
-		const title = link.title ? ` "${link.title.replace(/["\\]/g, "\\$&")}"` : "";
-		return `[${reference[1]}](<${url}>${title})`;
+		const url = toUrl(href);
+		if (!url) return undefined;
+		const suffix = title ? ` "${title.replace(/["\\]/g, "\\$&")}"` : "";
+		return `[${reference[1]}](<${url}>${suffix})`;
 	}
 	return undefined;
 }

@@ -1,60 +1,43 @@
 # pi-file-links
 
-Makes local file links in [Pi](https://pi.dev)'s assistant replies clickable.
+在 Pi 的交互界面中按住 Ctrl，用鼠标左键点击助手给出的文件链接，即可用系统关联的应用打开文件。需要终端支持 OSC 8 和本地 `file://` 链接，例如 Windows Terminal。
 
-Models write file links as relative paths: `[report](out/report.txt)`. Pi passes that path to the terminal unchanged as an OSC 8 hyperlink, and terminals can't open a relative target because they don't know which directory Pi is running in. Clicking does nothing, or macOS shows error -50.
+## 临时使用
 
-This extension resolves those links against the session's working directory before Pi renders them, so the terminal gets `file:///abs/path/out/report.txt`.
+在想让 Pi 工作的项目目录里运行以下命令。它只为本次启动加载这个本地插件。
 
-## Install
-
-Requires Pi 0.84.0 or later.
-
-```bash
-pi install npm:pi-file-links
+```sh
+pi -e E:/Github/pi-file-links
 ```
 
-Or try it for one session:
+例如，会话目录为 `E:\Github\demo` 时，模型回复的 `[说明](docs/guide.md)` 依然显示为“说明”，点击目标会变为 `file:///E:/Github/demo/docs/guide.md`。
 
-```bash
-pi -e npm:pi-file-links
-```
+## 转换范围
 
-## What gets rewritten
+| Markdown 链接中的目标 | 处理方式 |
+| --- | --- |
+| `docs/guide.md`、`./a.md`、`../b.md` | 按会话工作目录解析 |
+| `C:\项目\说明.md`、`D:/work/a.ts`、`/D:/work/a.ts` | 保留盘符，按 Windows 路径解析 |
+| `~/notes.md` | 按用户主目录解析 |
+| `src/app.ts:42`、`:42:7`、`:42-60`、`docs/a.md#L10` | 去掉定位信息，打开文件。不会跳到具体行 |
+| `<C:/My Docs/报告 (1).md>`、`docs/a%20b.md` | 处理空格、括号、中文及已有的百分号编码 |
+| 网页、邮箱、已有协议链接、页内锚点、网络共享地址 | 保持原样 |
 
-| Link destination | Result |
-|---|---|
-| `out/report.txt`, `./a.md`, `../b.md` | Resolved against the session cwd |
-| `/abs/path.md` | `file:///abs/path.md` |
-| `~/notes.md` | Resolved against your home directory |
-| `src/app.ts:42`, `:42:7`, `:42-60` | Line suffix dropped (file URLs have no line syntax) |
-| `docs/a.md#section`, `page.html?x=1` | Fragment and query after a file extension dropped |
-| `https://…`, `mailto:…`, `file://…`, any other scheme | Unchanged |
-| `localhost:5173`, `127.0.0.1:8080`, `www.example.com`, `me@example.com` | Unchanged |
-| `#anchor`, `?query`, `//host/path` | Unchanged |
+- 支持行内链接和引用式链接。含空格的地址按 Markdown 语法写成 `[报告](<My Docs/报告.md>)`。
+- 通过 [Pi 的 Markdown 转换接口](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/extensions.md#piregistermarkdowntransformertransformer-options) 处理助手回复及思考内容。用户消息、会话文件和模型上下文保持原样。终端不支持超链接时跳过转换。
+- 显式链接沿用上游行为，不检查文件是否存在。扩展名后的查询参数及片段会被移除。没有协议的域名可能被当成文件名。
+- 恢复历史消息时使用当前会话的目录。远程会话、容器或 WSL 与终端使用不同的文件系统时，本地文件链接可能无法打开。
 
-- Only assistant replies and thinking are rewritten. Your own messages are left alone.
-- Links are found with Pi's Markdown lexer settings, so links inside code, math, and escaped brackets are never touched.
-- Display only: the saved session keeps the original Markdown.
-- If the terminal doesn't support hyperlinks, nothing changes, and Pi keeps printing the short relative path.
+## 开发
 
-## Limits
+使用 Node.js 22.19 或更新版本，开发依赖对齐 Pi 1.10.0。Pi 根据 [package.json](package.json) 中的 `pi.extensions` 加载 [插件入口](extensions/file-links.ts)，运行时使用 Pi 提供的模块。
 
-- `file://` URLs point at the machine running the terminal. In SSH or container sessions they point at the wrong filesystem.
-- Windows drive paths (`C:\…`) are not converted.
-- Links resolve against the cwd at render time, so a resumed session resolves old links against its current cwd.
-- Paths aren't checked for existence. A bare domain like `example.com` is treated as a file.
-- Pi's math and strikethrough rules are copied from Pi 1.4.0 (`src/pi-parser.ts`), because Pi doesn't export its parser. `test/parity.test.ts` renders through Pi's own Markdown component to catch drift after a Pi upgrade.
-
-## Development
-
-```bash
-npm install
+```sh
+npm ci
 npm test
 npm run typecheck
-pi -e ./extensions/file-links.ts
 ```
 
-## License
+[解析规则](src/pi-parser.ts) 参照 Pi 的 Markdown 渲染器。[一致性测试](test/parity.test.ts) 通过 Pi TUI 验证可见文字和链接目标。升级 Pi 后应重新执行。
 
-MIT
+本地分叉自 [Jetemple/pi-file-links](https://github.com/Jetemple/pi-file-links/tree/8f11ddeb14c04a2d25043bb5ad16ace22a6095c8)，保留 [MIT 许可](LICENSE)。

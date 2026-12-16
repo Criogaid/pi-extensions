@@ -51,6 +51,33 @@ describe("extension", () => {
 		assert.equal(transform("[a](a.md)", context("user")), "[a](a.md)");
 	});
 
+	it("preserves Windows separators before Markdown punctuation", () => {
+		setCapabilityOverrides({ hyperlinks: true });
+		const { transform, startSession } = load();
+		startSession("E:/repo");
+		const markdown = "[cfg](C:\\.pi\\agent\\settings.json) [mod](.\\src\\_name.ts) [doc](docs/r\\(1\\).md)";
+		assert.deepEqual(
+			osc8Targets(markdown, (md) => transform(md, context("assistant"))),
+			["file:///C:/.pi/agent/settings.json", "file:///E:/repo/src/_name.ts", "file:///E:/repo/docs/r(1).md"],
+		);
+	});
+
+	it("renders both Windows path separators without changing labels or web links", () => {
+		setCapabilityOverrides({ hyperlinks: true });
+		const { transform, startSession } = load();
+		startSession("E:/Github/project");
+		const markdown = "[A](C:\\docs\\a.md) [B](<E:/My Docs/说明.md>) [C](.\\src\\index.ts:42) [web](https://pi.dev)";
+		assert.deepEqual(
+			osc8Targets(markdown, (md) => transform(md, context("assistant"))),
+			[
+				"file:///C:/docs/a.md",
+				"file:///E:/My%20Docs/%E8%AF%B4%E6%98%8E.md",
+				"file:///E:/Github/project/src/index.ts",
+				"https://pi.dev",
+			],
+		);
+	});
+
 	it("does nothing when the terminal has no hyperlink support", () => {
 		setCapabilityOverrides({ hyperlinks: false });
 		const { transform, startSession } = load();
@@ -70,9 +97,9 @@ describe("extension", () => {
 			[target, "https://pi.dev"],
 			"baseline: Pi emits the relative target unchanged",
 		);
-		assert.deepEqual(osc8Targets(markdown, (md) => transform(md, context("assistant"))), [
-			`file:///Users/me/project/${target}`,
-			"https://pi.dev",
-		]);
+		assert.deepEqual(
+			osc8Targets(markdown, (md) => transform(md, context("assistant"))),
+			[`file:///Users/me/project/${target}`, "https://pi.dev"],
+		);
 	});
 });

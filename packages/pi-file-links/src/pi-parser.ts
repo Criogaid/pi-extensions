@@ -1,11 +1,16 @@
-// Pi's Markdown parser settings, copied verbatim from @earendil-works/pi-tui 1.4.0
-// (packages/tui/src/components/markdown.ts, MIT). Pi doesn't export its parser, and the link rewriter has to
-// lex exactly what Pi lexes. Pi renders `costs $5 see [a](a.md)` as pending math, not a link, so rewriting it
-// would show the rewritten source as text. Pi's CJK emphasis rules are left out: emphasis doesn't change
-// which spans are links. test/parity.test.ts renders through Pi's own Markdown component to catch drift.
+// Adapted from @earendil-works/pi-tui 1.10.0 (packages/tui/src/components/markdown.ts
+// and utils.ts, MIT). Pi exports Marked but not its configured parser. Keep link boundaries
+// aligned with the host renderer, including links after prices and CJK punctuation.
+// test/parity.test.ts checks the resulting links against Pi's own Markdown component.
 import { Marked, type Tokens } from "@earendil-works/pi-tui";
 
 const STRICT_STRIKETHROUGH_REGEX = /^(~~)(?=[^\s~])((?:\\.|[^\\])*?(?:\\.|[^\s~\\]))\1(?=[^~]|$)/;
+const CJK_SCRIPTS =
+	/[\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\p{Script_Extensions=Hangul}\p{Script_Extensions=Bopomofo}]/u;
+const CJK_PUNCTUATION = new RegExp(
+	"(?:(?=\\p{Punctuation})" + CJK_SCRIPTS.source + "|[，．：；！？（）［］｛｝“”‘’…—])",
+	"u",
+);
 
 // marked's own type, which pi-tui does not re-export.
 interface TokenizerExtension {
@@ -75,7 +80,10 @@ function tokenizeInlineLatex(source: string): LatexToken | undefined {
 
 	if (closingIndex < 0) {
 		const pendingSource = source.slice(opening.length);
-		if (opening.startsWith("\\") || looksLikePendingDollarMath(pendingSource)) {
+		if (
+			opening.startsWith("\\") ||
+			(!/^\d/.test(pendingSource) && !pendingSource.includes("\n") && looksLikePendingDollarMath(pendingSource))
+		) {
 			return { type: "latex", raw: source, text: pendingSource, pending: true };
 		}
 		return undefined;
@@ -135,7 +143,8 @@ const LATEX_MARKDOWN_EXTENSIONS: readonly TokenizerExtension[] = [
 		name: "latexBlock",
 		level: "block",
 		start(source) {
-			const match = /(?:^|\n) {0,3}(?:\$\$|\\\[)/.exec(source);
+			const blankLine = /\n[ \t]*\n/.exec(source);
+			const match = /(?:^|\n) {0,3}(?:\$\$|\\\[)/.exec(blankLine ? source.slice(0, blankLine.index) : source);
 			return match ? match.index + (match[0].startsWith("\n") ? 1 : 0) : undefined;
 		},
 		tokenizer: tokenizeBlockLatex,
@@ -144,21 +153,28 @@ const LATEX_MARKDOWN_EXTENSIONS: readonly TokenizerExtension[] = [
 		name: "latex",
 		level: "inline",
 		start(source) {
-			const indices = [source.indexOf("$"), source.indexOf("\\("), source.indexOf("\\[")].filter(
-				(index) => index >= 0,
-			);
+			const indices = [source.indexOf("$"), source.indexOf("\\("), source.indexOf("\\[")].filter((index) => index >= 0);
 			return indices.length > 0 ? Math.min(...indices) : undefined;
 		},
 		tokenizer: tokenizeInlineLatex,
 	},
 ];
 
-/** A Marked instance with Pi's strikethrough and LaTeX rules. */
+/** A Marked instance with Pi's bare URL, strikethrough and LaTeX rules. */
 export function createPiParser(): Marked {
 	const parser = new Marked();
+	class MarkdownTokenizer extends parser.Tokenizer {
+		override url(src: string) {
+			const token = super.url(src);
+			if (!token) return undefined;
+			const index = token.raw.search(CJK_PUNCTUATION);
+			return index < 0 ? token : super.url(token.raw.slice(0, index));
+		}
+	}
+	parser.setOptions({ tokenizer: new MarkdownTokenizer() });
 	parser.use({
 		tokenizer: {
-			// Pi's StrictStrikethroughTokenizer.del, as a tokenizer override.
+			// Pi's MarkdownTokenizer.del, as a tokenizer override.
 			del(src) {
 				const match = STRICT_STRIKETHROUGH_REGEX.exec(src);
 				if (!match) {

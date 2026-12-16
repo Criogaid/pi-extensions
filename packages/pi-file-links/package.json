@@ -1,15 +1,10 @@
 {
 	"name": "pi-file-links",
 	"version": "0.1.0",
-	"description": "Make relative file links in Pi's assistant replies clickable by resolving them to absolute file:// URLs.",
+	"private": true,
+	"description": "在 Pi 显示助手回复时，将本地文件路径转换为可点击的链接。",
 	"type": "module",
 	"license": "MIT",
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/Jetemple/pi-file-links.git"
-	},
-	"homepage": "https://github.com/Jetemple/pi-file-links#readme",
-	"bugs": "https://github.com/Jetemple/pi-file-links/issues",
 	"keywords": [
 		"pi-package",
 		"pi-extension",
@@ -37,12 +32,12 @@
 		"@earendil-works/pi-tui": "*"
 	},
 	"devDependencies": {
-		"@earendil-works/pi-coding-agent": "1.4.0",
-		"@earendil-works/pi-tui": "1.4.0",
+		"@earendil-works/pi-coding-agent": "1.10.0",
+		"@earendil-works/pi-tui": "1.10.0",
 		"@types/node": "^22.0.0",
 		"typescript": "^5.9.0"
 	},
 	"engines": {
-		"node": ">=22.18.0"
+		"node": ">=22.19.0"
 	}
 }
