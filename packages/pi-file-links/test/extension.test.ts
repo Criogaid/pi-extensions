@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { describe, it } from "node:test";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { MarkdownTransformContext, MarkdownTransformer } from "@earendil-works/pi-coding-agent";
 import { Markdown, setCapabilityOverrides } from "@earendil-works/pi-tui";
@@ -8,7 +9,7 @@ import extension from "../extensions/file-links.ts";
 
 type Handler = (event: unknown, ctx: { cwd: string }) => void;
 
-function load() {
+function load(windowsTerminal = false) {
 	let transformer: MarkdownTransformer | undefined;
 	const handlers = new Map<string, Handler>();
 	const pi = {
@@ -17,7 +18,16 @@ function load() {
 			transformer = fn;
 		},
 	};
-	extension(pi as never);
+	// Exercise native rendering independently of the terminal running the test suite.
+	const session = process.env.WT_SESSION;
+	try {
+		if (windowsTerminal) process.env.WT_SESSION = "test";
+		else delete process.env.WT_SESSION;
+		extension(pi as never);
+	} finally {
+		if (session === undefined) delete process.env.WT_SESSION;
+		else process.env.WT_SESSION = session;
+	}
 	assert.ok(transformer, "transformer registered");
 	return { transform: transformer, startSession: (cwd: string) => handlers.get("session_start")?.({}, { cwd }) };
 }
@@ -32,6 +42,29 @@ function osc8Targets(markdown: string, transform: (markdown: string) => string):
 	const theme = new Proxy({}, { get: () => (text: string) => text });
 	const lines = new Markdown(markdown, 0, 0, theme as never, undefined, { transform }).render(200);
 	return [...lines.join("\n").matchAll(/\x1b\]8;;([^\x1b\x07]+)(?:\x1b\\|\x07)/g)].map((match) => match[1]);
+}
+
+if (process.platform === "linux" && process.env.WSL_DISTRO_NAME) {
+	it("matches wslpath for real Linux and mounted files through Pi's renderer", () => {
+		setCapabilityOverrides({ hyperlinks: true });
+		const { transform, startSession } = load(true);
+		for (const file of ["/etc/hosts", import.meta.filename]) {
+			const windowsPath = execFileSync("wslpath", ["-w", file], { encoding: "utf8" }).trimEnd();
+			const target = pathToFileURL(windowsPath, { windows: true }).href;
+			const { dir, base } = parse(file);
+			startSession(dir);
+			const paths = ["./" + base, ".\\" + base, file];
+			if (!windowsPath.startsWith("\\\\")) paths.push(windowsPath, windowsPath.replaceAll("\\", "/"));
+			for (const path of paths) {
+				const input = "[source](<" + path + ">) and `" + path + ":42`";
+				assert.deepEqual(
+					osc8Targets(input, (md) => transform(md, context("assistant"))),
+					[target, target],
+					path,
+				);
+			}
+		}
+	});
 }
 
 describe("extension", () => {

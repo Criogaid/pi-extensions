@@ -4,7 +4,7 @@ import { rewriteFileLinks, toFileUrl } from "../src/links.ts";
 
 const cwd = "/work/project";
 const home = "/home/me";
-const url = (href: string) => toFileUrl(href, cwd, home);
+const url = (href: string) => toFileUrl(href, { cwd, home });
 const rewrite = (markdown: string) => rewriteFileLinks(markdown, url);
 
 describe("toFileUrl", () => {
@@ -21,7 +21,7 @@ describe("toFileUrl", () => {
 	});
 
 	it("uses the Windows session drive and respects explicit drives", () => {
-		const windowsUrl = (href: string) => toFileUrl(href, "E:\\Github\\repo", "C:\\Users\\me");
+		const windowsUrl = (href: string) => toFileUrl(href, { cwd: "E:\\Github\\repo", home: "C:\\Users\\me" });
 		assert.equal(windowsUrl("src/app.ts:42:7"), "file:///E:/Github/repo/src/app.ts");
 		assert.equal(windowsUrl("..\\docs\\guide.md"), "file:///E:/Github/docs/guide.md");
 		assert.equal(windowsUrl("/docs/index.html"), "file:///E:/docs/index.html");
@@ -41,7 +41,7 @@ describe("toFileUrl", () => {
 			"file:///C:/x",
 			"a%00.md",
 		]) {
-			assert.equal(toFileUrl(href, "E:/repo"), undefined, href);
+			assert.equal(toFileUrl(href, { cwd: "E:/repo", home }), undefined, href);
 		}
 	});
 

@@ -7,7 +7,7 @@ import { rewriteFileLinks, toFileUrl } from "../src/links.ts";
 // change, and every link Pi renders must end up with its local path resolved and everything else intact.
 // This catches any place where the extension's lexer disagrees with Pi's.
 
-const url = (href: string) => toFileUrl(href, "/w", "/home/me");
+const url = (href: string) => toFileUrl(href, { cwd: "/w", home: "/home/me" });
 const theme = new Proxy({}, { get: () => (text: string) => text });
 const OSC8 = /\x1b\]8;;([^\x1b\x07]*)(?:\x1b\\|\x07)/g;
 

@@ -1,8 +1,19 @@
-import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Token, Tokens } from "@earendil-works/pi-tui";
 import { createPiParser } from "./pi-parser.ts";
+import { type WslPaths, wslFileTarget } from "./wsl.ts";
+
+export interface FileContext {
+	readonly cwd: string;
+	readonly home: string;
+	readonly wsl?: WslPaths;
+}
+
+interface FileTarget {
+	readonly localPath: string | undefined;
+	readonly href: string;
+}
 
 const parser = createPiParser();
 const inlineRules = parser.Lexer.rules.inline.gfm;
@@ -24,14 +35,25 @@ const PERCENT_ESCAPE = /%[0-9a-fA-F]{2}/;
  * Map a Markdown link destination to an absolute `file://` URL, or return undefined to leave it alone.
  *
  * Converted: relative paths, absolute paths (including Windows drive letters), and home paths.
- * Left alone: anything with a URI scheme, `#anchors`, `?queries`, `//network` references,
+ * Left alone: URI schemes (except local Linux file URLs in WSL), anchors, queries, network references,
  * `localhost` and IP addresses, `www.` hosts, and email addresses.
  * A trailing `:line`, `:line:col`, or `:start-end` is dropped because file URLs have no line syntax.
  * A `#fragment` or `?query` after a file extension is dropped for the same reason.
  */
-export function toFileUrl(href: string, cwd: string, home: string = homedir()): string | undefined {
+export function toFileUrl(href: string, context: FileContext): string | undefined {
 	if (!href || href.startsWith("#") || href.startsWith("?")) return undefined;
 	if (HOST.test(href) || WEB.test(href) || EMAIL.test(href)) return undefined;
+
+	// Existing Windows file URLs and non-local authorities already have their own destination.
+	if (context.wsl && /^file:\/\/(?:localhost)?\/(?![a-z]:\/|\/)/i.test(href)) {
+		try {
+			const path = fileURLToPath(href, { windows: false });
+			return resolveFile(path, context)?.href;
+		} catch {
+			// Invalid percent escapes and encoded separators aren't usable local file URLs.
+			return undefined;
+		}
+	}
 
 	let target = href.replace(FRAGMENT, "$1").replace(LINE_SUFFIX, "");
 
@@ -42,19 +64,21 @@ export function toFileUrl(href: string, cwd: string, home: string = homedir()): 
 			return undefined;
 		}
 	}
-	return localFileUrl(target, cwd, home)?.href;
+	return resolveFile(target, context)?.href;
 }
 
 /** Code spans contain literal paths, so percent signs and fragments belong to the filename. */
-export function codePathUrl(text: string, cwd: string): URL | undefined {
+export function codeFileTarget(text: string, context: FileContext): FileTarget | undefined {
 	if (!/[.\\/]/.test(text) || text.trim() !== text) return undefined;
-	return localFileUrl(text.replace(LINE_SUFFIX, ""), cwd, homedir());
+	return resolveFile(text.replace(LINE_SUFFIX, ""), context);
 }
 
-function localFileUrl(target: string, cwd: string, home: string): URL | undefined {
+function resolveFile(target: string, { cwd, home, wsl }: FileContext): FileTarget | undefined {
 	// Markdown can collapse the leading double backslash of a UNC path into one.
 	if (!target || target.includes("\0") || /^(?:\\|\/[\\/])/.test(target)) return undefined;
 	if (/^[\\/]{2}/.test(cwd)) return undefined;
+	// Windows Terminal treats backslashes as separators. Resolve them before testing the Linux file too.
+	if (wsl) target = target.replaceAll("\\", "/");
 	if (target.startsWith("/") && DRIVE.test(target.slice(1))) target = target.slice(1);
 	if (SCHEME.test(target) && !DRIVE.test(target)) return undefined;
 
@@ -63,7 +87,8 @@ function localFileUrl(target: string, cwd: string, home: string): URL | undefine
 		target = home + target.slice(1);
 	}
 	const absolute = (windows ? win32 : posix).resolve(cwd, target);
-	return pathToFileURL(absolute, { windows });
+	if (wsl) return wslFileTarget(absolute, wsl);
+	return { localPath: absolute, href: pathToFileURL(absolute, { windows }).href };
 }
 
 type ResolveLink = (href: string) => string | undefined;

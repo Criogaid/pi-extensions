@@ -1,13 +1,15 @@
 import { statSync } from "node:fs";
+import { homedir } from "node:os";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getCapabilities } from "@earendil-works/pi-tui";
-import { codePathUrl, rewriteFileLinks, toFileUrl } from "../src/links.ts";
+import { codeFileTarget, type FileContext, rewriteFileLinks, toFileUrl } from "../src/links.ts";
+import { detectWslPaths } from "../src/wsl.ts";
 
-function existingFileUrl(text: string, cwd: string): string | undefined {
-	const url = codePathUrl(text, cwd);
-	if (!url) return undefined;
+function existingFileUrl(text: string, context: FileContext): string | undefined {
+	const target = codeFileTarget(text, context);
+	if (!target?.localPath) return undefined;
 	try {
-		return statSync(url, { throwIfNoEntry: false })?.isFile() ? url.href : undefined;
+		return statSync(target.localPath, { throwIfNoEntry: false })?.isFile() ? target.href : undefined;
 	} catch {
 		// An inaccessible or invalid path should leave the code span and other links usable.
 		return undefined;
@@ -22,10 +24,10 @@ function existingFileUrl(text: string, cwd: string): string | undefined {
  * Display only: the saved session keeps the original Markdown.
  */
 export default function (pi: ExtensionAPI) {
-	let cwd = process.cwd();
+	let files: FileContext = { cwd: process.cwd(), home: homedir(), wsl: detectWslPaths() };
 
 	pi.on("session_start", (_event, ctx) => {
-		cwd = ctx.cwd;
+		files = { ...files, cwd: ctx.cwd };
 	});
 
 	pi.registerMarkdownTransformer((markdown, context) => {
@@ -35,8 +37,8 @@ export default function (pi: ExtensionAPI) {
 		const inferFiles = context.messageType === "assistant" && !context.isStreaming;
 		return rewriteFileLinks(
 			markdown,
-			(href) => toFileUrl(href, cwd),
-			inferFiles ? (text) => existingFileUrl(text, cwd) : undefined,
+			(href) => toFileUrl(href, files),
+			inferFiles ? (text) => existingFileUrl(text, files) : undefined,
 		);
 	});
 }
