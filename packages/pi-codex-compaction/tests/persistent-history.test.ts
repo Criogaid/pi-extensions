@@ -318,3 +318,37 @@ test("Codex persistent keeps encrypted reasoning and post-compaction disabled ef
   assert.ok(Array.isArray(after.include) && after.include.includes("reasoning.encrypted_content"));
   assert.deepEqual(f.errors, []);
 });
+
+test("text compaction dropping disabled Codex history resets silently without hijacking later turns", async (t) => {
+  const notices: { message: string; level: string | undefined }[] = [];
+  const f = await sessionFixture({
+    extensions: [codexCompaction],
+    models: (base) => [astraModel(base)],
+    settings: { compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 1 } },
+    respond(request) {
+      if (isObjectArray(request.payload.input) && request.payload.input.at(-1)?.type === "compaction_trigger") {
+        return Response.json({ error: { message: "No V2 support" } }, { status: 400 });
+      }
+    },
+  });
+  t.after(() => f.close());
+  await f.session.bindExtensions({ mode: "rpc", uiContext: {
+    ...f.session.extensionRunner.getUIContext(),
+    notify(message, level) { notices.push({ message, level }); },
+  } });
+  await f.session.prompt("/persistent");
+  await f.session.prompt("Persistent turn before disable. ".repeat(80));
+  await f.session.prompt("/persistent");
+  await f.session.prompt("Ordinary turn before text compaction. ".repeat(80));
+  await f.session.compact();
+  await f.session.prompt("Ordinary turn after text compaction.");
+  await f.session.prompt("Second ordinary turn after text compaction.");
+  const last = f.requests.at(-1)?.payload;
+  assert.ok(last && isObject(last.reasoning));
+  // With Codex effort updates off (default), Pi's dense per-output updates remain untouched
+  // across the retained ordinary turn and both post-compaction turns.
+  assert.equal(last.reasoning.effort, "medium");
+  assert.deepEqual(updates(input(last)), ["low", "low", "low"]);
+  assert.ok(!notices.some(({ message }) => /dropped this task's deadline/i.test(message)));
+  assert.deepEqual(f.errors, []);
+});

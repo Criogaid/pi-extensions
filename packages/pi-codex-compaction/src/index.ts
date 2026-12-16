@@ -12,6 +12,7 @@ import {
   type SessionBeforeCompactEvent,
   type SessionEntry,
   type SessionProjection,
+  type ToolInfo,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { prepareRetention, userItemOrigins } from "./retention-input.ts";
@@ -89,11 +90,11 @@ async function compatibleIdentity(
   return supported && sameBackend(details, supported.identity) ? supported : undefined;
 }
 
-function activeTools(pi: ExtensionAPI): Tool[] {
+function activeTools(pi: ExtensionAPI, exclude: (tool: ToolInfo) => boolean): Tool[] {
   const enabled = new Set(pi.getActiveTools());
   return pi
     .getAllTools()
-    .filter((tool) => enabled.has(tool.name))
+    .filter((tool) => enabled.has(tool.name) && !exclude(tool))
     .map((tool) => ({
       name: tool.name,
       description: tool.description,
@@ -385,6 +386,7 @@ async function compactRemotely(
   supported: CapableModel,
   snapshots: RequestSnapshots,
   turnState: TurnStateSlot,
+  isHiddenTool: (tool: ToolInfo) => boolean,
 ) {
   const { sessionId, signal } = run;
   const reasoning = pi.getThinkingLevel();
@@ -407,7 +409,7 @@ async function compactRemotely(
     const currentMessages = projectCompactionMessages(source.projection.messages, supported.identity, prior);
     const request = compactionRequest(snapshots, sessionId, supported, currentMessages, providerRequestInputs(pi, ctx), {
       blockImages: settings.images?.blockImages ?? false,
-      tools: () => activeTools(pi),
+      tools: () => activeTools(pi, isHiddenTool),
     });
     const connection = SettingsManager.inMemory({
       transport: settings.transport, websocketConnectTimeoutMs: settings.websocketConnectTimeoutMs,
@@ -565,7 +567,7 @@ export default function codexCompaction(pi: ExtensionAPI): void {
       });
 
       const result = configuration.remoteCompactionEnabled && supported
-        ? await compactRemotely(pi, event, ctx, run, supported, requestSnapshots, compactionTurnState)
+        ? await compactRemotely(pi, event, ctx, run, supported, requestSnapshots, compactionTurnState, persistent.isOwnedClockTool)
         : await compactFallback(event, ctx, run, undefined);
       return owned() ? result : { cancel: true };
     } finally {

@@ -565,3 +565,26 @@ test("codex anchors on the first anchored output item when output[0] has no anch
   assert.equal(clockTools.length, 1);
   assert.deepEqual(fixture.errors, []);
 });
+
+test("V2 compaction without mid-convo system messages does not leak local clock tools into top-level tools", async (t) => {
+  const fixture = await sessionFixture({
+    extensions: [ping, codexCompaction],
+    models: (base) => {
+      const model = astraModel(base);
+      const compat = { ...model.compat, supportsMidConvoSystemMessages: false };
+      return [{ ...model, compat }];
+    },
+  });
+  t.after(() => fixture.close());
+  await fixture.session.prompt("/persistent");
+  await fixture.session.prompt("First persistent turn without mid-convo system messages. ".repeat(80));
+  await fixture.session.prompt("Second persistent turn. ".repeat(80));
+  // Change a non-interface setting to invalidate the providerRequest snapshot so compaction rebuilds tools from activeTools().
+  fixture.session.setThinkingLevel("high");
+  await fixture.session.compact();
+  const v2 = fixture.requests.at(-1)?.payload;
+  assert.ok(v2 && isObjectArray(v2.input));
+  assert.equal(v2.input.at(-1)?.type, "compaction_trigger");
+  assert.ok(!isObjectArray(v2.tools) || !v2.tools.some((tool) => tool.name === "curr_time" || tool.name === "sleep"));
+  assert.deepEqual(fixture.errors, []);
+});

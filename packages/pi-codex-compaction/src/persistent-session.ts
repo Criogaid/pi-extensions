@@ -1,6 +1,6 @@
 // Own the session-only Persistent toggle, provider stream subscription and footer timer.
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ExtensionContext, ProviderStreamEvent } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, ProviderStreamEvent, ToolInfo } from "@earendil-works/pi-coding-agent";
 import { hasPersistentDeclaration, persistentProtocol } from "./capability.ts";
 import type { CodexCheckpointDetails } from "./checkpoint.ts";
 import { selectedEffort } from "./effort-updates.ts";
@@ -87,6 +87,9 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
   return {
     reset,
     get current() { return active; },
+    isOwnedClockTool(tool: ToolInfo): boolean {
+      return clocks?.some((owned) => owned.name === tool.name && owned.parameters === tool.parameters) ?? false;
+    },
     forRequest(ctx: ExtensionContext) {
       return active?.matches(ctx.model, ctx) ? active : undefined;
     },
@@ -97,8 +100,11 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
         return;
       }
       if (active.retainDeadline(details, ctx)) return;
+      const notify = active.enabled;
       reset();
-      ctx.ui.notify("Persistent reasoning off. Text compaction dropped this task's deadline. Continuing with Pi's thinking level.", "warning");
+      if (notify) {
+        ctx.ui.notify("Persistent reasoning off. Text compaction dropped this task's deadline. Continuing with Pi's thinking level.", "warning");
+      }
     },
     afterTree(ctx: ExtensionContext) {
       if (!active) return;
@@ -229,6 +235,7 @@ class PersistentSession {
     }
     const retained = this.retainedResponseIds(ctx);
     this.pruneHistory(retained);
+    if (!this.enabled) return this.hasActiveCodexRecord();
     if (this.route.protocol === "codex") return true;
     if (this.deadline === undefined) return true;
     return this.deadlineResponseId ? retained.has(this.deadlineResponseId) : details?.version === 2;
@@ -237,9 +244,14 @@ class PersistentSession {
   reconcileBranch(ctx: ExtensionContext): boolean {
     const retained = this.retainedResponseIds(ctx);
     this.pruneHistory(retained);
-    if (!this.enabled) return this.records.size > 0;
+    if (!this.enabled) return this.hasActiveCodexRecord();
     if (this.route.protocol !== "responses" || this.deadline === undefined) return true;
     return this.deadlineResponseId !== undefined && retained.has(this.deadlineResponseId);
+  }
+
+  private hasActiveCodexRecord(): boolean {
+    for (const { sample } of this.records.values()) if (sample.mode === "on") return true;
+    return false;
   }
 
   private observe({ provider, api, model, data }: ProviderStreamEvent): void {
