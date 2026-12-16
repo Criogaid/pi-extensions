@@ -1,7 +1,7 @@
 // Own the optional Codex reasoning-effort rewrite of a finished OpenAI Responses payload.
 import type { Api } from "@earendil-works/pi-ai";
 import { CODEX_API, isCompactionType, isObject, isObjectArray, type JsonObject, PI_COMPACTION_SUMMARY_PREFIX, PI_COMPACTION_SUMMARY_SUFFIX } from "./protocol.ts";
-import { applyPublicPersistentReasoning, codexInput, PERSISTENT_MODEL, type PersistentRequest } from "./persistent.ts";
+import { applyPublicPersistentReasoning, codexInput, type PersistentRequest } from "./persistent.ts";
 
 export function selectReasoningMode(persistent: PersistentRequest | undefined, codexUpdates: boolean) {
   if (persistent?.protocol === "codex") return { ...persistent, preservePiPrefix: !codexUpdates };
@@ -23,7 +23,7 @@ export function applyRequestReasoning(payload: unknown, api: Api | undefined, mo
     if (result !== payload) rewritten.add(result);
     return result;
   }
-  if (payload.model !== PERSISTENT_MODEL || !isObjectArray(payload.input)) return payload;
+  if (payload.model !== mode.modelId || !isObjectArray(payload.input)) return payload;
   if (mode.protocol === "responses") return applyPublicPersistentReasoning(payload, payload.input, mode.history);
   const { input, prefixLength } = codexInput(payload.input, mode);
   return applyCodexEffortUpdates({ ...payload, input }, mode.preservePiPrefix ? prefixLength : 0);

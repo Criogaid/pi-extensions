@@ -65,7 +65,7 @@ pi install npm:@criogaid/pi-codex-compaction
 - 与 `https://api.openai.com` 同源的地址（包括 `/v1`）使用[公开 Responses API](https://developers.openai.com/api/docs/guides/persistent-reasoning)，由服务端提供时钟并管理截止时间。
 - 其他地址使用 Codex 协议。扩展把当前思考等级设为 `disabled`，提供本地工具 `clock.curr_time` 和 `clock.sleep`。同一任务每满 12 小时，在下一次请求模型时刷新 24 小时预算。长时间运行可能增加费用。
 
-如需覆盖默认协议，在 Pi 的 `models.json` 中，将模型或对应 `modelOverrides` 条目下的 `compat.persistentReasoning.protocol` 设为 `"responses"` 或 `"codex"`。配置无效时无法开启持续模式。例如，支持公开协议的网关可在服务商配置中加入以下内容。
+如需覆盖默认协议或为其他 `openai-responses` 模型 ID 开启持续模式，在 Pi 的 `models.json` 中，将模型或对应 `modelOverrides` 条目下的 `compat.persistentReasoning.protocol` 设为 `"responses"` 或 `"codex"`。配置无效时无法开启持续模式。例如，支持公开协议的网关可在服务商配置中加入以下内容。
 
 ```json
 {

@@ -144,3 +144,53 @@ test("reopening a session resets persistence", { timeout: 20_000 }, async (t) =>
   assert.equal(deadline(fixture.requests.at(-1)?.payload), undefined);
   assert.deepEqual(fixture.errors, []);
 });
+
+test("explicit persistentReasoning enables custom openai-responses model IDs and resets across models", { timeout: 20_000 }, async (t) => {
+  const fixture = await sessionFixture({
+    extensions: [codexCompaction],
+    models: (base) => {
+      const model = astraModel(base);
+      const firstCompat = { ...model.compat, supportsMidConvoEffort: true, persistentReasoning: { protocol: "responses" } };
+      const secondCompat = { ...model.compat, supportsMidConvoEffort: true, persistentReasoning: { protocol: "codex" } };
+      return [
+        { ...model, id: "openai/gpt-6.3-astra", compat: firstCompat },
+        { ...model, id: "openai/gpt-6.3-astra-codex", compat: secondCompat },
+      ];
+    },
+  });
+  t.after(() => fixture.close());
+  const { statuses } = await observeUI(fixture);
+  await fixture.session.prompt("/persistent");
+  await fixture.session.prompt("Use the declared responses model.");
+  assert.equal(fixture.requests[0].payload.model, "openai/gpt-6.3-astra");
+  assert.equal(deadline(fixture.requests[0].payload), "24h");
+
+  // Switching to a different persistent model on the same provider/baseUrl must reset persistent mode.
+  await fixture.session.setModel(fixture.models[1]);
+  assert.equal(statuses.get("codex-persistent"), undefined);
+  await fixture.session.prompt("/persistent");
+  await fixture.session.prompt("Use the declared codex model.");
+  const second = fixture.requests[1].payload;
+  assert.equal(second.model, "openai/gpt-6.3-astra-codex");
+  assert.equal(deadline(second), undefined);
+  assert.match(JSON.stringify(second.input), /curr_time/);
+  assert.deepEqual(fixture.errors, []);
+});
+
+test("openai-codex-responses rejects persistent even with an explicit compat declaration", { timeout: 20_000 }, async (t) => {
+  const fixture = await sessionFixture({
+    api: "openai-codex-responses",
+    extensions: [codexCompaction],
+    models: (base) => {
+      const model = astraModel(base);
+      const compat = { ...model.compat, supportsMidConvoEffort: true, persistentReasoning: { protocol: "codex" } };
+      return [{ ...model, id: "custom-codex-astra", compat }];
+    },
+  });
+  t.after(() => fixture.close());
+  const { statuses, notices } = await observeUI(fixture);
+  await fixture.session.prompt("/persistent");
+  assert.ok(notices.some(({ level }) => level === "warning"));
+  assert.deepEqual(persistentStatus(statuses), []);
+  assert.deepEqual(fixture.errors, []);
+});

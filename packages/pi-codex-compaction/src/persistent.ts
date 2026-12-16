@@ -19,12 +19,15 @@ export type PersistentHistory = readonly OutputGroup[];
 
 interface CodexRequest {
   readonly protocol: "codex";
+  readonly modelId: string;
   readonly history: ReadonlyMap<string, CodexRecord>;
   /** Only sampling appends an event. Compaction replays the captured history. */
   readonly sample?: CodexSample;
 }
 
-export type PersistentRequest = { readonly protocol: "responses"; readonly history: PersistentHistory } | CodexRequest;
+export type PersistentRequest =
+  | { readonly protocol: "responses"; readonly modelId: string; readonly history: PersistentHistory }
+  | CodexRequest;
 
 export type ClockTool = ReturnType<typeof createClockTools>[number];
 

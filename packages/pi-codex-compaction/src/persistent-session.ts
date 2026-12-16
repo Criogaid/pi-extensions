@@ -1,7 +1,7 @@
 // Own the session-only Persistent toggle, provider stream subscription and footer timer.
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ProviderStreamEvent } from "@earendil-works/pi-coding-agent";
-import { persistentProtocol } from "./capability.ts";
+import { hasPersistentDeclaration, persistentProtocol } from "./capability.ts";
 import type { CodexCheckpointDetails } from "./checkpoint.ts";
 import { selectedEffort } from "./effort-updates.ts";
 import { createPersistentFooter } from "./persistent-footer.ts";
@@ -17,7 +17,7 @@ const TASK_BUDGET_MS = BUDGET_HOURS * HOUR_MS;
 const RENEW_AFTER_MS = REFRESH_HOURS * HOUR_MS;
 
 function supportsPersistent(model: Model<Api> | undefined): model is Model<Api> {
-  return model?.id === PERSISTENT_MODEL && model.api === "openai-responses";
+  return model?.api === "openai-responses" && (model.id === PERSISTENT_MODEL || hasPersistentDeclaration(model));
 }
 
 export function registerPersistentCommand(pi: ExtensionAPI) {
@@ -168,8 +168,8 @@ class PersistentSession {
   }
 
   matches(model: Model<Api> | undefined, ctx: ExtensionContext): boolean {
-    return supportsPersistent(model) && model.provider === this.model.provider && model.baseUrl === this.model.baseUrl &&
-      ctx.sessionManager.getSessionId() === this.sessionId;
+    return supportsPersistent(model) && model.id === this.model.id && model.provider === this.model.provider &&
+      model.baseUrl === this.model.baseUrl && ctx.sessionManager.getSessionId() === this.sessionId;
   }
 
   beginRequest(): void {
@@ -181,7 +181,7 @@ class PersistentSession {
 
   request(payload: unknown): PersistentRequest | undefined {
     if (!this.requesting) return;
-    if (this.route.protocol === "responses") return { protocol: "responses", history: this.history };
+    if (this.route.protocol === "responses") return { protocol: "responses", modelId: this.model.id, history: this.history };
     if (!this.enabled) this.sample ??= { mode: "off", effort: selectedEffort(payload) };
     if (!this.sample) {
       // Refresh the model-visible budget only when sampling again. A long wait
@@ -192,12 +192,12 @@ class PersistentSession {
       this.setDeadline(deadline);
       this.sample = { mode: "on", turn: this.turn, time, deadline, clocks: this.route.clocks };
     }
-    return { protocol: "codex", history: this.records, sample: this.sample };
+    return { protocol: "codex", modelId: this.model.id, history: this.records, sample: this.sample };
   }
 
   compactionRequest(): PersistentRequest {
-    if (this.route.protocol === "codex") return { protocol: "codex", history: new Map(this.records) };
-    return { protocol: "responses", history: this.history.slice() };
+    if (this.route.protocol === "codex") return { protocol: "codex", modelId: this.model.id, history: new Map(this.records) };
+    return { protocol: "responses", modelId: this.model.id, history: this.history.slice() };
   }
 
   private retainedResponseIds(ctx: ExtensionContext): Set<string> {

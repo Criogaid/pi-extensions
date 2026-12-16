@@ -65,7 +65,7 @@ When you turn it on, the extension selects the protocol from the model's `baseUr
 - The `https://api.openai.com` origin (including `/v1`) uses the [public Responses API](https://developers.openai.com/api/docs/guides/persistent-reasoning). The server provides the clock and manages the deadline.
 - Other origins use Codex. The extension sends `disabled` as the active reasoning effort and provides local `clock.curr_time` and `clock.sleep` tools. The 24-hour budget renews on the first request after each 12-hour interval in the same task. Long runs can cost more.
 
-To override the default in Pi's `models.json`, set `compat.persistentReasoning.protocol` to `"responses"` or `"codex"` on the model or its `modelOverrides` entry. An invalid declaration prevents activation. For example, a gateway that supports the public protocol can use this entry under its provider.
+To override the default or enable another `openai-responses` model ID in Pi's `models.json`, set `compat.persistentReasoning.protocol` to `"responses"` or `"codex"` on the model or its `modelOverrides` entry. An invalid declaration prevents activation. For example, a gateway that supports the public protocol can use this entry under its provider.
 
 ```json
 {

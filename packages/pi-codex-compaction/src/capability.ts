@@ -41,6 +41,10 @@ function modelCompat(model: Model<Api>) {
   return isObject(compat) ? compat : undefined;
 }
 
+export function hasPersistentDeclaration(model: Model<Api>): boolean {
+  return modelCompat(model)?.persistentReasoning !== undefined;
+}
+
 export function persistentProtocol(model: Model<Api>): "responses" | "codex" | undefined {
   const configured = modelCompat(model)?.persistentReasoning;
   if (configured === undefined) {
