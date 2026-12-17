@@ -1,86 +1,115 @@
 <div align="center">
-  <h1>@criogaid/pi-openai-ws</h1>
+  <h1>pi-openai-ws</h1>
   <p>
-    <strong>为 OpenAI Responses 网关提供 WebSocket 增量续接。</strong><br />
-    为 <a href="https://github.com/earendil-works/pi">Pi</a> 提供持久连接、断线重连和临时 SSE 回退。
+    <strong>让 <a href="https://github.com/earendil-works/pi">Pi</a> 在多轮对话中只向 OpenAI Responses 网关发送新增内容。</strong><br />
+    复用 WebSocket 连接，断线后自动重连，必要时暂时改用 HTTP SSE。
   </p>
   <p>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
   </p>
   <p><a href="README.md">English</a> · 简体中文</p>
 </div>
 
-**pi-openai-ws** 让 Pi 的 `openai` Provider（`openai-responses` API）通过网关的 `/v1/responses` WebSocket 发送请求。Pi 继续管理模型、API Key 和 `models.json`，并用内置的 OpenAI Responses 实现处理消息、工具调用和用量。其他 Provider（包括 `openai-codex`）不受影响。
+## 功能
 
-**这个扩展只负责传输。** 思考强度和历史更新策略由 Pi 或其他扩展决定。WS 发送的请求体与 Pi 直接走 SSE 时一致，也会保留 `onPayload` 返回的替换内容。传输层只添加 `response.create` 帧类型、按需附带轮次状态，并在增量续接时用 `previous_response_id` 代替匹配的输入前缀。
+- **增量发送** — 历史和请求设置匹配时，用上一次的响应 ID 代替已经发送过的内容。
+- **断线恢复** — 输出开始前可重连或改用 SSE，已有输出时保留已收到的内容和错误信息。
+- **会话统计** — 用 `/ws` 查看连接复用次数、增量请求数、上传字节数和回退情况。
 
 ## 安装
 
-发布到 npm 后可用以下命令安装。发布前请使用下方的本地安装方式。
+本包尚未发布到 npm。先安装 Pi，再用 Node.js 24 和 npm 11 从源码安装。网关须支持 `/v1/responses` 的 WebSocket 请求。
 
 ```sh
-pi install npm:@criogaid/pi-openai-ws
-```
-
-本地开发时，在 [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) 仓库根目录运行以下命令。
-
-```sh
-npm ci && npm run build
+git clone https://github.com/Criogaid/pi-extensions.git
+cd pi-extensions
+npm ci
+npm run build
 pi install ./packages/pi-openai-ws
 ```
 
+## 快速开始
+
+1. 在 Pi 的 `models.json` 中为 `openai` 设置网关地址，例如 `https://gateway.example.com/v1`，并在 Pi 中配置凭据。选择使用 `openai-responses` 的模型。
+2. 按[配置](#配置)将 `transport` 设为 `websocket-cached`，执行 `/reload` 或重启 Pi。
+3. 发送“请用一句话解释什么是缓存。”收到回复后执行 `/ws`。连接成功时会看到 `OpenAI WebSocket enabled` 和全量请求数。
+
+## 使用方法
+
+### 确认是否只发送了新增内容
+
+在同一会话追问“举个例子。”如果请求设置、历史前缀和上次输出都匹配，扩展会发送 `previous_response_id` 和新增输入。再次运行 `/ws`，`incremental requests` 计数会增加。编辑历史、压缩上下文或更换工具后，如果内容不再匹配，下一次请求会发送完整输入。
+
+### 查看连接状态
+
+`/ws` 显示最近一条连接的状态。暂停期间，Pi 使用 HTTP 服务器发送事件（SSE），并显示距离重试还有多少秒。冷却从 30 秒开始，最长 5 分钟，结束后的下一次请求会再试 WebSocket。报告还列出本会话新建、复用、重连、全量请求、增量请求、失败和回退次数，以及压缩方式、上次和累计上传量。尚无统计时会显示 `No OpenAI WebSocket statistics available for this session yet.`
+
+### 卸载
+
+运行 `pi list` 找到安装路径，再将该路径传给 `pi remove`。
+
 ## 配置
 
-本扩展沿用 Pi 的设置，无需单独的配置文件。
+扩展沿用 Pi 的设置，无需单独的配置文件。以下设置可选。受信任项目的设置优先于用户设置，Pi 会忽略未受信任项目的设置。
 
-在 Pi 的 `settings.json` 中设置 `"transport": "websocket-cached"`，然后运行 `/reload` 或重启 Pi。网关 `baseUrl` 填到 `/v1`，由 Pi 使用的 SDK 解析 Responses 端点。公网请使用 HTTPS/WSS。
+| 作用域 | 路径 |
+| --- | --- |
+| 用户 | `~/.pi/agent/settings.json` |
+| 受信任的项目 | `<project>/.pi/settings.json` |
 
-网关需要支持 Pi 和其他扩展生成的请求。WS 握手沿用 SDK 准备的认证和会话请求头，去掉 POST 专用头与 SDK 遥测头，设置 Responses WebSocket 的 beta 头，`originator` 默认为 `pi`。请求 ID 和追踪头只在握手时发送，改变它们不会触发重连。回退 HTTP 时沿用 SDK 的地址、请求头和完整请求体，按需补充轮次状态。即使重试，调用方的 `onPayload` 也只执行一次。
+设置了 `PI_CODING_AGENT_DIR` 时，用该目录替换 `~/.pi/agent`。将示例合并到已有的 `settings.json`，再执行 `/reload` 或重启 Pi。
 
-在支持 `Agent.proxyEnv` 的 Node.js 上，WS 使用 Pi 进程的代理设置（`HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` 或对应的小写变量）。未设置 HTTPS 代理时，WSS 沿用 HTTP 代理。修改代理设置后，连接和冷却状态按新配置隔离。WS 的代理排除规则由 Node 判断，匹配结果可能与 Pi 的 HTTP 客户端不同。自定义 `fetch` 只用于 HTTP。
+```json
+{
+  "transport": "websocket-cached"
+}
+```
 
-## 传输模式
+| 选项 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `transport` | string | `auto`（Pi 1.10.0） | 选择下表中的传输模式。 |
+| `websocketConnectTimeoutMs` | number 或 `"disabled"` | `15000` | 握手超时毫秒数。设为 `0` 或 `"disabled"` 可禁用。 |
+| `retry.provider.timeoutMs` | number | 未设置 | WebSocket 流空闲超时毫秒数，每次收到事件后重新计时。 |
+| `retry.provider.maxRetries` | number | 未设置 | 设置后，WebSocket 生成帧和 HTTP POST 合计最多发送 `1 + maxRetries` 次。 |
 
 | `transport` | 行为 |
 | --- | --- |
-| `websocket-cached`、`auto` | 复用 WS。请求参数、历史前缀和上次输出都匹配时，只发送 `previous_response_id` 和新增输入。 |
-| `websocket` | 复用 WS，每次发送完整输入。 |
-| `sse`、未设置 | 直接交由 Pi 内置的 OpenAI Responses 实现。 |
+| `websocket-cached`、`auto` | 复用连接，匹配时只发送新增输入。 |
+| `websocket` | 复用连接，每次发送完整输入。 |
+| `sse` | 直接使用 Pi 内置的 OpenAI Responses 实现。 |
 
-Pi 会在上下文接近上限时调低 `max_output_tokens`，压缩请求也会省略这个字段。两种情况都可以继续增量发送。扩展按 `output_index` 顺序核对流中的 `response.output_item.done`，只有没收到这些事件时才使用终态响应的 `output`。编辑历史、压缩上下文或改变工具定义后，如果前缀不再匹配，就发送完整输入。
+Pi 会在未指定 `transport` 时将旧设置 `websockets: true` 迁移为 `websocket`，将 `false` 迁移为 `sse`。直接调用 SDK 时，如果调用方没有传入 `transport`，扩展会使用内置的 SSE 实现。
 
-没有会话 ID 或设置了 `cacheRetention: "none"` 时，每次请求单独建连。缓存预热（`disableContinuation`）在对应连接冷却期间走 HTTP SSE，其余时间单独建连。预热不会改动主对话的连接、续接或冷却状态。
+## 工作原理
 
-## 断线后会发生什么
+Pi 管理模型、API 密钥和 `models.json`，由内置的 OpenAI Responses 实现处理消息、工具调用和用量。网关的 `baseUrl` 填到 `/v1`，SDK 会补全 Responses 路径。公网请使用 HTTPS/WSS。思考等级和历史更新由 Pi 或其他扩展控制。
 
-- **尚未输出时**，普通断线、网络握手故障或流空闲超时会先换一条 WS 发完整输入，再失败才转 HTTP SSE。握手超时或收到 HTTP 拒绝时直接转 SSE。生命周期事件、元数据和空推理会暂存，换连接时丢弃。
-- **连接到期时**，收到 60 分钟连接上限提示会用新 WS 重建，单次请求[最多两次](src/recovery.ts#L24)，不计为 WS 失败。仍然到期且发送预算允许时才转 SSE。父响应失效时只尝试一次全量重发。
-- **已有输出时**，出现正文、非空推理、消息项或工具调用后，扩展不再重发。断线时保留已有内容和错误信息。连接到期的原始提示会交给 Pi 判断是否重试，下一次请求使用新连接。取消、回调异常和其他 WS API 错误也不会触发重发。
-- **发送预算**由 WS 生成帧和 HTTP POST 共享。设置 `retry.provider.maxRetries` 后合计最多发送 `1 + maxRetries` 次。设为 `0` 时，未发帧的握手失败仍可发送一次 HTTP 请求。剩余预算内，HTTP 是否重试、何时重试由 Pi 决定，包括 429 额度错误、`x-should-retry` 和 `Retry-After` 的处理。
-- **超时**分阶段处理。`websocketConnectTimeoutMs` 用于 [WS 握手](src/socket.ts#L10)。连接建立后，每次收到事件都会重置 `timeoutMs` 空闲计时器，包括尚未输出时暂存的事件。回退 HTTP 后沿用 Pi 的 SDK 超时设置和错误处理。
-- **临时回退**后，[冷却时间](src/session.ts#L13-L15)从 30 秒起，连续回退时翻倍，最长 5 分钟。冷却中的请求直接走 SSE，不延长计时。冷却结束后的下一次请求再试 WS，成功后重置。连续 3 次因已有输出或发送预算耗尽而无法重发，也会进入冷却。关闭码 1009 或握手状态 [400、404、405、426、501](src/socket.ts#L11-L12) 直接使用最长冷却。
-- **连接隔离**按会话、端点和认证请求头摘要划分，关闭会话时清理。连接[空闲 5 分钟后关闭，达到 45 分钟后在下次使用前轮换](src/session.ts#L11-L12)。每次新连接将 101 握手头交给 `after_provider_response`。同一轮内的 WS 和 HTTP 回退沿用 `x-codex-turn-state`，切换模型、端点、凭据或结束该轮后清除。
+[传输与故障恢复指南](docs/transport.zh-CN.md)介绍了握手请求头、代理、增量匹配、重试条件、错误处理和上传统计的计算方式。
 
-两种传输都由 Pi 生成 API 错误信息，保留 `response.failed` 的错误码和状态。遇到嵌套的 WS `error` 帧，扩展会在 SDK 抛出异常前把原始事件交给观察回调一次。为兼容网关，WS 及其 HTTP 回退都接受 `response.done` 作为完成事件，并将 `response.end_turn` 保留为 `endTurn`。传输故障会记入 `provider_transport_failure` 诊断。
+## 使用限制
 
-## 查看会话统计
-
-运行 `/ws` 查看最近使用的连接是否处于冷却、剩余秒数，以及本会话新建、复用、重连、全量和增量请求、失败及回退次数。上行统计比较 UTF-8 JSON 大小与套接字写入字节数，不含握手、TLS、IP 和 HTTP 回退。WS 协商 `permessage-deflate`（[zlib 等级 4](src/socket.ts#L13)），网关不支持时使用普通帧。
+- 仅接管 `openai` 服务商的 `openai-responses` 请求。`openai-codex` 和其他服务商不受影响。网关须能处理 Pi 和其他扩展生成的请求。
+- 没有会话 ID 或设置了 `cacheRetention: "none"` 时，每次请求都单独建连。
+- 扩展一旦收到正文、非空推理、消息项或工具调用，就不会重发该请求。
 
 ## 开发
 
 Pi 直接加载 [src/index.ts](src/index.ts)，使用宿主提供的 `pi-ai`，运行时依赖只有 `ws`。验证环境为 Pi 1.10.0 和 Node.js 26。
 
-```bash
-# 在包目录中运行
-npm run format
-npm run typecheck
-npm test
-npm run test:package
+在仓库根目录运行。按需用 `format` 格式化源码和测试。`check` 包含格式检查、类型检查、测试和安装验证。
+
+```sh
+npm run format -w packages/pi-openai-ws
+npm run typecheck -w packages/pi-openai-ws
+npm test -w packages/pi-openai-ws
+npm run test:package -w packages/pi-openai-ws
+npm run check -w packages/pi-openai-ws
 ```
 
-测试使用本地模拟网关。同级目录存在 `pi-codex-compaction` 时还会运行联合测试。安装测试在临时副本中执行 `npm install --omit=dev --omit=peer`，再用 Pi 加载扩展并发送 WS 请求。
+测试使用本地模拟网关。同级目录存在 [pi-codex-compaction](https://github.com/Criogaid/pi-extensions/blob/main/packages/pi-codex-compaction/README.zh-CN.md) 时还会运行联合测试。安装测试在临时副本中执行 `npm install --omit=dev --omit=peer`，再用 Pi 加载扩展并发送 WS 请求。
 
-[更新日志](CHANGELOG.md) · [反馈问题](https://github.com/Criogaid/pi-extensions/issues) · [MIT 许可证](LICENSE)
+[更新日志](CHANGELOG.md) · [反馈问题](https://github.com/Criogaid/pi-extensions/issues)
 
-卸载时使用 `pi remove` 加上 `pi list` 中的项目路径。
+## 许可证
+
+[MIT](LICENSE) · Earendil Inc. · [第三方声明](https://github.com/Criogaid/pi-extensions/blob/main/THIRD_PARTY_NOTICES.md)

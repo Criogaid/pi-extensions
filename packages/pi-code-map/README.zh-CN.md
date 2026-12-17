@@ -1,58 +1,126 @@
-# @criogaid/pi-code-map
+<div align="center">
+  <h1>pi-code-map</h1>
+  <p>
+    <strong>在 <a href="https://github.com/earendil-works/pi">Pi</a> 里查找函数定义，看看谁调用了它。</strong><br />
+    先浏览目录大纲，再按符号或行号读取多个文件里需要的片段。
+  </p>
+  <p>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
+  </p>
+  <p><a href="README.md">English</a> · 简体中文</p>
+</div>
 
-[English](README.md) · 简体中文
+## 功能
 
-为 [Pi](https://github.com/earendil-works/pi)（1.5.0 及以上）提供仓库级符号定位、基于 Tree-sitter WASM 的代码大纲、Markdown 标题大纲和多文件符号切片读取。可按需生成兼容 `@criogaid/pi-hashline-edit` 的 `LINE#HASH§` 锚点。
+- **查找符号** — 定义按相关度排序，标明起止行号。每条引用都归在它所在的函数或其他符号下面。
+- **浏览大纲** — 先看目录里有哪些源文件，再看文件里的声明或 Markdown 标题层级。
+- **按需读取** — 一次最多读 12 个文件，可混用符号和行范围，还能附上上下文或 JavaScript、TypeScript 文件中直接引用的本地声明。
+- **获取编辑锚点** — 对准备修改的文件，可以要求返回与 [@criogaid/pi-hashline-edit](https://github.com/Criogaid/pi-extensions/blob/main/packages/pi-hashline-edit/README.zh-CN.md) 兼容的 `LINE#HASH§` 行前缀。
 
 ## 安装
 
-发布到 npm 后可用以下命令安装。发布前请使用下方的本地安装方式。
+需要 Pi 1.5.0 或更高版本。Code Map 尚未发布到 npm，请用 Node.js 24 和 npm 11 从源码安装。
 
 ```sh
-pi install npm:@criogaid/pi-code-map
-```
-
-本地开发时，在 [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) 仓库根目录运行以下命令。
-
-```sh
-npm ci && npm run build
+git clone https://github.com/Criogaid/pi-extensions.git
+cd pi-extensions
+npm ci
+npm run build
 pi install ./packages/pi-code-map
 ```
 
-## 配置
+## 快速开始
 
-本扩展读取 [@criogaid/pi-hashline-edit](../pi-hashline-edit/README.zh-CN.md) 的配置，无需单独文件。用户配置为 `~/.pi/agent/extensions/pi-hashline-edit/config.json`，设置了 `PI_CODING_AGENT_DIR` 时用它替换 `~/.pi/agent`。仅受信任项目的 `<project>/.pi/extensions/pi-hashline-edit/config.json` 可整体覆盖用户配置。直接在根对象写 `{"hashLen":4}`（范围 2–8，默认 4）。更改后重新加载 Pi。旧 `settings.json` 中的 `hashlineEdit` 仍可读取，迁移由 Hashline 执行。
+如果项目中有 `handleLogin` 函数，可以在 Pi 里试试这条提示。
 
-## 工具
+> 在 `src` 里找到 `handleLogin`，给我看它的实现，再列出哪些函数调用了它。
 
-| 工具 | 用途 |
-| --- | --- |
-| `locate` | 结合单次 ripgrep 扫描和带缓存的 Tree-sitter WASM 查找仓库内的定义与引用。定义按相关度排序并标明行范围，引用按所属符号分组。用 `readDefs: true` 附上定义正文，准备编辑时加 `anchors: true`。 |
-| `outline` | 批量列出文件的符号或标题及精确行范围。传入目录时，每个受支持的直接子文件占一行，显示顶层符号。Tree-sitter WASM 和 Markdown 解析使用缓存，共享输出预算。 |
-| `read_slice` | 按 `symbols[]` 或 `ranges[]` 读取不连续的片段，两者可混用。用 `path` 读一个文件，或用 `files[]` 最多读 12 个文件。批量条目省略两者时读取整份文件。读取 TypeScript 或 JavaScript 符号时加 `bundle: "local"` 可附上直接引用的同文件声明。加 `anchors: true` 获取精确的 `LINE#HASH§` 编辑锚点。 |
+`locate` 卡片会显示定义所在的文件、起止行号和代码正文，引用按所在的符号分组。展开卡片可以查看完整结果。
 
-`locate` 跳过超过 2 MiB 的文件。任何查询请求的定义或引用为空时，输出会提示这个上限，每次调用只提示一次。`path` 直接指定超限文件时，结果会报告文件名和字节数。
+## 使用方法
 
-`glob` 只接受 `/` 作为路径分隔符。含 `\` 的条目会报错。用 `[[]` 匹配字面左方括号，例如 `[[]id[]].ts` 匹配 `[id].ts`。
+### 查找定义和引用
 
-`readDefs: true` 先为索引留出预算，再用剩余空间显示定义正文及省略提示。`details.omittedBodies` 统计完全没有显示源码的定义正文。部分显示的正文会标出恢复位置。
+一次调用就能连同定义正文一起读出来。准备修改时，加上 `anchors: true`。
+
+```ts
+locate({ queries: ["handleLogin"], path: "src", readDefs: true, anchors: true })
+```
+
+Pi 会为 `locate` 返回的定义正文和 `read_slice` 返回的片段对齐行号，并按文件类型高亮。每个文件块的共同缩进用 `›` 表示。供编辑使用的哈希值保留在工具返回的文本里。
+
+### 浏览目录，顺着引用读代码
 
 ```ts
 outline({ paths: ["src/auth"] })
 read_slice({ path: "src/auth/login.ts", symbols: ["handleLogin"], bundle: "local", anchors: true })
 ```
 
-目录大纲按文件名排序，只扫描直接子文件。默认每个文件显示最多六个顶层符号，一次最多扫描每个目录的 60 个受支持文件。`filter` 按符号名筛选，`maxDepth` 可以展开成员。
+第一步按文件名顺序列出目录下的直接子文件。第二步先读 `handleLogin`，再附上它直接引用的同文件声明。如果有多个同名符号，每个符号的依赖都会带上，共用的声明只显示一次。
 
-`bundle: "local"` 把依赖放在显式请求的切片后面，共用声明只显示一次。它按当前文件快照解析名称，取一层同文件依赖，包括引用的私有方法和字段。重载、声明合并和同名的值与类型会一并带上。请求的名称命中多个符号时，每个符号的依赖都会带上。批量调用时，将 `bundle` 写在需要随读依赖的 `files[]` 条目上。
+`bundle: "local"` 在当前文件快照里只追踪一层引用。私有方法和字段、重载、合并的声明，以及同名的类型和值都能一并读到。
 
-`read_slice` 预览超长行时，会在预算容得下完整锚点和预览文本时显示带锚点的预览。空间不足时会给出截断提示。
+### 一次读取多个文件
 
-在 Pi 卡片里，`read_slice` 和 `locate` 的定义正文会显示对齐的行号，并按文件类型高亮。每个文件块的共同缩进用 `›` 表示，锚点哈希留在工具返回文本里。展开卡片可查看完整结果。
+用 `files` 一起读取准备修改的函数和另一个文件里的相关代码。下面的调用会为两处代码前后各加两行上下文，只给 `login.ts` 加锚点。
 
-## Codemode
+```ts
+read_slice({
+  files: [
+    { path: "src/auth/login.ts", symbols: ["handleLogin"], anchors: true },
+    { path: "src/auth/session.ts", ranges: [{ start: 1, end: 8 }] }
+  ],
+  contextLines: 2
+})
+```
 
-直接调用保留文本正文。通过 `tools.*` 调用时，成功结果是带 `text` 的对象，`text` 与直接调用的正文相同。原来调用 `text(result)` 来展示正文的脚本改用 `text(result.text)`。
+如果想在输出上限内读取整个文件，在 `files` 条目里只写 `path` 即可。要读多段不连续的内容，可以混用 `symbols` 和 `ranges`。
+
+## 工具参考
+
+### `locate`
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `queries` | string[] | 是 | 1–10 个非空符号名。 |
+| `path` | string | 否 | 搜索的文件或目录，默认为当前工作目录。 |
+| `glob` | string[] | 否 | 最多 10 个按顺序应用的路径模式。排除项以 `!` 开头。 |
+| `include` | string | 否 | `defs` 只看定义，`refs` 只看引用，默认 `both` 两者都看。 |
+| `readDefs` | boolean | 否 | 显示定义时附上正文，默认 `false`。 |
+| `anchors` | boolean | 否 | 为定义正文添加行锚点，默认 `false`。 |
+| `maxRefsPerQuery` | integer | 否 | 每个查询最多显示多少条引用，范围 1–60，默认 20。 |
+
+即使在 Windows 上，`glob` 也只能用 `/` 分隔路径。包含反斜杠的模式会报错。要匹配左方括号本身，请用 `[[]`，例如用 `[[]id[]].ts` 匹配 `[id].ts`。
+
+设置 `readDefs: true` 后，先为索引预留空间，再用剩余空间显示定义正文和省略提示。`details.omittedBodies` 统计完全没有显示源码的定义数。只显示了部分正文时，结果会标出从哪里继续读。
+
+### `outline`
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `paths` | string[] | 是 | 1–20 个文件或目录。 |
+| `filter` | string | 否 | 在名称、限定名或签名中查找包含指定文本的条目，忽略大小写。 |
+| `maxDepth` | integer | 否 | 嵌套深度，范围 0–4。文件默认 2，目录默认 0。调高后可以展开成员。对 Markdown 来说，0 表示显示一、二级标题。 |
+
+文件大纲列出符号或标题，标明起止行号，两端都计入。目录大纲只列出支持的直接子文件，每个文件一行，最多显示 6 个符号，默认只显示顶层符号。每次调用每个目录最多扫描 60 个文件。
+
+### `read_slice`
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path` | string | 单文件必填 | 要读取的文件。至少指定一个符号或行范围。 |
+| `files` | object[] | 批量必填 | 1–12 个条目。每项必须有 `path`，其余选项见下方。 |
+| `symbols` | string[] | 否 | 每个文件最多 32 个符号名。用 `outline` 给出的限定名可以缩小匹配范围。 |
+| `ranges` | object[] | 否 | 每个文件最多 32 个行范围，包含两端。每项都要写 `start` 和 `end`，行号为从 1 开始的整数。 |
+| `bundle` | string | 否 | `"local"` 要求至少指定一个 JS 或 TS 符号。省略时只读指定的片段。 |
+| `anchors` | boolean | 否 | 添加 `LINE#HASH§` 行前缀，默认 `false`。 |
+| `contextLines` | integer | 否 | 前后各多读多少行，范围 0–20，默认 0。 |
+
+使用 `files` 时，把 `path`、`symbols`、`ranges` 和 `bundle` 放在对应的文件条目里。只有 `anchors` 和 `contextLines` 可以写在顶层供所有文件共用。条目里的设置优先。起始行必须在文件内，且 `start ≤ end`。结束行超出文件时，只读到最后一行。
+
+### Codemode 返回值
+
+直接调用时返回文本。通过 `tools.*` 调用成功后，返回对象的 `text` 字段包含同样的正文。脚本里原来用 `text(result)` 显示正文的地方，改用 `text(result.text)`。
 
 | 工具 | `text` 以外的字段 |
 | --- | --- |
@@ -70,33 +138,54 @@ const result = await tools.read_slice({
 text(result.files.flatMap((file) => file.ok ? file.shownRanges : []));
 ```
 
-## 实现特点
+批量调用时，如果所有条目都失败，整个调用就会报错。部分成功时，请逐项查看结果。
 
-- **语法树缓存**按 `(ino, size, mtimeNs, ctimeNs)` 校验，读取前后都检查文件指纹。重复调用 `locate`、`outline` 和按符号读取的 `read_slice` 可复用大纲，避免重复 WASM 解析或返回过期条目。
-- **声明范围**包括函数、方法（带类名、Go 接收者类型或 Rust `impl` 基类型）、类、结构体、接口、特征、枚举、命名空间和模块（含 C# 文件范围命名空间）、类型别名和 `typedef`，并包含关联的装饰器和属性。顶层常量支持 TS/JS 的 `const` 和导出项（含解构及多变量声明）、Go 的 `const`、Rust 的 `const` 和 `static`、C/C++ 的 `const`、`constexpr` 与 `#define`。
-- **批量预算**优先完整显示小文件，剩余空间分配给大文件，避免批次中途过早截断。
-- **锚点兼容性**在 `session_start` 时记录各工作区的有效 `hashLen`，启动时不创建子进程。拒绝无效 UTF-8 和 NUL 字节，生成的 FNV-1a Crockford base32 锚点与 Hashline 逐字节一致。
+## 配置
 
-## 历史基准下的 `o200k_base` BPE 用量（6 个文件，`hashLen=2`）
+配置可选。Code Map 读取 Hashline 的设置，无需单独创建配置文件。
 
-下表记录原版 `d84110a` 的测试结果。在包目录执行 `npm run bench` 默认用仓库内 5 个文件和 `hashLen=4` 测量，也可用 `npm run bench -- <files...>` 指定文件。
+| 作用域 | 路径 |
+| --- | --- |
+| 用户 | `~/.pi/agent/extensions/pi-hashline-edit/config.json` |
+| 受信任的项目 | `<project>/.pi/extensions/pi-hashline-edit/config.json` |
 
-| 文件 | 行数 | 解析耗时 | 全文 (`anchors:true`) | 全文 (`anchors:false`) | `outline` | `outline` + 2 个带锚点的符号 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `User32Hook.cpp` (C++) | 4,060 | 57.6ms | 53,128 tok | 31,003 (-41.6%) | 3,508 (-93.4%) | 3,796 (-92.9%) |
-| `openai_codex_transform.go` (Go) | 2,337 | 12.8ms | 31,885 tok | 19,855 (-37.7%) | 2,007 (-93.7%) | 2,233 (-93.0%) |
-| `LocaleEmulator.cpp` (C++) | 702 | 3.8ms | 9,493 tok | 6,186 (-34.8%) | 468 (-95.1%) | 1,073 (-88.7%) |
-| `Program.cs` (C#) | 370 | 10.4ms | 4,369 tok | 2,665 (-39.0%) | 320 (-92.7%) | 1,621 (-62.9%) |
-| `edit-tool.ts` (TS) | 339 | 5.5ms | 4,881 tok | 3,330 (-31.8%) | 533 (-89.1%) | 914 (-81.3%) |
-| `token-efficiency-proposals.md` (MD) | 147 | 0.4ms | 7,079 tok | 6,382 (-9.8%) | 578 (-91.8%) | 2,828 (-60.1%) |
-| **合计** | **7,955** | **90.5ms** | **110,835 tok** | **69,421 (-37.4%)** | **7,414 (-93.3%)** | **12,465 (-88.8%)** |
-
-## 验证
-
-在包目录运行以下命令。
-
-```bash
-npm run build
-npm test
-npm run bench
+```json
+{
+  "hashLen": 4
+}
 ```
+
+| 选项 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `hashLen` | integer | `4` | 每个行锚点的哈希字符数，范围 2–8。 |
+
+设置了 `PI_CODING_AGENT_DIR` 时，用它替换 `~/.pi/agent`。受信任项目的配置会整体替换用户配置。选中的配置里缺少长度设置或值无效时，使用默认值 4。未受信任的项目使用用户设置和默认值。修改后执行 `/reload`。
+
+Code Map 也能读取用户或项目 `settings.json` 中的 `hashlineEdit`。同一作用域内，有效的独立配置文件优先。迁移由 Hashline 源码版负责。如果搭配 npm 上的 Hashline 0.16.0，请把长度设置保留在 `settings.json` 中，避免在独立配置文件里填入不同的值。
+
+## 工作原理
+
+`locate` 用 ripgrep 找到候选文件，再用缓存的 Tree-sitter WASM 大纲识别声明。Markdown 由专门的标题解析器处理。Code Map 复用大纲前会核对文件指纹，批量读取时会在文件之间分配输出空间。详见[支持的声明、缓存和锚点](docs/implementation.zh-CN.md)。
+
+## 基准测试
+
+在历史测试的 6 个文件中（`d84110a`，`o200k_base` BPE，`hashLen=2`），带锚点读取全文共用 110,835 个 token。只读大纲用了 7,414 个，减少 93.3%。读大纲后每个文件再读两个带锚点的符号，合计用了 12,465 个，减少 88.8%。当前脚本用的是 `hashLen=4`，测试文件也不同。详见[逐文件数据和测试方法](docs/implementation.zh-CN.md#基准测试)。
+
+## 使用限制
+
+- `locate` 跳过超过 2 MiB 的文件。只要有一项请求的定义或引用没有命中，结果就会提示这个上限，每次调用只提示一次。用 `path` 直接指定超限文件时，会显示文件名和字节数。
+- 扫描不完整或输出被截断时，先缩小 `path` 或 `glob` 的范围再查，不能据此断定没有调用方。
+- Code Map 拒绝无效的 UTF-8 和 NUL 字节。`read_slice` 预览超长行时，只有在完整锚点和预览文本都放得下时才会附上锚点。空间不足时会提示截断。
+
+## 开发
+
+在仓库根目录运行以下命令。检查脚本先对源码执行类型检查和测试，再构建插件。Pi 加载的是 `dist`，修改源码后要先构建，再重新加载或运行基准测试。
+
+```sh
+npm run check -w packages/pi-code-map
+npm run bench -w packages/pi-code-map
+```
+
+## 许可证
+
+[MIT](LICENSE)

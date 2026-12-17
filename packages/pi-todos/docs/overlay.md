@@ -1,5 +1,7 @@
 # Panel and /tasks
 
+English · [简体中文](overlay.zh-CN.md)
+
 The panel is a projection of the foreground session's task state, mounted above
 the editor as `pi-todos`. The first terminal UI session owns it. Child and
 headless sessions retain their own task state and cannot replace that panel.

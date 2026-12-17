@@ -1,5 +1,7 @@
 # Replacement validation
 
+English · [简体中文](validation.zh-CN.md)
+
 The baseline is commit `1dae76e8102e7e75ba141163595b9cf3e7630fbd`.
 Its type/lint checks and 395 tests passed before replacement. The new suite
 removes assertions for deliberately removed behavior and adds checks for the

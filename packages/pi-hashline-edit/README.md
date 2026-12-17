@@ -1,32 +1,64 @@
 <div align="center">
-  <h1>@criogaid/pi-hashline-edit</h1>
+  <h1>pi-hashline-edit</h1>
   <p>
-    <strong>Edit by line anchor, not by remembered text.</strong><br />
-    Hash-anchored <code>read</code>, <code>grep</code>, <code>edit</code>, <code>replace</code>, and <code>write</code> for <a href="https://github.com/earendil-works/pi">Pi</a>.
+    <strong>Edit specific lines in <a href="https://github.com/earendil-works/pi">Pi</a>, even when the same text appears elsewhere.</strong><br />
+    Pi cites a line number and a short hash. Hashline checks both before writing.
   </p>
   <p>
     <a href="https://www.npmjs.com/package/@criogaid/pi-hashline-edit"><img src="https://img.shields.io/npm/v/@criogaid/pi-hashline-edit" alt="npm version" /></a>
     <a href="https://www.npmjs.com/package/@criogaid/pi-hashline-edit"><img src="https://img.shields.io/npm/dm/@criogaid/pi-hashline-edit" alt="npm downloads" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/npm/l/@criogaid/pi-hashline-edit" alt="license" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
   </p>
   <p>English · <a href="README.zh-CN.md">简体中文</a></p>
 </div>
 
-Pi's built-in `edit` finds what to change by matching old text that the model reproduces. **pi-hashline-edit** has the model cite a short `LINE#HASH` anchor instead, and checks every anchor against the file on disk before writing. A stale edit is rejected and points to where the line went, so the model retries instead of changing the wrong lines.
+## Features
 
-## Why
+- **Line anchors** — Pi’s built-in `edit` matches a copy of the old text. Hashline lets the model cite `LINE#HASH` without reproducing whitespace or repeated snippets.
+- **All-or-nothing edits** — One stale anchor stops the entire batch. The report helps you find a line that moved.
+- **File preservation** — Keep the BOM, line endings and untouched bytes when editing. Writes are atomic and report whether the change reached disk.
+- **Search and replace** — Use literal text or JavaScript regular expressions in both tools. Ripgrep finds candidate files.
+- **Checks after edits** — Run a command such as `npm test` in the same call and see its outcome separately.
+- **Adaptive output** — Read and search results fit a budget based on the model’s context window.
 
-- **Edits land where the model meant.** One stale anchor rejects the whole call.
-- **No text to reproduce.** Whitespace drift and duplicate snippets stop breaking edits.
-- **Byte-faithful files.** BOMs, line endings, and untouched bytes are preserved; invalid UTF-8 and NUL bytes are rejected before any write.
-- **Safe publication.** Writes are atomic and bound to the bytes the call read, and failures report whether publication happened.
-- **Fewer round trips.** A change can run its check, such as `npm test`, in the same call.
-- **One regex dialect.** `grep` and `replace` use JavaScript regex; ripgrep finds the candidate files.
-- **Output sized to the model.** Result budgets scale with the model's context window.
+## Installation
 
-## How it works
+Requires Pi 1.5.0 or later and local files. For remote or custom storage, set [`enabled`](#configuration) to `false` and reload Pi to restore the built-in tools.
 
-**1. Read with anchors.** `read` or `grep` with `anchors: true`:
+```sh
+pi install npm:@criogaid/pi-hashline-edit
+```
+
+The npm release (0.16.0) uses `settings.json`. The source version adds separate configuration files and automatic migration.
+
+<details>
+<summary>Install from source</summary>
+
+Use Node.js 24 and npm 11.
+
+```sh
+git clone https://github.com/Criogaid/pi-extensions.git
+cd pi-extensions
+npm ci
+npm run build
+pi install ./packages/pi-hashline-edit
+```
+
+</details>
+
+## Quick start
+
+For the `greet.ts` function shown below, try this prompt in Pi.
+
+> Read `greet.ts` with anchors and change the greeting to include the caller’s name. Keep the rest of the file intact.
+
+You’ll see a diff in Pi’s terminal showing just the return line changing from `"hello"` to a personalized greeting.
+
+## Usage
+
+### Change one occurrence
+
+A call to `read` with `{"path":"greet.ts","anchors":true}` returns the following text. If you only know the snippet, `grep` with `anchors: true` also gives you anchors.
 
 ```text
 greet.ts · 3 lines
@@ -35,7 +67,7 @@ greet.ts · 3 lines
 3#FNSZ§}
 ```
 
-**2. Edit by anchor.**
+Copy the part before `§` into an `edit` step. Supply only the new line, including its indentation.
 
 ```json
 {
@@ -44,9 +76,11 @@ greet.ts · 3 lines
 }
 ```
 
-The edit applies only if line 2 still matches `GFYR`. A changed line passes by chance in about 1 of 1 million cases at the default length (1 of 1,024 at `hashLen: 2`). The model gets `{ "publication": "PUBLISHED" }`; the TUI shows the diff.
+Line 2 must still match `GFYR`. On success the model receives `{ "publication": "PUBLISHED" }`. Get fresh anchors before the next change. The one exception is after `edit`, when lines above the first change keep their anchors.
 
-**3. Stale edits are rejected.** If a line was added above after the read, nothing is written and the report points to the moved line (abridged):
+### Recover a moved line
+
+If someone adds a line at the top between the read and the edit, Hashline writes nothing. Here’s an excerpt from the report.
 
 ```json
 {
@@ -57,45 +91,13 @@ The edit applies only if line 2 still matches `GFYR`. A changed line passes by c
 }
 ```
 
-The model confirms the candidate and resubmits; the new anchor is verified like any other.
+Check that `3#CTW7` points to the intended return statement before resubmitting. Hashline checks the new anchor again. If in doubt, read or search again with anchors.
 
-## Installation
+Argument errors identify the field and suggest a `fix`. For a failure during or after a write, check `publication` and follow `next` before retrying. `PUBLISHED` means the change went through, `NOT_PUBLISHED` means it didn’t, and `UNKNOWN` means you need to inspect the file.
 
-```sh
-pi install npm:@criogaid/pi-hashline-edit
-```
+### Rename across a file and run a check
 
-For local development, run these commands from the [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) repository root.
-
-```sh
-npm ci && npm run build
-pi install ./packages/pi-hashline-edit
-```
-
-> [!NOTE]
-> Requires Pi 1.5.0 or later and works on local files. For remote or custom storage, set `enabled` to `false` and reload Pi to restore the built-in tools.
-
-## Tools
-
-| Tool | What it does |
-| --- | --- |
-| `read` | Reads UTF-8 text in pages sized to the model. `anchors: false` drops anchors and saves about a third of the tokens. Images and files with NUL bytes go to Pi's built-in read. |
-| `grep` | Searches lines with JavaScript regex or literal text, respecting ignore rules and skipping `.git`. `anchors: true` adds edit anchors. With `context`, matching rows keep `§` after the line number or anchor, and context rows use `¦`. |
-| `edit` | Replaces, inserts, or deletes whole lines by anchor. All steps apply to one snapshot, or none do. |
-| `replace` | Literal or regex substitutions in one file. Every rule must match; overlapping matches reject the batch. |
-| `write` | Creates (`mode: "create"`) or overwrites (`mode: "overwrite"`) a file with the exact content given. |
-
-`edit` actions are `replace` and `delete` (one line, or an inclusive range with `end`), `insert_before` and `insert_after`, and `prepend` and `append`. One call takes at most [64 operations](src/pi/edit-tool.ts), and ranges must not overlap. Range operations verify the `anchor` and `end` lines only, not each interior line; publication rechecks the bytes read and rejects a detected change.
-
-Paths may be relative, absolute, `~`, `@`-prefixed, or `file://` URLs, plus `/c/...`-style drive paths on Windows. Required booleans (`anchors`, `literal`) take only JSON `true` or `false`. Scripts such as Pi's codemode receive each successful result as one object, defined in [`report-schema.ts`](src/pi/report-schema.ts).
-
-## When an edit is rejected
-
-Argument and anchor failures leave the file untouched. The report names the fields, gives each argument issue a `fix`, and gives anchor failures recovery candidates and one `next` step; resubmitted anchors are verified again. A failure during or after publication states `NOT_PUBLISHED`, `PUBLISHED`, or `UNKNOWN`, so follow `next` before retrying. A regex syntax error keeps V8's message; the tool never switches to literal matching on its own.
-
-## Action Fusion
-
-`edit`, `replace`, and `write` accept `then_run`, a command that runs right after a successful change:
+Use `replace` for repeated matches or part of a long line. This call renames every literal occurrence in `src/foo.ts` and runs the tests.
 
 ```json
 {
@@ -105,13 +107,94 @@ Argument and anchor failures leave the file untouched. The report names the fiel
 }
 ```
 
-The command runs through the session's own Bash tool, so approvals and hooks still apply. The report states publication and the command's status separately, and a failing command never rolls back the file.
+Action Fusion runs `then_run` through the session’s Bash tool after a successful `edit`, `replace` or `write`. Approvals and hooks still apply. A failed check leaves the file change in place. Use `write` to create a file or supply its full replacement.
+
+## Tool reference
+
+Hashline overrides `read`, `grep`, `edit` and `write` and adds `replace`. Paths can be relative, absolute, home-relative (`~`), prefixed with `@` or expressed as `file://` URLs. Windows also accepts `/c/...`. Pass JSON booleans for `anchors` and `literal`. In Pi codemode, each successful call returns one object. Follow `next` when present.
+
+### `read`
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `path` | string | Yes | File to read. |
+| `anchors` | boolean | Yes | `true` adds a header and `LINE#HASH§` prefixes. `false` returns plain lines and can save roughly a third of the tokens. |
+| `offset` | integer | No | First line, starting at 1. Defaults to 1. |
+| `limit` | integer | No | Positive line count. Defaults to `read.defaultLimit` (2,000). |
+
+Returns UTF-8 `text` with CRLF displayed as LF and lone CR as `␍`. Resume at `nextOffset` if given. `lineTooLong` and `outputLimit` flag size limits. Images and files containing NUL go to Pi’s built-in reader. Images return as attachments and reach scripts as Pi image blocks.
+
+### `grep`
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `pattern` | string[] | Yes | One or more nonempty patterns. Any match selects the line. Give literal alternatives separately because `\|` is ordinary text in literal mode. |
+| `literal` | boolean | Yes | `true` for text, `false` for JavaScript regex. |
+| `anchors` | boolean | Yes | `true` adds edit anchors to valid UTF-8, `false` shows line numbers. |
+| `path` | string[] | No | One or more existing files or directories. Defaults to the working directory. No wildcards. |
+| `glob` | string[] | No | One or more ordered filename patterns, e.g. `["*.ts","!**/*.test.ts"]`. |
+| `ignoreCase` | boolean | No | Defaults to ignoring case only if every pattern can be analyzed and none contains uppercase letters. |
+| `context` | integer | No | 0–20 lines before and after each hit, for display only. Default 0. |
+| `limit` | integer | No | Positive maximum number of matching lines across all files. Default 100. |
+
+Directory searches follow ignore rules unless a positive glob matches. They skip `.git` and linked directories. To search a skipped path, name it directly. Files containing NUL are skipped. Invalid UTF-8 gets plain previews.
+
+In `text`, matching rows use `§` and context rows use `¦` after the number or anchor. `matches` and `files` count hits and matching files. Check [search diagnostics](docs/limits.md#search-coverage) before treating a result as complete.
+
+### `edit`
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `path` | string | Yes | Existing file. |
+| `steps` | object[] | Yes | 1–64 operations on the same snapshot. |
+| `steps[].action` | string | Yes | `replace`, `delete`, `insert_before`, `insert_after`, `prepend` or `append`. |
+| `steps[].anchor` | string | Except `prepend`/`append` | Copy `LINE#HASH` from an anchored result or a confirmed diagnostic. |
+| `steps[].end` | string | No | Inclusive last anchor for `replace` or `delete`. Omit for one line. |
+| `steps[].lines` | string[] | Except `delete` | One or more new lines without CR or LF. Use `[""]` for a blank line. |
+
+Omit unused fields or set them to `null`. Ranges cannot overlap. Insertions keep the cited line. Put all lines for a gap in one step because `insert_after` line N and `insert_before` line N+1 target the same gap. An insertion at the start of a replaced or deleted range comes first.
+
+### `replace`
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `path` | string | Yes | Existing file. |
+| `replacements` | object[] | Yes | One or more rules applied to the original text. Inserted text is never searched again. |
+| `replacements[].find` | string | Yes | Nonempty text or JavaScript pattern. CRLF in the file reads as LF. |
+| `replacements[].literal` | boolean | Yes | `true` keeps punctuation and replacement dollars literal. `false` enables regex and substitutions such as `$1`, `$<name>` and `$&`. |
+| `replacements[].replace` | string | Yes | Replacement text. Use `""` to remove the match. |
+| `replacements[].flags` | string | No | Extra regex flags in either mode. `g` is always active. Use `m` for per-line `^` and `$`. |
+
+Every rule must match. Overlapping matches or a missed rule reject the batch. Regex syntax errors preserve V8’s diagnostic without switching to literal mode. Success includes the replacement count in `matches`.
+
+### `write`
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `path` | string | Yes | Destination. Missing parent directories are created. |
+| `mode` | string | Yes | `create` requires an absent file. `overwrite` requires an existing file. |
+| `content` | string | Yes | Entire file, including the exact line endings to write. |
+
+### Shared write options and results
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `then_run` | object | No | One command after `edit`, `replace` or `write` when `actionFusion` is enabled. |
+| `then_run.command` | string | With `then_run` | Nonblank Bash command. |
+| `then_run.timeout` | number | No | Seconds, greater than 0 and at most 2,147,483.647. No timeout by default. |
+
+All three return `publication` and may include `freshness`, `freshnessError` and the separate `then_run` result. Check [write and command outcomes](docs/limits.md#write-outcomes) before repeating a command.
 
 ## Configuration
 
-Use `~/.pi/agent/extensions/pi-hashline-edit/config.json` for user settings. If set, `PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Only trusted projects can use `<project>/.pi/extensions/pi-hashline-edit/config.json`. Put the settings directly in the root JSON object.
+Configuration is optional. **npm 0.16.0** reads the `hashlineEdit` key in `~/.pi/agent/settings.json` or `<project>/.pi/settings.json`. For example, use `{"hashlineEdit":{"hashLen":4}}`. The project key replaces the whole user group.
 
-Upgrades automatically migrate the `hashlineEdit` key in user or project `settings.json`. A valid new configuration takes precedence in the same scope. Automatic cleanup of the old settings happens only after verification.
+**Current source** reads the options directly from the root of these files.
+
+| Scope | Path |
+| --- | --- |
+| User | `~/.pi/agent/extensions/pi-hashline-edit/config.json` |
+| Trusted project | `<project>/.pi/extensions/pi-hashline-edit/config.json` |
 
 ```json
 {
@@ -125,40 +208,49 @@ Upgrades automatically migrate the `hashlineEdit` key in user or project `settin
 }
 ```
 
-| Setting | Default | Meaning |
-| --- | --- | --- |
-| `enabled` | `true` | Register the extension's tools. |
-| `actionFusion` | `true` | Allow `then_run`. |
-| `hashLen` | `4` | Anchor hash length, 2–8. |
-| `shiftRadius` | `15` | Lines searched around a stale anchor before the whole file, 0–100; `0` disables recovery. |
-| `read.defaultLimit` | `2000` | Lines per read without a `limit`. |
-| `read.maxKiB` | Model-based | Fixed read cap, 1–4096 KiB. |
-| `grep.defaultLimit` | `100` | Matches per grep without a `limit`. |
-| `grep.defaultContext` | `0` | Context lines around each match, 0–20. |
-| `grep.regexTimeoutMs` / `replace.regexTimeoutMs` | `5000` | Time limit per regex evaluation, 3000–300000 ms. |
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `true` | Initialize and register the tools. |
+| `actionFusion` | boolean | `true` | Allow `then_run`. |
+| `hashLen` | integer | `4` | Hash characters per anchor, 2–8. |
+| `shiftRadius` | integer | `15` | Search this many lines on each side before trying the whole file, 0–100. Set to 0 to disable recovery. |
+| `read.defaultLimit` | integer | `2000` | Positive line count when `limit` is omitted. |
+| `read.maxKiB` | integer | Model-based | Fixed read cap, 1–4,096 KiB. |
+| `grep.defaultLimit` | integer | `100` | Positive match limit when `limit` is omitted. |
+| `grep.defaultContext` | integer | `0` | Context lines per side, 0–20. |
+| `grep.regexTimeoutMs` | integer | `5000` | Time per search regex evaluation, 3,000–300,000 ms. |
+| `replace.regexTimeoutMs` | integer | `5000` | Time per replacement regex evaluation, 3,000–300,000 ms. |
 
-The extension reads project settings only when Pi trusts the project. The project file replaces the entire global group. Untrusted projects use global settings and defaults. Invalid values fall back to their defaults. Reload Pi after changing settings. See the [configuration schema](src/pi/config.ts).
+`PI_CODING_AGENT_DIR` replaces `~/.pi/agent` when set. The source version waits for Pi’s trust decision. Only a trusted project can replace the entire user configuration. Missing or invalid options use [schema defaults](src/pi/config.ts). Other projects use user settings and defaults.
 
-## Output budgets
+The source version automatically migrates valid `hashlineEdit` settings from either scope. A valid new file takes precedence in the same scope. Cleanup of the old key follows verification. Run `/reload` after changes.
 
-Budgets come from the model's declared context window, counted as one byte per token up to 4 MiB: anchored read rows get a quarter and grep payloads an eighth. A 384,000-token model gets 93.8 KiB per read and 46.9 KiB per grep; when the window is unknown, the defaults are 64 KiB and 50 KiB. `read.maxKiB` overrides the read cap. Truncated results say how to continue, such as read's `nextOffset`. All budgets are defined in [`budgets.ts`](src/pi/budgets.ts).
+## How it works
 
-## Limits
+A hash depends on both the line number and the text. For a range, Hashline verifies only the two endpoints. Before writing, it rechecks the bytes read for this call and rejects a detected change.
 
-- Anchors are short checksums: they can collide, and they do not prove the model read the line.
-- Only UTF-8 text is edited.
-- There is no cross-process lock or multi-file transaction.
-- Overwrites keep symlinks and publish only to a regular file with one hard link.
-- Grep [allows lines](src/pi/grep-search.ts) up to 64 × 1024² UTF-16 code units and runs at most four workers with 512 MiB heaps. A whole-scope fallback stops queuing files at [256 MiB](src/pi/grep-candidates.ts), and ripgrep records are limited to [16 MiB](src/pi/rg-process.ts).
+### Output budgets
+
+With a 384,000-token window, `read` gets 93.8 KiB and `grep` gets 46.9 KiB. With an unknown window they get 64 KiB and 50 KiB respectively. See [budget calculations and search limits](docs/limits.md#output-budgets).
+
+## Limitations
+
+- Anchors can collide and cannot prove the model read a line. A changed line can pass by chance about once in a million at the default length or once in 1,024 at `hashLen: 2`.
+- Edits require local UTF-8 text without NUL bytes. Overwrites preserve symlinks and require a regular target with one hard link.
+- File edits have no cross-process lock or multi-file transaction. A search may be partial. See [search coverage](docs/limits.md#search-coverage).
 
 ## Development
 
-A checkout loads the TypeScript source directly. `npm pack` and `npm publish` run `npm run build` to precompile the tools and both regex workers with esbuild. The extension reads settings once Pi supplies the session's trust decision. Setting `enabled` to `false` skips tool initialization. Changes to a checkout take effect on `/reload` without rebuilding.
+From the repository root, run the package checks (format, lint, types, build, unit and integration tests).
 
-From the package directory run `npm run format:check`, `npm run lint`, `npm run typecheck`, and `npm run test:all`. After changing regex translation or candidate selection, also run `npm run test:cartesian`. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for borrowed techniques.
+```sh
+npm run check -w packages/pi-hashline-edit
+```
 
-Questions and bug reports go to [GitHub issues](https://github.com/Criogaid/pi-extensions/issues). Pull requests are welcome.
+After changing regex translation or candidate selection, also run `npm run test:cartesian -w packages/pi-hashline-edit`. A checkout loads TypeScript directly, so `/reload` picks up changes without rebuilding. In this workspace `npm pack` and `npm publish` invoke `npm run build` to precompile the tools and both regex workers with esbuild.
+
+[Questions and bug reports](https://github.com/Criogaid/pi-extensions/issues) and pull requests are welcome.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) · [Third-party notices and borrowed techniques](THIRD_PARTY_NOTICES.md)

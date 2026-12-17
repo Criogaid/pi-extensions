@@ -16,6 +16,7 @@
   },
   "files": [
     "src",
+    "docs/",
     "README.md",
     "README.zh-CN.md",
     "LICENSE",

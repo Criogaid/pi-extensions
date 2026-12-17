@@ -23,6 +23,8 @@
   ],
   "files": [
     "src",
+    "docs/protocols.md",
+    "docs/protocols.zh-CN.md",
     "CHANGELOG.md",
     "README.md",
     "README.zh-CN.md",

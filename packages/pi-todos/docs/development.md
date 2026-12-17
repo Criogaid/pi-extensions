@@ -1,5 +1,7 @@
 # Development
 
+English · [简体中文](development.zh-CN.md)
+
 ## Checks
 
 Use Node.js 22.19+ and npm 11+ from the repository root:
@@ -11,7 +13,7 @@ npm pack -w packages/pi-todos --dry-run --ignore-scripts --json
 git diff --check
 ```
 
-The [CI workflow](../../../.github/workflows/ci.yml) checks affected packages,
+The [CI workflow](https://github.com/Criogaid/pi-extensions/blob/main/.github/workflows/ci.yml) checks affected packages,
 including this one on Node 22.19 and 24. The workspace check runs Biome,
 TypeScript and Vitest. Run `npm run format -w packages/pi-todos` to apply fixes.
 

@@ -1,51 +1,75 @@
-# @criogaid/pi-shell-distill
+<div align="center">
+  <h1>pi-shell-distill</h1>
+  <p>
+    <strong>让 <a href="https://github.com/earendil-works/pi">Pi</a> 少读重复的命令输出。</strong><br />
+    保留报错和关键结果，随时可以通过备份路径查看原文。
+  </p>
+  <p>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
+  </p>
+  <p><a href="README.md">English</a> · 简体中文</p>
+</div>
 
-[English](README.md) · 简体中文
+## 功能
 
-为 [Pi](https://github.com/earendil-works/pi)（1.5.0 及以上）按固定规则精简 `tool_result` 输出，并按已知格式拆解 `codemode` 返回值。
+- **精简日志** — 合并重复的构建进度和测试通过记录，保留错误与警告。
+- **预览长结果** — 按文件汇总大型 Git 差异和搜索结果，选取部分内容展示。
+- **保护脚本输入** — `codemode` 中的嵌套调用仍然收到原始输出。
+- **查看节省量** — 用 `/distill-stats` 查看各工具在当前会话中的统计。
 
 ## 安装
 
-发布到 npm 后可用以下命令安装。发布前请使用下方的本地安装方式。
+需要 Pi 1.5.0 或更高版本。
+
+此插件尚未发布到 npm。使用 Node.js 24 和 npm 11 从源码安装。
 
 ```sh
-pi install npm:@criogaid/pi-shell-distill
-```
-
-本地开发时，在 [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) 仓库根目录运行以下命令。
-
-```sh
-npm ci && npm run build
+git clone https://github.com/Criogaid/pi-extensions.git
+cd pi-extensions
+npm ci
+npm run build
 pi install ./packages/pi-shell-distill
 ```
 
-## 使用方式
+若已有本地仓库，从仓库根目录的 `npm ci` 这一步开始。安装后重启 Pi。
 
-1. **自动精简直接调用的 `bash`、`powershell` 和 Action Fusion 的 `then_run` 输出**。命令保持原样，支持 Windows 和 PowerShell。
-   - 去除 ANSI 转义序列，合并 `\r` 覆盖的进度行。保留含错误的片段，丢弃被覆盖的行前先备份原文。
-   - 在统一终端换行符前识别 `git diff` 和 `git show`，逐字节保留 CRLF 和 CR 行尾。即使 `core.autocrlf=false`，预算内的补丁仍可用于 `git apply`。
-   - 合并 Ninja、CMake、Cargo 和 Docker 的重复构建进度，保留警告与错误。
-   - 仅在确认是测试运行时，去重反复出现的非错误结构化 JSON 请求日志和带时间戳的 `log.Printf` 日志。保留所有测试失败、断言、`ERROR`、顶层或 `attributes`、`attrs`、`fields` 中不小于 400 的数字 HTTP 状态码，以及 `go test -json` 协议事件。
-   - 压缩 `go test`、`vitest`、`jest`、`pytest`、`node --test` 的通过记录，包括成功运行中带缩进的 Go 子测试。仅读取或搜索文件的命令和管道（如 `gc x.log | select -First 100`）跳过测试检测。运行中断时保留没有结果的每个 Go 测试和最后 5 个通过的测试。每个超时的 Go 包单独保留最后 5 个通过的测试。
-   - 超过 8 KiB 的 `git diff` 和 `git show` 显示文件统计与预算内的差异块。锁文件和压缩文件优先级较低，跳过过大的块给小块留空间。超过 10 KiB 的搜索结果按文件统计匹配次数并均衡分配预览。每行都符合 `path:line:content` 才折叠。仅读文件的命令和管道，以及带上下文行、错误、编译器或检查器诊断的输出均跳过。
-   - 超过 2,000 字符的非诊断行保留首尾。严重错误和诊断行在较高的安全上限内完整保留。
-   - 有损变换前，原文保存在 `os.tmpdir()/pi-shell-distill/`。POSIX 目录和文件权限分别为 `0700`、`0600`，Windows 继承 `%TEMP%` 的 ACL。按 7 天、200 个文件、50 MiB 自动清理。一次 `codemode` 调用共用一个备份文件，`structuredContent` 保持原样。
-2. **保护任意深度的嵌套调用**。在 `codemode` 中调用 `bash` 或 `powershell`（包括 `codemode → edit(then_run) → bash`）时，QuickJS 脚本拿到原始 `res.output`，可直接用 `JSON.parse` 或正则解析。嵌套命令读取或搜索文件时，外层结果只拆解嵌入的 shell 输出，不折叠内容。
-3. **拆解顶层 `codemode` 结果并恢复截断内容**。默认开启，设置 `unwrapCodemode: false` 可关闭。
-   - 仅将已知的 Pi、Hashline 和 `Promise.allSettled` 格式还原为原文，包括 `{status:"fulfilled", value}`、Hashline 的 `read` 和 `grep` 返回的 `{text, ...}`、Pi shell 的 `{output, exit_code, ...}`、简单带标签的包装、多行字符串及同类元素数组，减少 JSON 的 `\n`、`\"`、`\t` 转义。
-   - 自定义对象、混合数组、重复键对象、有歧义的简单包装以及解析再输出时数值会改变的 JSON 都保留原文。数值情况包括超过 53 位的不安全整数、丢失精度的小数、指数上溢或下溢、带符号的 `-0`。
-   - 数组值中若有 `---` 后接 `[path=...]`、`[1]` 或 `[1 rejected]` 等条目标题，则保留原 JSON。单独的 `---` 行不影响拆解。
-   - 确认嵌入的是 shell、构建、测试或差异输出后，先验证备份再精简，每次调用只用一个备份文件。
-   - JSON 转义导致截断时，从 Pi 的 `details.fullOutputPath` 恢复。含全部提示的结果同时符合 `maxCodemodeChars` 和显式 `// @options: {"max_output_tokens": N}` 时完整返回，以 UTF-8 字节数作为 token 数上界。超过任一限制则原样返回 Pi 预览，不写备份。
-4. **查看统计**。在 Pi 运行 `/distill-stats`，按工具查看本次会话节省的用量。
+## 快速开始
 
-## 可选配置
+在 Pi 中发送下面的请求。
 
-用户配置文件为 `~/.pi/agent/extensions/pi-shell-distill/config.json`。设置了 `PI_CODING_AGENT_DIR` 时，用它替换路径中的 `~/.pi/agent`。仅受信任的项目可使用 `<project>/.pi/extensions/pi-shell-distill/config.json`。配置项直接写在 JSON 根对象中。
+```text
+请用 bash 执行这条命令，告诉我看到了什么。
+node -e "console.log('Checking dependencies\n'.repeat(40) + 'Done')"
+```
 
-升级时会自动迁移用户或项目 `settings.json` 中的 `shellDistill` 键。同一范围内已有的有效新配置优先，验证通过后才会自动清理旧配置。
+原始输出有 40 行相同的进度提示。Pi 收到的正文如下，末尾另有备份路径。
 
-项目配置整体替换用户配置。使用 `{}` 恢复默认值。
+```text
+Checking dependencies
+[... repeated 39 more times]
+Done
+```
+
+## 使用方法
+
+### 查看原文
+
+插件自动处理 `bash`、`powershell` 和 Action Fusion 的 `then_run` 结果。需要逐行检查时，用 `read` 打开提示中 `raw:` 后的文件。不要将精简后的补丁直接传给 `git apply`。
+
+### 查看会话统计
+
+输入 `/distill-stats`，查看各工具的调用次数和精简前后的字符数。token 节省量按字符数估算。
+
+## 配置
+
+配置可选。受信任项目的配置会完整替换全局配置，写入 `{}` 可恢复默认值。
+
+| 作用域 | 路径 |
+| --- | --- |
+| 用户 | `~/.pi/agent/extensions/pi-shell-distill/config.json` |
+| 受信任的项目 | `<project>/.pi/extensions/pi-shell-distill/config.json` |
+
+设置了 `PI_CODING_AGENT_DIR` 时，用它替换 `~/.pi/agent`。配置按工作目录缓存，修改后运行 `/reload`。
 
 ```json
 {
@@ -58,11 +82,37 @@ pi install ./packages/pi-shell-distill
 }
 ```
 
-## 验证
+| 选项 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `true` | 启用输出精简。 |
+| `unwrapCodemode` | boolean | `true` | 展开识别出的顶层 `codemode` 结果。 |
+| `maxDiffChars` | number | `8192` | Git 差异的字符预算。 |
+| `maxGrepChars` | number | `10240` | 搜索预览的字符预算。 |
+| `maxLineChars` | number | `2000` | 普通单行的字符上限。 |
+| `maxCodemodeChars` | number | `38000` | 展开后的 `codemode` 字符预算。 |
 
-```bash
-# 在包目录中运行
-npm run build
-npm test
-npm run bench:replay
+字符预算最小值为 512，`maxCodemodeChars` 最小值为 2,000。小于下限时使用默认值，小数向下取整。
+
+升级时会自动迁移用户或项目 `settings.json` 中的 `shellDistill` 键。同一范围内已有的有效新配置优先，验证通过后才会自动清理旧配置。 如果迁移会丢弃字段、套用默认值或改变数值，插件会保留旧设置。
+
+## 工作原理
+
+插件在命令执行后处理 `tool_result`，不改写命令，也不改动 `structuredContent`。删减内容前会先验证原文备份。如果无法保存备份，就返回原文。详见[输出精简和恢复规则](docs/output.zh-CN.md)。
+
+## 使用限制
+
+- 备份可能包含日志中的敏感信息。临时目录按 7 天、200 个文件和 50 MiB 的限制自动清理。
+- 无法确定格式的结果会保留原文。错误和诊断行的长度上限高于普通行。
+
+## 开发
+
+在仓库根目录运行检查和构建。第二条命令可选，会读取本机 Pi 会话记录来回放工具输出。
+
+```sh
+npm run check -w packages/pi-shell-distill
+npm run bench:replay -w packages/pi-shell-distill
 ```
+
+## 许可证
+
+[MIT 许可证](LICENSE)

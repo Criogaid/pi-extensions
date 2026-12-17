@@ -26,6 +26,7 @@
     "dist/licenses",
     "README.md",
     "README.zh-CN.md",
+    "docs/",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "src/generated/config.ts",

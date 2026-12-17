@@ -1,16 +1,23 @@
 <div align="center">
-  <h1>@criogaid/pi-codex-compaction</h1>
+  <h1>pi-codex-compaction</h1>
   <p>
-    <strong>Codex Remote Compaction V2 for <a href="https://github.com/earendil-works/pi">Pi</a>.</strong><br />
-    Use your chat model for remote compaction and choose a separate model for text summaries.
+    <strong>Keep recent work in view when you compact long conversations in <a href="https://github.com/earendil-works/pi">Pi</a>.</strong><br />
+    Use your chat model for Codex remote compaction and choose a separate model for text summaries.
   </p>
   <p>
     <a href="https://www.npmjs.com/package/@criogaid/pi-codex-compaction"><img src="https://img.shields.io/npm/v/@criogaid/pi-codex-compaction" alt="npm version" /></a>
     <a href="https://www.npmjs.com/package/@criogaid/pi-codex-compaction"><img src="https://img.shields.io/npm/dm/@criogaid/pi-codex-compaction" alt="npm downloads" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/npm/l/@criogaid/pi-codex-compaction" alt="license" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
   </p>
   <p>English · <a href="README.zh-CN.md">简体中文</a></p>
 </div>
+
+## Features
+
+- **Remote compaction** — Save older messages as an encrypted checkpoint by default on models that support Codex Remote Compaction V2.
+- **Recovery** — Keep a compatible checkpoint during a temporary failure and summarize only the new messages leaving the context window.
+- **Summary model** — Choose a model and thinking level for text summaries without changing your chat settings.
+- **Reasoning effort updates** — Optionally record changes in thinking level in the history sent with chat and V2 requests.
 
 ## Installation
 
@@ -18,38 +25,50 @@
 pi install npm:@criogaid/pi-codex-compaction
 ```
 
-For local development, run these commands from the [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) repository root.
+The npm release (0.6.0) requires Pi 1.5.0 or later. Install the current workspace from source for `/persistent` or incremental V2 requests over WebSocket. Neither feature is in 0.6.0.
+
+<details>
+<summary>Install from source</summary>
+
+Use Node.js 24 and npm 11.
 
 ```sh
-npm ci && npm run build
+git clone https://github.com/Criogaid/pi-extensions.git
+cd pi-extensions
+npm ci
+npm run build
 pi install ./packages/pi-codex-compaction
 ```
 
+</details>
+
 ## Quick start
 
-Requires Pi 1.5.0 or later. Run `/compact` or let Pi compact automatically. V2 is on by default.
+After a few turns with a V2-capable model, run `/compact`. On success, Pi shows `Codex Remote Compaction V2 completed for` followed by the provider and model ID. Continue the conversation from your recent messages. Pi also calls the extension for automatic compaction and context overflow recovery.
 
-## How it works
+## Usage
 
-| When | What happens |
-| --- | --- |
-| V2 succeeds | Pi saves an encrypted checkpoint and keeps recent messages. |
-| V2 is off, unsupported, or fails before the first checkpoint | Pi writes a text summary. |
-| V2 hits a temporary error with a compatible checkpoint | Pi keeps the checkpoint and summarizes only the new messages leaving the context window. |
+### Choose a summary model
 
-If recovery would lose a checkpoint or the selected summary model fails, compaction stops. Your chat model and thinking level stay the same.
+Run `/codex-compaction`, open `Summary model`, search for a model and choose its thinking level. For example, selecting `gpt-6.1-sol` and `high` applies those settings only to text summaries. Your chat model still handles V2. Select `Use the chat model` to restore the default.
+
+To always use text summaries, turn off `Remote Compaction V2`. Instructions such as `/compact Keep unfinished tasks` apply only to text summaries. V2 ignores them.
+
+### Enable persistent reasoning (source only)
+
+With `gpt-6.3-astra` on `openai-responses`, run `/persistent`. The footer shows `Persistent` and a countdown once a deadline is available. Run the command again to return to Pi’s current thinking level. Switching models or reloading Pi turns the mode off. Long runs can cost more.
+
+The [protocol guide](docs/protocols.md) explains the clocks, time budgets and protocol overrides for other models and gateways.
 
 ## Configuration
 
-Open `/codex-compaction` to change these settings.
+Configuration is optional. The `/codex-compaction` menu saves changes immediately. For manual edits, use provider and model IDs already configured in Pi, then run `/reload` to refresh chat settings.
 
-| Setting | Default | Effect |
-| --- | --- | --- |
-| `Remote Compaction V2` | On | Try V2 before text summarization. |
-| `Codex reasoning effort updates` | Off | Send changes in reasoning effort as history items for chat and V2. |
-| `Summary model` | Chat model | Choose a model and thinking level for text summaries only. |
+| Scope | Path |
+| --- | --- |
+| User | `~/.pi/agent/extensions/pi-codex-compaction/config.json` |
 
-If set, `PI_CODING_AGENT_DIR` replaces `~/.pi/agent` below. The menu saves to `~/.pi/agent/extensions/pi-codex-compaction/config.json`. For manual edits, use Pi's provider and model IDs and run `/reload` to refresh chat settings. Omit `summaryModel` to use the chat model.
+If set, `PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Use UTF-8 JSON up to 16 KiB.
 
 ```json
 {
@@ -64,58 +83,44 @@ If set, `PI_CODING_AGENT_DIR` replaces `~/.pi/agent` below. The menu saves to `~
 }
 ```
 
-## Persistent mode
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `version` | integer | `2` | Required for a nonempty configuration. |
+| `remoteCompaction.enabled` | boolean | `true` | `Remote Compaction V2` (`On`) tries remote compaction first. |
+| `reasoningEffortUpdates.enabled` | boolean | `false` | `Codex reasoning effort updates` (`Off`) controls thinking level updates for both chat and V2. |
+| `summaryModel` | object | Omitted (`Chat model`) | `Summary model` applies only to text summaries. Supply all three strings together, `provider`, `model` and `thinkingLevel`. |
 
-On `gpt-6.3-astra` with `openai-responses`, run `/persistent` to toggle persistent reasoning for this session. The footer shows `Persistent` and the time remaining. Switching models or reloading Pi turns it off.
+Version 1 files still work. The next menu save migrates an enabled `fallback` model to `summaryModel` and discards a disabled selection. Remove the retired `@criogaid/pi-codex-reasoning-effort` extension before enabling reasoning effort updates in the menu.
 
-When you turn it on, the extension selects the protocol from the model's `baseUrl`. Switching between SSE and WebSocket keeps the mode and its history.
+## How it works
 
-- The `https://api.openai.com` origin (including `/v1`) uses the [public Responses API](https://developers.openai.com/api/docs/guides/persistent-reasoning). The server provides the clock and manages the deadline.
-- Other origins use Codex. The extension sends `disabled` as the active reasoning effort and provides local `clock.curr_time` and `clock.sleep` tools. The 24-hour budget renews on the first request after each 12-hour interval in the same task. Long runs can cost more.
+| When | Result |
+| --- | --- |
+| V2 succeeds | Pi saves an encrypted checkpoint and keeps recent messages. |
+| V2 is off, unsupported, or fails before the first checkpoint | Pi writes a text summary. |
+| V2 stops retrying a confirmed temporary failure with a compatible checkpoint | Pi keeps the checkpoint and adds a text summary of only the new messages leaving the window. |
 
-To override the default or enable another `openai-responses` model ID in Pi's `models.json`, set `compat.persistentReasoning.protocol` to `"responses"` or `"codex"` on the model or its `modelOverrides` entry. An invalid declaration prevents activation. For example, a gateway that supports the public protocol can use this entry under its provider.
+If recovery would lose the checkpoint or the selected summary model fails, compaction stops and the existing history stays intact.
 
-```json
-{
-  "modelOverrides": {
-    "gpt-6.3-astra": { "compat": { "persistentReasoning": { "protocol": "responses" } } }
-  }
-}
-```
+## Limitations
 
-## Custom gateways
-
-By default, the extension tries V2 on `openai-responses` and `openai-codex-responses` when the model ID contains `gpt` (case-insensitive). To enable V2 for a different model ID, declare support in Pi's `models.json`.
-
-```json
-{
-  "providers": {
-    "custom-codex": {
-      "baseUrl": "https://gateway.example.com/v1",
-      "api": "openai-responses",
-      "apiKey": "$CUSTOM_CODEX_API_KEY",
-      "models": [
-        { "id": "custom-model", "compat": { "remoteCompaction": { "protocol": "v2" } } }
-      ]
-    }
-  }
-}
-```
-
-For a custom route, set `remoteCompaction.endpoint` to a URL on the same origin as `baseUrl`.
-
-## Limits
-
-- Encrypted checkpoints require the same provider, API and endpoint. Turning V2 off keeps the checkpoint until the next text compaction, which drops its encrypted history.
-- On the default `openai-responses` endpoint, V2 follows Pi's transport setting. With `auto` or `websocket-cached`, a WebSocket-capable provider can send just the new input when the prefix and request settings match. Custom compaction endpoints and `openai-codex-responses` use SSE.
+- Replaying an encrypted checkpoint requires the same provider, API, base URL and endpoint. Turning off V2 preserves replay until the next text compaction, which drops the encrypted history.
+- By default, V2 requires `openai-responses` or `openai-codex-responses` and a model ID containing `gpt` (case-insensitive). See [custom gateways](docs/protocols.md#custom-gateways) for other IDs and routes.
 - If another extension hides a tool without changing the tool list Pi reports, V2 may reuse its earlier declaration.
-- Custom instructions after `/compact` apply only to text summaries.
-- The standalone `@criogaid/pi-codex-reasoning-effort` extension is retired. Remove it and enable reasoning effort updates through `/codex-compaction`.
 
 ## Development
 
-In the package directory run `npm run typecheck`, `npm test`, `npm run pack:check`.
+Run from the repository root after the source installation. `check` includes type checking and tests. Use `pack:check` to check package contents and entry point loading separately.
+
+```sh
+npm run typecheck -w packages/pi-codex-compaction
+npm test -w packages/pi-codex-compaction
+npm run pack:check -w packages/pi-codex-compaction
+npm run check -w packages/pi-codex-compaction
+```
+
+[Changelog](CHANGELOG.md) · [Report an issue](https://github.com/Criogaid/pi-extensions/issues)
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) · Narumi and Anthony · [Third-party notices](https://github.com/Criogaid/pi-extensions/blob/main/THIRD_PARTY_NOTICES.md)

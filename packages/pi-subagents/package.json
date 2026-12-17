@@ -19,6 +19,7 @@
   },
   "files": [
     "agents/",
+    "docs/",
     "src/",
     "skills/",
     "LICENSE",

@@ -1,16 +1,23 @@
 <div align="center">
-  <h1>@criogaid/pi-codex-compaction</h1>
+  <h1>pi-codex-compaction</h1>
   <p>
-    <strong>在 <a href="https://github.com/earendil-works/pi">Pi</a> 中使用 Codex Remote Compaction V2。</strong><br />
-    用当前对话模型远程压缩，也可以单独指定生成文字摘要的模型。
+    <strong>在 <a href="https://github.com/earendil-works/pi">Pi</a> 中压缩长对话，保留最近的工作记录。</strong><br />
+    当前对话模型负责 Codex 远程压缩，也可以另选模型生成文字摘要。
   </p>
   <p>
     <a href="https://www.npmjs.com/package/@criogaid/pi-codex-compaction"><img src="https://img.shields.io/npm/v/@criogaid/pi-codex-compaction" alt="npm version" /></a>
     <a href="https://www.npmjs.com/package/@criogaid/pi-codex-compaction"><img src="https://img.shields.io/npm/dm/@criogaid/pi-codex-compaction" alt="npm downloads" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/npm/l/@criogaid/pi-codex-compaction" alt="license" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
   </p>
   <p><a href="README.md">English</a> · 简体中文</p>
 </div>
+
+## 功能
+
+- **远程压缩** — 支持 Codex Remote Compaction V2 的模型默认会把较早的对话保存为加密检查点。
+- **故障恢复** — 遇到暂时故障时，保留兼容的检查点，只为新移出上下文的消息生成摘要。
+- **独立摘要模型** — 单独选择生成文字摘要的模型和思考等级，对话设置保持不变。
+- **思考等级更新** — 可让普通对话和 V2 请求都在历史中记录思考等级变化。
 
 ## 安装
 
@@ -18,38 +25,50 @@
 pi install npm:@criogaid/pi-codex-compaction
 ```
 
-本地开发时，在 [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) 仓库根目录运行以下命令。
+npm 版 0.6.0 需要 Pi 1.5.0 或更新版本。要使用 `/persistent` 或让 V2 通过 WebSocket 增量发送输入，请安装当前仓库的源码版。这两项功能尚未包含在 0.6.0 中。
+
+<details>
+<summary>从源码安装</summary>
+
+使用 Node.js 24 和 npm 11。
 
 ```sh
-npm ci && npm run build
+git clone https://github.com/Criogaid/pi-extensions.git
+cd pi-extensions
+npm ci
+npm run build
 pi install ./packages/pi-codex-compaction
 ```
 
+</details>
+
 ## 快速开始
 
-需要 Pi 1.5.0 或更新版本。安装后执行 `/compact`，也可以等 Pi 自动压缩。V2 默认开启。
+用支持 V2 的模型聊上几轮，执行 `/compact`。成功后，Pi 会显示 `Codex Remote Compaction V2 completed for`，后面是服务商和模型 ID。你可以接着最近的消息继续对话。Pi 自动压缩或处理上下文溢出时也会调用扩展。
 
-## 工作方式
+## 使用方法
 
-| 情况 | 处理方式 |
-| --- | --- |
-| V2 成功 | 保存加密检查点，保留近期消息。 |
-| V2 已关闭、模型不支持，或首次生成检查点前请求失败 | 使用 Pi 原生文字摘要。 |
-| 已有兼容的检查点，V2 遇到暂时故障 | 保留检查点，只对本次移出上下文窗口的新消息生成文字摘要。 |
+### 选择摘要模型
 
-如果故障恢复会丢失检查点，或指定的摘要模型失败，本次压缩停止。当前对话模型和思考等级保持不变。
+执行 `/codex-compaction`，在 `Summary model` 中搜索模型并选择思考等级。例如，选中 `gpt-6.1-sol` 和 `high` 后，只有生成文字摘要时才用这组设置。V2 仍由对话模型处理。选择 `Use the chat model` 可恢复默认设置。
+
+如果希望每次都生成文字摘要，关闭 `Remote Compaction V2`。在 `/compact` 后附加的要求（如 `/compact 保留尚未完成的任务`）只对文字摘要生效，V2 会忽略这些要求。
+
+### 开启持续推理（仅源码版）
+
+使用 `openai-responses` 的 `gpt-6.3-astra` 时，执行 `/persistent`。页脚会显示 `Persistent`，取得截止时间后会显示倒计时。再次执行可恢复 Pi 当前的思考等级。切换模型或重载 Pi 会关闭持续推理。长时间运行可能增加费用。
+
+[协议指南](docs/protocols.zh-CN.md)介绍了持续推理的时钟和时间预算，以及如何为其他模型或网关指定协议。
 
 ## 配置
 
-执行 `/codex-compaction` 打开设置菜单。
+配置可选。`/codex-compaction` 菜单会立即保存修改。手动编辑时，使用 Pi 已配置的服务商和模型 ID，保存后执行 `/reload` 刷新对话设置。
 
-| 设置 | 默认值 | 用途 |
-| --- | --- | --- |
-| `Remote Compaction V2` | On | 优先尝试 V2 远程压缩。 |
-| `Codex reasoning effort updates` | Off | 在普通对话和 V2 请求的历史中记录思考等级变化。 |
-| `Summary model` | Chat model | 单独选择生成文字摘要的模型和思考等级。 |
+| 作用域 | 路径 |
+| --- | --- |
+| 用户 | `~/.pi/agent/extensions/pi-codex-compaction/config.json` |
 
-设置了 `PI_CODING_AGENT_DIR` 时，它会替换下方的 `~/.pi/agent`。菜单将设置保存到 `~/.pi/agent/extensions/pi-codex-compaction/config.json`。手动编辑时使用 Pi 中的服务商和模型 ID，保存后执行 `/reload` 刷新对话设置。省略 `summaryModel` 即使用当前对话模型。
+设置了 `PI_CODING_AGENT_DIR` 时，用该目录替换 `~/.pi/agent`。文件须为 UTF-8 JSON，最大 16 KiB。
 
 ```json
 {
@@ -64,58 +83,44 @@ pi install ./packages/pi-codex-compaction
 }
 ```
 
-## 持续模式
+| 选项 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `version` | integer | `2` | 写入非空配置时必填。 |
+| `remoteCompaction.enabled` | boolean | `true` | `Remote Compaction V2`（`On`）优先尝试远程压缩。 |
+| `reasoningEffortUpdates.enabled` | boolean | `false` | `Codex reasoning effort updates`（`Off`）控制普通对话和 V2 的思考等级更新。 |
+| `summaryModel` | object | 省略（`Chat model`） | `Summary model` 只用于文字摘要。指定时须同时提供 `provider`、`model` 和 `thinkingLevel` 三个字符串。 |
 
-使用 `openai-responses` 的 `gpt-6.3-astra` 时，执行 `/persistent` 开启当前会话的持续推理，再次执行即可关闭。页脚显示 `Persistent` 和剩余时间。切换模型或重载 Pi 后自动关闭。
+扩展仍可读取版本 1 的配置。下次在菜单中保存时，已启用的 `fallback` 模型会迁移到 `summaryModel`，已关闭的选择会被清除。独立的 `@criogaid/pi-codex-reasoning-effort` 扩展已停用，请先卸载它，再在菜单中开启思考等级更新。
 
-开启时，扩展根据模型的 `baseUrl` 选择协议。在 SSE 和 WebSocket 之间切换会保留持续模式和历史记录。
+## 工作原理
 
-- 与 `https://api.openai.com` 同源的地址（包括 `/v1`）使用[公开 Responses API](https://developers.openai.com/api/docs/guides/persistent-reasoning)，由服务端提供时钟并管理截止时间。
-- 其他地址使用 Codex 协议。扩展把当前思考等级设为 `disabled`，提供本地工具 `clock.curr_time` 和 `clock.sleep`。同一任务每满 12 小时，在下一次请求模型时刷新 24 小时预算。长时间运行可能增加费用。
+| 情况 | 压缩结果 |
+| --- | --- |
+| V2 成功 | 保存加密检查点，保留近期消息。 |
+| V2 已关闭、模型不支持，或首次生成检查点前请求失败 | Pi 生成文字摘要。 |
+| 已有兼容检查点，确认 V2 遇到暂时故障且不再重试 | 保留检查点，补充一层文字摘要，只涵盖本次移出窗口的新消息。 |
 
-如需覆盖默认协议或为其他 `openai-responses` 模型 ID 开启持续模式，在 Pi 的 `models.json` 中，将模型或对应 `modelOverrides` 条目下的 `compat.persistentReasoning.protocol` 设为 `"responses"` 或 `"codex"`。配置无效时无法开启持续模式。例如，支持公开协议的网关可在服务商配置中加入以下内容。
-
-```json
-{
-  "modelOverrides": {
-    "gpt-6.3-astra": { "compat": { "persistentReasoning": { "protocol": "responses" } } }
-  }
-}
-```
-
-## 自定义网关
-
-使用 `openai-responses` 或 `openai-codex-responses` 时，模型 ID 包含 `gpt`（不区分大小写）就会尝试 V2。其他模型 ID 可以在 Pi 的 `models.json` 中声明支持 V2。
-
-```json
-{
-  "providers": {
-    "custom-codex": {
-      "baseUrl": "https://gateway.example.com/v1",
-      "api": "openai-responses",
-      "apiKey": "$CUSTOM_CODEX_API_KEY",
-      "models": [
-        { "id": "custom-model", "compat": { "remoteCompaction": { "protocol": "v2" } } }
-      ]
-    }
-  }
-}
-```
-
-如需自定义请求路径，将 `remoteCompaction.endpoint` 设为与 `baseUrl` 同源的 URL。
+如果故障恢复会丢失检查点，或指定的摘要模型失败，扩展会停止压缩，保留原有历史。
 
 ## 使用限制
 
-- 加密检查点只能在相同的服务商、API 和请求地址下重放。关闭 V2 后，已有检查点仍可使用，下一次文字压缩会丢弃其中的加密历史。
-- 使用 `openai-responses` 默认端点时，V2 跟随 Pi 的传输设置。选择 `auto` 或 `websocket-cached` 时，如果历史前缀和请求设置一致，支持 WebSocket 续接的服务商可只发送新增内容。自定义压缩端点和 `openai-codex-responses` 使用 SSE。
-- 如果其他扩展隐藏工具后，Pi 返回的工具信息没有变化，V2 仍可能复用原来的声明。
-- `/compact` 后附加的要求只对文字摘要生效。
-- 独立的 `@criogaid/pi-codex-reasoning-effort` 扩展已停用。请移除旧扩展，再通过 `/codex-compaction` 开启推理强度更新。
+- 只有服务商、API、基础地址和请求端点都匹配时，才能重放加密检查点。关闭 V2 后仍可重放，下一次文字压缩会丢弃加密历史。
+- 默认只对 `openai-responses` 或 `openai-codex-responses` 中 ID 包含 `gpt`（不区分大小写）的模型尝试 V2。其他模型 ID 和自定义路径请参见[网关配置](docs/protocols.zh-CN.md#自定义网关)。
+- 如果其他扩展隐藏了工具，但 Pi 返回的工具列表没有变化，V2 仍可能复用之前的工具声明。
 
 ## 开发
 
-在包目录运行 `npm run typecheck`、`npm test`、`npm run pack:check`。
+完成源码安装后，在仓库根目录运行。`check` 包含类型检查和测试，`pack:check` 可以单独验证打包内容和入口加载。
+
+```sh
+npm run typecheck -w packages/pi-codex-compaction
+npm test -w packages/pi-codex-compaction
+npm run pack:check -w packages/pi-codex-compaction
+npm run check -w packages/pi-codex-compaction
+```
+
+[更新日志](CHANGELOG.md) · [反馈问题](https://github.com/Criogaid/pi-extensions/issues)
 
 ## 许可证
 
-[MIT](LICENSE)
+[MIT](LICENSE) · Narumi 和 Anthony · [第三方声明](https://github.com/Criogaid/pi-extensions/blob/main/THIRD_PARTY_NOTICES.md)

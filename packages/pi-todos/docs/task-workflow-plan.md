@@ -1,5 +1,7 @@
 # A coherent task system for model workflows
 
+English · [简体中文](task-workflow-plan.zh-CN.md)
+
 Status: accepted design, implemented locally. See [validation](validation.md) for
 executed checks and the live-provider evaluation that remains unexecuted.
 Baseline: `1dae76e8102e7e75ba141163595b9cf3e7630fbd`.

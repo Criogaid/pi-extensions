@@ -1,5 +1,7 @@
 # Configuration
 
+English · [简体中文](configuration.zh-CN.md)
+
 The optional file is `~/.pi/agent/extensions/pi-todos/config.json`.
 Set `PI_CODING_AGENT_DIR` to use a different Pi agent directory. On load the
 extension migrates the legacy `pi-todos/config.json` under an absolute

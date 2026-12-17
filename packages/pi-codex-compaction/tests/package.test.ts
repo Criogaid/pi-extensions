@@ -65,7 +65,10 @@ test("npm package includes every declared entrypoint and runtime module without 
   const sources = (await readdir(new URL("src/", repository)))
     .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
     .map((name) => `src/${name}`);
-  assert.deepEqual([...paths].sort(), ["README.md", "README.zh-CN.md", "CHANGELOG.md", "LICENSE", "package.json", ...sources].sort());
+  assert.deepEqual([...paths].sort(), [
+    "README.md", "README.zh-CN.md", "docs/protocols.md", "docs/protocols.zh-CN.md",
+    "CHANGELOG.md", "LICENSE", "package.json", ...sources,
+  ].sort());
 });
 
 test("Pi discovers and loads the source entrypoint declared by the package manifest", async () => {

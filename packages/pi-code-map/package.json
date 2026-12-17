@@ -13,6 +13,7 @@
     "dist/src",
     "README.md",
     "README.zh-CN.md",
+    "docs/",
     "LICENSE",
     "CHANGELOG.md"
   ],

@@ -1,35 +1,67 @@
-# @criogaid/pi-file-links
+<div align="center">
+  <h1>pi-file-links</h1>
+  <p>
+    <strong>Open local files directly from <a href="https://github.com/earendil-works/pi">Pi</a> replies.</strong><br />
+    Click a Markdown link or a path in inline code to open it in your default application.
+  </p>
+  <p>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
+  </p>
+  <p>English · <a href="README.zh-CN.md">简体中文</a></p>
+</div>
 
-English · [简体中文](README.zh-CN.md)
+## Features
 
-In Pi’s interactive UI, Ctrl+left-click an assistant file link to open it in the system’s associated application. This requires a terminal with OSC 8 and local `file://` link support, such as Windows Terminal.
+- **Project paths** — Resolve relative links from the session's working directory.
+- **Inline code** — Turn paths to existing files into links once the reply is complete.
+- **WSL support** — Open both mounted Windows drives and Linux files from Windows Terminal.
+- **Display only** — Keep the original text in session history and model context.
 
 ## Installation
 
-Once published on npm, install with the following command. Until then, use the local installation below.
+Requires Node.js 22.19 or later and a terminal that supports OSC 8 and local `file://` links, such as Windows Terminal.
+
+This plugin is not yet on npm. Install from source with Node.js 24 and npm 11.
 
 ```sh
-pi install npm:@criogaid/pi-file-links
-```
-
-For local development, run these commands from the [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) repository root.
-
-```sh
-npm ci && npm run build
+git clone https://github.com/Criogaid/pi-extensions.git
+cd pi-extensions
+npm ci
+npm run build
 pi install ./packages/pi-file-links
 ```
 
-## Usage and configuration
+If you already have a checkout, start with `npm ci` at its root. Restart Pi after installation.
 
-The extension works automatically without a configuration file. To load the built package for one launch, run this in your project directory with the actual package path.
+## Quick start
+
+Start Pi in a project that contains a `README.md` file and ask it to do the following.
+
+```text
+Give me a Markdown link to README.md in this directory. Use “Project guide” as the label.
+```
+
+In Windows Terminal, hold Ctrl and left-click “Project guide” to open the file in its default application. The extension needs no configuration.
+
+## Usage
+
+### Open a project file
+
+For example, in a session under `E:\Github\demo`, the assistant’s `[Guide](docs/guide.md)` still displays “Guide” and links to `file:///E:/Github/demo/docs/guide.md`.
+
+After the assistant finishes, inline code such as `` `src/links.ts:42` `` becomes clickable. The path and line number stay visible. Clicking opens the file. Only single-line code containing a dot or path separator is checked. Only existing regular files get links. Checks use metadata without reading contents.
+
+During streaming only existing Markdown links change. Code blocks, images, link labels and bare paths in prose stay intact. Thinking content gets explicit links only.
+
+### Try it for one session
+
+If you have not installed the extension, run this from your project directory with the path to your local checkout.
 
 ```sh
 pi -e /path/to/pi-extensions/packages/pi-file-links
 ```
 
-For example, in a session under `E:\Github\demo`, the assistant’s `[Guide](docs/guide.md)` still displays “Guide” and links to `file:///E:/Github/demo/docs/guide.md`.
-
-## WSL in Windows Terminal
+### Use WSL in Windows Terminal
 
 Load the same extension from your WSL project directory. Adjust the path if drive E is mounted elsewhere.
 
@@ -48,13 +80,7 @@ For example, on `Ubuntu-20.04` with E mounted at `/mnt/e` these links reach Wind
 
 Windows drive paths in inline code map back to WSL mounts for existence checks. Without a matching mount they remain plain code. Rendering runs no external commands. Ordinary Linux terminals, missing environment variables or an unreadable mount table leave local paths in use.
 
-## Paths in inline code
-
-After the assistant finishes, inline code such as `` `src/links.ts:42` `` becomes clickable. The path and line number stay visible. Clicking opens the file. Only single-line code containing a dot or path separator is checked. Only existing regular files get links. Checks use metadata without reading contents.
-
-During streaming only existing Markdown links change. Code blocks, images, link labels and bare paths in prose stay intact. Thinking content gets explicit links only.
-
-## Conversion rules
+## How it works
 
 | Markdown target | Behavior |
 | --- | --- |
@@ -67,21 +93,27 @@ During streaming only existing Markdown links change. Code blocks, images, link 
 
 - Inline and reference links work. Use Markdown angle brackets for spaces, as in `[Report](<My Docs/Report.md>)`.
 - [Pi’s Markdown transformer](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/extensions.md#piregistermarkdowntransformertransformer-options) processes assistant replies and thinking. User messages, session files and model context stay unchanged. Terminals without hyperlink support skip conversion.
+
+## Limitations
+
 - As upstream, explicit links skip existence checks. Query strings and fragments after file extensions are removed. A domain without a protocol can look like a filename.
 - Restored messages use the current session directory. Remote sessions or containers with a different filesystem from the terminal may generate inaccessible local links.
+- Line and column numbers remain visible. Clicking opens the file without jumping to that position.
 
 ## Development
 
-In WSL, the [extension tests](test/extension.test.ts) also compare terminal targets with the system’s `wslpath -w`.
+Run from the repository root.
+
+```sh
+npm run check -w packages/pi-file-links
+```
 
 Use Node.js 22.19+. Development dependencies target Pi 1.10.0. Pi loads the [entry point](extensions/file-links.ts) through `pi.extensions` in [package.json](package.json) and supplies runtime modules.
 
-```sh
-# Run in the package directory
-npm test
-npm run typecheck
-```
+In WSL, the [extension tests](https://github.com/Criogaid/pi-extensions/blob/main/packages/pi-file-links/test/extension.test.ts) also compare terminal targets with the system’s `wslpath -w`.
 
-The [parser](src/pi-parser.ts) follows Pi’s Markdown renderer. Rerun [parity tests](test/parity.test.ts) after Pi upgrades to verify visible text and targets through Pi TUI.
+The [parser](src/pi-parser.ts) follows Pi’s Markdown renderer. Rerun [parity tests](https://github.com/Criogaid/pi-extensions/blob/main/packages/pi-file-links/test/parity.test.ts) after Pi upgrades to verify visible text and targets through Pi TUI.
+
+## License
 
 Forked from [Jetemple/pi-file-links](https://github.com/Jetemple/pi-file-links/tree/8f11ddeb14c04a2d25043bb5ad16ace22a6095c8) under the [MIT license](LICENSE).

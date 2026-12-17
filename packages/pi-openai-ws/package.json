@@ -47,6 +47,8 @@
   },
   "files": [
     "src",
+    "docs/transport.md",
+    "docs/transport.zh-CN.md",
     "README.md",
     "README.zh-CN.md",
     "LICENSE",

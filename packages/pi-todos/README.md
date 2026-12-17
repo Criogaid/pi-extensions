@@ -1,37 +1,80 @@
-# @criogaid/pi-todos
+<div align="center">
+  <h1>pi-todos</h1>
+  <p>
+    <strong>Keep track of unfinished work across turns in <a href="https://github.com/earendil-works/pi">Pi</a>.</strong><br />
+    See the same tasks, dependencies and progress that the model uses to pick up where it left off.
+  </p>
+  <p>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
+  </p>
+  <p>English · <a href="README.zh-CN.md">简体中文</a></p>
+</div>
 
-English · [简体中文](README.zh-CN.md)
+## Features
 
-A session task system for [Pi](https://github.com/earendil-works/pi). The model
-keeps requirements, current progress, and dependencies in one plan. You inspect
-the same plan through a panel above the editor or `/tasks`.
-
-`TaskWrite` applies an ordered batch atomically. `TaskRead` returns bounded
-summaries or complete selected tasks. Every change saves one branch snapshot
-before publishing live state; reads and net no-ops save nothing. Tasks survive
-reload, compaction, and branch navigation, including writes inside codemode.
+- **Live plan** — Follow progress above the editor and inspect individual tasks with `/tasks`.
+- **Batch updates** — Create dependent tasks together or finish one task and start the next in a single write. If any operation fails, the plan stays intact.
+- **Branch history** — Recover the plan for the selected branch after a reload, compaction or branch switch, including changes made inside codemode.
+- **Focused context** — Give the model a short summary of unfinished work and let it request full records as needed.
 
 ## Installation
 
-Once published on npm, install with the following command. Until then, use the local installation below.
+This package is not yet on npm. It requires Pi 1.5.1+ and Node.js 22.19+. To install from source, use Node.js 24 and npm 11.
 
 ```sh
-pi install npm:@criogaid/pi-todos
-```
-
-For local development, run these commands from the [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) repository root.
-
-```sh
-npm ci && npm run build
+git clone https://github.com/Criogaid/pi-extensions.git
+cd pi-extensions
+npm ci
+npm run build
 pi install ./packages/pi-todos
 ```
 
-Start a new session. Pi supplies runtime dependencies. Old task tools, argument aliases, snapshots and removed configuration keys are rejected. Configuration path migration does not convert old task data or rewrite or delete existing session files. Use the [current schema](docs/configuration.md#settings) or omit the file.
+Start a new Pi session. Pi supplies the host packages. Use npm 11 or later and avoid loading another extension that registers `TaskWrite` or `TaskRead`.
 
-## Use the plan
+## Quick start
 
-Ask the model to track work whose requirements or progress would otherwise be
-lost. Initial planning can create several tasks in one call:
+In a fresh session, ask Pi to plan a fix.
+
+> Use TaskWrite to track two steps for a CSV bug. Start reproducing the lost final row, then fix the parser once you have a failing test. Show me the plan before editing.
+
+The panel above the editor shows the first task in progress and the second blocked by it. Run `/tasks 2` to see the requirements and the ID of the unfinished prerequisite.
+
+## Usage
+
+### Check what is left
+
+Run `/tasks` to see every task grouped by status. Use `/tasks 2` or `/tasks #2` to inspect a single record. The panel hides when everything is complete. You can still read the plan or ask Pi to reopen a task. Starting another turn keeps the plan.
+
+Press `ctrl+shift+t` to collapse or expand the panel. Long lists scroll in a window that follows the current work. In fullscreen mode you can scroll with the mouse wheel. Expand Pi's tool output to inspect the full list with the keyboard. See [Panel and /tasks](docs/overlay.md).
+
+### Hand off the next step
+
+> The test now reproduces the missing row. Record the failing case on the first task, mark it complete and start the parser fix. Keep the requirement to handle files without a trailing newline.
+
+Keep the acceptance criteria in `description` and replace `progress` with the latest checkpoint. Completing a prerequisite clears its blocker. Reopening it restores the blocker without changing the dependent task's status. Multiple tasks can run at once. Dependencies guide the work without enforcing a schedule.
+
+### Resume after compaction
+
+> Read the unfinished tasks. For the parser fix, check the last checkpoint and tell me which test still needs to pass.
+
+Pi can recover earlier work even if the original tool calls have left the conversation. Direct writes already return a summary. Inside codemode or another wrapper, return or print the `TaskWrite` result to keep it visible to the model. If the wrapper omitted it, use `TaskRead`.
+
+## Tool reference
+
+### `TaskWrite`
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `operations` | object[] | Yes | 1–50 operations applied in order as one transaction. |
+| `operations[].action` | string | Yes | `create`, `update` or `delete`. |
+| `ref` | string | No | On `create`, give the new task a unique name for later operations in this batch. |
+| `task` | object | On create | Supply `subject` and `description`. Defaults to `status: "pending"` and no dependencies. |
+| `id` | string | On update or delete | A pre-existing decimal ID such as `"1"` or an earlier `ref` in this batch. |
+| `set` | object | On update | Replace only the supplied task fields. |
+
+The last four parameters belong to individual operations. A task can also have `progress`, `owner`, `activeForm` and `metadata`. Use `null` to clear one of these optional fields. Arrays and metadata are replaced in full. Use `dependsOn: []` to clear prerequisites. Metadata cannot hide tasks.
+
+Create two tasks together.
 
 ```json
 {
@@ -42,20 +85,7 @@ lost. Initial planning can create several tasks in one call:
 }
 ```
 
-Tasks that depend on each other can be written in the same call by naming a
-`ref` on the `create` and using it in later operations:
-
-```json
-{
-  "operations": [
-    { "action": "create", "ref": "fix", "task": { "subject": "Implement the fix", "description": "Preserve supported behavior" } },
-    { "action": "create", "task": { "subject": "Release", "description": "Tag after the fix lands", "dependsOn": ["fix"] } }
-  ]
-}
-```
-
-The result returns assigned IDs (and echoes each `ref`). Complete one task and start another in the same
-`TaskWrite` call:
+If the returned IDs are `"1"` and `"2"`, finish the first and start the second in one call.
 
 ```json
 {
@@ -66,53 +96,43 @@ The result returns assigned IDs (and echoes each `ref`). Complete one task and s
 }
 ```
 
-Keep requirements in `description` and the latest checkpoint in `progress`.
-Supplied fields replace their values; omitted fields stay unchanged. `null`
-clears an optional field. `dependsOn: []` removes dependencies, and an explicit
-`delete` operation removes a task and references to it. Its outcome lists in
-`released` the tasks that depended on it; a task released by several deletes in
-one batch is listed once, by the first. Numeric IDs
-referenced in a batch must exist before that batch. To link tasks created in the
-same batch, put a `ref` on the `create` (`{"action":"create","ref":"a",...}`) and
-name it in later `dependsOn`, `update`, or `delete` entries. Missing IDs or invalid
-final dependencies reject all operations. There is no enforced scheduling or single-active-task rule.
+To link tasks before you know their IDs, give the first one a `ref`. Later `dependsOn`, `update` and `delete` operations can use that name within the same call.
 
-`TaskRead({})` shows unfinished work. Use `{"scope":"all"}` to include completed
-tasks, or `{"view":"details","ids":["1","2"]}` for full records. Follow
-`nextAfterId` or `nextIds` to inspect omitted records. Write results already
-include a bounded active summary and a next-ready suggestion when available.
+```json
+{
+  "operations": [
+    { "action": "create", "ref": "fix", "task": { "subject": "Implement the fix", "description": "Preserve supported behavior" } },
+    { "action": "create", "task": { "subject": "Release", "description": "Tag after the fix lands", "dependsOn": ["fix"] } }
+  ]
+}
+```
 
-## Continuity and inspection
+Each outcome reports its ID and echoes any `ref`. A `delete` removes the task and references to it. Its `released` list names former dependents. If several deletions affect the same dependent, only the first lists it. A missing ID or an invalid final dependency graph rejects the entire batch.
 
-Direct TaskWrite results carry the current active summary. For writes inside
-codemode or another wrapper, return or print the write result to retain that
-summary in the conversation; use TaskRead if the wrapper omitted it.
+A successful write reports the net `changed` flag, ordered `outcomes` and a bounded `active` summary. When available, `nextReady` suggests the first unowned pending task with no open blockers.
 
-When `taskContext` is enabled, requests receive a bounded view of tasks carried
-over from before the visible conversation, such as after compaction. The view
-uses the last snapshot before the first write whose direct or outer tool result
-is still visible. Pi's nested call IDs identify the owning wrapper even when its
-diagnostic call list is incomplete. The view sits after the last compaction
-summary, or first when there is none, and stays fixed while new messages are
-appended, preserving the shared prefix.
-In-progress tasks include requirements and progress; pending tasks use summaries.
-Shortened fields and omissions are disclosed. There are no periodic reminders or
-stored reminder messages.
+### `TaskRead`
 
-Completed tasks remain readable and can be reopened. A completed-only plan hides
-the panel; `/tasks` still shows it. Starting another run never clears tasks.
-Metadata has no hidden-task semantics. Child and headless sessions have separate
-state and do not control the foreground panel.
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `view` | string | No | `summary` (default) or `details`. |
+| `scope` | string | No | Summary only. `active` (default) shows unfinished tasks. `all` includes completed tasks. |
+| `afterId` | string | No | Summary only. Continue after this ID using the same scope. |
+| `ids` | string[] | For details | 1–5 distinct IDs in the order to return. Omit `scope` and `afterId`. |
 
-Press `ctrl+shift+t` to collapse or expand the panel. Long lists have a scrolling
-window; Pi's tool-output expansion shows the full list. `/tasks` prints all tasks
-grouped by status; `/tasks <id>` prints one task's full record. See [display behavior](docs/overlay.md).
+`TaskRead({})` returns up to 20 unfinished tasks in numeric ID order. Use `{"scope":"all"}` for the whole plan and pass `nextAfterId` as `afterId` to continue. A summary reports `total` and `omitted` counts.
 
-## Configuration and limits
+`{"view":"details","ids":["1","2"]}` returns complete records with current `blockedBy` IDs. If the response cannot fit all records, request the remaining `nextIds` as `ids`. An unknown ID rejects the request. See [Task tools](docs/tool-schema.md) for output budgets, errors and examples.
 
-Use `~/.pi/agent/extensions/pi-todos/config.json` for user settings. If set, `PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Only user settings are supported. Put the settings directly in the root JSON object.
+## Configuration
 
-Upgrades automatically migrate `~/.config/pi-todos/config.json` (or `$XDG_CONFIG_HOME/pi-todos/config.json` when `XDG_CONFIG_HOME` is absolute). A valid new configuration takes precedence in the same scope. Automatic cleanup of the old settings happens only after verification.
+Configuration is optional. Only user settings are supported. `PI_CODING_AGENT_DIR` replaces `~/.pi/agent` when set.
+
+| Scope | Path |
+| --- | --- |
+| User | `~/.pi/agent/extensions/pi-todos/config.json` |
+
+Put settings at the root of the JSON object. This example limits the panel to eight lines and changes the shortcut.
 
 ```json
 {
@@ -122,37 +142,43 @@ Upgrades automatically migrate `~/.config/pi-todos/config.json` (or `$XDG_CONFIG
 }
 ```
 
-Reload after editing. Missing fields use defaults; malformed JSON, unknown keys,
-and invalid values stop loading.
-See [configuration](docs/configuration.md#settings) for defaults and guidance overrides.
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `taskContext` | boolean | `true` | Include a bounded view of earlier unfinished tasks in model requests. Disabling it leaves storage and tool results unchanged. |
+| `maxWidgetLines` | integer | `12` | At least 3. Counts the heading and overflow footer. The blank spacer is extra. |
+| `collapseKey` | string | `"ctrl+shift+t"` | Lowercase Pi key combination or `"off"` to disable the shortcut. |
+| `guidance` | object | `{}` | Override built-in `description`, `promptSnippet` or `promptGuidelines` for `TaskWrite` or `TaskRead`. |
 
-Input limits and output budgets have one owner, [`LIMITS`](src/schema.ts).
-[The tool reference](docs/tool-schema.md#bounds) documents those values and
-continuation behavior. Change both together when adjusting the contract.
-Programmatic arrays must have an element at every index and no extra enumerable
-string keys; invalid inputs are rejected before any task changes are saved.
+Run `/reload` after edits. Missing fields use defaults. Malformed JSON, unknown keys and invalid values prevent loading. See [Configuration](docs/configuration.md) for shortcut syntax and guidance overrides.
 
-## Development and requirements
+On upgrade, settings migrate from `~/.config/pi-todos/config.json` or `$XDG_CONFIG_HOME/pi-todos/config.json` if the expanded XDG path is absolute. An existing valid new file wins. The extension verifies it before removing the old file. Migration leaves session files untouched and does not convert old task data. Legacy task tools, argument aliases, snapshots and removed settings are unsupported.
 
-Use Node.js 22.19+ and npm 11+. The development host is pinned to Pi 1.10.0;
-another installed host's execution pipeline and codemode sandbox can be exercised as described in
-[development](docs/development.md), and results are in the [validation record](docs/validation.md). There are no older-host fallback paths.
-The panel requires terminal UI; headless sessions retain task functionality.
-Do not load another extension registering the same tool names.
+## How it works
 
-Run in the package directory.
+Each change saves one snapshot on the current branch before updating the live plan. Reads and batches with no net change save nothing. Child and headless sessions have their own state. Only the foreground terminal session controls the panel.
+
+With `taskContext` enabled, Pi finds the first write whose result is still visible and uses the last snapshot before it. Nested call IDs identify the enclosing tool even if its diagnostic call list is incomplete. Pi places this view after the last compaction summary, or first if there is none. Appending messages leaves this shared prefix intact.
+
+The view includes requirements and progress for work in progress, then summaries of pending tasks. It flags shortened fields and omitted tasks. It adds no periodic reminders or saved reminder messages. See the [task workflow design](docs/task-workflow-plan.md) for the reasoning behind these choices.
+
+## Limitations
+
+- The panel and `/tasks` require an interactive terminal. Task tools also work headlessly. There are no compatibility paths for older hosts.
+- Programmatic arrays must have an enumerable element at every index and no extra enumerable string keys. Invalid input is rejected before saving changes. [`LIMITS`](src/schema.ts) defines the input and output bounds.
+
+## Development
+
+Run from the repository root.
 
 ```sh
-npm run check
-npm test
-npm pack --dry-run --ignore-scripts --json
+npm run check -w packages/pi-todos
+npm test -w packages/pi-todos
+npm pack -w packages/pi-todos --dry-run --ignore-scripts --json
 git diff --check
 ```
 
-See [development](docs/development.md) for module ownership, isolated test
-fixtures, and testing another installed host. Live model compliance and billed
-token costs require a separate provider evaluation; local tests do not prove them.
+The workspace pins Pi 1.10.0. [Development](docs/development.md) covers module ownership, isolated fixtures and testing another installed host's execution pipeline and codemode sandbox. Keep [Task tools](docs/tool-schema.md) in sync with `LIMITS`. See the [validation record](docs/validation.md) for measured results. Model compliance and billed token costs require separate live provider evaluation.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+[MIT](LICENSE)

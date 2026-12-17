@@ -1,5 +1,7 @@
 # Task tools
 
+English · [简体中文](tool-schema.zh-CN.md)
+
 `TaskRead` and `TaskWrite` operate on one session-local state. Their schemas,
 result shapes, and limits live in [`schema.ts`](../src/schema.ts); domain
 transitions and shared selectors live in [`model.ts`](../src/model.ts).
