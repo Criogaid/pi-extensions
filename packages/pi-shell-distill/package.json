@@ -1,6 +1,6 @@
 {
   "name": "@criogaid/pi-shell-distill",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Deterministic tool_result output distiller for Pi: strips shell/test/build/diff noise and unwraps JSON-escaped codemode blocks without breaking prompt cache.",
   "keywords": [

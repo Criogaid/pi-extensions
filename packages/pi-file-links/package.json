@@ -1,6 +1,6 @@
 {
   "name": "@criogaid/pi-file-links",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "在 Pi 显示助手回复时，将本地文件路径转换为可点击的链接。",
   "type": "module",
   "license": "MIT",
