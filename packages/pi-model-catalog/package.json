@@ -1,6 +1,6 @@
 {
   "name": "@criogaid/pi-model-catalog",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "按继承、目录 URL、端点探测的优先级自动刷新 Pi 模型目录",
   "keywords": [

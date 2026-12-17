@@ -1,6 +1,6 @@
 {
   "name": "@criogaid/pi-openai-ws",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "为 Pi 的 OpenAI Responses 网关连接提供 WebSocket 增量续接",
   "license": "MIT",
   "type": "module",
