@@ -6,7 +6,7 @@ export const plugins = [
   "pi-model-catalog",
   "pi-openai-ws",
   "pi-shell-distill",
-  "pi-subagent",
+  "pi-subagents",
   "pi-todos",
 ];
 

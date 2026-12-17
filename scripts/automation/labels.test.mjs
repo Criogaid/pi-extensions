@@ -8,20 +8,20 @@ test("renamed files label both sides, shared files and duplicates add nothing", 
   assert.deepEqual(
     pullRequestLabels([
       {
-        filename: "packages/pi-subagent/src/index.ts",
+        filename: "packages/pi-subagents/src/index.ts",
         previous_filename: "packages/pi-todos/src/main.ts",
       },
       { filename: "packages/pi-todos/docs/overlay.md" },
       { filename: "packages/pi-other/src/x.ts" },
       { filename: "package.json" },
     ]),
-    ["pkg: subagent", "pkg: todos"],
+    ["pkg: subagents", "pkg: todos"],
   );
 });
 
 test("form answers can only add known package labels", () => {
   const body =
-    "### Plugin / 插件\r\n\r\npi-todos, pi-code-map, admin\r\n\r\n### Details\r\npi-subagent";
+    "### Plugin / 插件\r\n\r\npi-todos, pi-code-map, admin\r\n\r\n### Details\r\npi-subagents";
   assert.deepEqual(issueLabels(body), ["pkg: code-map", "pkg: todos"]);
   assert.deepEqual(issueLabels("pi-code-map"), []);
   assert.deepEqual(issueLabels("### Plugin / 插件\n\nMonorepo or unsure / 仓库整体或不确定"), []);

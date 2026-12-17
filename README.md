@@ -9,7 +9,7 @@ Nine independent extensions for [Pi](https://github.com/earendil-works/pi). Choo
 | [`pi-hashline-edit`](packages/pi-hashline-edit/README.md) | Read and edit files with verified line anchors. Search and replace across files. |
 | [`pi-code-map`](packages/pi-code-map/README.md) | Explore outlines, locate symbols and read selected ranges with compatible anchors. |
 | [`pi-shell-distill`](packages/pi-shell-distill/README.md) | Trim repetitive command output and recover the full text from local files. |
-| [`pi-subagent`](packages/pi-subagent/README.md) | Delegate work to parallel or background agents and resume their sessions. |
+| [`pi-subagents`](packages/pi-subagents/README.md) | Delegate work to parallel or background agents and resume their sessions. |
 | [`pi-todos`](packages/pi-todos/README.md) | Manage session tasks, dependencies and progress in an interactive panel. |
 | [`pi-file-links`](packages/pi-file-links/README.md) | Open local paths in assistant messages from a compatible terminal. |
 | [`pi-codex-compaction`](packages/pi-codex-compaction/README.md) | Use Codex remote compaction, checkpoint replay and optional reasoning effort updates. |

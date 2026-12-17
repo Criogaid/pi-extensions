@@ -1,5 +1,5 @@
 /**
- * pi-subagent: delegate tasks to in-process subagent sessions.
+ * pi-subagents: delegate tasks to in-process subagent sessions.
  *
  * Forked from Pi's official examples/extensions/subagent and rebuilt on the SDK:
  * - every subagent is an `AgentSession` persisted by Pi's `SessionManager`; later runs continue it by id;

@@ -1,4 +1,4 @@
-# @criogaid/pi-subagent
+# @criogaid/pi-subagents
 
 ## 0.1.0
 

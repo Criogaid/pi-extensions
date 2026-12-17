@@ -45,7 +45,7 @@ export function checks(selected) {
   for (const plugin of selected) {
     const add = (os, node = "24") => include.push({ plugin, os, node });
     add("ubuntu-24.04");
-    if (["pi-codex-compaction", "pi-hashline-edit", "pi-subagent"].includes(plugin)) {
+    if (["pi-codex-compaction", "pi-hashline-edit", "pi-subagents"].includes(plugin)) {
       add("windows-latest");
     }
     if (plugin === "pi-hashline-edit") {
@@ -53,7 +53,7 @@ export function checks(selected) {
       add("ubuntu-24.04", "26");
     }
     if (plugin === "pi-hashline-edit" || plugin === "pi-todos") add("ubuntu-24.04", "22.19.0");
-    if (plugin === "pi-subagent") {
+    if (plugin === "pi-subagents") {
       add("ubuntu-24.04", "22");
       add("windows-latest", "22");
     }

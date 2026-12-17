@@ -15,7 +15,7 @@ body:
         - pi-model-catalog
         - pi-openai-ws
         - pi-shell-distill
-        - pi-subagent
+        - pi-subagents
         - pi-todos
         - Monorepo or unsure / 仓库整体或不确定
     validations:

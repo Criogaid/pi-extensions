@@ -6,7 +6,7 @@ for (const name of [
   "pi-hashline-edit",
   "pi-model-catalog",
   "pi-shell-distill",
-  "pi-subagent",
+  "pi-subagents",
   "pi-todos",
 ]) {
   const dir = new URL(`../packages/${name}/src/generated/`, import.meta.url);

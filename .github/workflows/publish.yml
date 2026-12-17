@@ -16,7 +16,7 @@ on:
           - pi-model-catalog
           - pi-openai-ws
           - pi-shell-distill
-          - pi-subagent
+          - pi-subagents
           - pi-todos
       tag:
         description: npm distribution tag

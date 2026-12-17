@@ -3510,7 +3510,7 @@ describe("extension tools", () => {
 
 		describe("model choices", () => {
 			function configureModels(content: unknown, project = false): string {
-				const file = pluginConfigPath(project ? join(cwd, ".pi") : agentDir, "pi-subagent");
+				const file = pluginConfigPath(project ? join(cwd, ".pi") : agentDir, "pi-subagents");
 				mkdirSync(dirname(file), { recursive: true });
 				writeFileSync(file, JSON.stringify(content));
 				return file;

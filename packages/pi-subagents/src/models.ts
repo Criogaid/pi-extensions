@@ -11,7 +11,7 @@ import { projectConfigDirs } from "./agents.js";
 import { pluginConfigPath, readPluginConfig } from "./generated/config.js";
 import { SUBAGENT_TOOL, THINKING_LEVELS } from "./names.js";
 
-const PLUGIN = "pi-subagent";
+const PLUGIN = "pi-subagents";
 const LEGACY_FILE = "subagent.json";
 
 interface ModelChoice {

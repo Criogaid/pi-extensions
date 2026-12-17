@@ -1,5 +1,5 @@
 {
-  "name": "@criogaid/pi-subagent",
+  "name": "@criogaid/pi-subagents",
   "version": "0.1.0",
   "description": "Schema-driven subagents for Pi: reusable in-process sessions, per-dispatch model/tools/role scoping, parallel background runs.",
   "keywords": [
@@ -50,9 +50,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Criogaid/pi-extensions.git",
-    "directory": "packages/pi-subagent"
+    "directory": "packages/pi-subagents"
   },
-  "homepage": "https://github.com/Criogaid/pi-extensions/tree/main/packages/pi-subagent#readme",
+  "homepage": "https://github.com/Criogaid/pi-extensions/tree/main/packages/pi-subagents#readme",
   "bugs": {
     "url": "https://github.com/Criogaid/pi-extensions/issues"
   },

@@ -22,7 +22,7 @@ describe("model config files", () => {
 		root = mkdtempSync(join(tmpdir(), "pi-subagent-models-test-"));
 		vi.stubEnv("PI_CODING_AGENT_DIR", join(root, "user"));
 		userFile = join(root, "user", "subagent.json");
-		currentFile = join(root, "user", "extensions", "pi-subagent", "config.json");
+		currentFile = join(root, "user", "extensions", "pi-subagents", "config.json");
 		cwd = join(root, "project", "nested");
 		mkdirSync(cwd, { recursive: true });
 	});
@@ -126,7 +126,7 @@ describe("model config files", () => {
 			}),
 		);
 		writeFixture(
-			join(root, CONFIG_DIR_NAME, "extensions", "pi-subagent", "config.json"),
+			join(root, CONFIG_DIR_NAME, "extensions", "pi-subagents", "config.json"),
 			JSON.stringify({ models: { "p/outer": { description: "Outer" } } }),
 		);
 		writeFixture(
@@ -143,7 +143,7 @@ describe("model config files", () => {
 		];
 		const project = join(root, "project", CONFIG_DIR_NAME);
 		const legacy = join(project, "subagent.json");
-		const current = join(project, "extensions", "pi-subagent", "config.json");
+		const current = join(project, "extensions", "pi-subagents", "config.json");
 		expect(readModelChoices(cwd, false).map((choice) => choice.description)).toEqual(["User", "User only"]);
 		expect(existsSync(legacy)).toBe(true);
 		expect(existsSync(current)).toBe(false);

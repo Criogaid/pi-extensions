@@ -22,8 +22,8 @@ test("documentation skips checks, shipped Markdown and both sides of moves count
       grep: false,
     },
   );
-  const move = ["packages/pi-subagent/skills/a/SKILL.md", "packages/pi-todos/src/store.ts"];
-  assert.deepEqual(affected(move), { selected: ["pi-subagent", "pi-todos"], grep: false });
+  const move = ["packages/pi-subagents/skills/a/SKILL.md", "packages/pi-todos/src/store.ts"];
+  assert.deepEqual(affected(move), { selected: ["pi-subagents", "pi-todos"], grep: false });
 });
 
 test("shared inputs run everything and Hashline changes include Code Map", () => {
@@ -57,7 +57,7 @@ test("CI retains the original platform and Node coverage", () => {
     "windows-latest/24",
   ]);
   assert.deepEqual(runs("pi-codex-compaction"), ["ubuntu-24.04/24", "windows-latest/24"]);
-  assert.deepEqual(runs("pi-subagent"), [
+  assert.deepEqual(runs("pi-subagents"), [
     "ubuntu-24.04/22",
     "ubuntu-24.04/24",
     "windows-latest/22",

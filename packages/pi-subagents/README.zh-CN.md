@@ -1,4 +1,4 @@
-# @criogaid/pi-subagent
+# @criogaid/pi-subagents
 
 [English](README.md) · 简体中文
 
@@ -11,14 +11,14 @@
 发布到 npm 后可用以下命令安装。发布前请使用下方的本地安装方式。
 
 ```sh
-pi install npm:@criogaid/pi-subagent
+pi install npm:@criogaid/pi-subagents
 ```
 
 本地开发时，在 [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) 仓库根目录运行以下命令。
 
 ```sh
 npm ci && npm run build
-pi install ./packages/pi-subagent
+pi install ./packages/pi-subagents
 ```
 
 ## 工具
@@ -56,7 +56,7 @@ pi install ./packages/pi-subagent
 
 ### 模型配置
 
-用户配置文件为 `~/.pi/agent/extensions/pi-subagent/config.json`。设置了 `PI_CODING_AGENT_DIR` 时，用它替换路径中的 `~/.pi/agent`。仅受信任的项目可使用 `<project>/.pi/extensions/pi-subagent/config.json`。配置项直接写在 JSON 根对象中。
+用户配置文件为 `~/.pi/agent/extensions/pi-subagents/config.json`。设置了 `PI_CODING_AGENT_DIR` 时，用它替换路径中的 `~/.pi/agent`。仅受信任的项目可使用 `<project>/.pi/extensions/pi-subagents/config.json`。配置项直接写在 JSON 根对象中。
 
 升级时会自动迁移 `~/.pi/agent/subagent.json` 和受信任项目的 `.pi/subagent.json`。同一范围内已有的有效新配置优先，验证通过后才会自动清理旧配置。
 

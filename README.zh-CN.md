@@ -9,7 +9,7 @@
 | [`pi-hashline-edit`](packages/pi-hashline-edit/README.zh-CN.md) | 通过行锚点校验读写位置，支持跨文件搜索和替换。 |
 | [`pi-code-map`](packages/pi-code-map/README.zh-CN.md) | 查看代码大纲、定位符号，按范围读取与 Hashline 兼容的行锚点。 |
 | [`pi-shell-distill`](packages/pi-shell-distill/README.zh-CN.md) | 精简重复的命令输出，保留完整原文供查阅。 |
-| [`pi-subagent`](packages/pi-subagent/README.zh-CN.md) | 把任务交给并行或后台子代理，按需恢复会话。 |
+| [`pi-subagents`](packages/pi-subagents/README.zh-CN.md) | 把任务交给并行或后台子代理，按需恢复会话。 |
 | [`pi-todos`](packages/pi-todos/README.zh-CN.md) | 在交互面板中管理会话任务、依赖关系和进度。 |
 | [`pi-file-links`](packages/pi-file-links/README.zh-CN.md) | 在支持本地链接的终端里点击助手回复中的文件路径。 |
 | [`pi-codex-compaction`](packages/pi-codex-compaction/README.zh-CN.md) | 使用 Codex 远程压缩、检查点回放和可选的推理强度更新。 |

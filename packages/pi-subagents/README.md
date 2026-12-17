@@ -1,4 +1,4 @@
-# @criogaid/pi-subagent
+# @criogaid/pi-subagents
 
 English · [简体中文](README.zh-CN.md)
 
@@ -20,14 +20,14 @@ files came back as [agents](#agents). Nothing is kept for compatibility.
 Once published on npm, install with the following command. Until then, use the local installation below.
 
 ```sh
-pi install npm:@criogaid/pi-subagent
+pi install npm:@criogaid/pi-subagents
 ```
 
 For local development, run these commands from the [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) repository root.
 
 ```sh
 npm ci && npm run build
-pi install ./packages/pi-subagent
+pi install ./packages/pi-subagents
 ```
 
 ## Tools
@@ -77,7 +77,7 @@ pi install ./packages/pi-subagent
 
 ### Models
 
-Use `~/.pi/agent/extensions/pi-subagent/config.json` for user settings. If set, `PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Only trusted projects can use `<project>/.pi/extensions/pi-subagent/config.json`. Put the settings directly in the root JSON object.
+Use `~/.pi/agent/extensions/pi-subagents/config.json` for user settings. If set, `PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Only trusted projects can use `<project>/.pi/extensions/pi-subagents/config.json`. Put the settings directly in the root JSON object.
 
 Upgrades automatically migrate `~/.pi/agent/subagent.json` and trusted project `.pi/subagent.json`. A valid new configuration takes precedence in the same scope. Automatic cleanup of the old settings happens only after verification.
 
