@@ -70,14 +70,14 @@ function registerCodeMapTool<TParams extends TObject, Details>(
     ...tool,
     async execute(id, input, signal, onUpdate, context) {
       throwIfAborted(signal);
-      // tool_call 钩子可以在宿主校验之后修改 JSON 参数，执行时用同一套规则再校验。
+      // A tool_call hook can change JSON arguments after Pi validates them. Apply the same checks at execution time.
       const validated: unknown = validateToolArguments(tool, {
         type: "toolCall",
         id,
         name: tool.name,
         arguments: input as ToolCall["arguments"],
       });
-      // 校验器不保留类型参数，execute 的参数类型来自刚刚校验的 schema。
+      // The validator erases the type parameter. The schema we just checked determines the argument type for execute.
       return tool.execute(id, validated as Parameters<typeof tool.execute>[1], signal, onUpdate, context);
     },
   });
@@ -272,7 +272,7 @@ export function registerCodeMap(pi: ExtensionAPI): void {
       const { cwd } = ctx;
       const hashLen = getSessionHashLen(ctx);
 
-      // 单文件目标和依赖选项都必须写在对应的 files[] 条目里。
+      // Each file's targets and dependency options belong in its files[] entry.
       if (params.files) {
         if (
           params.path !== undefined ||

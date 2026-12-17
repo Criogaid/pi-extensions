@@ -4,6 +4,8 @@ English · [简体中文](README.zh-CN.md)
 
 Nine independent extensions for [Pi](https://github.com/earendil-works/pi). Choose the tools you want. Each package has its own version, installation instructions and changelog.
 
+The extensions use English for commands, status messages, errors and changelogs. Each README also has a Simplified Chinese translation.
+
 | Extension | What it does |
 | --- | --- |
 | [`pi-hashline-edit`](packages/pi-hashline-edit/README.md) | Read and edit files with verified line anchors. Search and replace across files. |

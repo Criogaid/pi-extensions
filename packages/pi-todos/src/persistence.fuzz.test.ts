@@ -244,7 +244,7 @@ describe("seeded persistence fuzzing", () => {
 					attempt(() => replayFromBranch([arbitrary, ...branch])),
 					context(seed, [arbitrary, ...branch]),
 				);
-				// 使用独立的必坏样本，避免把合法的无效改动当成损坏。
+				// Use a separate, known-bad sample so a valid no-op never counts as corruption.
 				const corrupted = { ...makeSnapshotEntry(state), data: { ...valid, version: TASKS_SNAPSHOT_VERSION + 1 } };
 				for (const input of [
 					[...branch, corrupted],
@@ -262,7 +262,7 @@ describe("seeded persistence fuzzing", () => {
 			expect(accepted, `seed=${seed} accepted=${accepted}/${CASES}`).toBe(CASES);
 		}, 15_000);
 
-		// 最小复现：合法任务 1 配 highWaterMark=0，decode 和 replay 都应抛 TaskError。
+		// With valid task 1 and highWaterMark=0, both decode and replay must throw TaskError.
 		it(`rejects task IDs that are unordered or exceed highWaterMark with TaskError (seed ${seed})`, () => {
 			const input = snapshotOf(makeState([makeTask("1")], 0));
 			const branch = [{ ...makeSnapshotEntry(EMPTY_STATE), data: input }];

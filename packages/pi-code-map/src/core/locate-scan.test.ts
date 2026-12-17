@@ -93,7 +93,7 @@ it("reports no matches when ripgrep skips an unreadable file", async (t) => {
   const unreadable = join(cwd, "unreadable.js");
   writeFileSync(unreadable, "Hidden();\n");
   if (process.platform === "win32") {
-    // S-1-1-0 代表 Everyone。RD 只禁止读取文件内容，临时文件仍可删除。
+    // S-1-1-0 is Everyone. Denying RD blocks reads of file contents but still lets us delete the fixture.
     const deny = childProcess.spawnSync("icacls.exe", [unreadable, "/deny", "*S-1-1-0:(RD)"], {
       encoding: "utf8",
       windowsHide: true,

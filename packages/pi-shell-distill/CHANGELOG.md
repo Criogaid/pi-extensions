@@ -2,4 +2,4 @@
 
 ## 0.1.0
 
-精简命令执行结果，保留可供查阅的原始输出。
+Condense command output and keep the original available for inspection.

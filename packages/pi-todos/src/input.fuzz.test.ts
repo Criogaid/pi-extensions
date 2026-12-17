@@ -190,7 +190,7 @@ function hostileValues(): unknown[] {
 	];
 }
 
-// 回归用例：读取不可信属性或代理陷阱时必须返回 TaskError。
+// Reading an untrusted property or triggering a proxy trap must surface failures as TaskError.
 const UNREADABLE_VALUES = [
 	{
 		name: "throwing getter",
@@ -340,7 +340,7 @@ describe("seeded input fuzzing", () => {
 		});
 
 		it(`checks key strings and isolated configuration files (seed ${seed})`, () => {
-			// test/setup.ts 将 HOME/USERPROFILE 指向临时目录，与 config.test.ts 共用隔离机制。
+			// Like config.test.ts, this test relies on test/setup.ts to point HOME and USERPROFILE at a temporary directory.
 			const path = configPath();
 			mkdirSync(dirname(path), { recursive: true });
 			const random = mulberry32(seed);

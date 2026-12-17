@@ -13,14 +13,14 @@ function setup(t: TestContext) {
   const tools = new Map<string, Execute>();
   const pi: Pick<ExtensionAPI, "registerTool" | "on"> = {
     registerTool(tool) {
-      // 测试调用按工具名称传入其注册时声明的参数结构。
+      // Each test call supplies the argument shape registered for that tool name.
       tools.set(tool.name, tool.execute as Execute);
     },
     on() {
       return () => {};
     },
   };
-  // 适配器只使用注册方法和执行上下文的工作目录。
+  // The adapter only uses the registration method and the working directory from the execution context.
   registerCodeMap(pi as ExtensionAPI);
   const ctx = { cwd } as ExtensionToolContext;
   return {
@@ -62,7 +62,7 @@ it("shares the outline budget across files and preserves the complete small outl
 it("keeps the preceding outline row when a following row exactly fills its batch budget", async (t) => {
   const { write, run } = setup(t);
   const path = "boundary.md";
-  // 第一个区块分到 1,199 个字符，第八行刚好填满这笔预算。
+  // Line eight exactly fills the first block's 1,199-character budget.
   write(path, [
     ...Array.from({ length: 6 }, (_, i) => `# ${`Heading${i}`.padEnd(158, "x")}`),
     `# ${"KeepThisHeading".padEnd(87, "x")}`,

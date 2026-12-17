@@ -2,4 +2,4 @@
 
 ## 0.1.0
 
-提供子代理调度、后台任务、并行执行和会话复用。
+Run subagents in parallel or in the background and reuse their sessions.

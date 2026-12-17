@@ -2,4 +2,4 @@
 
 ## 0.1.0
 
-通过继承、目录地址或端点探测加载聊天模型。
+Load chat models through inheritance, a catalog URL, or endpoint discovery.

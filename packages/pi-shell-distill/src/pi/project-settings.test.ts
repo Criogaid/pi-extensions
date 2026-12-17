@@ -40,7 +40,7 @@ it("loads and migrates settings lazily only for trusted project hooks", async (t
     },
     registerCommand() {},
   };
-  // 注册时仅调用这两个方法，回调只读取工作目录与信任状态。
+  // Registration calls only these two methods. The callback reads only the working directory and trust state.
   activate(pi as ExtensionAPI);
   const hook = hooks.get("tool_result");
   assert.ok(hook);

@@ -24,7 +24,7 @@ function modelDefinition(
   routing: ReturnType<typeof apiConfig>[string] | undefined,
 ): ProviderModels[number] {
   if (!isModelType(model, "chat")) return model;
-  // 配置式目录需要显式 API 和端点；每次刷新都取当前配置，不沿用上次解析结果。
+  // Configured catalogs require an explicit API and endpoint. Read the current settings on every refresh.
   const {
     provider: _provider,
     baseUrl,
@@ -85,11 +85,13 @@ export default async function modelCatalog(pi: ExtensionAPI): Promise<void> {
       try {
         const original = registry.getProvider(id);
         if (!original)
-          throw new Error(`providers.${id}: 需要先在 models.json 配置提供商`);
+          throw new Error(
+            `providers.${id}: configure the provider in models.json first`,
+          );
         const native = registry.getRegisteredNativeProvider(id);
         let models: readonly Model<Api>[] = original.getModels();
         if (config.providers[id]?.inherit) {
-          // 注册前取得来源快照；原生注册排队的异步刷新不会留下空的初始目录。
+          // Snapshot the source before registration so the catalog starts populated while Pi queues the async refresh.
           models = await resolveCatalog(id, config, registry, initialApis, {
             allowNetwork: false,
             signal,
@@ -118,7 +120,7 @@ export default async function modelCatalog(pi: ExtensionAPI): Promise<void> {
           const entries = [...updated, ...nonChat()].map((model) =>
             modelDefinition(model, apis[id]),
           );
-          // 发布时一并更新配置式目录，使 Pi 重新组合后仍能在刷新失败时保留最近结果。
+          // Update the configured catalog on publish so Pi retains the last successful result if a refresh fails after Pi rebuilds the provider.
           await context.publish({
             ...(!inherit && context.allowNetwork
               ? { persist: { models: [...updated], checkedAt: Date.now() } }
@@ -131,7 +133,7 @@ export default async function modelCatalog(pi: ExtensionAPI): Promise<void> {
           return definitions;
         };
         if (native) {
-          // 原生扩展只换目录方法；端点、认证和覆盖项由宿主在外层重新组合。
+          // Replace only the native provider's catalog methods. Pi reapplies the endpoint, authentication, and overrides.
           pi.registerProvider({
             ...native,
             getModels: () => models,
@@ -141,7 +143,7 @@ export default async function modelCatalog(pi: ExtensionAPI): Promise<void> {
             },
           });
         } else {
-          // 配置式注册保留 Pi 的底层实现，不把已合并配置的 provider 再包装一层。
+          // Use config-based registration to keep Pi's underlying implementation and avoid wrapping the already configured provider again.
           pi.registerProvider(id, {
             models: definitions,
             refreshModels: refresh,
@@ -164,7 +166,7 @@ export default async function modelCatalog(pi: ExtensionAPI): Promise<void> {
       signal.throwIfAborted();
     }
     if (ctx.mode === "rpc" && registered.length > 0) {
-      // Pi 的 RPC 启动刷新早于 session_start；新目录在注册后补进同一个原生流程。
+      // Pi's RPC startup refresh runs before session_start. Run the same refresh for newly registered catalogs.
       void registry
         .refresh({ providers: registered })
         .then((result) => {

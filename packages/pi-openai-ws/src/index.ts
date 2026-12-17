@@ -24,11 +24,15 @@ export default function openAIWS(pi: ExtensionAPI) {
     clearSession(ctx.sessionManager.getSessionId()),
   );
   pi.registerCommand("ws", {
-    description: "查看当前会话的 OpenAI WebSocket 连接、增量续接和回退统计",
+    description:
+      "Show OpenAI WebSocket connections, incremental requests, and fallbacks for this session",
     async handler(_args, ctx) {
       const report = sessionStats(ctx.sessionManager.getSessionId());
       if (!report) {
-        ctx.ui.notify("当前会话暂无 OpenAI WebSocket 统计。", "info");
+        ctx.ui.notify(
+          "No OpenAI WebSocket statistics available for this session yet.",
+          "info",
+        );
         return;
       }
       const { stats, seconds } = report;
@@ -36,18 +40,18 @@ export default function openAIWS(pi: ExtensionAPI) {
       ctx.ui.notify(
         [
           seconds
-            ? `OpenAI WebSocket 暂停，${seconds} 秒后可重试（当前使用 HTTP SSE）`
-            : "OpenAI WebSocket 已启用",
-          `新建连接 ${stats.created}，复用 ${stats.reused}，重连 ${stats.reconnects}`,
-          `完整请求 ${stats.full}，增量请求 ${stats.delta}`,
+            ? `OpenAI WebSocket paused (using HTTP SSE). Retry in ${seconds}s.`
+            : "OpenAI WebSocket enabled",
+          `Connections opened: ${stats.created}, reused: ${stats.reused}, reconnects: ${stats.reconnects}`,
+          `Full requests: ${stats.full}, incremental requests: ${stats.delta}`,
           ...(last
             ? [
-                `压缩协商 ${last.compressed ? "permessage-deflate" : "未启用"}`,
-                `上次上行 ${last.payloadBytes} B → ${last.writtenBytes} B`,
-                `累计上行 ${stats.totalPayloadBytes} B → ${stats.totalWrittenBytes} B`,
+                `Negotiated compression: ${last.compressed ? "permessage-deflate" : "none"}`,
+                `Last upload: ${last.payloadBytes} B → ${last.writtenBytes} B`,
+                `Total uploaded: ${stats.totalPayloadBytes} B → ${stats.totalWrittenBytes} B`,
               ]
             : []),
-          `上次输入 ${stats.lastInput} 条，WS 失败 ${stats.failures} 次，SSE 回退 ${stats.fallbacks} 次`,
+          `Input items in last request: ${stats.lastInput}, WS failures: ${stats.failures}, SSE fallbacks: ${stats.fallbacks}`,
         ].join("\n"),
         "info",
       );

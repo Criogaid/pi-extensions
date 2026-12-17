@@ -90,8 +90,8 @@ for (const [name, event] of [
     assert.equal(g.frames[2].client_metadata["x-codex-turn-state"], "route");
     assert.equal(g.requests.length, 2);
     assert.equal(g.posts.length, 0);
-    assert.match(await stats(), /重连 1/);
-    assert.match(await stats(), /WS 失败 0/);
+    assert.match(await stats(), /reconnects: 1/);
+    assert.match(await stats(), /WS failures: 0/);
   });
 
 test("a limit after text preserves the actual error and next request opens a fresh WS", async (t) => {
@@ -111,7 +111,7 @@ test("a limit after text preserves the actual error and next request opens a fre
   assert.equal(result.content[0].text, "测试成功");
   assert.deepEqual(seen.at(-1), failure);
   assert.equal(g.frames.length, 1);
-  assert.match(await stats(), /WS 失败 0/);
+  assert.match(await stats(), /WS failures: 0/);
   g.onFrame = undefined;
   await call();
   assert.equal(g.requests.length, 2);
@@ -164,7 +164,7 @@ for (const close of [1006, 1011])
     assert.equal(g.frames[2].input.length, 3);
     assert.equal(g.frames[2].previous_response_id, undefined);
     assert.equal(g.posts.length, 0);
-    assert.match(await stats(), /重连 1/);
+    assert.match(await stats(), /reconnects: 1/);
   });
 
 for (const item of [
@@ -287,7 +287,7 @@ for (const status of [400, 404, 405, 426, 501, 1009])
     else g.reject = status;
     const reply = await call();
     assert.equal(reply.diagnostics[0].details.fallbackTransport, "sse");
-    assert.match(await stats(), /暂停，300 秒/);
+    assert.match(await stats(), /paused.*Retry in 300s/);
     advance(299);
     await call();
     assert.equal(g.requests.length, 1);
@@ -297,7 +297,7 @@ for (const status of [400, 404, 405, 426, 501, 1009])
     advance(1);
     await call();
     assert.equal(g.requests.length, 2);
-    assert.match(await stats(), /已启用/);
+    assert.match(await stats(), /OpenAI WebSocket enabled/);
   });
 
 test("pauses double to five minutes, requests during the pause do not extend it, success resets", async (t) => {
@@ -307,23 +307,23 @@ test("pauses double to five minutes, requests during the pause do not extend it,
   for (const delay of [30, 60, 120, 240, 300, 300]) {
     const count = g.requests.length;
     await call();
-    assert.match(await stats(), new RegExp(`暂停，${delay} 秒`));
+    assert.match(await stats(), new RegExp(`paused.*Retry in ${delay}s`));
     advance(delay - 1);
     await call();
     assert.equal(g.requests.length, count + 1);
-    assert.match(await stats(), /暂停，1 秒/);
+    assert.match(await stats(), /paused.*Retry in 1s/);
     advance(1);
   }
   g.reject = false;
   await call();
-  assert.match(await stats(), /已启用/);
+  assert.match(await stats(), /OpenAI WebSocket enabled/);
   g.onFrame = (ws) => {
     ws.close(1011);
     return true;
   };
   const reply = await call();
   assert.equal(reply.diagnostics.length, 2);
-  assert.match(await stats(), /暂停，30 秒/);
+  assert.match(await stats(), /paused.*Retry in 30s/);
 });
 
 test("only three consecutive post-commit closes pause WS", async (t) => {
@@ -338,14 +338,14 @@ test("only three consecutive post-commit closes pause WS", async (t) => {
   for (let i = 0; i < 3; i++)
     assert.equal((await request()).stopReason, "error");
   assert.equal(g.posts.length, 0);
-  assert.match(await stats(), /暂停，30 秒/);
+  assert.match(await stats(), /paused.*Retry in 30s/);
   await call();
   assert.equal(g.posts.length, 1);
   advance(30);
   g.interrupt = false;
   await call();
   assert.equal(g.frames.length, 7);
-  assert.match(await stats(), /已启用/);
+  assert.match(await stats(), /OpenAI WebSocket enabled/);
 });
 
 test("three pre-commit interruptions with no budget left pause WS until the next probe", async (t) => {
@@ -364,13 +364,13 @@ test("three pre-commit interruptions with no budget left pause WS until the next
   }
   assert.equal(g.frames.length, 3);
   assert.equal(g.posts.length, 0);
-  assert.match(await stats(), /暂停，30 秒/);
+  assert.match(await stats(), /paused.*Retry in 30s/);
   assert.equal((await call(options)).responseId, "resp_99");
   assert.equal(g.frames.length, 3);
   advance(30);
   g.onFrame = undefined;
   assert.equal((await call(options)).responseId, "resp_4");
-  assert.match(await stats(), /已启用/);
+  assert.match(await stats(), /OpenAI WebSocket enabled/);
 });
 
 test("cooldown belongs to the header and credential pair and expires on session shutdown", async (t) => {
@@ -384,7 +384,7 @@ test("cooldown belongs to the header and credential pair and expires on session 
   assert.equal(g.requests.length, 3);
   assert.equal(g.posts.length, 2);
   close(t.name);
-  assert.match(await stats(), /暂无/);
+  assert.match(await stats(), /No OpenAI WebSocket statistics/);
   await call();
   assert.equal(g.requests.length, 4);
 });
@@ -413,7 +413,7 @@ test("warmers follow only the matching channel's pause without changing it", asy
   g.reject = false;
   advance(10);
   const before = await stats();
-  assert.match(before, /暂停，20 秒/);
+  assert.match(before, /paused.*Retry in 20s/);
   const warm = getCacheWarmingRequestOptions({}, t.signal);
   assert.equal((await call(warm)).responseId, "resp_99");
   assert.equal(g.requests.length, 1);
@@ -485,7 +485,7 @@ test("session shutdown during held reasoning stops the request without re-openin
   assert.equal(result.stopReason, "aborted");
   assert.equal(g.requests.length, 1);
   assert.equal(g.posts.length, 0);
-  assert.match(await stats(), /暂无/);
+  assert.match(await stats(), /No OpenAI WebSocket statistics/);
 });
 
 test("an in-flight request keeps ownership of the pooled socket", async (t) => {

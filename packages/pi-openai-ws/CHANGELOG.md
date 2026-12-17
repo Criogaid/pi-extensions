@@ -1,22 +1,22 @@
-# 更新日志
+# Changelog
 
 ## [0.2.0] - 2026-12-15
 
-### 修复
+### Fixed
 
-- WebSocket 断线后优先换连接并发送完整输入。收到 60 分钟连接到期提示时，输出前最多重建两次，不计入失败。
-- 仅收到生命周期事件、元数据或空推理时仍可恢复。出现正文、非空推理、消息项或工具调用后不再重发。
-- HTTP SSE 回退改为按会话和连接身份计时。冷却结束后自动重试 WebSocket，成功后重置冷却时间。
-- Pi 调低输出上限或压缩请求移除 `max_output_tokens` 时仍可增量续接。网关只在流中发送输出项时，按 `output_index` 顺序核对历史。
-- 发送预算用尽后发生的断线也计入连续中断次数。连续中断 3 次后暂停 WebSocket。
-- 缓存预热跟随主对话的冷却状态。冷却期间走 HTTP SSE，其余时间使用独立连接，不改动主对话的续接或恢复状态。
-- WS 和直接 SSE 都由 Pi 生成 API 错误信息，保留 `response.failed` 的错误码和状态。观察回调仍能收到原始 WS 错误帧。
-- HTTP 回退在剩余发送预算内完全沿用 Pi 的超时和重试策略。429 额度错误、网络异常及响应头超时与直接 SSE 的处理一致。
-- 在支持 `Agent.proxyEnv` 的 Node.js 上，WS 握手遵循 Pi 进程的 HTTP、HTTPS 代理及排除设置。变更代理配置后单独建连。
+- After a disconnect, the extension first tries a fresh WebSocket connection with the full input. If the server reports that the 60-minute connection limit has been reached before output begins, the extension can reconnect up to twice. Expiration does not count as a failure.
+- Requests can still recover after receiving only lifecycle events, metadata, or empty reasoning. Retries stop as soon as the extension receives text, nonempty reasoning, a message item, or a tool call.
+- HTTP SSE fallback now tracks cooldowns separately for each session and connection identity. The extension automatically retries WebSocket after the cooldown expires. A successful request over WebSocket resets the cooldown duration.
+- Incremental requests still work when Pi lowers the output limit or a compaction request omits `max_output_tokens`. When a gateway sends output items only in the stream, the extension checks them against the conversation history in `output_index` order.
+- Disconnects after the last allowed send now count toward the limit of three consecutive interruptions. At that limit, the extension pauses WebSocket use.
+- Cache warming now follows the main conversation's cooldown. It uses HTTP SSE during the cooldown and a separate WebSocket connection otherwise, leaving the conversation's continuation and recovery state intact.
+- Pi now formats API errors for both WebSocket and direct SSE requests, preserving the error code and status from `response.failed`. Observer callbacks still receive raw WebSocket error frames.
+- HTTP fallback now follows Pi's timeout and retry policies within the remaining send budget. It handles 429 quota errors, network failures, and response header timeouts the same way as direct SSE requests.
+- On Node.js versions that support `Agent.proxyEnv`, WebSocket handshakes now respect the Pi process's HTTP and HTTPS proxy settings and exclusions. Changing proxy settings selects a separate connection.
 
-### 变更
+### Changed
 
-- 扩展只负责传输，直接发送 Pi 和其他扩展生成的 Responses 请求体。思考强度及其历史更新由 Pi 或其他扩展决定。
-- WebSocket 握手沿用 SDK 准备的认证和会话请求头。HTTP 回退沿用 SDK 的地址、请求头和完整请求体，按需补充轮次状态。
-- Pi 直接加载 TypeScript 入口，运行时只需安装 `ws`。移除预打包文件和构建步骤。
-- `/ws` 显示重连次数、WebSocket 启用状态和剩余冷却秒数。
+- The extension now handles only transport. It sends the Responses request body produced by Pi and other extensions. Pi or another extension controls reasoning effort and updates to its history.
+- WebSocket handshakes now use the authentication and session headers prepared by the SDK. HTTP fallback uses the SDK's URL, headers, and full request body, adding turn state when needed.
+- Pi now loads the TypeScript entry point directly. Removed the prebuilt bundle and build step. `ws` is the only runtime dependency.
+- `/ws` now shows the reconnect count, whether WebSocket is enabled, and how many seconds remain in the cooldown.

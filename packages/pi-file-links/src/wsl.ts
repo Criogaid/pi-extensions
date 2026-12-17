@@ -12,7 +12,7 @@ export interface WslPaths {
 	readonly mounts: readonly DriveMount[];
 }
 
-// Linux 在挂载表中用八进制转义空格、反斜杠等字符。只取整盘挂载，跳过网络共享和其他 9p 设备。
+// Linux uses octal escapes for spaces, backslashes, and other characters in the mount table. Only include whole drives, skipping network shares and other 9p devices.
 export function driveMounts(table: string): readonly DriveMount[] {
 	const mounts: DriveMount[] = [];
 	for (const match of table.matchAll(/^([A-Za-z]):\\134 (\S+) (?:9p|drvfs) /gm)) {
@@ -37,20 +37,20 @@ export function detectWslPaths(): WslPaths | undefined {
 	try {
 		return { distro, mounts: driveMounts(readFileSync("/proc/self/mounts", "utf8")) };
 	} catch {
-		// 无法确定挂载点时保留原有的 Linux 链接，避免猜错盘符。
+		// Keep the Linux link if the mount point is unknown to avoid guessing the drive letter.
 		return undefined;
 	}
 }
 
 function windowsHref(path: string): string {
-	// Linux 版 Node 的 pathToFileURL 在盘符根目录后可能多加一个斜杠。
+	// On Linux, Node's pathToFileURL can add an extra slash after the drive root.
 	if (/^[a-z]:[\\/]$/i.test(path)) return "file:///" + path[0] + ":/";
 	return pathToFileURL(path, { windows: true }).href;
 }
 
 export function wslFileTarget(path: string, wsl: WslPaths) {
 	if (!path.startsWith("/")) {
-		// Windows 路径已通过 win32.resolve 规范化。检查文件时用对应的 Linux 挂载点。
+		// win32.resolve already normalized the Windows path. Check the file at the corresponding Linux mount point.
 		const mount = wsl.mounts.find(({ drive }) => drive === path[0].toUpperCase());
 		return {
 			localPath: mount && posix.join(mount.directory, path.slice(3).replaceAll("\\", "/")),

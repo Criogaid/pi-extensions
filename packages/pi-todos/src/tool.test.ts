@@ -606,7 +606,7 @@ describe("human command arguments", () => {
 describe("write JSON and code-point boundaries", () => {
 	it("accepts exactly 32 container levels and rejects the next level", () => {
 		let metadata: Record<string, unknown> = {};
-		// 请求对象、operations 数组、操作对象、task 对象占 4 层；metadata 的 28 层合计 32 层。
+		// The request, operations array, operation, and task add four levels to the 28 in metadata, for a total of 32.
 		for (let level = 1; level < 28; level++) metadata = { nested: metadata };
 		const request = (value: unknown) => ({
 			operations: [{ action: "create", task: { subject: "Task", description: "Details", metadata: value } }],
@@ -652,14 +652,14 @@ describe("write JSON and code-point boundaries", () => {
 		);
 	});
 
-	// TypeBox 对 update 的 union 错误只报告操作路径，不报告具体字段。
+	// TypeBox reports update union errors at the operation path without naming the field.
 	it.each([
 		{ action: "create", field: "subject", limit: 240 },
 		{ action: "update", field: "subject", limit: 240 },
 		{ action: "create", field: "description", limit: 8000 },
 	] as const)("enforces $action $field code-point boundaries at operation 1", ({ action, field, limit }) => {
 		const text = "😀".repeat(limit);
-		// 每个表情占两个 UTF-16 码元；240 个码点的 JS length 为 480。
+		// Each emoji takes two UTF-16 code units, so 240 code points have a JS length of 480.
 		expect(text.length).toBe(limit * 2);
 		const request = (value: string) => ({
 			operations: [
@@ -700,7 +700,7 @@ it.each([
 	{ action: "update", field: "subject", limit: 240 },
 	{ action: "create", field: "description", limit: 8000 },
 ] as const)("checks $action $field code points independently of graphemes", ({ action, field, limit }) => {
-	// 组合序列只有一个字素，确保请求经过 TypeBox 后仍需码点校验。
+	// The combining sequence forms one grapheme. We still need a code point check after TypeBox validation.
 	const patch = { subject: "Task", description: "Details", [field]: `x${"\u0301".repeat(limit)}` };
 	expect(() =>
 		parseWrite({

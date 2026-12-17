@@ -32,7 +32,7 @@ interface CardDetails {
   readonly truncated?: boolean;
 }
 
-// Pi 渲染流式标题时，参数可能仍未完成或尚未经过校验。
+// Pi can render a streaming title before arguments are complete or validated.
 interface CallArgs {
   readonly path?: unknown;
   readonly paths?: unknown;
@@ -107,7 +107,7 @@ function renderOutput(text: string, files: readonly FilePlacement[], theme: Them
     });
     const indent = sharedIndent(runs);
     const fold = indent > 0 ? `${theme.fg("dim", "›")} ` : "";
-    // Pi 的扩展名映射可能命中继承属性，例如 .constructor。
+    // Pi's file extension lookup can match inherited properties such as .constructor.
     const language: unknown = getLanguageFromPath(path);
     for (const [index, span] of source.spans.entries()) {
       parts.push(styleText(text.slice(cursor, offset + span.start), "dim", theme));

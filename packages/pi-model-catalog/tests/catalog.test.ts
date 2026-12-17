@@ -166,7 +166,7 @@ async function captureStartup(
     },
     registerProvider,
   };
-  // 直接调用启动回调，fake 只提供回调使用的宿主接口。
+  // Call the startup callback directly. The fake implements only the host APIs it uses.
   await modelCatalog(extension as unknown as ExtensionAPI);
   const run = start;
   assert.ok(run);
@@ -792,9 +792,9 @@ test("reports both startup failures once and installs later catalogs in order", 
   const { session, errors } = await loadSession(runtime);
   assert.equal(errors.length, 1);
   assert.match(errors[0], /providers\.target\.inherit\b/);
-  assert.match(errors[0], /来源提供商不存在/);
+  assert.match(errors[0], /source provider does not exist/);
   assert.match(errors[0], /providers\.missing-target\b/);
-  assert.match(errors[0], /需要先在 models\.json 配置提供商/);
+  assert.match(errors[0], /configure the provider in models\.json first/);
   assert.equal(
     originRegisteredAtSourceRefresh,
     true,
@@ -822,7 +822,7 @@ test("reports both startup failures once and installs later catalogs in order", 
       sourceRefresh,
       { providers: ["origin", "middle"], allowNetwork: false },
     ]);
-    // 宿主刷新 middle 时也会离线读取 origin，调用次数取决于宿主队列。
+    // Pi also reads origin offline when refreshing middle, so the call count depends on Pi's queue.
     for (const call of calls.slice(3)) assert.deepEqual(call, sourceRefresh);
   };
   assertStartupRefreshes();
@@ -897,7 +897,7 @@ test("RPC refreshes only the healthy provider and waits for its offline refresh"
         offlineStarted.resolve();
         await releaseOffline.promise;
       }
-      // 进程中的宿主默认离线，RPC 后台调用只访问 fixture 配置的本地目录。
+      // The in-process host defaults to offline mode. Background RPC calls access only the fixture's local catalog.
       return refresh({
         ...options,
         allowNetwork: options?.allowNetwork ?? true,
@@ -921,7 +921,7 @@ test("RPC refreshes only the healthy provider and waits for its offline refresh"
   });
   const reported = assert.rejects(start(), (error: Error) => {
     assert.match(error.message, /providers\.target\.inherit\b/);
-    assert.match(error.message, /来源提供商不存在/);
+    assert.match(error.message, /source provider does not exist/);
     return true;
   });
   try {
@@ -964,7 +964,7 @@ test("RPC reports a sole preparation failure without starting a refresh", async 
   });
   await assert.rejects(start(), (error: Error) => {
     assert.match(error.message, /providers\.missing-target\b/);
-    assert.match(error.message, /需要先在 models\.json 配置提供商/);
+    assert.match(error.message, /configure the provider in models\.json first/);
     return true;
   });
   assert.equal(registerProvider.mock.callCount(), 0);
@@ -1060,7 +1060,7 @@ test("inheritance reads providers registered by another extension from the real 
     );
   });
   registry.unregisterProvider("extension-source");
-  // Pi 可能先返回上一轮的刷新结果。等刷新实际看到来源已注销。
+  // Pi may return the previous refresh result first. Wait until a refresh sees that the source was unregistered.
   await waitForState(async () => {
     const failed = await registry.refresh({
       providers: ["target"],

@@ -130,7 +130,7 @@ describe("seeded task transition properties", () => {
 				const operations: TaskOperation[] = [];
 				const outcomes: { action: string; id: string; released?: string[] }[] = [];
 				const resolve = (entry: string): string => refs.get(entry) ?? entry;
-				// 独立数组模型同时记录逐操作结果，生成器只从仍存活的合法地址中选择。
+				// The independent array model tracks each operation's result. The generator targets only live entries.
 				const append = (operation: TaskOperation) => {
 					operations.push(operation);
 					if (operation.action === "create") {
@@ -174,7 +174,7 @@ describe("seeded task transition properties", () => {
 					...expected.filter((task) => originalIds.has(task.id)).map((task) => task.id),
 					...[...refs].filter(([, id]) => expected.some((task) => task.id === id)).map(([ref]) => ref),
 				];
-				// 所有依赖指向更小的 ID；过滤保留随机顺序，且不产生重复边。
+				// Dependencies point to lower IDs. Filtering preserves the random order without duplicating edges.
 				const dependencies = (target: number) => {
 					const candidates = addresses().filter((entry) => Number(resolve(entry)) < target);
 					const selected: string[] = [];
@@ -214,7 +214,7 @@ describe("seeded task transition properties", () => {
 						);
 					}
 				}
-				// 每批强制保留 ref 依赖，并删除另一个有多个依赖者的任务。
+				// Each batch keeps a ref dependency and deletes a different task with multiple dependents.
 				append({ action: "create", ref: "root", task: { subject: "Root", description: "Root" } });
 				append({
 					action: "create",

@@ -87,7 +87,10 @@ export function readPluginConfig<T>(source: ConfigSource<T>): T | undefined {
       document = decode(old, legacyFile);
     } catch (error) {
       if (current === undefined) throw error;
-      console.warn(`${plugin} 无法清理旧配置，已保留 ${legacyFile}。`, error);
+      console.warn(
+        `${plugin} could not remove the old settings from ${legacyFile}. The file was left unchanged.`,
+        error,
+      );
       return selected;
     }
   }
@@ -113,7 +116,7 @@ export function readPluginConfig<T>(source: ConfigSource<T>): T | undefined {
       }
       const saved = read(file);
       if (saved === undefined || !isDeepStrictEqual(decode(saved, file), value)) {
-        throw new Error(`未能验证新配置 ${file}`);
+        throw new Error(`Could not verify the new configuration in ${file}`);
       }
       if (legacyKey === undefined) {
         rmSync(legacyFile);
@@ -126,7 +129,10 @@ export function readPluginConfig<T>(source: ConfigSource<T>): T | undefined {
     }
   } catch (error) {
     // A busy or read-only directory should not disable a working plugin. Retry next load.
-    console.warn(`${plugin} 配置迁移未完成，保留原配置。`, error);
+    console.warn(
+      `${plugin} could not finish migrating its settings. The original configuration was kept.`,
+      error,
+    );
   }
   return result;
 }

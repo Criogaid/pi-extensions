@@ -21,7 +21,7 @@ const moduleMock = mock.module("./rg-process.ts", {
 
 after(() => moduleMock.restore());
 
-// 在替身注册后才加载完整工具图，避免候选层捕获真实 rg 导出。
+// Load the tools after registering the mock so the candidate selector uses the mocked rg exports.
 const factories = await import("./tool-factories.testing.ts");
 const { searchFiles } = await import("./grep-search.ts");
 const { listCandidates } = await import("./grep-candidates.ts");
@@ -47,7 +47,7 @@ export function searchWithMockRg({
   return overrides.run(backend, () => searchFiles(options));
 }
 
-// 观察生产候选流程生成的文件预筛参数，不复制私有序列化规则。
+// Capture the file prefilter arguments from production code to avoid duplicating its serialization logic.
 export async function fileCandidateArgs(query: GrepQuery): Promise<string[]> {
   let captured: string[] | undefined;
   await overrides.run(

@@ -2,4 +2,4 @@
 
 ## 0.1.0
 
-在支持 OSC 8 的终端中提供可点击的本地文件链接。
+Make local file links clickable in terminals that support OSC 8.

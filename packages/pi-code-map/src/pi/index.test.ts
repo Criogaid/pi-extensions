@@ -75,7 +75,7 @@ describe("registerCodeMap Pi adapter validation", () => {
       const tool = tools.get(name);
       const call = { type: "toolCall" as const, id: name, name, arguments: args };
       const validated: object = validateToolArguments(tool, call);
-      // Pi 的 tool_call 钩子可以就地修改验证后的参数。
+      // Pi's tool_call hooks can mutate validated arguments in place.
       Object.assign(validated, { [field]: extra });
       await assert.rejects(
         () => tool.execute(name, validated, undefined, undefined, { cwd }),

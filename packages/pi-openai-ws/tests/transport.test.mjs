@@ -24,7 +24,7 @@ test("cached transport respects JSON history, usage, request hooks and session c
   await call(options);
   assert.equal(g.frames[1].previous_response_id, "resp_1");
   assert.equal(g.frames[1].input.length, 1);
-  assert.match(await stats(), /增量请求 1/);
+  assert.match(await stats(), /incremental requests: 1/);
   messages[0] = user("edited");
   await call(options);
   assert.equal(g.frames[2].previous_response_id, undefined);
@@ -66,14 +66,14 @@ test("upload counters match the receiving socket and UTF-8 sizes", async (t) => 
   const payload = Buffer.byteLength(JSON.stringify(g.frames[0]));
   const wire = g.written;
   assert.ok(wire > 0 && wire < payload);
-  assert.ok((await stats()).includes(`上次上行 ${payload} B → ${wire} B`));
+  assert.ok((await stats()).includes(`Last upload: ${payload} B → ${wire} B`));
   messages.push(one, user("next"));
   await call();
   const result = await stats();
   assert.ok(result.includes("permessage-deflate"));
   assert.ok(
     result.includes(
-      `累计上行 ${payload + Buffer.byteLength(JSON.stringify(g.frames[1]))} B → ${wire + g.written} B`,
+      `Total uploaded: ${payload + Buffer.byteLength(JSON.stringify(g.frames[1]))} B → ${wire + g.written} B`,
     ),
   );
 });

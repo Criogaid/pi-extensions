@@ -33,7 +33,7 @@ export async function findLocalDependencies(
     useCaseSensitiveFileNames: () => true,
     writeFile: () => {},
   };
-  // 只绑定当前读入的快照，避免跨文件读取和使用磁盘上不同版本的声明。
+  // Bind only the current snapshot so we never read another file or resolve declarations from a different version on disk.
   const program = ts.createProgram([fileName], { target, allowJs: true, noLib: true, noResolve: true, types: [] }, host);
   const checker = program.getTypeChecker();
   const lineStarts = [0];
@@ -66,7 +66,7 @@ export async function findLocalDependencies(
       const symbol = ts.isShorthandPropertyAssignment(node.parent)
         ? checker.getShorthandAssignmentValueSymbol(node.parent)
         : checker.getSymbolAtLocation(node);
-      // 重载、声明合并与同名的值和类型都是同一符号的多处声明，需要一并读取。
+      // Read all declarations of a symbol together, including overloads, merged declarations, and values and types that share a name.
       for (const declaration of symbol?.declarations ?? []) {
         if (declaration.getSourceFile() !== file) continue;
         const name = ts.getNameOfDeclaration(declaration);

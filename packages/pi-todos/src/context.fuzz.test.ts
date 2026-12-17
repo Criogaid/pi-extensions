@@ -20,7 +20,7 @@ function mulberry32(seed: number) {
 }
 
 function context(seed: number, state: unknown): string {
-	// 限制失败诊断的展示量，避免每次断言前格式化完整的大快照分支。
+	// Limit failure details to avoid formatting a large snapshot branch before every assertion.
 	return `seed=${seed} state=${inspect(state, { depth: 4, maxArrayLength: 10, maxStringLength: 160, compact: false })}`;
 }
 
@@ -50,7 +50,7 @@ function generate(random: () => number, index: number): TaskState {
 			...(random() < 0.7 && { progress: text(LIMITS.progressChars) }),
 			...(random() < 0.5 && { owner: text(LIMITS.labelChars) }),
 		};
-		// 独立覆盖字段上限，避免转义后的 JSON 大小超出合法任务预算。
+		// Test each field limit separately so the escaped JSON stays within the task size limit.
 		const valid = JSON.stringify(task).length > LIMITS.taskJsonChars ? { ...task, description: "x" } : task;
 		validateTaskFields(valid, "task");
 		validateTaskSize(valid);

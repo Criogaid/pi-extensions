@@ -829,7 +829,7 @@ test("collapsed diff or output that hides rows → shows the host's expand hint,
 
 test("long mutation pairs → retain both rows without word highlighting", (t) => {
   initTheme("dark");
-  // Pi 条件启用反色，让测试在没有 TTY 的环境也能看到高亮。
+  // Force inverse video so the test can detect highlighting even without a TTY.
   t.mock.method(Theme.prototype, "inverse", (text: string) => `\u001b[7m${text}\u001b[27m`);
   const source = (word: string, count: number) =>
     [

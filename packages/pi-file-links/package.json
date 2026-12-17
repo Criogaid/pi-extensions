@@ -1,7 +1,7 @@
 {
   "name": "@criogaid/pi-file-links",
   "version": "0.1.0",
-  "description": "在 Pi 显示助手回复时，将本地文件路径转换为可点击的链接。",
+  "description": "Turn local file paths into clickable links when Pi displays assistant replies.",
   "type": "module",
   "license": "MIT",
   "keywords": [

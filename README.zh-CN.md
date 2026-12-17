@@ -4,6 +4,8 @@
 
 这里有九个可以单独安装的 [Pi](https://github.com/earendil-works/pi) 插件。每个插件独立管理版本、安装说明和更新日志。
 
+插件的命令说明、状态提示、报错和更新日志统一使用英文。每份 README 都提供简体中文译本。
+
 | 插件 | 用途 |
 | --- | --- |
 | [`pi-hashline-edit`](packages/pi-hashline-edit/README.zh-CN.md) | 通过行锚点校验读写位置，支持跨文件搜索和替换。 |

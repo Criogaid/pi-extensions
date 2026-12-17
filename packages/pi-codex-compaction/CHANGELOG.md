@@ -2,117 +2,117 @@
 
 ## 0.6.0
 
-### 破坏性变更
+### Breaking Changes
 
-- 最低支持版本提升到 Pi 1.5.0。
+- Raised the minimum supported Pi version to 1.5.0.
 
-### 新增
+### Added
 
-- 新增默认关闭的 Codex 思考等级更新设置：`/codex-compaction` 菜单项 `Codex reasoning effort updates`，配置字段 `reasoningEffortUpdates.enabled`。开启后，普通请求在重放检查点之后、V2 请求及其重试在发出之前，按 Codex 规则改写请求级 effort 和思考等级更新。普通请求与 V2 共用此开关，首次请求等待其初始化；菜单保存立即生效，进行中的压缩沿用启动时的值；初始化读取失败时视为关闭，有界面的会话显示警告。
-- V2 确认暂时故障且已有兼容检查点时，保留加密历史，只对新移出窗口的内容生成文字摘要（分层恢复）。等待超限、容量故障缺少重试建议和重试预算耗尽时同样分层恢复。无法安全分层时（含检查点后没有模型可见的新增可摘要消息）取消压缩并保留既有历史。
-- 支持 Codex 0.172.0 的 `x-codex-turn-state` 粘性路由：同一 turn 内锁定首个成功 HTTP 响应头中的令牌（Pi 的缓存预热请求不参与锁定），在本 turn 的后续请求、重试和自动压缩中回传；`agent_settled`、切换模型或切换会话时清除。手动 `/compact` 使用独立令牌。`openai-codex-responses` 模型仅在传输设置为 `sse` 时为普通请求回传令牌。
-- V2 按 Codex 0.172.0 的前台重试规则读取服务端重试建议：`Retry-After` 秒数与 HTTP 日期、已知流内限流码，Pi 提供的毫秒建议优先。普通 429 和明确的容量故障需要有效建议才重试，`response.incomplete` 因 `content_filter` 结束时可退避重试。
+- Added `Codex reasoning effort updates` to the `/codex-compaction` menu. The setting (`reasoningEffortUpdates.enabled`) is off by default. When enabled, the extension follows Codex rules to rewrite request-level reasoning effort and reasoning effort updates after checkpoint replay for regular requests and before sending each V2 request or retry. Both request types share the setting, and the first request waits for initialization. Changes saved in the menu take effect immediately. Compactions already in progress keep the value they started with. If the initial read fails, the setting defaults to off and sessions with a UI display a warning.
+- Added layered recovery for confirmed transient V2 failures when a compatible checkpoint exists. It preserves encrypted history and summarizes only the content newly removed from the context window as text. Layered recovery also applies when the wait exceeds the limit, a capacity error lacks a retry hint, or the retry budget runs out. If layering is unsafe, compaction is canceled and existing history is preserved. This includes cases where no new messages after the checkpoint are both visible to the model and eligible for summarization.
+- Added support for Codex 0.172.0 sticky routing via `x-codex-turn-state`. Each turn locks in the token from the first successful HTTP response headers, excluding Pi cache warmup requests. Subsequent requests, retries, and automatic compactions in that turn send the token back. The token is cleared on `agent_settled` and when switching models or sessions. Manual `/compact` uses a separate token. For `openai-codex-responses` models, regular requests send the token back only when the transport is set to `sse`.
+- V2 now follows Codex 0.172.0 foreground retry rules when reading server retry hints. It recognizes `Retry-After` values in seconds or HTTP date format and known in-stream rate limit codes. Hints in milliseconds from Pi take precedence. Ordinary 429 responses and explicit capacity errors require a valid hint for a retry. A `response.incomplete` event with reason `content_filter` can trigger a retry with backoff.
 
-### 变更
+### Changed
 
-- 配置文件升级为版本 2：`summaryModel` 存在即使用独立摘要模型，省略即使用当前对话模型，移除单独的开关。仍可读取版本 1；已关闭的旧模型选择在下次保存时丢弃。
-- `/codex-compaction` 菜单包含 `Remote Compaction V2`、`Codex reasoning effort updates` 和 `Summary model` 三项。模型列表顶部新增 `Use the chat model`，支持 `PageUp`/`PageDown` 翻页，非编辑按键不再重置选中项。
-- 重放分层检查点时按 Pi 原生 `<summary>` 格式包裹文字摘要，持久化字段不变。关闭 V2 或切到不支持 V2 的模型后，文字压缩继续携带上一层明文摘要。
-- 未配置独立摘要模型时，回退提示改为 `Pi compaction`。独立摘要模型只在实际执行文字摘要时读取校验，其故障提示与分层压缩停止提示分开。
-- 使用虚拟模型时，文字摘要的输出上限由 Pi 按实际路由的模型确定。
-- V2 与分层恢复成功返回后重新校验当前分支和模型可见消息。切到其他分支、出现新的压缩记录或模型可见消息变化（含进入上下文的 `!` 命令）时取消本次压缩并保留当前历史；仅切换模型或运行 `!!` 命令时照常保存。
-- 重载扩展或切换会话时，取消尚未交给 Pi 的旧压缩，包括旧实例关停后才开始执行的钩子。
-- 加密压缩条目按每 12 个密文字节 1 个令牌（向上取整）估算，用于 V2 尾部工具输出裁剪，与 Codex 0.172.0 一致。
-- 尺寸提示只随用户消息、函数工具输出和自定义工具输出分组，独立提示会停止 V2 继续向前裁剪工具输出，与 Codex 0.172.0 一致。
-- V2 工具输出裁剪只估算基础指令和历史，请求级尾部原样发送。复用快照前缀时按对话结束位置分离请求级尾部，无快照前缀时识别 Pi 在末尾追加的请求级思考等级更新。
-- V2 按顺序匹配会话消息与快照。快照后出现系统增量时，完整输入、系统指令和工具声明由 Pi 重新序列化；请求设置仍匹配时继续复用缓存键、服务等级和思考参数等字段。
-- V2 只沿用最近一次普通请求显式设置且实际使用的强制提示词（含空字符串），并要求历史前缀仍匹配。返回较早的会话树位置或 `context` 处理器删除压缩摘要时，改由 Pi 重新序列化。
-- 普通请求未能重放检查点时，V2 从 Pi 的会话记录重建输入，并复用快照已观察到的独立字段（如缓存键和 TTL）；重放出错时使用本轮已验证的上下文和独立字段。
-- 扩展更新日志的已读版本变化不再使请求快照失效。
-- 本扩展处理完助手 `message_end` 后、下一次 `context` 开始前派发的缓存预热保留已发布快照。
-- V2 完成事件到达前必须已收到压缩条目，完成之后送达的条目不生成检查点。结果以实际 API 认可的首个成功完成事件为准，后续帧不再影响用量、重试或文字回退。只有 Codex Responses 将状态为 `completed` 的 `response.done` 视为完成。
-- 成功的 V2 响应不论内容类型，都在首个有效完成事件后截止。
-- 永久错误码 `usage_limit_reached`、`usage_not_included`、`api_key_spend_limit_exceeded` 和 `organization_usage_limit_exceeded` 否决 HTTP 状态白名单的重试，并阻止分层恢复。HTTP 429 正文中的永久用量或额度类型（含 `"code": null`）阻止重发。
-- `response.failed` 的错误字段类型无效时按协议错误处理并保留旧检查点；未知 `response.failed` 码不视为暂时故障。
-- 模型切换的不兼容提示按检查点区分，新检查点会再次提示。
-- V2 端点含 `?` 或 `#` 时拒绝使用（查询或片段为空也是如此），含此类端点的已有检查点不再重放。
+- Upgraded the configuration file to version 2. Setting `summaryModel` selects a separate summary model. Omitting it uses the current chat model. Removed the separate toggle. Version 1 files remain readable. The next save discards any previously selected model whose toggle was off.
+- The `/codex-compaction` menu now has three entries, `Remote Compaction V2`, `Codex reasoning effort updates`, and `Summary model`. The model list starts with `Use the chat model` and supports paging with `PageUp`/`PageDown`. Non-editing keystrokes no longer reset the selection.
+- Replaying a layered checkpoint now wraps the text summary in Pi’s native `<summary>` format. Stored fields are unchanged. After V2 is disabled or the user switches to a model without V2 support, text compaction continues to include the previous layer’s plaintext summary.
+- The fallback notice now says `Pi compaction` when no separate summary model is configured. The extension reads and validates the separate summary model only when generating a text summary. It reports failures of that model separately from notices that layered compaction has stopped.
+- For virtual models, Pi now sets the text summary output limit based on the model it actually routes the request to.
+- After V2 or layered recovery succeeds, the extension rechecks the current branch and the messages visible to the model. Switching branches, adding a compaction entry, or changing model-visible messages (including `!` commands added to context) cancels compaction and preserves the current history. Switching models alone or running a `!!` command still allows the result to be saved.
+- Reloading the extension or switching sessions cancels previous compactions that have yet to hand their results to Pi. This includes hooks that start running after the previous instance shuts down.
+- V2 now estimates encrypted compaction entries at one token per 12 bytes of ciphertext, rounded up, when trimming trailing tool output. This matches Codex 0.172.0.
+- Size hints are now grouped only with user messages, function tool outputs, and custom tool outputs. A standalone hint stops V2 from trimming tool outputs further back in the history, matching Codex 0.172.0.
+- V2 now counts only base instructions and history when estimating how much tool output to trim. It sends trailing request-level items unchanged. When reusing a snapshot prefix, V2 separates these items at the end of the conversation. Without a snapshot prefix, it recognizes the request-level reasoning effort update Pi appends at the end.
+- V2 now matches session messages to the snapshot in order. If a system update follows the snapshot, Pi reserializes the full input, system instructions, and tool declarations. If request settings still match, V2 continues to reuse fields such as the cache key, service tier, and reasoning parameters.
+- V2 reuses a forced prompt only if the most recent regular request explicitly set and used it (including an empty string) and the history prefix still matches. Pi reserializes the request when the user returns to an earlier point in the session tree or a `context` handler removes the compaction summary.
+- If a regular request could not replay a checkpoint, V2 rebuilds the input from Pi’s session history and reuses independent fields recorded in the snapshot, such as the cache key and TTL. If replay throws an error, V2 uses the context and independent fields verified for the current turn.
+- Changes to the version marked as read in the extension changelog no longer invalidate request snapshots.
+- Cache warmups dispatched after the extension handles the assistant’s `message_end` and before the next `context` begins now preserve the published snapshot.
+- V2 must receive a compaction item before the completion event. Items received afterward cannot produce a checkpoint. The first successful completion event recognized by the API in use determines the result. Later frames no longer affect usage, retries, or text fallback. Only Codex Responses treats `response.done` with status `completed` as a completion event.
+- Processing of successful V2 responses now stops at the first valid completion event regardless of content type.
+- Permanent error codes `usage_limit_reached`, `usage_not_included`, `api_key_spend_limit_exceeded`, and `organization_usage_limit_exceeded` block retries even for HTTP statuses on the retry allowlist and prevent layered recovery. Permanent usage or quota error types in HTTP 429 response bodies prevent retries, including when `"code": null`.
+- Invalid error field types in `response.failed` now count as protocol errors and preserve the previous checkpoint. Unknown `response.failed` codes no longer qualify as transient failures.
+- Model-switch incompatibility notices are now tracked per checkpoint. A new checkpoint triggers a fresh notice.
+- V2 rejects endpoints containing `?` or `#`, even if the query or fragment is empty. Existing checkpoints with such endpoints are no longer replayed.
 
-### 修复
+### Fixed
 
-- 修复普通请求的 `input` 含空槽时无法发出 V2 压缩的问题。
-- 修复压缩后系统提示词或工具声明的增量更新被合并到开头、使后续请求无法沿用缓存前缀的问题。
-- 修复同一会话中较早启动的压缩覆盖或清除较晚启动的压缩状态的问题。
-- 修复扩展接管的分段文字压缩在首段摘要中止（含重试退避期间）后仍发送后续请求的问题。
-- 修复其他扩展保存的编辑使保留消息与检查点不匹配时仍重放加密历史的问题。
-- 修复请求中的消息无法唯一对应检查点覆盖的原消息时仍重放加密历史的问题。
-- 普通请求快照记录失败时发出警告并清除线上快照，不再影响本次检查点重放的结果或原始错误。
-- 修复 V2 收到 `response.created` 时清除已收到压缩条目的问题。
-- HTTP 错误正文断流时保留已收到的状态、等待建议和可完整解析的永久错误码；流结束时完整的 `[DONE]` 即使缺少末尾空行也阻止重发。
-- 修复 Codex Responses 跳过的空 `data:` 帧阻止后续有效故障触发重试或分层恢复的问题。
-- 重试建议头和限流文案按 ASCII 空白规则解析，HTTP 日期的等待不再因时钟采样间的暂停而缩短，超大秒数建议在所有平台使用同一范围。
-- 中止 V2 压缩时立即释放响应读取锁，不再等待底层响应的取消完成。
+- Fixed a bug that prevented V2 compaction requests from being sent when a regular request’s `input` array contained empty slots.
+- Fixed a bug that merged incremental system prompt or tool declaration updates into the start of the request after compaction, preventing subsequent requests from reusing the cached prefix.
+- Fixed a race where an earlier compaction could overwrite or clear the state of a later compaction in the same session.
+- Fixed a bug where segmented text compaction handled by the extension kept sending requests after the first segment’s summary was aborted, including during retry backoff.
+- Fixed a bug that replayed encrypted history even when edits saved by another extension caused retained messages to diverge from the checkpoint.
+- Fixed a bug that replayed encrypted history even when request messages could not be uniquely matched to the original messages covered by the checkpoint.
+- If recording a regular request snapshot fails, the extension now warns the user and clears the live snapshot without affecting the current checkpoint replay result or masking the original error.
+- Fixed a bug that cleared previously received compaction items when V2 received `response.created`.
+- If an HTTP error body stream breaks, the extension retains the status, retry hints, and any fully parseable permanent error codes already received. A complete `[DONE]` at the end of the stream prevents retries even without a trailing blank line.
+- Fixed a bug where empty `data:` frames skipped by Codex Responses prevented subsequent qualifying errors from triggering retries or layered recovery.
+- Retry hint headers and rate limit messages now use ASCII whitespace rules. Pauses between clock readings no longer shorten HTTP date waits. Very large retry hints in seconds now use the same range on all platforms.
+- Aborting V2 compaction now releases the response reader lock immediately without waiting for cancellation of the underlying response to finish.
 
 ## 0.5.2
 
-- 修复 Pi 1.3 以 `configuration_update` 输入项传递思考等级后，远程压缩返回 400 `Consecutive 'configuration_update' items are not allowed` 并回退到 Pi 压缩的问题。复用普通请求前缀时，不再保留该请求在对话之后追加的请求级输入项，改用本次压缩请求由 Pi 生成的对应内容，拼接结果与 Pi 自己的完整序列化一致；内容相同时缓存前缀不变。Pi 以后新增同类请求级输入项时同样适用；两次请求的末尾结构不一致时改用 Pi 自己的完整序列化，不发送可能无效的拼接请求。
+- Fixed a remote compaction failure introduced when Pi 1.3 began sending reasoning effort as a `configuration_update` input item. The server returned 400 `Consecutive 'configuration_update' items are not allowed`, triggering fallback to Pi compaction. When reusing a regular request prefix, the extension now replaces request-level items appended after the conversation with the corresponding items Pi generated for the current compaction request. The combined input matches Pi’s full serialization and preserves the cached prefix when the content is identical. This also covers similar request-level items Pi may add in the future. If the two requests have different trailing structures, the extension uses Pi’s full serialization to avoid sending a potentially invalid combination.
 
 ## 0.5.1
 
-- 请求快照改为独立绑定持久化源历史，修复前置 `context` 钩子重排、过滤、改写或插入消息时丢弃普通请求前缀的问题；不依赖特定插件或用户调整加载顺序，已有检查点的保留消息校验继续生效。
-- 在请求准备与 provider 重试前重新校验源历史和会话、模型、后端，拒绝使用构造期间已变化的快照。临时投影消息随后持久化时重新构建请求，避免重复发送；合法的重复历史消息不会被自动去重。
-- 检查点重放不再受扩展加载顺序影响：本扩展改在所有 `context` 处理器之后替换检查点，其他扩展始终看到 Pi 原生消息。其他扩展改写、删减保留消息或在其间插入临时内容时，仍按消息来源替换为一次加密历史，不再跳过重放，也不再把恢复提示发给模型；只有压缩摘要被删除或消息来源有歧义时才跳过。之后执行的请求钩子在私有标记前后添加或合并的内容会保留。原先加载在本扩展之后、会改写保留消息的扩展，升级后可能出现一次缓存未命中。
+- Request snapshots now track the persisted source history independently. This fixes the loss of the regular request prefix when earlier `context` hooks reorder, filter, rewrite, or insert messages. The fix works without plugin-specific handling or changes to load order. Retained messages are still validated against existing checkpoints.
+- The extension rechecks the source history, session, model, and backend before request preparation and provider retries. It rejects snapshots that became stale during construction. If temporary messages projected into the request are later persisted, the extension rebuilds the request to avoid sending them twice. Legitimate repeated messages in the history remain intact.
+- Checkpoint replay is now independent of extension load order. The extension performs checkpoint substitution after all `context` handlers run, so other extensions always see native Pi messages. If another extension rewrites or removes retained messages or inserts temporary content between them, the extension uses message provenance to substitute the encrypted history exactly once. It no longer skips replay or sends the recovery prompt to the model in these cases. Replay is skipped only if the compaction summary is removed or message provenance is ambiguous. Content that later request hooks add or merge on either side of private markers is preserved. Users of extensions that rewrite retained messages and previously loaded after this extension may see a one-time cache miss after upgrading.
 
 ## 0.5.0
 
-- 检查点的普通重放和再次压缩遵守当前图片读取设置，关闭时过滤保留的原始图片。
-- 保持 V2 的工具声明与历史加载记录；符合快照条件时复用普通请求的完整序列化前缀，包括中途隐藏工具的投影和 provider 钩子改写的历史，再追加新增内容，避免重新生成旧前缀破坏缓存。
-- 修复本轮临时提示词在对话结束后使请求快照失效的问题；真正的提示词、工具、思考等级或界面以外的配置变化仍会阻止复用。
-- 切换界面主题后直接压缩仍复用普通请求的工具声明和历史前缀，避免主题变化导致隐藏工具声明重新出现。
-- 手动压缩或下一轮开始前的自动压缩不再因 Pi 在本轮结束后回到基础系统提示词而丢弃请求快照；扩展按轮调整系统提示词时，压缩仍复用普通请求的完整前缀和缓存参数。其他输入变化仍会使快照失效。
-- 切换思考块显示、终端图片、编辑器边距、全屏和 Markdown 渲染等只影响 Pi 界面的设置后，压缩继续复用请求快照。
-- 补齐 `parallel_tool_calls`、完整 `text` 输出设置和 `prompt_cache_options` 缓存模式/TTL 的复用，不复制预热操作或诊断响应 ID。服务端会话引用不被照搬，相关请求保留本地重建的完整历史。补充重复检查点、隐藏上下文保留和重试请求一致性的回归测试。
-- 兼容 Codex provider 的成功 `response.done` 事件，继续拒绝失败和未完成的响应。
-- 使用跨进程文件锁保护配置版本检查和原子替换，防止多个 Pi 进程保存同一旧版本时静默覆盖。
-- 补充上述路径的真实 Pi 会话、provider 和跨进程回归测试，以及与 Codex V2 源码的对照记录。
-- V2 重试覆盖整次 SSE 请求与响应收集，额外次数取 Pi provider 设置与 2 的较小值，关闭 provider 内层重试，避免次数相乘。只凭暂时 HTTP、网络或流错误的明确证据重试；永久错误、协议校验失败和取消不会重试。每次尝试保持请求内容和后端不变，重新认证并校验会话归属。
-- V2 压缩前按 Pi 实际准备请求的模型窗口裁剪末尾工具输出；保留原生文字回退、普通请求和模型切换行为，HTTP 重定向沿用 provider 与 fetch。
-- 压缩期间切换模型后仍保存原模型生成的结果；新检查点无法在当前后端重放时，在安装后按检查点提示一次。配置文字回退同样不因切换对话模型而取消，会话变化或主动取消仍丢弃结果。
-- 补充整次重试及兼容性回归测试，覆盖已有检查点的文字回退、跨后端继续请求、普通模型路由和被动模型切换。
-- 开发与测试依赖更新至 Pi 1.0.4 并通过完整测试；Pi 最低支持版本仍为 0.99.1。
+- Regular checkpoint replay and recompaction now respect the current image reading setting and filter out retained original images when it is off.
+- V2 preserves tool declarations and historical tool-loading records. When a snapshot qualifies for reuse, V2 reuses the regular request’s full serialized prefix, including the projected context for tools hidden mid-conversation and history rewritten by provider hooks. It then appends new content to avoid breaking the cache by regenerating the old prefix.
+- Fixed a bug where a temporary prompt for the current turn invalidated the request snapshot after the turn ended. Actual changes to the prompt, tools, reasoning effort, or non-UI settings still prevent reuse.
+- Compaction immediately after a UI theme change now reuses the regular request’s tool declarations and history prefix, keeping hidden tool declarations from reappearing.
+- Manual compaction and automatic compaction before the next turn no longer discard the request snapshot when Pi restores the base system prompt at the end of a turn. When extensions adjust the system prompt per turn, compaction still reuses the regular request’s full prefix and cache parameters. Other input changes still invalidate the snapshot.
+- Compaction continues to reuse request snapshots after changes to Pi’s UI-only settings, including thinking block visibility, terminal images, editor margins, full-screen mode, and Markdown rendering.
+- Added reuse of `parallel_tool_calls`, all `text` output settings, and the cache mode and TTL in `prompt_cache_options`. Warmup operations and diagnostic response IDs are excluded. Requests with server-side conversation references retain the full locally reconstructed history without copying those references. Added regression tests for repeated checkpoints, preservation of hidden context, and request consistency across retries.
+- Added support for successful `response.done` events from the Codex provider. Failed and incomplete responses are still rejected.
+- A cross-process file lock now protects configuration version checks and atomic replacement, preventing multiple Pi processes from silently overwriting each other’s changes when saving from the same old version.
+- Added regression tests covering these paths in real Pi sessions, with providers, and across processes. Documented the comparison with the Codex V2 source code.
+- V2 retries now cover the entire SSE request and response collection. The number of additional attempts is the lesser of Pi’s provider retry setting and 2. Internal provider retries are disabled to prevent nested retries from multiplying attempts. Retries require clear evidence of a transient HTTP, network, or stream error. Permanent errors, protocol validation failures, and cancellations never trigger retries. Each attempt keeps the request content and backend unchanged, reauthenticates, and verifies session ownership.
+- Before V2 compaction, the extension trims trailing tool output to fit the context window of the model Pi actually prepares the request for. Native text fallback, regular requests, and model switching are unchanged. The provider and fetch continue to handle HTTP redirects.
+- Switching models during compaction still saves the result generated by the original model. If the current backend cannot replay the new checkpoint, the extension displays a notice once per checkpoint after installing it. Switching chat models also leaves configured text fallback running. Changing sessions or explicitly canceling still discards the result.
+- Added regression tests for full-request retries and compatibility, covering text fallback with existing checkpoints, continuing requests across backends, regular model routing, and passive model switches.
+- Updated development and test dependencies to Pi 1.0.4. The full test suite passed. The minimum supported Pi version remains 0.99.1.
 
 ## 0.4.1
 
-- V2 模型识别改为显式 `compat.remoteCompaction` 配置优先；未配置时，`openai-responses` 或 `openai-codex-responses` 模型的 ID 包含 `gpt`（不区分大小写）即尝试 V2，不再限制服务商或官方地址；其他 API 的 GPT 模型未配置时直接使用 Pi 原生压缩，不显示失败警告。无效配置不会退回名称匹配。检查点支持保存和恢复自定义 API 标识，继续校验后端身份。
+- V2 model detection now gives explicit `compat.remoteCompaction` settings precedence. Without that setting, the extension tries V2 for `openai-responses` or `openai-codex-responses` models whose IDs contain `gpt` (case-insensitive), regardless of provider or endpoint. Unconfigured GPT models using other APIs go directly to Pi’s native compaction without a failure warning. Invalid settings do not fall back to name matching. Checkpoints can now store and restore custom API identifiers while continuing to verify backend identity.
 
 ## 0.4.0
 
-- 更新压缩历史的恢复提示，明确使用当前包 `@criogaid/pi-codex-compaction`。保留旧会话摘要的精确识别与消息编辑保护，无需迁移会话文件。
+- Updated the compacted history recovery prompt to explicitly name the current package, `@criogaid/pi-codex-compaction`. Exact matching of legacy session summaries and protection against message edits remain in place. Session files require no migration.
 
-- 压缩请求在会话、模型、历史、工具及设置匹配时，复用普通请求中观察到的系统指令、工具声明、缓存标识、思考与服务等级等选项。请求仍由 Pi 生成和发送，不沿用旧响应 ID、输出上限或传输开关。
+- When the session, model, history, tools, and settings match, compaction requests reuse system instructions, tool declarations, cache identifiers, reasoning options, service tier, and other settings observed in regular requests. Pi still generates and sends the requests. Previous response IDs, output limits, and transport toggles are excluded.
 
-- 重写 README：按“V2 默认启用、失败退回 Pi 原生压缩、独立摘要模型只接管原生压缩”说明压缩流程，补充流程图、示例和徽章。
+- Rewrote the README to explain that V2 is enabled by default, failures fall back to Pi’s native compaction, and a separate summary model handles only native compaction. Added a flowchart, examples, and badges.
 
 ## 0.3.0
 
-- npm 发布包名改为 `@criogaid/pi-codex-compaction`。新增标签触发的发布流程，通过版本核对、类型检查、测试和打包检查后发布，并提供源码来源证明；现有配置路径和会话格式保持不变。
-- 要求 Pi 0.99.1 或更新版本。远程压缩沿用当前会话的思考等级、session ID、缓存与重试配置，并保留 Provider 认证环境及请求头覆盖。
-- 复用普通请求的投影上下文和有效系统提示词；会话、模型、后端或历史前缀改变时停止复用。同一后端内切换模型仍可重放检查点。
-- 按 Codex 默认规则筛选保留历史并估算 UTF-8 文本和图片预算，在发送前缩减超出可用上下文的末尾工具输出。
-- 新增 `/codex-compaction` 菜单、V2 总开关及降级模型配置。开关明确保存布尔值，关闭时保留所选模型；V2 关闭或失败时按配置使用 Pi 原生摘要。配置在每次压缩开始时固定，已启用的降级模型失败则取消压缩。
-- 将文本摘要设置命名为 `Use separate summary model` 和 `Summary model and thinking level`。使用 Pi 原生设置说明区域解释它们与 V2 的关系，RPC 显示相同的文本压缩条件。配置字段与压缩行为保持不变。
-- 改写 README 和 V2 开关说明，用聊天记录、文字摘要和模型服务解释压缩行为与限制。
-- 无效 fallback 配置仍允许打开菜单、切换 V2 或选择新模型。切换 V2 原样保留无效配置，合法配置写回规范格式；校验错误包含文件路径。
-- V2 固定使用 SSE，确保压缩功能头不受已有 WebSocket 连接影响。普通对话和文本降级仍使用 Pi 的传输设置。
-- 虚拟降级模型的展示限额不再提前缩减摘要预算，由 Pi 路由后的实际模型限制输出。
-- 新检查点按 UTF-16 码元顺序排列对象键，避免指纹依赖系统语言。旧指纹只有在创建时分支上通过精确验证后才在内存中转换；checkpoint version 1 和消息编辑保护保持兼容。
-- 当前模型不支持 V2 时，普通请求跳过消息指纹和上下文快照计算。
-- 源码迁至 `src/`，测试迁至 `tests/`，通过 npm 锁文件安装依赖。删除独立迁移记录、设计归档和 Changesets 流程，打包及 Pi 入口加载检查归入测试。
+- Renamed the npm package to `@criogaid/pi-codex-compaction`. Added a tag-triggered release workflow that publishes with provenance after version verification, type checks, tests, and package checks pass. Existing configuration paths and session formats are unchanged.
+- Requires Pi 0.99.1 or later. Remote compaction inherits the current session’s reasoning effort, session ID, cache settings, and retry settings. It also preserves the provider’s authentication environment and request header overrides.
+- The extension reuses the regular request’s projected context and effective system prompt until the session, model, backend, or history prefix changes. Checkpoints can still be replayed after switching models on the same backend.
+- The extension follows Codex defaults to select retained history and estimate the context budget for UTF-8 text and images. It trims trailing tool output that exceeds the available context before sending the request.
+- Added the `/codex-compaction` menu, a global V2 toggle, and fallback model settings. The toggle stores an explicit boolean and preserves the selected model when switched off. When V2 is off or fails, Pi generates a native summary according to the configuration. Each compaction uses the settings in effect when it starts. If an enabled fallback model fails, compaction is canceled.
+- Named the text summary settings `Use separate summary model` and `Summary model and thinking level`. Pi’s native settings description area explains how they interact with V2. RPC displays the same conditions for text compaction. Configuration fields and compaction behavior are unchanged.
+- Rewrote the README and V2 toggle description to explain compaction behavior and limitations in terms of chat history, text summaries, and model services.
+- Invalid fallback settings no longer prevent users from opening the menu, toggling V2, or selecting a new model. Toggling V2 preserves invalid settings as written and saves valid settings in canonical form. Validation errors include the file path.
+- V2 always uses SSE so existing WebSocket connections cannot interfere with the compaction feature header. Regular chat and text fallback still use Pi’s transport settings.
+- The advertised limits of virtual fallback models no longer reduce the summary budget in advance. The model Pi routes the request to determines the output limit.
+- New checkpoints sort object keys by UTF-16 code unit to make fingerprints independent of the system locale. Legacy fingerprints are converted in memory only after exact verification on the branch where they were created. Compatibility with checkpoint version 1 and protection against message edits are preserved.
+- When the current model lacks V2 support, regular requests skip message fingerprinting and context snapshot creation.
+- Moved source files to `src/` and tests to `tests/`. Dependencies are installed using the npm lockfile. Removed standalone migration notes, the design archive, and the Changesets workflow. Packaging and Pi entry point loading checks are now part of the test suite.
 
 ## 0.2.2
 
 ### Patch Changes
 
-- f8a5343: 精简并重写面向用户的安装、使用、配置和限制说明。
+- f8a5343: Streamlined and rewrote the user documentation on installation, usage, configuration, and limitations.
 
 ## 0.2.1
 
@@ -124,4 +124,4 @@
 
 ### Minor Changes
 
-- 9b9fc40: 新增 Provider-aware 的 Codex Remote Compaction V2，支持严格的 endpoint、协议和 checkpoint 身份校验，并在失败时安全回退到 Pi 原生压缩。
+- 9b9fc40: Added provider-aware Codex Remote Compaction V2 with strict validation of endpoints, protocol, and checkpoint identity, plus safe fallback to Pi’s native compaction on failure.

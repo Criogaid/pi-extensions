@@ -4,4 +4,4 @@
 "@criogaid/pi-codex-compaction": patch
 ---
 
-迁入 pi-extensions 工作区，保留独立安装入口，提供英文和简体中文说明。
+The plugin now lives in the pi-extensions workspace. You can still install it independently. Documentation is available in English and Simplified Chinese.

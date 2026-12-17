@@ -54,7 +54,7 @@ export function parseConfig(value: unknown): Config {
         url.password
       ) {
         throw new Error(
-          `providers.${provider}.catalogUrl: 需要不含凭据的 HTTP(S) URL`,
+          `providers.${provider}.catalogUrl: expected an HTTP(S) URL without credentials`,
         );
       }
     }
@@ -62,7 +62,9 @@ export function parseConfig(value: unknown): Config {
     let parent = source.inherit;
     while (parent) {
       if (visited.has(parent))
-        throw new Error(`providers.${provider}.inherit: 继承关系不能成环`);
+        throw new Error(
+          `providers.${provider}.inherit: inheritance cycles are not allowed`,
+        );
       visited.add(parent);
       parent = config.providers[parent]?.inherit;
     }

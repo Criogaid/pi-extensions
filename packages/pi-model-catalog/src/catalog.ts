@@ -24,7 +24,7 @@ import * as Value from "typebox/value";
 import { type Config, parse } from "./config.ts";
 
 const REQUEST_TIMEOUT_MS = 10_000;
-// 未知模型默认值与 README.md#未知模型 一起维护。
+// Keep these defaults in sync with README.md#unknown-models.
 const UNKNOWN_MODEL_DEFAULTS = {
   reasoning: false,
   input: ["text"],
@@ -39,7 +39,7 @@ const EntrySchema = Type.Object({
   display_name: Type.Optional(Type.String({ minLength: 1 })),
   api: Type.Optional(Type.String({ minLength: 1 })),
   reasoning: Type.Optional(Type.Boolean()),
-  // Pi 1.10 的 JSON Schema 由 pi-schema 生成。保留宿主校验规则，并给 TypeBox 补上对应的静态类型。
+  // Pi 1.10 generates JSON Schema with pi-schema. Keep the host's validation rules and supply the matching static type for TypeBox.
   input: Type.Optional(
     Type.Array(Type.Unsafe<ModelInputModality>(ModelInputModalitySchema)),
   ),
@@ -120,7 +120,7 @@ export function catalogModels(
     const modelApi = api ?? entry.api ?? known?.api;
     if (!modelApi)
       throw new Error(
-        `catalog[${index}].api: 需要在 models.json 或目录中指定 API`,
+        `catalog[${index}].api: specify the API in models.json or the catalog`,
       );
     models.set(entry.id, {
       ...UNKNOWN_MODEL_DEFAULTS,
@@ -150,7 +150,7 @@ export async function resolveCatalog(
   const target = registry.getProvider(provider);
   if (!target?.baseUrl)
     throw new Error(
-      `providers.${provider}.baseUrl: 需要先在 models.json 配置端点`,
+      `providers.${provider}.baseUrl: configure the endpoint in models.json first`,
     );
   const source = config.providers[provider];
   const baseUrl = context.baseUrl ?? target.baseUrl;
@@ -165,7 +165,9 @@ export async function resolveCatalog(
     const error = result.errors.get(source.inherit);
     if (error) throw error;
     if (!registry.getProvider(source.inherit))
-      throw new Error(`providers.${provider}.inherit: 来源提供商不存在`);
+      throw new Error(
+        `providers.${provider}.inherit: source provider does not exist`,
+      );
     payload = registry
       .getAll()
       .filter((model) => model.provider === source.inherit);
@@ -210,7 +212,7 @@ export async function resolveCatalog(
     });
     if (!response.ok)
       throw new Error(
-        `providers.${provider}: 获取模型目录失败，HTTP ${response.status}`,
+        `providers.${provider}: failed to fetch the model catalog (HTTP ${response.status})`,
       );
     payload = await response.json();
   }
