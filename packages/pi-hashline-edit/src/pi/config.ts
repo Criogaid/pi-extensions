@@ -1,14 +1,13 @@
 /**
- * Config loading: project `.pi/settings.json` replaces global, and each setting
- * that is missing or invalid falls back to its schema default. Config field
- * `hashlineEdit` (drop the `pi-` prefix, camelCase).
+ * A trusted project's config replaces global settings. Missing or invalid
+ * fields use their schema defaults.
  *
  * @module pi-hashline-edit/pi
  */
 
 import { DEFAULT_MAX_LINES, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { readFileSync } from "node:fs";
 import * as path from "node:path";
+import { readPluginConfig } from "../generated/config.ts";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { HASH_LEN_MAX, HASH_LEN_MIN } from "../core/hash.ts";
@@ -92,16 +91,14 @@ export interface ToolEnvironment {
   readonly budgets: OutputBudgetProvider;
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 /** Keep each valid leaf; replace a missing or invalid leaf with its default. */
 function resolveSetting<T extends TSchema>(schema: T, value: unknown): Static<T> {
   if (Type.IsObject(schema)) {
-    const source = asRecord(value);
+    const source = isRecord(value) ? value : {};
     return Object.fromEntries(
       Object.entries(schema.properties).map(([key, property]) => [
         key,
@@ -114,27 +111,30 @@ function resolveSetting<T extends TSchema>(schema: T, value: unknown): Static<T>
   ) as Static<T>;
 }
 
-/** Pi settings permit a leading UTF-8 BOM. TextDecoder consumes it before JSON parsing. */
-function readSettings(filePath: string): Record<string, unknown> {
-  try {
-    return asRecord(JSON.parse(new TextDecoder().decode(readFileSync(filePath))));
-  } catch {
-    // A missing, unreadable or malformed settings file contributes no settings.
-    return {};
-  }
+/** Only migrate known settings whose supplied leaves all pass the runtime schema. */
+function validPartial(schema: TSchema, value: unknown): boolean {
+  if (!Type.IsObject(schema)) return Value.Check(schema, value);
+  if (!isRecord(value)) return false;
+  return Object.entries(value).every(
+    ([key, field]) =>
+      Object.hasOwn(schema.properties, key) && validPartial(schema.properties[key], field),
+  );
 }
 
-/**
- * A trusted project's hashlineEdit group replaces the global group wholesale.
- * Without a trusted project path, only global settings are read.
- */
+function readConfig(baseDir: string): HashlineEditConfig | undefined {
+  return readPluginConfig({
+    baseDir,
+    plugin: "pi-hashline-edit",
+    legacyFile: path.resolve(baseDir, "settings.json"),
+    legacyKey: "hashlineEdit",
+    parse: (value) => resolveSetting(configSchema, value),
+    canMigrate: (value) => validPartial(configSchema, value),
+  });
+}
+
 export function loadConfig(trustedCwd: string | undefined): HashlineEditConfig {
-  const globalSettings = readSettings(path.join(getAgentDir(), "settings.json"));
-  const projectSettings =
-    trustedCwd === undefined ? {} : readSettings(path.join(trustedCwd, ".pi", "settings.json"));
-  // Any project value replaces the global one, even null or an invalid value, which yields defaults.
-  const settings = Object.hasOwn(projectSettings, "hashlineEdit")
-    ? projectSettings
-    : globalSettings;
-  return resolveSetting(configSchema, settings.hashlineEdit);
+  // Even a null or malformed project value selects defaults instead of global settings.
+  const project =
+    trustedCwd === undefined ? undefined : readConfig(path.resolve(trustedCwd, ".pi"));
+  return project ?? readConfig(getAgentDir()) ?? resolveSetting(configSchema, undefined);
 }

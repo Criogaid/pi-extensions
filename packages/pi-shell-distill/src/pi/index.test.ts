@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it, type TestContext } from "node:test";
 import activate from "../index.ts";
-import { distillShellOutput } from "../core/shell-distill.ts";
+import { DEFAULT_MAX_LINE_CHARS, distillShellOutput } from "../core/shell-distill.ts";
 import { loadSettingsConfig, registerShellDistill } from "./index.ts";
 
 type Handler = (event: any, ctx?: any) => any;
@@ -471,6 +471,35 @@ describe("registerShellDistill Pi hook integration", () => {
       mkdirSync(join(projNull, ".pi"), { recursive: true });
       writeFileSync(join(projNull, ".pi", "settings.json"), JSON.stringify({ shellDistill: null }));
       assert.deepEqual(loadSettingsConfig(projNull), {});
+    });
+
+    it("preserves invalid legacy settings while applying valid fields and default limits", () => {
+      const cwd = join(fakeHome, "invalid");
+      const dir = join(cwd, ".pi");
+      mkdirSync(dir, { recursive: true });
+      const legacy = join(dir, "settings.json");
+      for (const invalid of [{ enabled: "false" }, { maxLineChars: 511 }, { unknown: true }]) {
+        const raw = JSON.stringify({ shellDistill: { maxDiffChars: 1024, ...invalid } });
+        writeFileSync(legacy, raw);
+        const settings = loadSettingsConfig(cwd);
+        assert.equal(settings.maxDiffChars, 1024);
+        assert.equal(settings.enabled, undefined);
+        assert.equal(settings.maxLineChars, "maxLineChars" in invalid ? DEFAULT_MAX_LINE_CHARS : undefined);
+        assert.equal(readFileSync(legacy, "utf8"), raw);
+        assert.deepEqual(readdirSync(dir), ["settings.json"]);
+      }
+
+      const configDir = join(dir, "extensions", "pi-shell-distill");
+      mkdirSync(configDir, { recursive: true });
+      const config = join(configDir, "config.json");
+      const original = JSON.stringify({ shellDistill: { enabled: false } });
+      writeFileSync(legacy, original);
+      writeFileSync(config, JSON.stringify({ maxLineChars: 511, unwrapCodemode: false }));
+      assert.deepEqual(loadSettingsConfig(cwd), { maxLineChars: DEFAULT_MAX_LINE_CHARS, unwrapCodemode: false });
+      assert.equal(readFileSync(legacy, "utf8"), original);
+      writeFileSync(config, "{");
+      assert.throws(() => loadSettingsConfig(cwd));
+      assert.equal(readFileSync(config, "utf8"), "{");
     });
 
     it("formats output expansion as a positive percentage in distill-stats", async () => {

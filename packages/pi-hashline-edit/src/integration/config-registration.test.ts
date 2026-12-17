@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { initTheme, ToolExecutionComponent } from "@earendil-works/pi-coding-agent";
 import { ProcessTerminal, TuiMainScreen } from "@earendil-works/pi-tui";
-import { withBuiltInRenderers } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/renderers/index.js";
+import { withBuiltInRenderers } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/renderers/index.js";
 import { stripVTControlCharacters } from "node:util";
 import { Type } from "typebox";
 import registerHashline from "../index.ts";
@@ -28,6 +28,8 @@ test("untrusted loader → ignore project overrides before and after binding, ev
   await mkdir(global);
   await mkdir(join(cwd, ".pi"));
   const project = join(cwd, ".pi", "settings.json");
+  const projectConfig = join(cwd, ".pi", "extensions", "pi-hashline-edit", "config.json");
+  const globalConfig = join(global, "extensions", "pi-hashline-edit", "config.json");
   const previous = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = global;
   t.after(() => {
@@ -41,7 +43,8 @@ test("untrusted loader → ignore project overrides before and after binding, ev
       projectTrusted,
       configure: registerHashline,
     });
-  await writeFile(project, JSON.stringify({ hashlineEdit: {} }));
+  const legacy = JSON.stringify({ hashlineEdit: { read: { defaultLimit: 2 } }, other: 1 });
+  await writeFile(project, legacy);
   await writeFile(
     join(global, "settings.json"),
     JSON.stringify({ hashlineEdit: { enabled: false } }),
@@ -51,24 +54,28 @@ test("untrusted loader → ignore project overrides before and after binding, ev
   try {
     const { session } = await open(false);
     assert.equal(session.getToolDefinition("replace"), undefined);
-    await writeFile(
-      join(global, "settings.json"),
-      JSON.stringify({ hashlineEdit: { actionFusion: false } }),
-    );
+    assert.deepEqual(JSON.parse(await readFile(globalConfig, "utf8")), { enabled: false });
+    await writeFile(globalConfig, JSON.stringify({ actionFusion: false }));
     await session.bindExtensions({ onError: ({ error }) => assert.fail(error) });
     await session.reload();
     const write = session.getToolDefinition("write");
     assert.ok(write?.prepareArguments && Type.IsObject(write.parameters));
     assert.ok(!("then_run" in write.parameters.properties));
     assert.equal(
-      reads.mock.calls.some(({ arguments: [path] }) => path === project),
+      reads.mock.calls.some(({ arguments: [path] }) => path === project || path === projectConfig),
       false,
     );
+    assert.equal(await readFile(project, "utf8"), legacy);
+    await assert.rejects(readFile(projectConfig), { code: "ENOENT" });
     const trusted = await open(true);
     const trustedWrite = trusted.session.getToolDefinition("write");
     assert.ok(trustedWrite && Type.IsObject(trustedWrite.parameters));
     assert.ok("then_run" in trustedWrite.parameters.properties);
     assert.ok(reads.mock.calls.some(({ arguments: [path] }) => path === project));
+    assert.deepEqual(JSON.parse(await readFile(projectConfig, "utf8")), {
+      read: { defaultLimit: 2 },
+    });
+    assert.deepEqual(JSON.parse(await readFile(project, "utf8")), { other: 1 });
     assert.equal(session.getToolDefinition("write"), write);
   } finally {
     reads.mock.restore();
@@ -242,7 +249,11 @@ test("SDK cwd differs from process cwd → project settings and relative tools u
   replay.setExpanded(true);
   assert.match(stripVTControlCharacters(replay.render(100).join("\n")), /more/);
 
-  await writeFile(settings, JSON.stringify({ hashlineEdit: { enabled: false } }));
+  await writeFile(settings, JSON.stringify({ hashlineEdit: { enabled: true } }));
+  await writeFile(
+    join(cwd, ".pi", "extensions", "pi-hashline-edit", "config.json"),
+    JSON.stringify({ enabled: false }),
+  );
   await session.reload();
   assert.equal(session.getToolDefinition("replace"), undefined);
   const builtin = session.getToolDefinition("edit");
@@ -254,12 +265,10 @@ test("SDK cwd differs from process cwd → project settings and relative tools u
 test("registered tools retain their configuration when another tool set is registered", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "hashline-config-registration-"));
   try {
-    await mkdir(join(directory, ".pi"));
+    const configDir = join(directory, ".pi", "extensions", "pi-hashline-edit");
+    await mkdir(configDir, { recursive: true });
     const register = async (config: HashlineEditConfig) => {
-      await writeFile(
-        join(directory, ".pi", "settings.json"),
-        JSON.stringify({ hashlineEdit: config }),
-      );
+      await writeFile(join(configDir, "config.json"), JSON.stringify(config));
       const { session } = await openTestSession(t, { cwd: directory, configure: registerHashline });
       const tools = new Map(
         session.extensionRunner

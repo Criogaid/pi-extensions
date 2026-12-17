@@ -20,6 +20,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { apiConfig, catalogModels, resolveCatalog } from "../src/catalog.ts";
 import { parseConfig } from "../src/config.ts";
+import { pluginConfigPath } from "../src/generated/config.ts";
 import modelCatalog from "../src/index.ts";
 import { deferred } from "./deferred.ts";
 import { waitForState } from "./wait-for-state.ts";
@@ -186,6 +187,48 @@ const mapModels = (payload: unknown) =>
     "openai-responses",
     [],
   );
+
+test("migrates a valid catalog and prefers the migrated file on subsequent loads", async (t) => {
+  const { registry } = await fixture("http://127.0.0.1:1");
+  const load = () =>
+    captureStartup({
+      mode: "print",
+      modelRegistry: registry,
+      signal: new AbortController().signal,
+      ui: { notify: t.mock.fn() },
+    });
+  const legacy = join(directory, "model-catalog.json");
+  const current = pluginConfigPath(directory, "pi-model-catalog");
+  const config = { providers: { target: {} } };
+  await writeFile(legacy, JSON.stringify(config));
+  await load();
+  await assert.rejects(readFile(legacy), { code: "ENOENT" });
+  assert.deepEqual(JSON.parse(await readFile(current, "utf8")), config);
+  await load();
+  await writeFile(legacy, JSON.stringify({ providers: {} }));
+  const { start, registerProvider } = await load();
+  await start();
+  assert.equal(registerProvider.mock.calls[0]?.arguments[0], "target");
+});
+
+test("validates inheritance before migrating a legacy catalog", async (t) => {
+  const { registry } = await fixture("http://127.0.0.1:1");
+  const legacy = join(directory, "model-catalog.json");
+  const current = pluginConfigPath(directory, "pi-model-catalog");
+  const invalid = JSON.stringify({ providers: { a: { inherit: "a" } } });
+  await writeFile(legacy, invalid);
+  await assert.rejects(
+    captureStartup({
+      mode: "print",
+      modelRegistry: registry,
+      signal: new AbortController().signal,
+      ui: { notify: t.mock.fn() },
+    }),
+    /providers\.a\.inherit/,
+  );
+  assert.equal(await readFile(legacy, "utf8"), invalid);
+  await assert.rejects(readFile(current), { code: "ENOENT" });
+});
 
 test("rejects cycles, invalid URLs and unknown source options", () => {
   for (const value of [
@@ -1033,6 +1076,7 @@ test("inheritance reads providers registered by another extension from the real 
 });
 test("catalog registration preserves Pi retry policy and terminal inference errors", async () => {
   let status = 503;
+  let errorType = "api_error";
   let requests = 0;
   const url = await server((request, response) => {
     assert.equal(request.method, "POST");
@@ -1043,7 +1087,11 @@ test("catalog registration preserves Pi retry policy and terminal inference erro
     response.writeHead(status, { "content-type": "application/json" });
     response.end(
       JSON.stringify({
-        error: { message: "upstream failure", type: "api_error" },
+        error: {
+          message:
+            errorType === "api_error" ? "upstream failure" : "invalid model",
+          type: errorType,
+        },
       }),
     );
   });
@@ -1056,9 +1104,17 @@ test("catalog registration preserves Pi retry policy and terminal inference erro
     for (const scenario of [
       { enabled: false, status: 503, requests: 1 },
       { enabled: true, status: 503, requests: 4 },
-      { enabled: true, status: 400, requests: 1 },
+      // Pi recognizes a transient api_error even when a gateway returns HTTP 400.
+      { enabled: true, status: 400, requests: 4 },
+      {
+        enabled: true,
+        status: 400,
+        requests: 1,
+        type: "invalid_request_error",
+      },
     ]) {
       status = scenario.status;
+      errorType = scenario.type ?? "api_error";
       requests = 0;
       const { session, errors } = await loadSession(runtime, withExtension);
       assert.equal(errors.length, 0, errors.join("\n"));

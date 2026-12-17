@@ -31,6 +31,7 @@ import { Check } from "typebox/value";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentDefinition } from "../src/agents.js";
 import * as agentDefinitions from "../src/agents.js";
+import { pluginConfigPath } from "../src/generated/config.js";
 import extension from "../src/index.js";
 import * as modelChoices from "../src/models.js";
 import {
@@ -3509,7 +3510,7 @@ describe("extension tools", () => {
 
 		describe("model choices", () => {
 			function configureModels(content: unknown, project = false): string {
-				const file = join(project ? join(cwd, ".pi") : agentDir, "subagent.json");
+				const file = pluginConfigPath(project ? join(cwd, ".pi") : agentDir, "pi-subagent");
 				mkdirSync(dirname(file), { recursive: true });
 				writeFileSync(file, JSON.stringify(content));
 				return file;

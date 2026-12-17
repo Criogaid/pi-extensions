@@ -1,5 +1,5 @@
 import { DEFAULT_MAX_LINES } from "@earendil-works/pi-coding-agent";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -20,8 +20,9 @@ async function withSettings(
   try {
     process.env.PI_CODING_AGENT_DIR = agentDir;
     await mkdir(agentDir);
-    await mkdir(join(root, ".pi"));
-    const path = join(root, ".pi", "settings.json");
+    const dir = join(root, ".pi", "extensions", "pi-hashline-edit");
+    await mkdir(dir, { recursive: true });
+    const path = join(dir, "config.json");
     await fn((settings) => writeFile(path, JSON.stringify(settings)), root, agentDir);
   } finally {
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
@@ -51,6 +52,41 @@ test("a UTF-8 BOM preserves global settings and project replacement", () =>
     assert.deepEqual(loadConfig(root), { ...DEFAULT_CONFIG, actionFusion: false });
   }));
 
+test("invalid legacy leaves prevent migration without losing valid siblings", () =>
+  withSettings(async (_write, root) => {
+    const legacy = join(root, ".pi", "settings.json");
+    const config = join(root, ".pi", "extensions", "pi-hashline-edit", "config.json");
+    for (const invalid of [{ read: { maxKiB: 0 } }, { grep: [] }, { unknown: true }]) {
+      const original = JSON.stringify({ hashlineEdit: { hashLen: 6, ...invalid } });
+      await writeFile(legacy, original);
+      assert.deepEqual(loadConfig(root), { ...DEFAULT_CONFIG, hashLen: 6 });
+      assert.equal(await readFile(legacy, "utf8"), original);
+      await assert.rejects(readFile(config), { code: "ENOENT" });
+    }
+  }));
+
+test("invalid JSON in a new config never overwrites it or migrates legacy settings", () =>
+  withSettings(async (_write, root) => {
+    const legacy = join(root, ".pi", "settings.json");
+    const config = join(root, ".pi", "extensions", "pi-hashline-edit", "config.json");
+    const original = JSON.stringify({ hashlineEdit: { enabled: false } });
+    await writeFile(legacy, original);
+    await writeFile(config, "{");
+    assert.throws(() => loadConfig(root));
+    assert.equal(await readFile(config, "utf8"), "{");
+    assert.equal(await readFile(legacy, "utf8"), original);
+  }));
+
+test("invalid new fields use defaults and prevent cleanup of a conflicting legacy key", () =>
+  withSettings(async (write, root) => {
+    const legacy = join(root, ".pi", "settings.json");
+    const original = JSON.stringify({ hashlineEdit: { enabled: false } });
+    await writeFile(legacy, original);
+    await write({ hashLen: 7, read: { maxKiB: -1 } });
+    assert.deepEqual(loadConfig(root), { ...DEFAULT_CONFIG, hashLen: 7 });
+    assert.equal(await readFile(legacy, "utf8"), original);
+  }));
+
 test("actionFusion defaults on and honors explicit disabling", () =>
   withSettings(async (write, root) => {
     for (const [actionFusion, expected] of [
@@ -61,7 +97,7 @@ test("actionFusion defaults on and honors explicit disabling", () =>
       ["false", true],
       [0, true],
     ]) {
-      await write({ hashlineEdit: { actionFusion } });
+      await write({ actionFusion });
       assert.deepEqual(loadConfig(root), { ...DEFAULT_CONFIG, actionFusion: expected });
     }
   }));
@@ -69,7 +105,7 @@ test("actionFusion defaults on and honors explicit disabling", () =>
 test("invalid or unknown settings → preserve valid leaves and default malformed values", () =>
   withSettings(async (write, root) => {
     for (const value of [3.5, -1, "4", null]) {
-      await write({ hashlineEdit: { hashLen: value, shiftRadius: value } });
+      await write({ hashLen: value, shiftRadius: value });
       assert.deepEqual(loadConfig(root), DEFAULT_CONFIG);
     }
     for (const rootValue of [
@@ -83,18 +119,16 @@ test("invalid or unknown settings → preserve valid leaves and default malforme
       await write(rootValue);
       assert.deepEqual(loadConfig(root), DEFAULT_CONFIG);
     }
-    await write({ hashlineEdit: { hashLen: 8, shiftRadius: 0, unexpected: true } });
+    await write({ hashLen: 8, shiftRadius: 0, unexpected: true });
     assert.deepEqual(loadConfig(root), { ...DEFAULT_CONFIG, hashLen: 8, shiftRadius: 0 });
   }));
 
 test("tool groups resolve each setting independently", () =>
   withSettings(async (write, root) => {
     await write({
-      hashlineEdit: {
-        read: { defaultLimit: 50, maxKiB: 0 },
-        grep: { ...DEFAULT_CONFIG.grep, defaultContext: 21, defaultLimit: 7 },
-        replace: "fast",
-      },
+      read: { defaultLimit: 50, maxKiB: 0 },
+      grep: { ...DEFAULT_CONFIG.grep, defaultContext: 21, defaultLimit: 7 },
+      replace: "fast",
     });
     assert.deepEqual(loadConfig(root), {
       ...DEFAULT_CONFIG,
@@ -105,7 +139,7 @@ test("tool groups resolve each setting independently", () =>
         defaultContext: DEFAULT_CONFIG.grep.defaultContext,
       },
     });
-    await write({ hashlineEdit: { replace: { regexTimeoutMs: 20_000 } } });
+    await write({ replace: { regexTimeoutMs: 20_000 } });
     assert.equal(loadConfig(root).replace.regexTimeoutMs, 20_000);
   }));
 
@@ -130,27 +164,27 @@ test("project settings replace global groups while absent project settings use g
     assert.deepEqual(loadConfig(withoutSettings), globalConfig);
     assert.deepEqual(loadConfig(root), globalConfig);
     for (const settings of [{}, null, [], 42, "settings"]) {
-      await write(settings);
+      await writeFile(join(root, ".pi", "settings.json"), JSON.stringify(settings));
       assert.deepEqual(loadConfig(root), globalConfig);
     }
-    await write({ hashlineEdit: { read: { defaultLimit: 2 } } });
+    await write({ read: { defaultLimit: 2 } });
     assert.deepEqual(loadConfig(root), {
       ...DEFAULT_CONFIG,
       read: { defaultLimit: 2, maxKiB: DEFAULT_CONFIG.read.maxKiB },
     });
-    await write({ hashlineEdit: {} });
+    await write({});
     assert.deepEqual(loadConfig(root), DEFAULT_CONFIG);
   }));
 
 test("project hashlineEdit is null → replaces global settings with defaults", () =>
-  withSettings(async (write, root, agentDir) => {
+  withSettings(async (_write, root, agentDir) => {
     const globalConfig = { ...DEFAULT_CONFIG, enabled: false, hashLen: 8 };
     await writeFile(
       join(agentDir, "settings.json"),
       JSON.stringify({ hashlineEdit: globalConfig }),
     );
     assert.deepEqual(loadConfig(root), globalConfig);
-    await write({ hashlineEdit: null });
+    await writeFile(join(root, ".pi", "settings.json"), JSON.stringify({ hashlineEdit: null }));
     assert.deepEqual(loadConfig(root), DEFAULT_CONFIG);
   }));
 
@@ -167,7 +201,7 @@ test("invalid tool groups default independently without discarding valid sibling
     };
     for (const group of ["read", "grep", "replace"] as const) {
       for (const value of [null, [], 42, "invalid", true]) {
-        await write({ hashlineEdit: { ...configured, [group]: value } });
+        await write({ ...configured, [group]: value });
         assert.deepEqual(loadConfig(root), { ...configured, [group]: DEFAULT_CONFIG[group] });
       }
     }
@@ -199,14 +233,14 @@ test("tool settings accept their boundary values and default invalid leaves", ()
     ] as const;
     for (const { group, key, valid, invalid } of cases) {
       for (const value of valid) {
-        await write({ hashlineEdit: { [group]: { [key]: value } } });
+        await write({ [group]: { [key]: value } });
         assert.deepEqual(loadConfig(root), {
           ...DEFAULT_CONFIG,
           [group]: { ...DEFAULT_CONFIG[group], [key]: value },
         });
       }
       for (const value of invalid) {
-        await write({ hashlineEdit: { [group]: { [key]: value } } });
+        await write({ [group]: { [key]: value } });
         assert.deepEqual(loadConfig(root), DEFAULT_CONFIG);
       }
     }

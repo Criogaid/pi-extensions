@@ -16,7 +16,12 @@ test("disabled installation skips the tool bundle until project settings enable 
   await mkdir(join(workspace, ".pi"), { recursive: true });
   const global = join(process.cwd(), "agent", "settings.json");
   await writeFile(global, JSON.stringify({ hashlineEdit: { enabled: false } }), { flag: "wx" });
-  t.after(() => rm(global));
+  t.after(async () => {
+    await rm(global, { force: true });
+    await rm(join(dirname(global), "extensions", "pi-hashline-edit", "config.json"), {
+      force: true,
+    });
+  });
 
   const bundle = pathToFileURL(join(dirname(await realpath(process.argv[2])), "../dist/tools.cjs"));
   let loaded = false;

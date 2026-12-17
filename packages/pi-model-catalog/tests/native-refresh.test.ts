@@ -605,7 +605,7 @@ test("inheritance replaces an old target catalog cache without persisting a targ
   first.session.dispose();
   const cacheBefore = await readFile(join(directory, "models-store.json"));
   await writeFile(
-    join(directory, "model-catalog.json"),
+    join(directory, "extensions", "pi-model-catalog", "config.json"),
     JSON.stringify({ providers: { target: { inherit: "origin" } } }),
   );
   const second = await loadSession();

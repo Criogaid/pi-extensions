@@ -53,16 +53,24 @@ export function userAgentsDir(): string {
 	return join(getAgentDir(), "agents");
 }
 
+/** Project configuration directories, nearest first, including levels with no configuration. */
+export function* projectConfigDirs(cwd: string): Generator<string> {
+	for (let dir = cwd; ; dir = dirname(dir)) {
+		yield join(dir, CONFIG_DIR_NAME);
+		if (dirname(dir) === dir) return;
+	}
+}
+
 /** The nearest `.pi/<name>` at or above `cwd` that is a file or a directory, as asked. */
 export function findNearestConfig(cwd: string, name: string, kind: "file" | "directory"): string | undefined {
-	for (let dir = cwd; ; dir = dirname(dir)) {
-		const candidate = join(dir, CONFIG_DIR_NAME, name);
+	for (const dir of projectConfigDirs(cwd)) {
+		const candidate = join(dir, name);
 		if (existsSync(candidate)) {
 			const stat = statSync(candidate);
 			if (kind === "file" ? stat.isFile() : stat.isDirectory()) return candidate;
 		}
-		if (dirname(dir) === dir) return undefined;
 	}
+	return undefined;
 }
 
 /** The nearest `.pi/agents` directory at or above `cwd`. */

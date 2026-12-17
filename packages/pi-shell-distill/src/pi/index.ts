@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
-import type { ExtensionAPI, ToolResultEvent } from "@earendil-works/pi-coding-agent";
+import { resolve } from "node:path";
+import { type ExtensionAPI, getAgentDir, type ToolResultEvent } from "@earendil-works/pi-coding-agent";
+import { readPluginConfig } from "../generated/config.ts";
 import {
   distillCodemodeOutput,
   hasCompleteMarkerSequenceAcrossRuns,
@@ -66,14 +65,6 @@ function isTextBlock(block: ToolContentBlock): block is TextContentBlock {
   return block.type === "text" && typeof block.text === "string";
 }
 
-function expandHomeDir(p: string): string {
-  if (p === "~") return homedir();
-  if (p.startsWith("~/") || p.startsWith("~\\")) {
-    return join(homedir(), p.slice(2));
-  }
-  return p;
-}
-
 function extractFullOutputPath(details: unknown): string | undefined {
   if (!isRecord(details)) return undefined;
   if (typeof details.fullOutputPath === "string" && details.fullOutputPath.length > 0) {
@@ -86,51 +77,40 @@ function positiveInt(val: unknown, fallback: number, min = 512): number {
   return typeof val === "number" && Number.isFinite(val) && val >= min ? Math.floor(val) : fallback;
 }
 
-function readSettingsFile(settingsPath: string): { present: boolean; config: Partial<ShellDistillConfig> } {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(settingsPath, "utf8"));
-    if (!isRecord(parsed) || !Object.hasOwn(parsed, "shellDistill")) {
-      return { present: false, config: {} };
-    }
-    const cfg = parsed.shellDistill;
-    // Any explicit `shellDistill` key (even `null`) overrides global config and resets to defaults.
-    if (!isRecord(cfg)) {
-      return { present: true, config: {} };
-    }
-    return {
-      present: true,
-      config: {
-        ...(typeof cfg.enabled === "boolean" ? { enabled: cfg.enabled } : {}),
-        ...(typeof cfg.unwrapCodemode === "boolean" ? { unwrapCodemode: cfg.unwrapCodemode } : {}),
-        ...(cfg.maxDiffChars !== undefined ? { maxDiffChars: positiveInt(cfg.maxDiffChars, DEFAULT_CONFIG.maxDiffChars) } : {}),
-        ...(cfg.maxGrepChars !== undefined ? { maxGrepChars: positiveInt(cfg.maxGrepChars, DEFAULT_CONFIG.maxGrepChars) } : {}),
-        ...(cfg.maxLineChars !== undefined ? { maxLineChars: positiveInt(cfg.maxLineChars, DEFAULT_CONFIG.maxLineChars) } : {}),
-        ...(cfg.maxCodemodeChars !== undefined
-          ? { maxCodemodeChars: positiveInt(cfg.maxCodemodeChars, DEFAULT_CONFIG.maxCodemodeChars, 2_000) }
-          : {}),
-      },
-    };
-  } catch {
-    return { present: false, config: {} };
-  }
+function parseSettings(cfg: unknown): Partial<ShellDistillConfig> {
+  // An explicit project value, even null, replaces global settings wholesale.
+  if (!isRecord(cfg)) return {};
+  return {
+    ...(typeof cfg.enabled === "boolean" ? { enabled: cfg.enabled } : {}),
+    ...(typeof cfg.unwrapCodemode === "boolean" ? { unwrapCodemode: cfg.unwrapCodemode } : {}),
+    ...(cfg.maxDiffChars !== undefined ? { maxDiffChars: positiveInt(cfg.maxDiffChars, DEFAULT_CONFIG.maxDiffChars) } : {}),
+    ...(cfg.maxGrepChars !== undefined ? { maxGrepChars: positiveInt(cfg.maxGrepChars, DEFAULT_CONFIG.maxGrepChars) } : {}),
+    ...(cfg.maxLineChars !== undefined ? { maxLineChars: positiveInt(cfg.maxLineChars, DEFAULT_CONFIG.maxLineChars) } : {}),
+    ...(cfg.maxCodemodeChars !== undefined
+      ? { maxCodemodeChars: positiveInt(cfg.maxCodemodeChars, DEFAULT_CONFIG.maxCodemodeChars, 2_000) }
+      : {}),
+  };
 }
 
-/**
- * Load optional `shellDistill` settings matching `@criogaid/pi-code-map` and `@criogaid/pi-hashline-edit`:
- * project `<cwd>/.pi/settings.json` replaces global config as a whole (even when set to `null`);
- * otherwise reads `<PI_CODING_AGENT_DIR || ~/.pi/agent>/settings.json` (expanding leading `~`).
- */
-export function loadSettingsConfig(cwd?: string): Partial<ShellDistillConfig> {
-  if (cwd) {
-    const project = readSettingsFile(join(cwd, ".pi", "settings.json"));
-    if (project.present) {
-      return project.config;
-    }
-  }
-  const envAgentDir = process.env.PI_CODING_AGENT_DIR;
-  const agentDir = envAgentDir ? expandHomeDir(envAgentDir) : join(homedir(), ".pi", "agent");
-  const global = readSettingsFile(join(agentDir, "settings.json"));
-  return global.present ? global.config : {};
+function readConfig(baseDir: string): Partial<ShellDistillConfig> | undefined {
+  return readPluginConfig({
+    baseDir,
+    plugin: "pi-shell-distill",
+    legacyFile: resolve(baseDir, "settings.json"),
+    legacyKey: "shellDistill",
+    parse: parseSettings,
+    canMigrate(value) {
+      if (!isRecord(value)) return false;
+      // Keep legacy settings if parsing would drop, default or round any field.
+      const parsed: Record<string, unknown> = parseSettings(value);
+      return Object.entries(value).every(([key, field]) => Object.hasOwn(parsed, key) && parsed[key] === field);
+    },
+  });
+}
+
+export function loadSettingsConfig(trustedCwd?: string): Partial<ShellDistillConfig> {
+  const project = trustedCwd ? readConfig(resolve(trustedCwd, ".pi")) : undefined;
+  return project ?? readConfig(getAgentDir()) ?? {};
 }
 
 /**
@@ -236,10 +216,8 @@ export function registerShellDistill(
     stats.byTool[toolName] = entry;
   };
 
-  pi.on("session_start", (_event, ctx) => {
-    if (ctx?.cwd) {
-      getSessionConfig(ctx.cwd);
-    }
+  pi.on("session_start", () => {
+    configByCwd.clear();
   });
 
   pi.on("tool_execution_start", (event) => {
@@ -263,10 +241,10 @@ export function registerShellDistill(
   });
 
   pi.on("tool_result", (event, ctx) => {
-    const config = getSessionConfig(ctx?.cwd);
-    if (!config.enabled) return undefined;
-
     const toolName = event.toolName;
+    if (toolName !== "bash" && toolName !== "powershell" && toolName !== "codemode") return undefined;
+    const config = getSessionConfig(ctx?.isProjectTrusted?.() ? ctx.cwd : undefined);
+    if (!config.enabled) return undefined;
 
     // 1. Direct bash / powershell (and direct Action Fusion `then_run`).
     // Never mutate nested calls whose execution started inside `codemode` (even if parent cancelled early).
@@ -359,7 +337,7 @@ export function registerShellDistill(
 
     // 2. Top-level `codemode` only: unwrap JSON-escaped multiline blocks in place around image boundaries.
     // Skip when invoked as a nested child tool (e.g. `batch -> codemode`) so parent JSON contracts stay intact.
-    if (toolName === "codemode" && config.unwrapCodemode && !event.parentToolCallId) {
+    if (config.unwrapCodemode && !event.parentToolCallId) {
       const content = event.content;
       if (!Array.isArray(content) || content.length === 0) return undefined;
 

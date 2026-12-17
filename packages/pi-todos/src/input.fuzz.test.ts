@@ -393,7 +393,7 @@ describe("seeded input fuzzing", () => {
 				if ("error" in result) {
 					expect(result.error, context(seed, input)).toBeInstanceOf(Error);
 					expect(result.error, context(seed, input)).toMatchObject({
-						message: expect.stringContaining("cannot read valid JSON"),
+						message: expect.stringContaining(path),
 						cause: expect.any(SyntaxError),
 					});
 				}

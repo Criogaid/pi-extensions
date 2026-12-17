@@ -72,20 +72,31 @@ test("README examples → both languages show the same working edit and recovery
   withDir(async (dir) => {
     const examples = async (file: string) => {
       const doc = await readFile(new URL("../../" + file, import.meta.url), "utf8");
-      return [...doc.matchAll(/^```\w+\n([\s\S]*?)\n```$/gm)].map((match) => match[1]);
+      return [...doc.matchAll(/^```(\w+)\r?\n([\s\S]*?)\r?\n```$/gm)].map(([, language, body]) => ({
+        language,
+        body: body.replaceAll("\r\n", "\n"),
+      }));
     };
     const blocks = await examples("README.md");
     assert.deepEqual(await examples("README.zh-CN.md"), blocks);
-    const [sample, request, stale, , replacement, settings] = blocks;
-    assert.deepEqual(
-      JSON.parse(settings),
-      JSON.parse(JSON.stringify({ hashlineEdit: DEFAULT_CONFIG })),
-    );
+    const sample = blocks.find(({ language }) => language === "text")?.body;
+    assert.ok(sample);
+    const examplesByKey = blocks
+      .filter(({ language }) => language === "json")
+      .map(({ body }): unknown => JSON.parse(body));
+    const example = (key: string) => {
+      const matches = examplesByKey.filter(
+        (value) => value !== null && typeof value === "object" && Object.hasOwn(value, key),
+      );
+      assert.equal(matches.length, 1, `Expected one README JSON example with ${key}`);
+      return matches[0];
+    };
+    assert.deepEqual(example("hashLen"), JSON.parse(JSON.stringify(DEFAULT_CONFIG)));
     const fusion = createActionFusionScheduler(() => {});
     const replace = makeReplaceTool(dir, DEFAULT_CONFIG, fusion);
-    assert.ok(Value.Check(replace.parameters, JSON.parse(replacement)));
+    assert.ok(Value.Check(replace.parameters, example("replacements")));
 
-    const args: unknown = JSON.parse(request);
+    const args = example("steps");
     const path = "greet.ts";
     assert.partialDeepStrictEqual(args, { path });
     const file = join(dir, path);
@@ -103,7 +114,7 @@ test("README examples → both languages show the same working edit and recovery
 
     await writeFile(file, "// added\n" + source);
     const rejected = await callTool(edit, args);
-    assert.partialDeepStrictEqual(failureReport(rejected), JSON.parse(stale));
+    assert.partialDeepStrictEqual(failureReport(rejected), example("failures"));
   }));
 
 test("edit guidance → refreshes mutation anchors with an edit-only exception above changes", () => {

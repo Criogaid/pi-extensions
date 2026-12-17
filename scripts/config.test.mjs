@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import lockfile from "proper-lockfile";
+import { pluginConfigPath, readPluginConfig } from "../shared/config.ts";
+
+function fixture(t) {
+  const baseDir = mkdtempSync(join(tmpdir(), "pi-config-"));
+  t.after(() => rmSync(baseDir, { recursive: true, force: true }));
+  const plugin = "pi-todos";
+  const file = pluginConfigPath(baseDir, plugin);
+  const legacyFile = join(baseDir, "old.json");
+  const source = {
+    baseDir,
+    plugin,
+    legacyFile,
+    parse(value) {
+      assert.equal(typeof value.enabled, "boolean");
+      return value.enabled;
+    },
+  };
+  return { file, legacyFile, source };
+}
+
+test("one settings migration keeps unrelated Pi settings and the next plugin's fields", (t) => {
+  const { file, legacyFile, source } = fixture(t);
+  const settings = { theme: "dark", first: { enabled: false }, second: { enabled: true } };
+  writeFileSync(legacyFile, `\uFEFF${JSON.stringify(settings)}`);
+  assert.equal(readPluginConfig({ ...source, legacyKey: "first" }), false);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), settings.first);
+  assert.deepEqual(JSON.parse(readFileSync(legacyFile, "utf8")), {
+    theme: "dark",
+    second: settings.second,
+  });
+  assert.equal(readPluginConfig({ ...source, plugin: "pi-other", legacyKey: "second" }), true);
+  assert.deepEqual(JSON.parse(readFileSync(legacyFile, "utf8")), { theme: "dark" });
+  assert.equal(readPluginConfig({ ...source, legacyKey: "first" }), false);
+});
+
+test("conflicting standalone file is removed only after the replacement validates", (t) => {
+  const { file, legacyFile, source } = fixture(t);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(legacyFile, "{");
+  writeFileSync(file, "{}");
+  assert.throws(() => readPluginConfig(source));
+  assert.equal(readFileSync(legacyFile, "utf8"), "{");
+  writeFileSync(file, '{"enabled":true}');
+  assert.equal(readPluginConfig(source), true);
+  assert.equal(existsSync(legacyFile), false);
+});
+
+test("a shared XDG and extensions directory never causes the new file to delete itself", (t) => {
+  const { file, source } = fixture(t);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, '{"enabled":false}');
+  assert.equal(readPluginConfig({ ...source, legacyFile: file }), false);
+  assert.equal(readFileSync(file, "utf8"), '{"enabled":false}');
+});
+
+test("a busy Pi settings lock defers cleanup and the next read retries", (t) => {
+  const { file, legacyFile, source } = fixture(t);
+  writeFileSync(legacyFile, '{"enabled":true}');
+  const warn = t.mock.method(console, "warn", () => {});
+  const release = lockfile.lockSync(legacyFile, { realpath: false });
+  try {
+    assert.equal(readPluginConfig(source), true);
+    assert.equal(existsSync(file), false);
+    assert.equal(warn.mock.callCount(), 1);
+  } finally {
+    release();
+  }
+  assert.equal(readPluginConfig(source), true);
+  assert.equal(existsSync(legacyFile), false);
+  assert.equal(existsSync(file), true);
+});

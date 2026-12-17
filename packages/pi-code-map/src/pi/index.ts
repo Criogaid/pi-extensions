@@ -1,17 +1,19 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { type ToolCall, validateToolArguments } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, type ExtensionContext, getAgentDir, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { type TObject, Type } from "typebox";
 import { throwIfAborted } from "../core/abort.ts";
 import { formatDirectoryOutline, outlineDirectory } from "../core/directory.ts";
-import { resolveEffectiveHashLen, resolveToolPath } from "../core/lines.ts";
+import { DEFAULT_HASH_LEN, isHashLen } from "../core/hash.ts";
+import { resolveToolPath } from "../core/lines.ts";
 import { LOCAL_BUNDLE } from "../core/local-dependencies.ts";
 import { locateSymbolsWithLayout } from "../core/locate.ts";
 import { formatOutline, outlineFile } from "../core/outline.ts";
 import { FILE_BLOCK_SEPARATOR, joinFileBlocks, type OutputBlock } from "../core/output-layout.ts";
 import { readSliceWithLayout } from "../core/slice.ts";
 import { clampText, splitBudget } from "../core/text.ts";
+import { readPluginConfig } from "../generated/config.ts";
 import { cardDetails, codeMapRenderers } from "./render.ts";
 import {
   batchScriptResult,
@@ -81,28 +83,40 @@ function registerCodeMapTool<TParams extends TObject, Details>(
   });
 }
 
+function readHashLen(baseDir: string): number | undefined {
+  return readPluginConfig({
+    baseDir,
+    plugin: "pi-hashline-edit",
+    legacyFile: resolve(baseDir, "settings.json"),
+    legacyKey: "hashlineEdit",
+    canMigrate: () => false,
+    parse(value) {
+      const len = value !== null && typeof value === "object" && "hashLen" in value ? value.hashLen : undefined;
+      return isHashLen(len) ? len : DEFAULT_HASH_LEN;
+    },
+  });
+}
+
+export function resolveEffectiveHashLen(trustedCwd: string | undefined): number {
+  const project = trustedCwd === undefined ? undefined : readHashLen(resolve(trustedCwd, ".pi"));
+  return project ?? readHashLen(getAgentDir()) ?? DEFAULT_HASH_LEN;
+}
+
 export function registerCodeMap(pi: ExtensionAPI): void {
-  // Snapshot effective hashlineEdit.hashLen per workspace at registration / session_start so mid-session
-  // edits to .pi/settings.json never desync read_slice/locate anchors from pi-hashline-edit's session schema.
-  const hashLenByCwd = new Map<string, number>();
-  const getSessionHashLen = (cwd: string): number => {
-    const key = resolve(cwd);
+  // Match Hashline's session snapshot, including when a headless session skips session_start.
+  const hashLenByCwd = new Map<string | undefined, number>();
+  const getSessionHashLen = (ctx: ExtensionContext): number => {
+    const key = ctx.isProjectTrusted?.() ? resolve(ctx.cwd) : undefined;
     const cached = hashLenByCwd.get(key);
     if (cached !== undefined) return cached;
-    const resolved = resolveEffectiveHashLen(key);
-    hashLenByCwd.set(key, resolved);
-    return resolved;
-  };
-
-  const refreshSessionHashLen = (cwd: string): number => {
-    const key = resolve(cwd);
-    const resolved = resolveEffectiveHashLen(key);
-    hashLenByCwd.set(key, resolved);
-    return resolved;
+    const hashLen = resolveEffectiveHashLen(key);
+    hashLenByCwd.set(key, hashLen);
+    return hashLen;
   };
 
   pi.on("session_start", (_event, ctx) => {
-    refreshSessionHashLen(ctx.cwd);
+    hashLenByCwd.clear();
+    getSessionHashLen(ctx);
   });
 
   registerCodeMapTool(pi, {
@@ -132,7 +146,7 @@ export function registerCodeMap(pi: ExtensionAPI): void {
     async execute(_id, params, signal, _onUpdate, ctx) {
       const { cwd } = ctx;
       try {
-        const hashLen = getSessionHashLen(cwd);
+        const hashLen = getSessionHashLen(ctx);
         const res = await locateSymbolsWithLayout({
           cwd,
           queries: params.queries,
@@ -256,7 +270,7 @@ export function registerCodeMap(pi: ExtensionAPI): void {
     ...codeMapRenderers("read_slice"),
     async execute(_id, params, signal, _onUpdate, ctx) {
       const { cwd } = ctx;
-      const hashLen = getSessionHashLen(cwd);
+      const hashLen = getSessionHashLen(ctx);
 
       // 单文件目标和依赖选项都必须写在对应的 files[] 条目里。
       if (params.files) {

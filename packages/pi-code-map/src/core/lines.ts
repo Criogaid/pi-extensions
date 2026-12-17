@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_HASH_LEN, isHashLen } from "./hash.ts";
+import { DEFAULT_HASH_LEN } from "./hash.ts";
 
 const STRICT_UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
@@ -55,49 +55,6 @@ export function resolveToolPath(cwd: string, rawPath: string): string {
     }
   }
   return resolve(cwd, cleaned);
-}
-
-function readHashLenFromSettings(settingsPath: string): { present: boolean; hashLen?: number } {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(settingsPath, "utf8"));
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return { present: false };
-    }
-    // Any explicit `hashlineEdit` key (even `null` or invalid) overrides global config and falls back to default.
-    if (!Object.hasOwn(parsed, "hashlineEdit")) {
-      return { present: false };
-    }
-    const cfg = (parsed as Record<string, unknown>).hashlineEdit;
-    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) {
-      return { present: true };
-    }
-    const hl = (cfg as Record<string, unknown>).hashLen;
-    if (isHashLen(hl)) {
-      return { present: true, hashLen: hl };
-    }
-    return { present: true };
-  } catch {
-    return { present: false };
-  }
-}
-
-/**
- * Resolve effective `hashlineEdit.hashLen` matching `@criogaid/pi-hashline-edit`:
- * project `<cwd>/.pi/settings.json` replaces global config as a whole (even when set to `null`);
- * otherwise uses `<PI_CODING_AGENT_DIR || ~/.pi/agent>/settings.json` (expanding leading `~`); defaults to 4.
- */
-export function resolveEffectiveHashLen(cwd: string): number {
-  const project = readHashLenFromSettings(join(cwd, ".pi", "settings.json"));
-  if (project.present) {
-    return project.hashLen ?? DEFAULT_HASH_LEN;
-  }
-  const envAgentDir = process.env.PI_CODING_AGENT_DIR;
-  const agentDir = envAgentDir ? expandHomeDir(envAgentDir) : join(homedir(), ".pi", "agent");
-  const global = readHashLenFromSettings(join(agentDir, "settings.json"));
-  if (global.present) {
-    return global.hashLen ?? DEFAULT_HASH_LEN;
-  }
-  return DEFAULT_HASH_LEN;
 }
 
 const NON_TEXT_READ_ERROR_CODES = new Set(["ENOENT", "BINARY_FILE", "UNSUPPORTED_ENCODING"]);

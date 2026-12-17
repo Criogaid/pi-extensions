@@ -1,4 +1,14 @@
-import type { Api, Model, RefreshModelsContext } from "@earendil-works/pi-ai";
+import type {
+  Api,
+  Model,
+  ModelCost,
+  ModelInputLimits,
+  ModelInputModality,
+  ModelPromptCache,
+  RefreshModelsContext,
+  ThinkingLevelMap,
+} from "@earendil-works/pi-ai";
+import type { ProviderCompat } from "@earendil-works/pi-ai/providers/compat-schema";
 import {
   ProviderCompatSchema,
   MODEL_THINKING_LEVELS,
@@ -29,11 +39,20 @@ const EntrySchema = Type.Object({
   display_name: Type.Optional(Type.String({ minLength: 1 })),
   api: Type.Optional(Type.String({ minLength: 1 })),
   reasoning: Type.Optional(Type.Boolean()),
-  input: Type.Optional(Type.Array(ModelInputModalitySchema)),
-  inputLimits: Type.Optional(ModelInputLimitsSchema),
-  cost: Type.Optional(ModelCostSchema),
-  promptCache: Type.Optional(ModelPromptCacheSchema),
-  thinkingLevelMap: Type.Optional(ThinkingLevelMapSchema),
+  // Pi 1.10 的 JSON Schema 由 pi-schema 生成。保留宿主校验规则，并给 TypeBox 补上对应的静态类型。
+  input: Type.Optional(
+    Type.Array(Type.Unsafe<ModelInputModality>(ModelInputModalitySchema)),
+  ),
+  inputLimits: Type.Optional(
+    Type.Unsafe<ModelInputLimits>(ModelInputLimitsSchema),
+  ),
+  cost: Type.Optional(Type.Unsafe<ModelCost>(ModelCostSchema)),
+  promptCache: Type.Optional(
+    Type.Unsafe<ModelPromptCache>(ModelPromptCacheSchema),
+  ),
+  thinkingLevelMap: Type.Optional(
+    Type.Unsafe<ThinkingLevelMap>(ThinkingLevelMapSchema),
+  ),
   contextWindow: Type.Optional(Type.Integer({ minimum: 1 })),
   maxTokens: Type.Optional(Type.Integer({ minimum: 1 })),
   samplingParams: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
@@ -45,7 +64,7 @@ const EntrySchema = Type.Object({
       ),
     ),
   ),
-  compat: Type.Optional(ProviderCompatSchema),
+  compat: Type.Optional(Type.Unsafe<ProviderCompat>(ProviderCompatSchema)),
 });
 const PayloadSchema = Type.Union([
   Type.Array(Type.Unknown()),

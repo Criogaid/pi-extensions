@@ -1,11 +1,10 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { configPath, isValidCollapseKeySpec, loadSettings } from "./config.js";
 
-function writeConfig(value: unknown) {
-	const path = configPath();
+function writeConfig(value: unknown, path = configPath()) {
 	mkdirSync(dirname(path), { recursive: true });
 	writeFileSync(path, typeof value === "string" ? value : JSON.stringify(value));
 	return path;
@@ -50,18 +49,45 @@ describe("strict configuration", () => {
 		writeConfig({ resumeContext: true });
 		expect(() => loadSettings()).toThrow(/resumeContext/);
 	});
-	it("uses a valid XDG directory exclusively", () => {
-		writeConfig({ taskContext: false });
-		vi.stubEnv("XDG_CONFIG_HOME", join(homedir(), "isolated-xdg"));
+	it.each([
+		[undefined, ".config"],
+		["relative", ".config"],
+		["~/custom", "custom"],
+		["~", ""],
+		[join(homedir(), "isolated-xdg"), "isolated-xdg"],
+	] as const)("migrates the legacy file for XDG_CONFIG_HOME=%s into the agent directory", (xdg, directory) => {
+		vi.stubEnv("XDG_CONFIG_HOME", xdg);
 		try {
-			expect(loadSettings().taskContext).toBe(true);
+			const legacy = writeConfig({ taskContext: false }, join(homedir(), directory, "pi-todos", "config.json"));
+			const target = join(homedir(), "agent", "extensions", "pi-todos", "config.json");
+			expect(loadSettings().taskContext).toBe(false);
+			expect(existsSync(legacy)).toBe(false);
+			expect(JSON.parse(readFileSync(target, "utf8"))).toEqual({ taskContext: false });
+			expect(loadSettings().taskContext).toBe(false);
 		} finally {
 			vi.unstubAllEnvs();
 		}
 	});
-	it("resolves absolute, expanded, and invalid XDG paths", () => {
-		expect(configPath({ XDG_CONFIG_HOME: "~/custom" })).toBe(join(homedir(), "custom", "pi-todos", "config.json"));
-		expect(configPath({ XDG_CONFIG_HOME: "relative" })).toBe(join(homedir(), ".config", "pi-todos", "config.json"));
+	it("ignores the fallback file when an absolute XDG directory is selected", () => {
+		const legacy = writeConfig({ taskContext: false }, join(homedir(), ".config", "pi-todos", "config.json"));
+		vi.stubEnv("XDG_CONFIG_HOME", join(homedir(), "empty-xdg"));
+		try {
+			expect(loadSettings().taskContext).toBe(true);
+			expect(existsSync(legacy)).toBe(true);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+	it("uses the agent config in preference to a conflicting legacy file", () => {
+		writeConfig({ maxWidgetLines: 8 });
+		writeConfig({ maxWidgetLines: 9 }, join(homedir(), ".config", "pi-todos", "config.json"));
+		expect(loadSettings().maxWidgetLines).toBe(8);
+	});
+	it("validates shortcut semantics before migrating the legacy file", () => {
+		const legacy = writeConfig({ collapseKey: "ctr+]" }, join(homedir(), ".config", "pi-todos", "config.json"));
+		expect(() => loadSettings()).toThrow(/collapseKey/);
+		expect(existsSync(legacy)).toBe(true);
+		expect(existsSync(configPath())).toBe(false);
 	});
 	it("loads a valid modifier combination", () => {
 		writeConfig({ collapseKey: "ctrl+shift+t" });

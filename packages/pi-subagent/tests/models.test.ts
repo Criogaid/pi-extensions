@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
@@ -16,11 +16,13 @@ function writeFixture(file: string, content: string): void {
 describe("model config files", () => {
 	let root: string;
 	let userFile: string;
+	let currentFile: string;
 	let cwd: string;
 	beforeEach(() => {
 		root = mkdtempSync(join(tmpdir(), "pi-subagent-models-test-"));
 		vi.stubEnv("PI_CODING_AGENT_DIR", join(root, "user"));
 		userFile = join(root, "user", "subagent.json");
+		currentFile = join(root, "user", "extensions", "pi-subagent", "config.json");
 		cwd = join(root, "project", "nested");
 		mkdirSync(cwd, { recursive: true });
 	});
@@ -62,12 +64,33 @@ describe("model config files", () => {
 			if (!(error instanceof Error)) throw error;
 			expect(error.message).toContain(userFile);
 			expect(error.message).toContain(field);
+			expect(readFileSync(userFile, "utf8")).toBe(content);
+			expect(existsSync(currentFile)).toBe(false);
 		}
 	});
 
 	it.each(["{}", '{"models":{}}'])("returns no choices from %s", (content) => {
 		writeFixture(userFile, content);
 		expect(readModelChoices(cwd, false)).toEqual([]);
+	});
+
+	it("migrates the user file and uses the new file on subsequent reads and conflicts", () => {
+		const config = { models: { "p/m": { description: "User" } } };
+		writeFixture(userFile, JSON.stringify(config));
+		const expected = [{ ref: "p/m", description: "User", thinking: undefined }];
+		expect(readModelChoices(cwd, false)).toEqual(expected);
+		expect(existsSync(userFile)).toBe(false);
+		expect(JSON.parse(readFileSync(currentFile, "utf8"))).toEqual(config);
+		expect(readModelChoices(cwd, false)).toEqual(expected);
+		writeFixture(userFile, "{}");
+		expect(readModelChoices(cwd, false)).toEqual(expected);
+	});
+
+	it("reports invalid current config instead of falling back to a valid legacy file", () => {
+		writeFixture(userFile, "{}");
+		writeFixture(currentFile, '{"models":false}');
+		expect(() => readModelChoices(cwd, false)).toThrow(currentFile);
+		expect(existsSync(userFile)).toBe(true);
 	});
 
 	it("preserves order and trims descriptions", () => {
@@ -103,7 +126,7 @@ describe("model config files", () => {
 			}),
 		);
 		writeFixture(
-			join(root, CONFIG_DIR_NAME, "subagent.json"),
+			join(root, CONFIG_DIR_NAME, "extensions", "pi-subagent", "config.json"),
 			JSON.stringify({ models: { "p/outer": { description: "Outer" } } }),
 		);
 		writeFixture(
@@ -118,7 +141,17 @@ describe("model config files", () => {
 			{ ref: "p/user", description: "User only", thinking: undefined },
 			{ ref: "p/project", description: "Project only", thinking: undefined },
 		];
+		const project = join(root, "project", CONFIG_DIR_NAME);
+		const legacy = join(project, "subagent.json");
+		const current = join(project, "extensions", "pi-subagent", "config.json");
+		expect(readModelChoices(cwd, false).map((choice) => choice.description)).toEqual(["User", "User only"]);
+		expect(existsSync(legacy)).toBe(true);
+		expect(existsSync(current)).toBe(false);
 		expect(readModelChoices(cwd, true)).toEqual(expected);
+		expect(existsSync(legacy)).toBe(false);
+		expect(existsSync(current)).toBe(true);
+		writeFixture(legacy, "{}");
+		expect(readModelChoices(cwd, false).map((choice) => choice.description)).toEqual(["User", "User only"]);
 		expect(readModelChoices(join(root, "project"), true)).toEqual(expected);
 	});
 

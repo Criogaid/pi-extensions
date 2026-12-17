@@ -1,14 +1,15 @@
 # Configuration
 
-The extension reads one optional JSON file when it loads. `$XDG_CONFIG_HOME`
-selects the directory when it is an absolute path; `~` and a leading `~/` expand
-to the user's home. Otherwise the directory is `~/.config`. The file beneath it
-is `pi-todos/config.json`. A valid XDG directory never falls through to the home
-config, even if its file is absent.
+The optional file is `~/.pi/agent/extensions/pi-todos/config.json`.
+Set `PI_CODING_AGENT_DIR` to use a different Pi agent directory. On load the
+extension migrates the legacy `pi-todos/config.json` under an absolute
+`$XDG_CONFIG_HOME` (including an expanded `~/` prefix), or under `~/.config`
+otherwise. An existing valid new file wins, even if the old settings differ.
+The old file is removed only after the new one is verified.
 
 A missing file or omitted field uses its default. Malformed JSON, unknown keys,
 wrong types, and invalid values prevent loading and identify the field or file.
-No configuration is repaired, translated, ignored, or rewritten. Run `/reload`
+Run `/reload`
 after editing. `resumeContext`, `taskReminder`, and guidance entries for the old
 four tools are unsupported.
 

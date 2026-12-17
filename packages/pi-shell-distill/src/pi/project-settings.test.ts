@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import type { ExtensionAPI, ExtensionContext, ToolResultEvent } from "@earendil-works/pi-coding-agent";
-import { registerShellDistill } from "./index.ts";
+import type { ExtensionAPI, ExtensionContext, SessionStartEvent, ToolResultEvent } from "@earendil-works/pi-coding-agent";
+import activate from "../index.ts";
 
-it("applies project settings to the registered tool_result hook using ctx.cwd", async (t) => {
+it("loads and migrates settings lazily only for trusted project hooks", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "pi-sd-project-hook-"));
   const agent = join(root, "agent");
   const enabled = join(root, "enabled");
@@ -21,20 +21,27 @@ it("applies project settings to the registered tool_result hook using ctx.cwd", 
   mkdirSync(inherited);
   mkdirSync(join(enabled, ".pi"), { recursive: true });
   process.env.PI_CODING_AGENT_DIR = agent;
+  const globalConfig = join(agent, "extensions", "pi-shell-distill", "config.json");
+  const projectConfig = join(enabled, ".pi", "extensions", "pi-shell-distill", "config.json");
+  const projectSettings = join(enabled, ".pi", "settings.json");
+  const legacy = JSON.stringify({ shellDistill: { enabled: true }, other: 1 });
   writeFileSync(join(agent, "settings.json"), JSON.stringify({ shellDistill: { enabled: false } }));
-  writeFileSync(join(enabled, ".pi", "settings.json"), JSON.stringify({ shellDistill: { enabled: true } }));
+  writeFileSync(projectSettings, legacy);
 
   type Hook = (event: ToolResultEvent, context: ExtensionContext) => unknown;
   const hooks = new Map<string, Hook>();
+  type Start = (event: SessionStartEvent, context: ExtensionContext) => unknown;
+  let start: Start | undefined;
   const pi: Pick<ExtensionAPI, "on" | "registerCommand"> = {
     on(event, handler) {
       if (event === "tool_result") hooks.set(event, handler as Hook);
+      if (event === "session_start") start = handler as Start;
       return () => { hooks.delete(event); };
     },
     registerCommand() {},
   };
-  // 注册时仅调用这两个方法，回调只读取 ctx.cwd。
-  registerShellDistill(pi as ExtensionAPI);
+  // 注册时仅调用这两个方法，回调只读取工作目录与信任状态。
+  activate(pi as ExtensionAPI);
   const hook = hooks.get("tool_result");
   assert.ok(hook);
   const event: ToolResultEvent = {
@@ -47,8 +54,31 @@ it("applies project settings to the registered tool_result hook using ctx.cwd", 
     details: undefined,
   };
 
-  assert.equal(await hook(event, { cwd: inherited } as ExtensionContext), undefined);
-  assert.deepEqual(await hook(event, { cwd: enabled } as ExtensionContext), {
+  const context = (cwd: string, trusted: boolean) =>
+    ({ cwd, isProjectTrusted: () => trusted }) as ExtensionContext;
+  const trusted = context(enabled, true);
+  const untrusted = context(enabled, false);
+  assert.ok(start);
+  await start({ type: "session_start", reason: "startup" }, trusted);
+  assert.equal(await hook({ ...event, toolName: "custom" }, trusted), undefined);
+  assert.equal(existsSync(globalConfig), false);
+  assert.equal(existsSync(projectConfig), false);
+  assert.equal(await hook(event, untrusted), undefined);
+  assert.equal(readFileSync(projectSettings, "utf8"), legacy);
+  assert.equal(existsSync(projectConfig), false);
+  assert.deepEqual(JSON.parse(readFileSync(globalConfig, "utf8")), { enabled: false });
+  assert.equal(await hook(event, context(inherited, true)), undefined);
+  assert.deepEqual(await hook(event, trusted), {
     content: [{ type: "text", text: "Build output" }],
   });
+  assert.deepEqual(JSON.parse(readFileSync(projectConfig, "utf8")), { enabled: true });
+  assert.deepEqual(JSON.parse(readFileSync(projectSettings, "utf8")), { other: 1 });
+  assert.equal(await hook(event, untrusted), undefined);
+
+  writeFileSync(projectSettings, legacy);
+  writeFileSync(projectConfig, JSON.stringify({ enabled: false }));
+  assert.ok(await hook(event, trusted));
+  await start({ type: "session_start", reason: "new" }, trusted);
+  assert.equal(await hook(event, trusted), undefined);
+  assert.deepEqual(JSON.parse(readFileSync(projectSettings, "utf8")), { other: 1 });
 });

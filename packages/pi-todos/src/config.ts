@@ -1,8 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
+import { pluginConfigPath, readPluginConfig } from "./generated/config.js";
 import { TASK_READ, TASK_WRITE } from "./names.js";
 import { TaskError, validate } from "./schema.js";
 
@@ -53,21 +54,25 @@ function configHome(env: NodeJS.ProcessEnv): string {
 	return isAbsolute(expanded) ? expanded : fallback;
 }
 
-export function configPath(env: NodeJS.ProcessEnv = process.env): string {
-	return join(configHome(env), "pi-todos", "config.json");
+const PLUGIN = "pi-todos";
+
+export function configPath(): string {
+	return pluginConfigPath(getAgentDir(), PLUGIN);
 }
 
 /** Missing configuration uses defaults; invalid configuration prevents loading. */
 export function loadSettings(): TaskSettings {
-	const path = configPath();
-	let raw: unknown = {};
-	if (existsSync(path)) {
-		try {
-			raw = JSON.parse(readFileSync(path, "utf-8"));
-		} catch (error) {
-			throw new Error(`config: cannot read valid JSON at ${path}`, { cause: error });
-		}
-	}
+	return (
+		readPluginConfig({
+			baseDir: getAgentDir(),
+			plugin: PLUGIN,
+			legacyFile: join(configHome(process.env), PLUGIN, "config.json"),
+			parse: parseSettings,
+		}) ?? parseSettings({})
+	);
+}
+
+function parseSettings(raw: unknown): TaskSettings {
 	const partial = validate(Type.Partial(SettingsSchema, { additionalProperties: false }), raw, "config");
 	const settings = Value.Default(SettingsSchema, partial) as TaskSettings;
 	if (settings.collapseKey !== COLLAPSE_KEY_OFF && !isValidCollapseKeySpec(settings.collapseKey))

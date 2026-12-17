@@ -1,18 +1,18 @@
 /**
- * The models the user lists for subagents in `subagent.json`, each with what it is good for, so the main agent
- * picks one per run by what the task needs. The user config is `~/.pi/agent/subagent.json`, the project config
- * the nearest `.pi/subagent.json` at or above the cwd. A project config loads only in a trusted project, and
- * its entry for a model replaces the user's. Files are read on every use, so an edit applies to the next turn.
+ * Read model choices on every use. The nearest trusted project config replaces whole user entries
+ * for matching models, so edits apply to the next turn.
  */
 
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { statSync } from "node:fs";
+import { resolve } from "node:path";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { findNearestConfig } from "./agents.js";
+import { projectConfigDirs } from "./agents.js";
+import { pluginConfigPath, readPluginConfig } from "./generated/config.js";
 import { SUBAGENT_TOOL, THINKING_LEVELS } from "./names.js";
 
-const CONFIG_FILE = "subagent.json";
+const PLUGIN = "pi-subagent";
+const LEGACY_FILE = "subagent.json";
 
 interface ModelChoice {
 	/** `provider/id`. */
@@ -23,27 +23,12 @@ interface ModelChoice {
 	thinking?: ThinkingLevel;
 }
 
-function userConfigFile(): string {
-	return join(getAgentDir(), CONFIG_FILE);
-}
-
-/** The nearest `.pi/subagent.json` at or above `cwd`. */
-function findProjectConfigFile(cwd: string): string | undefined {
-	return findNearestConfig(cwd, CONFIG_FILE, "file");
-}
-
 function isObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** A config's model list. A file that is not a valid config throws an error naming the field. */
-function parseModelChoices(content: string, file: string): ModelChoice[] {
-	let config: unknown;
-	try {
-		config = JSON.parse(content);
-	} catch (error) {
-		throw new Error(`${file} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`);
-	}
+function parseModelChoices(config: unknown, file: string): ModelChoice[] {
 	if (!isObject(config)) throw new Error(`${file} must hold a JSON object.`);
 	if (config.models === undefined) return [];
 	if (!isObject(config.models)) throw new Error(`${file}: models must be an object keyed by "provider/id".`);
@@ -62,14 +47,31 @@ function parseModelChoices(content: string, file: string): ModelChoice[] {
 	});
 }
 
-function readFile(file: string | undefined): ModelChoice[] {
-	return file && existsSync(file) ? parseModelChoices(readFileSync(file, "utf8"), file) : [];
+function readChoices(baseDir: string): ModelChoice[] {
+	return (
+		readPluginConfig({
+			baseDir,
+			plugin: PLUGIN,
+			legacyFile: resolve(baseDir, LEGACY_FILE),
+			parse: parseModelChoices,
+		}) ?? []
+	);
+}
+
+/** Resolve the nearest project before choosing between the current and legacy file at that level. */
+function projectChoices(cwd: string): ModelChoice[] {
+	for (const dir of projectConfigDirs(cwd)) {
+		for (const file of [pluginConfigPath(dir, PLUGIN), resolve(dir, LEGACY_FILE)]) {
+			if (statSync(file, { throwIfNoEntry: false })?.isFile()) return readChoices(dir);
+		}
+	}
+	return [];
 }
 
 /** Every model listed from `cwd`, by ref; a project entry replaces a user entry for the same model. */
 export function readModelChoices(cwd: string, projectTrusted: boolean): ModelChoice[] {
-	const choices = new Map(readFile(userConfigFile()).map((choice) => [choice.ref, choice]));
-	if (projectTrusted) for (const choice of readFile(findProjectConfigFile(cwd))) choices.set(choice.ref, choice);
+	const choices = new Map(readChoices(getAgentDir()).map((choice) => [choice.ref, choice]));
+	if (projectTrusted) for (const choice of projectChoices(cwd)) choices.set(choice.ref, choice);
 	return [...choices.values()];
 }
 

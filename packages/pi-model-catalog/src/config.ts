@@ -32,7 +32,7 @@ export function parse<S extends TSchema>(
 
 export async function readJson(
   path: string,
-  decode: (content: string) => unknown = JSON.parse,
+  decode: (content: string) => unknown,
 ): Promise<unknown | undefined> {
   try {
     return decode(await readFile(path, "utf8"));

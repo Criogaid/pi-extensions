@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   isModelType,
   type AnyModel,
@@ -14,6 +14,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { apiConfig, resolveCatalog } from "./catalog.ts";
 import { parseConfig, readJson } from "./config.ts";
+import { readPluginConfig } from "./generated/config.ts";
 import { stripBom, stripJsonComments } from "./host.ts";
 
 type ProviderModels = NonNullable<ProviderConfig["models"]>;
@@ -48,9 +49,13 @@ function providerError(id: string, error: unknown): string {
 
 export default async function modelCatalog(pi: ExtensionAPI): Promise<void> {
   const agentDir = getAgentDir();
-  const config = parseConfig(
-    (await readJson(join(agentDir, "model-catalog.json"))) ?? { providers: {} },
-  );
+  const config = readPluginConfig({
+    baseDir: agentDir,
+    plugin: "pi-model-catalog",
+    legacyFile: resolve(agentDir, "model-catalog.json"),
+    parse: parseConfig,
+  });
+  if (!config) return;
   const ids: string[] = [];
   const include = (id: string) => {
     if (ids.includes(id)) return;

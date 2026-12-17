@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
-import { registerCodeMap } from "./index.ts";
+import { registerCodeMap, resolveEffectiveHashLen } from "./index.ts";
 
 function createMockPi() {
   const tools = new Map<string, any>();
@@ -21,6 +21,18 @@ function createMockPi() {
 }
 
 describe("registerCodeMap Pi adapter validation", () => {
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  let agent: string;
+  before(() => {
+    agent = mkdtempSync(join(tmpdir(), "pi-code-map-agent-"));
+    process.env.PI_CODING_AGENT_DIR = agent;
+  });
+  after(() => {
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+    rmSync(agent, { recursive: true, force: true });
+  });
+
   it("declares strict prefer constrainedSampling on all registered tools", () => {
     const { pi, tools } = createMockPi();
     registerCodeMap(pi);
@@ -318,13 +330,14 @@ describe("registerCodeMap Pi adapter validation", () => {
         const { pi: pi2, tools: tools2 } = createMockPi();
         registerCodeMap(pi2);
         const readSlice2 = tools2.get("read_slice");
+        const trusted = { cwd: freshDir, isProjectTrusted: () => true };
 
         const urlRes = await readSlice2.execute(
           "5",
           { path: pathToFileURL(spaced).href, ranges: [{ start: 1, end: 1 }], anchors: true },
           undefined,
           undefined,
-          { cwd: freshDir },
+          trusted,
         );
         assert.equal(urlRes.isError, undefined);
         assert.match(urlRes.content[0].text, /1#[0-9A-HJKMNP-TV-Z]{6}§# Hello World/);
@@ -335,19 +348,23 @@ describe("registerCodeMap Pi adapter validation", () => {
           { path: " leading.md", ranges: [{ start: 1, end: 1 }] },
           undefined,
           undefined,
-          { cwd: freshDir },
+          trusted,
         );
         assert.equal(leadRes.isError, undefined);
         assert.ok(leadRes.content[0].text.includes("# Leading Space"));
 
-        // Mid-session edit to .pi/settings.json must NOT desync snapshotted hashLen (stays 6).
+        assert.equal(existsSync(join(freshDir, ".pi", "extensions")), false);
+        assert.deepEqual(JSON.parse(readFileSync(join(freshDir, ".pi", "settings.json"), "utf8")), {
+          hashlineEdit: { hashLen: 6 },
+        });
+        // Mid-session edits must not desync the snapshotted hashLen.
         writeFileSync(join(freshDir, ".pi", "settings.json"), JSON.stringify({ hashlineEdit: { hashLen: 2 } }));
         const afterEditRes = await readSlice2.execute(
           "7",
           { path: " leading.md", ranges: [{ start: 1, end: 1 }], anchors: true },
           undefined,
           undefined,
-          { cwd: freshDir },
+          trusted,
         );
         assert.equal(afterEditRes.isError, undefined);
         assert.match(afterEditRes.content[0].text, /1#[0-9A-HJKMNP-TV-Z]{6}§# Leading Space/);
@@ -360,8 +377,7 @@ describe("registerCodeMap Pi adapter validation", () => {
   });
 
   it("matches pi-hashline-edit config precedence: project hashlineEdit:null resets to 4 and PI_CODING_AGENT_DIR expands ~", async () => {
-    const { mkdirSync } = await import("node:fs");
-    const { resolveEffectiveHashLen } = await import("../core/lines.ts");
+    const pluginDir = "pi-hashline-edit";
     const fakeHome = mkdtempSync(join(tmpdir(), "pi-code-map-home-"));
     const prevHome = process.env.USERPROFILE;
     const prevHomeUnix = process.env.HOME;
@@ -380,6 +396,11 @@ describe("registerCodeMap Pi adapter validation", () => {
       const projNoCfg = join(fakeHome, "proj-inherit");
       mkdirSync(projNoCfg, { recursive: true });
       assert.equal(resolveEffectiveHashLen(projNoCfg), 8);
+      assert.equal(existsSync(join(fakeHome, "custom-agent", "extensions")), false);
+      const globalDir = join(fakeHome, "custom-agent", "extensions", pluginDir);
+      mkdirSync(globalDir, { recursive: true });
+      writeFileSync(join(globalDir, "config.json"), JSON.stringify({ hashLen: 5 }));
+      assert.equal(resolveEffectiveHashLen(projNoCfg), 5);
 
       // Project hashlineEdit: null replaces global config wholesale and falls back to default 4.
       const projNullCfg = join(fakeHome, "proj-null");
@@ -390,8 +411,14 @@ describe("registerCodeMap Pi adapter validation", () => {
       // Default extension entry registers synchronously (zero startup exec subprocess) and snapshots
       // effective workspace hashLen on `session_start` BEFORE any mid-session settings edit.
       const extWorkspace = join(fakeHome, "ext-workspace");
-      mkdirSync(join(extWorkspace, ".pi"), { recursive: true });
-      writeFileSync(join(extWorkspace, ".pi", "settings.json"), JSON.stringify({ hashlineEdit: { hashLen: 8 } }));
+      const configDir = join(extWorkspace, ".pi", "extensions", pluginDir);
+      mkdirSync(configDir, { recursive: true });
+      const configFile = join(configDir, "config.json");
+      const legacyFile = join(extWorkspace, ".pi", "settings.json");
+      const legacy = JSON.stringify({ hashlineEdit: { hashLen: 3 } });
+      writeFileSync(legacyFile, legacy);
+      writeFileSync(configFile, JSON.stringify({ hashLen: 8 }));
+      const trusted = { cwd: extWorkspace, isProjectTrusted: () => true };
       writeFileSync(join(extWorkspace, "sample.txt"), "hello world\n");
 
       const { default: loadCodeMap } = await import("../index.ts");
@@ -415,34 +442,51 @@ describe("registerCodeMap Pi adapter validation", () => {
       loadCodeMap(mockPi);
       assert.equal(execCalls, 0, "startup must not spawn an external exec process");
       for (const fn of handlers.get("session_start") ?? []) {
-        fn({ type: "session_start", reason: "startup" }, { cwd: extWorkspace });
+        fn({ type: "session_start", reason: "startup" }, trusted);
       }
 
-      // Edit .pi/settings.json AFTER session_start and BEFORE first read_slice call: must keep snapshotted 8.
-      writeFileSync(join(extWorkspace, ".pi", "settings.json"), JSON.stringify({ hashlineEdit: { hashLen: 2 } }));
+      // Snapshot the new config before the first call even when the legacy file conflicts.
+      writeFileSync(configFile, JSON.stringify({ hashLen: 2 }));
       const sliceRes = await tools.get("read_slice").execute(
         "snap-1",
         { path: "sample.txt", ranges: [{ start: 1, end: 1 }], anchors: true },
         undefined,
         undefined,
-        { cwd: extWorkspace },
+        trusted,
       );
       assert.equal(sliceRes.isError, undefined);
       assert.match(sliceRes.content[0].text, /1#[0-9A-HJKMNP-TV-Z]{8}§hello world/);
 
       // A new session_start on the same workspace refreshes the snapshotted hashLen to 2.
       for (const fn of handlers.get("session_start") ?? []) {
-        fn({ type: "session_start", reason: "new" }, { cwd: extWorkspace });
+        fn({ type: "session_start", reason: "new" }, trusted);
       }
       const nextSessionRes = await tools.get("read_slice").execute(
         "snap-2",
         { path: "sample.txt", ranges: [{ start: 1, end: 1 }], anchors: true },
         undefined,
         undefined,
-        { cwd: extWorkspace },
+        trusted,
       );
       assert.equal(nextSessionRes.isError, undefined);
       assert.match(nextSessionRes.content[0].text, /1#[0-9A-HJKMNP-TV-Z]{2}§hello world/);
+      assert.equal(readFileSync(legacyFile, "utf8"), legacy);
+      assert.deepEqual(JSON.parse(readFileSync(configFile, "utf8")), { hashLen: 2 });
+
+      writeFileSync(configFile, "{");
+      const untrusted = { cwd: extWorkspace, isProjectTrusted: () => false };
+      const globalSlice = await tools.get("read_slice").execute(
+        "untrusted",
+        { path: "sample.txt", ranges: [{ start: 1, end: 1 }], anchors: true },
+        undefined,
+        undefined,
+        untrusted,
+      );
+      assert.match(globalSlice.content[0].text, /1#[0-9A-HJKMNP-TV-Z]{5}§hello world/);
+      assert.throws(() => resolveEffectiveHashLen(extWorkspace));
+      writeFileSync(configFile, JSON.stringify({ hashLen: 2.5 }));
+      assert.equal(resolveEffectiveHashLen(extWorkspace), 4);
+      assert.equal(readFileSync(legacyFile, "utf8"), legacy);
 
       // Round-24: all three Pi tools reject immediately when given an aborted AbortSignal.
       writeFileSync(join(extWorkspace, "w.ts"), "const work = 1;\n");

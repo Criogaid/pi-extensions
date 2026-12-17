@@ -16,10 +16,10 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import registerHashline from "../index.ts";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { CustomEntryComponent } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/custom-entry.js";
+import { CustomEntryComponent } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/custom-entry.js";
 import { ProcessTerminal, TuiMainScreen } from "@earendil-works/pi-tui";
-import { ToolExecutionComponent } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/tool-execution.js";
-import { theme } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+import { ToolExecutionComponent } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/tool-execution.js";
+import { theme } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { computeLineHash } from "../core/hash.ts";
 import { callTool } from "./tool-call.testing.ts";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
@@ -33,10 +33,9 @@ import { ACTION_FUSION_GUIDELINES } from "./action-fusion.ts";
 import { generateMutationDetails } from "./mutation-result.ts";
 
 async function registerTools(t: TestContext, dir: string, actionFusion: boolean) {
-  await writeFile(
-    join(dir, ".pi", "settings.json"),
-    JSON.stringify({ hashlineEdit: { enabled: true, actionFusion } }),
-  );
+  const configDir = join(dir, ".pi", "extensions", "pi-hashline-edit");
+  await mkdir(configDir, { recursive: true });
+  await writeFile(join(configDir, "config.json"), JSON.stringify({ enabled: true, actionFusion }));
   const { session } = await openTestSession(t, { cwd: dir, configure: registerHashline });
   return session.extensionRunner.getAllRegisteredTools().map(({ definition }) => definition);
 }
@@ -465,8 +464,8 @@ test("mutation cards use Fusion by default and explicit false removes command su
     assert.doesNotMatch(commandOutput, /ANCHOR_MISMATCH|candidate/);
     assert.equal(await readFile(join(dir, "stale.txt"), "utf8"), "header\ntarget\n");
     await writeFile(
-      join(dir, ".pi", "settings.json"),
-      JSON.stringify({ hashlineEdit: { actionFusion: false } }),
+      join(dir, ".pi", "extensions", "pi-hashline-edit", "config.json"),
+      JSON.stringify({ actionFusion: false }),
     );
     await session.reload();
     const disabledTools = session.extensionRunner
@@ -545,17 +544,15 @@ test("disabled config registers no tools — built-ins remain", async (t) => {
 test("loaded configuration controls hash length and recovery radius", async () =>
   withDir(async (dir) => {
     const text = "changed\ntarget\npadding\ntarget\n";
-    await mkdir(join(dir, ".pi"));
+    const configDir = join(dir, ".pi", "extensions", "pi-hashline-edit");
+    await mkdir(configDir, { recursive: true });
     await writeFile(join(dir, "configured.txt"), text);
     for (const [hashLen, shiftRadius, expected] of [
       [6, 0, "unresolved"],
       [6, 1, "shifted"],
       [8, 3, "ambiguous"],
     ] as const) {
-      await writeFile(
-        join(dir, ".pi", "settings.json"),
-        JSON.stringify({ hashlineEdit: { hashLen, shiftRadius } }),
-      );
+      await writeFile(join(configDir, "config.json"), JSON.stringify({ hashLen, shiftRadius }));
       const config = loadConfig(dir);
       const read = await call(makeReadOverride(dir, config), {
         path: "configured.txt",
