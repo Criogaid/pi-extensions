@@ -2,6 +2,7 @@ import { type Static, Type } from "typebox";
 import type { DirectoryFile, DirectoryOutline } from "../core/directory.ts";
 import type { Failure } from "../core/errors.ts";
 import { formatAnchor } from "../core/hash.ts";
+import { joinLogicalLines } from "../core/lines.ts";
 import type { LocateReport, QueryReport, ReportedDef } from "../core/locate.ts";
 import type { RefGroup } from "../core/locate/render.ts";
 import type { FileOutline, OutlineEntry } from "../core/outline/types.ts";
@@ -44,7 +45,10 @@ const ANCHORED_LINES = Type.Array(Type.Tuple([Type.String(), Type.String()]), {
 });
 const PLAIN_ROWS = {
   start: LINE,
-  text: Type.String({ description: "Complete lines joined by LF, from line start" }),
+  text: Type.String({
+    description:
+      'Complete lines from start joined by LF (CRLF after a line ending in CR); split with /\\r?\\n/, not "\\n"',
+  }),
 };
 
 const SYMBOL_SPANS = Type.Array(Type.Tuple([NAME, LINE, LINE]), {
@@ -243,7 +247,7 @@ function sourceRows(
 ): { start: number; text: string } | { lines: [string, string][] } {
   return anchors
     ? { lines: lines.map((content, i) => [formatAnchor(start + i, content, hashLen), content]) }
-    : { start, text: lines.join("\n") };
+    : { start, text: joinLogicalLines(lines) };
 }
 
 function symbolSpans(symbols: readonly SymbolSpan[]): [string, number, number][] {

@@ -1,3 +1,4 @@
+import { CR_DISPLAY_NOTE, formatLineContent } from "./hash.ts";
 import type { SourceSpan } from "./output-layout.ts";
 import type { PlannedSlice, SourceRange } from "./slice-page.ts";
 import { clampText } from "./text.ts";
@@ -19,8 +20,7 @@ interface SliceSource {
   readonly dependencies: readonly PlannedSlice[];
   readonly missingSymbols: readonly string[];
   readonly formatLine: (line: number) => string;
-  /** The line without its anchor. */
-  readonly displayLine: (line: number) => string;
+  readonly rawLine: (line: number) => string;
 }
 
 interface SliceBudget {
@@ -151,6 +151,8 @@ export function renderSlices(source: SliceSource, { maxChars, pageChars }: Slice
 
   const chunks: Chunk[] = [{ text: header }];
   const rows: Row[] = [];
+  // Charge the header note to the first affected row so dropping that row frees the space.
+  let firstCrChunk: number | undefined;
   let used = header.length;
   let overflowed = used > maxChars;
   for (let i = 0; i < slices.length && !overflowed; i++) {
@@ -159,6 +161,10 @@ export function renderSlices(source: SliceSource, { maxChars, pageChars }: Slice
     used += text.length + 1;
     for (let line = slices[i].start; line <= slices[i].end && !overflowed; line++) {
       const lineText = source.formatLine(line);
+      if (firstCrChunk === undefined && source.rawLine(line).includes("\r")) {
+        firstCrChunk = chunks.length;
+        used += CR_DISPLAY_NOTE.length;
+      }
       chunks.push({ text: lineText, line });
       used += lineText.length + 1;
       rows.push({ sliceIndex: i, line, chunkCount: chunks.length, endChars: used });
@@ -169,6 +175,9 @@ export function renderSlices(source: SliceSource, { maxChars, pageChars }: Slice
   const missing = missingSymbols.length > 0 ? `[missing symbols: ${missingSymbols.join(", ")}]` : "";
   const missingChars = missing ? missing.length + 1 : 0;
   const finish = (kept: readonly Chunk[], isCut: boolean): SliceText => {
+    if (firstCrChunk !== undefined && kept[firstCrChunk]?.line !== undefined) {
+      kept = [{ text: header + CR_DISPLAY_NOTE }, ...kept.slice(1)];
+    }
     const body = kept.map((chunk) => chunk.text).join("\n");
     const note = missing ? fitMissingSymbols(missingSymbols, maxChars - body.length - 1) : "";
     return {
@@ -199,7 +208,7 @@ export function renderSlices(source: SliceSource, { maxChars, pageChars }: Slice
   if (slices.length === 0) return { text: clampText(header, maxChars), shownRanges: [], spans: [], truncated: true };
   const first = rows[0] ?? { sliceIndex: 0, line: slices[0].start, chunkCount: 0, endChars: 0 };
   const firstHeader = sliceHeader(first.sliceIndex);
-  const line = source.displayLine(first.line);
+  const line = source.rawLine(first.line);
   const formattedChars = source.formatLine(first.line).length;
   const base = `${header}\n${firstHeader}`;
   const available = Math.max(0, room - base.length - 1);
@@ -219,10 +228,15 @@ export function renderSlices(source: SliceSource, { maxChars, pageChars }: Slice
     if (base.length + note.length + 1 > room) continue;
     const prefix = `${first.line} [preview] `;
     const previewChars = room - base.length - note.length - 2 - prefix.length;
-    const preview = previewChars >= MIN_PREVIEW_CHARS && previewChars < line.length
-      ? [{ text: `${prefix}${clampText(line, previewChars)}` }]
-      : [];
-    return finish([{ text: header }, { text: firstHeader }, ...preview, { text: note }], true);
+    let preview = previewChars < line.length ? clampText(line, previewChars) : "";
+    if (preview.includes("\r")) preview = clampText(line, previewChars - CR_DISPLAY_NOTE.length);
+    if (preview.length < MIN_PREVIEW_CHARS) preview = "";
+    const displayHeader = preview.includes("\r") ? header + CR_DISPLAY_NOTE : header;
+    return finish([
+      { text: displayHeader }, { text: firstHeader },
+      ...(preview ? [{ text: prefix + formatLineContent(preview) }] : []),
+      { text: note },
+    ], true);
   }
   // A long path or range label can crowd out the resume point.
   const note = shortNote(first);

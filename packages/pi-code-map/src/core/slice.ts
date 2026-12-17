@@ -1,6 +1,6 @@
 import { CodeMapError } from "./errors.ts";
 import { formatAnchoredLine, formatLineContent } from "./hash.ts";
-import { DEFAULT_HASH_LEN, splitLines } from "./lines.ts";
+import { DEFAULT_HASH_LEN, logicalSeparator, splitLines } from "./lines.ts";
 import { findLocalDependencies, LOCAL_BUNDLE, supportsLocalBundle } from "./local-dependencies.ts";
 import { MAX_OUTLINE_DEPTH, outlineFile } from "./outline.ts";
 import { type FileFingerprint, readSourceSnapshot, type SourceSnapshot } from "./outline/cache.ts";
@@ -238,7 +238,7 @@ export function renderPlan(plan: SlicePlan, maxChars?: number): ReadSliceResult 
       ...plan,
       totalLines: plan.lines.length,
       formatLine: (line) => formatLine(plan, line),
-      displayLine: (line) => displayLine(plan, line),
+      rawLine: (line) => plan.lines[line - 1],
     },
     { maxChars: maxChars ?? Infinity, pageChars: SLICE_PAGE_CHARS },
   );
@@ -254,9 +254,10 @@ export function renderPlan(plan: SlicePlan, maxChars?: number): ReadSliceResult 
   };
 }
 
-/** The script-facing rows of a plan: complete lines only, up to `maxChars` counted as the rows would be displayed. */
+/** The script-facing rows of a plan: complete lines only, up to `maxChars` counted as the rows would be delivered. */
 export function pagePlan(plan: SlicePlan, maxChars = SLICE_PAGE_CHARS): SlicePage {
-  return pageSlices(plan.primary, plan.dependencies, (line) => formatLine(plan, line).length, maxChars);
+  const joinChars = (prevLine: number) => plan.anchors ? 1 : logicalSeparator(plan.lines[prevLine - 1]).length;
+  return pageSlices(plan.primary, plan.dependencies, (line) => formatLine(plan, line).length, maxChars, joinChars);
 }
 
 /**

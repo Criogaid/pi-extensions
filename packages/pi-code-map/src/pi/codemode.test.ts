@@ -78,11 +78,13 @@ it("advertises the new result keys in direct summaries", (t) => {
 
 for (const [name, patterns] of [
   ["outline", [/qualifiedName.*start.*end.*kind.*signature.*depth/i, /null.*depth/i, /omittedSymbols/, /unscannedFiles/]],
-  ["read_slice", [/anchor.*content/i, /qualifiedName.*start.*end/i, /remainingDependencies/, /lineTooLong/]],
+  ["read_slice", [
+    /anchor.*content/i, /CRLF.*CR.*split.*\\r\?\\n/i, /qualifiedName.*start.*end/i, /remainingDependencies/, /lineTooLong/,
+  ]],
   ["locate", [
     /path.*(?:symbol|qualifiedName).*bodyIndex/i, /0[- ]based|zero[- ]based|index(?:es)? (?:starts? )?(?:at |from )?0/i,
     /path.*enclosing.*line.*snippet/i, /qualifiedName.*start.*end.*kind.*signature/i,
-    /anchor.*content/i, /scanLimit/, /parseLimit/, /matchLimit/,
+    /anchor.*content/i, /CRLF.*CR.*split.*\\r\?\\n/i, /scanLimit/, /parseLimit/, /matchLimit/,
   ]],
 ] as const) {
   it("explains tuple positions and limits in the sandbox api() for " + name, async (t) => {
@@ -123,4 +125,24 @@ it("resolves plugin errors as values in CodeMode even when isError is true", asy
     return JSON.stringify(calls.map(call => call.status === "fulfilled" ? call.value.error : String(call.reason)));
   `);
   assert.deepEqual(JSON.parse(output), ["PATH_NOT_FOUND", "PATH_NOT_FOUND", "PATH_NOT_FOUND"]);
+});
+
+it("keeps similar blocks distinct after a CRLF-aware caller normalizes plain slices and bodies", async (t) => {
+  const { write, script } = sandbox(t);
+  const first = "function a() {\r\r\n  return 1;\r\n}";
+  const second = first.replace("\r\r\n", "\r\n");
+  write("twins.ts", first + "\r\n" + second);
+  const output = await script(`
+    const path = "twins.ts";
+    const found = await tools.locate({path, queries:["a"], include:"defs", readDefs:true, anchors:false});
+    const slice = await tools.read_slice({path, ranges:[{start:1,end:3}], anchors:false});
+    const anchored = await tools.read_slice({path, ranges:[{start:1,end:3}], anchors:true});
+    const contents = anchored.files[0].slices[0].lines.map(([, content]) => content);
+    return JSON.stringify({contents, text:slice.files[0].slices[0].text, bodies:found.bodies.map(b => b.text)});
+  `);
+  const { contents, text, bodies } = JSON.parse(output);
+  assert.deepEqual(contents, ["function a() {\r", "  return 1;", "}"]);
+  assert.deepEqual(text.split(/\r?\n/), contents);
+  assert.equal(text, bodies[0]);
+  assert.notEqual(bodies[0].replaceAll("\r\n", "\n"), bodies[1].replaceAll("\r\n", "\n"));
 });

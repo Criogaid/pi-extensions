@@ -8,7 +8,7 @@ import {
   type ToolRenderResultOptions,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { ROW_SEPARATOR } from "../core/hash.ts";
+import { CR_DISPLAY_NOTE, ROW_SEPARATOR } from "../core/hash.ts";
 import type { FilePlacement } from "../core/output-layout.ts";
 import { SLICE_ANCHORED_NOTE } from "../core/slice-text.ts";
 
@@ -93,8 +93,10 @@ function renderOutput(text: string, files: readonly FilePlacement[], theme: Them
       cursor = newline < 0 ? text.length : newline;
       const summary = text.slice(pathEnd, cursor);
       const anchorSuffix = `${SLICE_ANCHORED_NOTE})`;
-      const display = source?.anchors && summary.endsWith(anchorSuffix)
-        ? `${summary.slice(0, -anchorSuffix.length)})` : summary;
+      const hasAnchorSuffix =
+        summary.endsWith(anchorSuffix) || summary.endsWith(`${anchorSuffix}${CR_DISPLAY_NOTE}`);
+      const display = source?.anchors && hasAnchorSuffix
+        ? summary.replace(anchorSuffix, ")") : summary;
       parts.push(styleText(path, "success", theme), styleText(display, "dim", theme));
     }
     if (!source) continue;

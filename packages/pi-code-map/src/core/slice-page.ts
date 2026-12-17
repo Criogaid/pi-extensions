@@ -36,15 +36,19 @@ export interface SlicePage {
   readonly lineTooLong: boolean;
 }
 
-/** The last line of `[start, end]` that fits in `budget` with one newline per line, or `start - 1`. */
+/**
+ * The last line of `[start, end]` that fits in `budget`, charging `joinChars(line - 1)` only at
+ * internal joins (`line > start`), or `start - 1` when `start` alone exceeds `budget`.
+ */
 export function fitLines(
   { start, end }: SourceRange,
   lineChars: (line: number) => number,
   budget: number,
+  joinChars: (prevLine: number) => number = () => 1,
 ): { readonly last: number; readonly used: number } {
   let used = 0;
   for (let line = start; line <= end; line++) {
-    const chars = lineChars(line) + 1;
+    const chars = (line > start ? joinChars(line - 1) : 0) + lineChars(line);
     if (used + chars > budget) return { last: line - 1, used };
     used += chars;
   }
@@ -56,9 +60,9 @@ export function pageSlices(
   dependencies: readonly PlannedSlice[],
   lineChars: (line: number) => number,
   maxChars: number,
+  joinChars: (prevLine: number) => number = () => 1,
 ): SlicePage {
-  // A line that fits exactly needs no newline after it.
-  let budget = maxChars + 1;
+  let budget = maxChars;
   let isCut = false;
   let deliveredCount = 0;
   const pendingSymbols = new Map<string, SymbolSpan>();
@@ -67,9 +71,12 @@ export function pageSlices(
     const delivered: DeliveredSlice[] = [];
     const remaining: SourceRange[] = [];
     for (const { start, end, symbols } of slices) {
-      const { last, used } = isCut ? { last: start - 1, used: 0 } : fitLines({ start, end }, lineChars, budget);
-      budget -= used;
+      const sliceGap = deliveredCount > 0 ? 1 : 0;
+      const { last, used } = isCut
+        ? { last: start - 1, used: 0 }
+        : fitLines({ start, end }, lineChars, budget - sliceGap, joinChars);
       if (last >= start) {
+        budget -= sliceGap + used;
         delivered.push({ start, end: last, symbols });
         deliveredCount++;
       } else {

@@ -141,6 +141,8 @@ read_slice({
 
 普通片段和正文包含 `start` 和 `text`。设置 `anchors: true` 时改用 `lines`，每行是 `[anchor, content]`，其中的锚点可以直接传给 Hashline 的 `edit`。按符号读取的片段还带有 `symbols`，每项是 `[qualifiedName, start, end]`。即使片段被截断，这里仍是符号的完整范围。
 
+只改指定位置时，请从原始 `content` 生成新内容并保留对应锚点。直调中，CR 和字面字符 `␍` 都可能显示为 `␍`。普通片段或正文用 `/\r?\n/` 拆行，可保留行尾属于正文的 CR。两段内容相同时，仅凭文本无法指定改哪一段。
+
 ```js
 const result = await tools.locate({ queries: ["handleLogin"], path: "src", readDefs: true });
 if (result.error) return result;

@@ -141,6 +141,8 @@ Frequent records are arrays with fixed positions.
 
 A slice or body holds `start` and `text` when plain, or `lines` of `[anchor, content]` with `anchors: true`. Each anchor goes straight to Hashline’s `edit`. A slice read by symbol also has `symbols` of `[qualifiedName, start, end]` with each full span, even if the slice was cut.
 
+For a targeted edit, change the original `content` and keep its anchor. Direct output can show both CR and a literal `␍` as `␍`. Split plain slice or body text with `/\r?\n/` to preserve a CR at the end of a line. Text alone cannot identify a particular occurrence when two blocks match.
+
 ```js
 const result = await tools.locate({ queries: ["handleLogin"], path: "src", readDefs: true });
 if (result.error) return result;

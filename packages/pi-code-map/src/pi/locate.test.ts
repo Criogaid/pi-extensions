@@ -4,6 +4,8 @@ import { syncBuiltinESMExports } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
+import { CR_DISPLAY_NOTE, formatAnchor } from "../core/hash.ts";
+import { LOCATE_MAX_CHARS, locateSymbols } from "../core/locate.ts";
 import { checkError, record, setup } from "../../tests/tool-fixture.ts";
 
 it("groups trimmed unique queries in first-seen order and preserves requested empty results", async (t) => {
@@ -248,4 +250,141 @@ it("reports a whitespace-only locate query as invalid after trimming", async (t)
   assert.equal(invalid.isError, true);
   assert.match(invalid.text, /non-empty query/i);
   checkError(invalid.data, "INVALID_ARGUMENTS");
+});
+
+it("preserves CRCRLF boundaries in plain locate bodies, budgets internal CR joins, and fits exact-budget CR lines", async (t) => {
+  const { write, run } = setup(t);
+  write(
+    "funcs.ts",
+    "export function first() {\r\r\n  return 1;\r\n}\r\nexport function second() {\r\n  return 1;\r\n}\r\n",
+  );
+  const plain = await run("locate", {
+    path: "funcs.ts",
+    queries: ["first", "second"],
+    include: "defs",
+    readDefs: true,
+    anchors: false,
+  });
+  record(plain.data);
+  assert.deepEqual(plain.data.bodies, [
+    { path: "funcs.ts", start: 1, text: "export function first() {\r\r\n  return 1;\n}" },
+    { path: "funcs.ts", start: 4, text: "export function second() {\n  return 1;\n}" },
+  ]);
+  assert.ok(plain.text.includes(`funcs.ts · 6 lines (1 slice)${CR_DISPLAY_NOTE}`), plain.text);
+
+  const anchored = await run("locate", {
+    path: "funcs.ts",
+    queries: ["first"],
+    include: "defs",
+    readDefs: true,
+    anchors: true,
+  });
+  record(anchored.data);
+  assert.deepEqual(anchored.data.bodies, [{
+    path: "funcs.ts",
+    lines: [
+      [formatAnchor(1, "export function first() {\r"), "export function first() {\r"],
+      [formatAnchor(2, "  return 1;"), "  return 1;"],
+      [formatAnchor(3, "}"), "}"],
+    ],
+  }]);
+
+  // Single-line body ending in CR with exact LOCATE_MAX_CHARS length must fit without false omission.
+  const prefix = "export function exactFit() { return '";
+  const suffix = "'; }\r";
+  const exactBody = prefix + "x".repeat(LOCATE_MAX_CHARS - prefix.length - suffix.length) + suffix;
+  assert.equal(exactBody.length, LOCATE_MAX_CHARS);
+  write("exact.ts", `${exactBody}\r\n`);
+  const exactRes = await run("locate", {
+    path: "exact.ts",
+    queries: ["exactFit"],
+    include: "defs",
+    readDefs: true,
+    anchors: false,
+  });
+  record(exactRes.data);
+  assert.deepEqual(exactRes.data.bodies, [{ path: "exact.ts", start: 1, text: exactBody }]);
+  assert.ok(!("omittedBodies" in exactRes.data));
+
+  // Two-line body where L1 ends in CR and L1 + 1 + L2 === LOCATE_MAX_CHARS overflows by 1 char due to internal CRLF join.
+  const head = "export function splitCr() {\r";
+  const tail = `  return '${"y".repeat(LOCATE_MAX_CHARS - head.length - 1 - 14)}'; }`;
+  assert.equal(head.length + 1 + tail.length, LOCATE_MAX_CHARS);
+  write("split-cr.ts", `${head}\r\n${tail}\r\n`);
+  const splitRes = await run("locate", {
+    path: "split-cr.ts",
+    queries: ["splitCr"],
+    include: "defs",
+    readDefs: true,
+    anchors: false,
+  });
+  record(splitRes.data);
+  assert.deepEqual(splitRes.data.bodies, [{ path: "split-cr.ts", start: 1, text: head, truncated: true }]);
+});
+
+it("warns on displayed CR in locate refs while preserving raw snippets and literal ␍", async (t) => {
+  const { cwd, write, run } = setup(t);
+  write(
+    "refs.ts",
+    [
+      "export function target(v: string) { return v; }",
+      "export function literalGlyph(v: string) { return v; }",
+      'export function callerA() { return target("left\rright"); }',
+      'export function callerB() { return literalGlyph("only ␍ here"); }',
+    ].join("\n") + "\n",
+  );
+
+  const crRef = await run("locate", { path: "refs.ts", queries: ["target"], include: "refs" });
+  assert.ok(crRef.text.includes(`left␍right"); }${CR_DISPLAY_NOTE}`));
+  assert.ok(crRef.text.includes('    L3: export function callerA() { return target("left␍right"); }'));
+  assert.ok(!crRef.text.includes("\r"));
+  write("tiny.ts", 'target("\r");');
+  const clipped = await locateSymbols({
+    cwd, path: "tiny.ts", queries: ["target"], include: "refs", maxChars: 74,
+  });
+  assert.ok(clipped.text.length <= 96);
+  assert.equal(clipped.truncated, true);
+  assert.ok(!clipped.text.includes("␍"), clipped.text);
+  assert.deepEqual(crRef.data, {
+    results: [{
+      query: "target",
+      refs: [[
+        "refs.ts",
+        ["callerA", 3, 3, "function"],
+        [[3, 'export function callerA() { return target("left\rright"); }']],
+      ]],
+    }],
+  });
+
+  const glyphOnly = await run("locate", {
+    path: "refs.ts",
+    queries: ["literalGlyph"],
+    include: "both",
+    readDefs: true,
+  });
+  assert.ok(glyphOnly.text.includes('only ␍ here'));
+  assert.ok(!glyphOnly.text.includes(CR_DISPLAY_NOTE), "literal U+240D must never trigger CR note");
+
+  const both = await run("locate", { path: "refs.ts", queries: ["literalGlyph", "target"], include: "refs" });
+  assert.ok(both.text.includes("REFS (1 in 1 file):\n  refs.ts :: callerB"));
+  assert.equal(both.text.split(CR_DISPLAY_NOTE).length, 2);
+
+  // Truncated locate index that cuts before a late CR ref must omit CR_DISPLAY_NOTE and obey maxChars.
+  const manyCallers = [
+    "export function mark(s: string) { return s; }",
+    ...Array.from({ length: 12 }, (_, i) => `export function c${String(i).padStart(2, "0")}() { return mark("clean_${i}"); }`),
+    'export function zLast() { return mark("late\rcr"); }',
+  ].join("\n");
+  write("many-refs.ts", manyCallers);
+  const cutLocate = await locateSymbols({
+    cwd,
+    path: "many-refs.ts",
+    queries: ["mark"],
+    include: "refs",
+    maxChars: 280,
+  });
+  assert.ok(cutLocate.text.length <= 280);
+  assert.equal(cutLocate.truncated, true);
+  assert.ok(!cutLocate.text.includes("late␍cr"));
+  assert.ok(!cutLocate.text.includes(CR_DISPLAY_NOTE));
 });

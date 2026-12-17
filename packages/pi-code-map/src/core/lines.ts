@@ -20,6 +20,20 @@ export function splitLines(text: string): string[] {
   return (normalized.endsWith("\n") ? normalized.slice(0, -1) : normalized).split("\n");
 }
 
+/** A bare LF would consume a content-final CR when the fragment is split again. */
+export function logicalSeparator(previous: string): string {
+  return previous.endsWith("\r") ? "\r\n" : "\n";
+}
+
+export function joinLogicalLines(lines: readonly string[]): string {
+  if (lines.length <= 1) return lines[0] ?? "";
+  let out = lines[0];
+  for (let i = 1; i < lines.length; i++) {
+    out += logicalSeparator(lines[i - 1]) + lines[i];
+  }
+  return out;
+}
+
 export function expandHomeDir(p: string): string {
   if (p === "~") return homedir();
   if (p.startsWith("~/") || p.startsWith("~\\")) {

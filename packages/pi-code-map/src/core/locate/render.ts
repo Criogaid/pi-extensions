@@ -1,3 +1,4 @@
+import { CR_DISPLAY_NOTE, formatLineContent } from "../hash.ts";
 import type { OutlineEntry } from "../outline/types.ts";
 import { clampAround, clampText } from "../text.ts";
 import type { QueryDefs } from "./definitions.ts";
@@ -13,7 +14,14 @@ const EMPTY_REFS = "REFS (0)";
 function fitIndex(index: string, maxChars: number): string {
   if (index.length <= maxChars) return index;
   const cut = index.lastIndexOf("\n", maxChars - INDEX_CUT_NOTE.length);
-  return cut > index.indexOf("\n") ? `${index.slice(0, cut)}${INDEX_CUT_NOTE}` : clampText(index, maxChars);
+  if (cut > index.indexOf("\n")) return `${index.slice(0, cut)}${INDEX_CUT_NOTE}`;
+  // Even when the full truncation notice won't fit, keep the first CR warning and its row together.
+  const end = index.indexOf("\n", maxChars);
+  if (index.endsWith(CR_DISPLAY_NOTE, end < 0 ? index.length : end)) {
+    const start = index.lastIndexOf("\n", maxChars - 1) + 1;
+    return clampText(index, Math.min(maxChars, start + 1));
+  }
+  return clampText(index, maxChars);
 }
 
 export function renderIndex(
@@ -148,11 +156,18 @@ export function renderRefs(refs: SelectedRefs): string[] {
   const { groups, totalCount, fileCount, omittedCount, omittedGroupCount, looserNote } = refs;
   if (totalCount === 0) return [EMPTY_REFS];
   const out = [`REFS (${totalCount} in ${fileCount} file${fileCount === 1 ? "" : "s"}${looserNote}):`];
+  let warned = false;
   for (const { path, enclosing, isOverloaded, lines } of groups) {
     const symbol = enclosing
       ? `${isOverloaded ? enclosing.signature : enclosing.qualifiedName} [L${enclosing.startLine}-${enclosing.endLine}]`
       : "(top-level)";
-    out.push(`  ${path} :: ${symbol}`, ...lines.map(([line, snippet]) => `    L${line}: ${snippet}`));
+    out.push(`  ${path} :: ${symbol}`);
+    for (const [line, snippet] of lines) {
+      // Keep the warning with the affected row when the index is truncated.
+      const note = !warned && snippet.includes("\r") ? CR_DISPLAY_NOTE : "";
+      if (note) warned = true;
+      out.push(`    L${line}: ${formatLineContent(snippet)}${note}`);
+    }
   }
   if (omittedCount > 0) {
     const blocks = omittedGroupCount > 0 ? ` across ${omittedGroupCount} more blocks` : "";

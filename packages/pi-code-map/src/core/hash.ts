@@ -40,6 +40,7 @@ export function computeLineHash(line: number, content: string, len = DEFAULT_HAS
 }
 
 export const ROW_SEPARATOR = "§";
+export const CR_DISPLAY_NOTE = " [␍ may be CR. Use raw anchors:true content for edits.]";
 
 /** The `LINE#HASH` string Hashline's edit tools accept. */
 export function formatAnchor(line: number, content: string, hashLen = DEFAULT_HASH_LEN): string {

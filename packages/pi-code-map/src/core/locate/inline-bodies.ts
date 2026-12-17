@@ -1,5 +1,5 @@
 import { formatAnchoredLine } from "../hash.ts";
-import { splitLines } from "../lines.ts";
+import { logicalSeparator, splitLines } from "../lines.ts";
 import { FILE_BLOCK_SEPARATOR, type FilePlacement, joinFileBlocks } from "../output-layout.ts";
 import { fitLines, type SourceRange } from "../slice-page.ts";
 import { readSliceWithLayout } from "../slice.ts";
@@ -158,7 +158,7 @@ function mergeOverlapping(ranges: readonly SourceRange[]): SourceRange[] {
 }
 
 /**
- * The same bodies as records, within `maxChars` counted as the lines would be displayed. Files share the budget, and a
+ * The same bodies as records, charging internal separators to the budget. Files share the budget, and a
  * definition that does not fit leaves the rest of its file's share to the ones after it.
  */
 export function pageBodies(files: readonly FileBodies[], format: BodyFormat, maxChars: number): PagedBodies {
@@ -166,21 +166,28 @@ export function pageBodies(files: readonly FileBodies[], format: BodyFormat, max
     const lines = splitLines(source);
     const lineChars = (line: number) =>
       format.anchors ? formatAnchoredLine(line, lines[line - 1], format.hashLen).length : lines[line - 1].length;
+    const joinChars = (prevLine: number) => format.anchors ? 1 : logicalSeparator(lines[prevLine - 1]).length;
     const merged = mergeOverlapping(ranges).map(({ start, end }) => ({ start, end: Math.min(end, lines.length) }));
-    const chars = merged.reduce((total, range) => total + fitLines(range, lineChars, Infinity).used, 0);
-    return { lines, lineChars, merged, chars };
+    const chars = merged.reduce(
+      (total, range, i) => total + (i > 0 ? 1 : 0) + fitLines(range, lineChars, Infinity, joinChars).used,
+      0,
+    );
+    return { lines, lineChars, joinChars, merged, chars };
   });
 
   const bodies: BodyPage[] = [];
   const shown: Array<SourceRange & { readonly fileIndex: number; readonly bodyIndex: number }> = [];
   let omitted = files.reduce((total, file) => total + file.ranges.length, 0);
   const shares = splitBudget(sources.map(({ chars }) => chars), maxChars);
-  for (const [fileIndex, { lines, lineChars, merged }] of sources.entries()) {
+  for (const [fileIndex, { lines, lineChars, joinChars, merged }] of sources.entries()) {
     let remaining = shares[fileIndex];
+    let shownInFile = 0;
     for (const { start, end } of merged) {
-      const { last, used } = fitLines({ start, end }, lineChars, remaining);
-      remaining -= used;
+      const gap = shownInFile > 0 ? 1 : 0;
+      const { last, used } = fitLines({ start, end }, lineChars, remaining - gap, joinChars);
       if (last < start) continue;
+      remaining -= gap + used;
+      shownInFile++;
       const span = { start, end: last };
       const definitionCount = files[fileIndex].ranges.filter((range) => overlaps(range, span)).length;
       omitted -= definitionCount;

@@ -13,6 +13,7 @@ import {
   initTheme,
 } from "@earendil-works/pi-coding-agent";
 import { theme } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+import { CR_DISPLAY_NOTE } from "../core/hash.ts";
 import { registerCodeMap } from "./index.ts";
 
 initTheme("dark");
@@ -248,4 +249,35 @@ it("shows a compact outline preview and uses Pi's configured expand hint", async
   assert.ok(expanded.styled[0].startsWith(theme.fg("success", "demo.ts")));
   assert.deepEqual(collapsed.body.slice(0, -1), expanded.body.slice(0, 15));
   assert.equal(collapsed.body.at(-1), "... (6 more lines, Ctrl+E to expand)");
+});
+
+it("preserves TUI card offsets and strips the anchored header tag when the CR display note is present", async (t) => {
+  const { write, call } = fixture(t);
+  write("cr-demo.ts", "export function crDemo() {\r\r\n  return 'a\rb';\r\n}\r\n");
+
+  const plainSlice = await call("read_slice", { path: "cr-demo.ts", ranges: [{ start: 1, end: 3 }], anchors: false });
+  const anchoredSlice = await call("read_slice", { path: "cr-demo.ts", ranges: [{ start: 1, end: 3 }], anchors: true });
+  const plainCard = plainSlice.render(true);
+  const anchoredCard = anchoredSlice.render(true);
+
+  assert.deepEqual(plainCard.body, [
+    `cr-demo.ts · 3 lines (1 slice)${CR_DISPLAY_NOTE}`,
+    "--- L1-L3 ---",
+    "   1: export function crDemo() {␍",
+    "   2:   return 'a␍b';",
+    "   3: }",
+  ]);
+  assert.deepEqual(anchoredCard.styled, plainCard.styled);
+
+  const located = await call("locate", {
+    path: "cr-demo.ts",
+    queries: ["crDemo"],
+    include: "defs",
+    readDefs: true,
+    anchors: true,
+  });
+  const locatedCard = located.render(true);
+  assert.ok(locatedCard.body.includes(`cr-demo.ts · 3 lines (1 slice)${CR_DISPLAY_NOTE}`));
+  assert.ok(locatedCard.body.includes("   1: export function crDemo() {␍"));
+  assert.ok(locatedCard.body.includes("   2:   return 'a␍b';"));
 });

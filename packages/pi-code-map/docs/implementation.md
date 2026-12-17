@@ -52,7 +52,7 @@ Text keeps whole lines only. When a file is cut, its notice lists the unread ran
 
 Only complete records are returned, always from the start of each list. The last group of references may keep just its first lines. Repeating a call on unchanged files gives the same result.
 
-- **Source lines** — `text` joins lines with LF and adds no final line break. Within a line, a BOM or lone CR is kept. The direct text displays a lone CR as `␍`.
+- **Source lines** — `text` preserves the BOM and standalone CR. It joins lines with LF, using CRLF after a line whose content ends in CR. For example, `["a\r", "b"]` becomes `"a\r\r\nb"`. Split each page with `/\r?\n/` before combining adjacent ranges. No separator follows the last line. Direct output displays standalone CR as `␍` and warns about the substitution.
 - **Merged slices** — Adjacent and overlapping selections become one slice. Its `symbols` still list every requested symbol. Lines you asked for are removed from `dependencies`.
 - **Shared bodies** — Definitions that overlap or nest in the same file snapshot share one entry in `bodies`. Neighbors that only touch stay separate. If the two search passes saw different versions of a file, their bodies stay separate too.
 - **Cut bodies** — `truncated` marks a body that ends early. Count its lines to see whether one definition in a shared body is complete, or read the definition’s range again.
