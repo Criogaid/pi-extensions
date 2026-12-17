@@ -1,0 +1,24 @@
+export function sliceHeadSafe(s: string, maxUnits: number): string {
+  if (maxUnits <= 0) return "";
+  if (maxUnits >= s.length) return s;
+  let end = maxUnits;
+  const last = s.charCodeAt(end - 1);
+  const next = s.charCodeAt(end);
+  if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+    end--;
+  }
+  return s.slice(0, end);
+}
+
+/** Slice up to `maxUnits` UTF-16 code units from the end without splitting a UTF-16 surrogate pair. */
+export function sliceTailSafe(s: string, maxUnits: number): string {
+  if (maxUnits <= 0) return "";
+  if (maxUnits >= s.length) return s;
+  let start = s.length - maxUnits;
+  const first = s.charCodeAt(start);
+  const prev = start > 0 ? s.charCodeAt(start - 1) : 0;
+  if (first >= 0xdc00 && first <= 0xdfff && prev >= 0xd800 && prev <= 0xdbff) {
+    start++;
+  }
+  return s.slice(start);
+}

@@ -1,0 +1,7 @@
+node_modules/
+.serena/
+dist/
+.agent-tools/
+.env
+.env.*
+!.env.example

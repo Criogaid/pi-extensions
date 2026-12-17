@@ -1,0 +1,37 @@
+{
+  "name": "pi-openai-ws",
+  "version": "0.2.0",
+  "private": true,
+  "description": "为 Pi 的 OpenAI Responses 网关连接提供 WebSocket 增量续接",
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "test:package": "node --test tests/package.mjs",
+    "format": "prettier --write \"src/*.ts\" \"tests/*.mjs\""
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@types/node": "^26.0.0",
+    "@types/ws": "8.18.2",
+    "prettier": "^3.8.0",
+    "typescript": "^6.0.0"
+  },
+  "dependencies": {
+    "ws": "8.23.2"
+  }
+}

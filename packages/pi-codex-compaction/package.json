@@ -1,0 +1,62 @@
+{
+  "name": "@criogaid/pi-codex-compaction",
+  "version": "0.6.0",
+  "description": "Provider-aware Codex Remote Compaction V2 for Pi.",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Criogaid/pi-codex-compaction.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Criogaid/pi-codex-compaction/issues"
+  },
+  "homepage": "https://github.com/Criogaid/pi-codex-compaction#readme",
+  "author": "Anthony",
+  "license": "MIT",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "codex",
+    "compaction",
+    "remote-compaction"
+  ],
+  "files": [
+    "src",
+    "CHANGELOG.md",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "tsc --project tsconfig.json && node --test \"dist/tests/*.test.js\"",
+    "typecheck": "tsc --noEmit --project tsconfig.json",
+    "pack:check": "tsc --project tsconfig.json && node --test dist/tests/package.test.js"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-agent-core": "*",
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "dependencies": {
+    "proper-lockfile": "4.1.2",
+    "saxes": "6.0.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-agent-core": "1.5.0",
+    "@earendil-works/pi-ai": "1.5.0",
+    "@earendil-works/pi-coding-agent": "1.5.0",
+    "@earendil-works/pi-tui": "1.5.0",
+    "@types/node": "26.1.1",
+    "@types/proper-lockfile": "4.1.4",
+    "typescript": "7.0.2"
+  },
+  "pi": {
+    "extensions": [
+      "src/index.ts"
+    ]
+  }
+}

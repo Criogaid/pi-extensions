@@ -1,0 +1,11 @@
+node_modules
+coverage
+*.log
+*.tsbuildinfo
+.env
+.pi/
+.agent-tools/
+.DS_Store
+.vscode/
+.idea/
+.serena/

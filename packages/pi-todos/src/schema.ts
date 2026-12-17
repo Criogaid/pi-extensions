@@ -1,0 +1,314 @@
+import { type Static, type TSchema, Type } from "typebox";
+import { Value } from "typebox/value";
+
+// Input and projection budgets are characters, except collection counts.
+export const LIMITS = {
+	operations: 50,
+	dependencies: 100,
+	selectedIds: 5,
+	summaryItems: 20,
+	summaryChars: 8_000,
+	jsonDepth: 32,
+	subjectChars: 240,
+	descriptionChars: 8_000,
+	progressChars: 2_000,
+	labelChars: 160,
+	refChars: 40,
+	taskJsonChars: 16_000,
+	outputChars: 24_000,
+	contextChars: 6_000,
+	contextFieldChars: 800,
+} as const;
+export const TASK_STATUSES = ["pending", "in_progress", "completed"] as const;
+export const DEFAULT_TASK_STATUS = TASK_STATUSES[0];
+export const StatusSchema = Type.Enum(TASK_STATUSES);
+export const IdSchema = Type.String({ pattern: "^[1-9][0-9]*$", maxLength: String(Number.MAX_SAFE_INTEGER).length });
+const text = (maxLength: number) => ({ ...Type.String({ minLength: 1, pattern: "\\S" }), maxLength });
+const MetadataSchema = Type.Record(Type.String(), Type.Unknown());
+/** Batch-local name for a task created earlier in the same request. Never stored; starts with a letter so it cannot be an ID. */
+const RefSchema = Type.String({ pattern: "^[A-Za-z][A-Za-z0-9_-]*$", maxLength: LIMITS.refChars });
+const DependenciesSchema = Type.Array(IdSchema, { maxItems: LIMITS.dependencies, uniqueItems: true });
+const RequestDependenciesSchema = Type.Array(Type.Union([IdSchema, RefSchema]), {
+	maxItems: LIMITS.dependencies,
+	uniqueItems: true,
+});
+const requiredFields = { subject: text(LIMITS.subjectChars), description: text(LIMITS.descriptionChars) };
+const optionalFields = {
+	progress: text(LIMITS.progressChars),
+	owner: text(LIMITS.labelChars),
+	activeForm: text(LIMITS.labelChars),
+	metadata: MetadataSchema,
+};
+export const TaskSchema = Type.Object(
+	{
+		id: IdSchema,
+		...requiredFields,
+		status: StatusSchema,
+		dependsOn: DependenciesSchema,
+		progress: Type.Optional(optionalFields.progress),
+		owner: Type.Optional(optionalFields.owner),
+		activeForm: Type.Optional(optionalFields.activeForm),
+		metadata: Type.Optional(optionalFields.metadata),
+	},
+	{ additionalProperties: false },
+);
+const CreateSchema = Type.Object(
+	{
+		...requiredFields,
+		status: Type.Optional({ ...StatusSchema, default: DEFAULT_TASK_STATUS }),
+		dependsOn: Type.Optional(RequestDependenciesSchema),
+		progress: Type.Optional(Type.Union([optionalFields.progress, Type.Null()])),
+		owner: Type.Optional(Type.Union([optionalFields.owner, Type.Null()])),
+		activeForm: Type.Optional(Type.Union([optionalFields.activeForm, Type.Null()])),
+		metadata: Type.Optional(Type.Union([optionalFields.metadata, Type.Null()])),
+	},
+	{ additionalProperties: false },
+);
+const UpdateSchema = Type.Partial(CreateSchema, { additionalProperties: false });
+const CreateOperationSchema = Type.Object(
+	{ action: Type.Literal("create"), ref: Type.Optional(RefSchema), task: CreateSchema },
+	{ additionalProperties: false },
+);
+const UpdateOperationSchema = Type.Object(
+	{ action: Type.Literal("update"), id: Type.Union([IdSchema, RefSchema]), set: UpdateSchema },
+	{ additionalProperties: false },
+);
+const DeleteOperationSchema = Type.Object(
+	{ action: Type.Literal("delete"), id: Type.Union([IdSchema, RefSchema]) },
+	{ additionalProperties: false },
+);
+const OPERATION_SCHEMAS = {
+	create: CreateOperationSchema,
+	update: UpdateOperationSchema,
+	delete: DeleteOperationSchema,
+} as const;
+export const WriteSchema = Type.Object(
+	{
+		operations: Type.Array(Type.Union([CreateOperationSchema, UpdateOperationSchema, DeleteOperationSchema]), {
+			minItems: 1,
+			maxItems: LIMITS.operations,
+		}),
+	},
+	{ additionalProperties: false },
+);
+export const ReadSchema = Type.Object(
+	{
+		view: Type.Optional(Type.Enum(["summary", "details"])),
+		scope: Type.Optional(Type.Enum(["active", "all"])),
+		afterId: Type.Optional(IdSchema),
+		ids: Type.Optional(Type.Array(IdSchema, { minItems: 1, maxItems: LIMITS.selectedIds, uniqueItems: true })),
+	},
+	{ additionalProperties: false },
+);
+export type Task = Readonly<Static<typeof TaskSchema>>;
+export type TaskStatus = Task["status"];
+export type WriteInput = Static<typeof WriteSchema>;
+export type TaskOperation = WriteInput["operations"][number];
+export type ReadInput = Static<typeof ReadSchema>;
+export type TaskPatch = Extract<TaskOperation, { action: "update" }>["set"];
+
+export class TaskError extends Error {
+	constructor(
+		readonly code: "invalid_input" | "not_found" | "invalid_graph" | "unavailable" | "storage_error",
+		readonly field: string,
+		rule: string,
+		readonly operationIndex?: number,
+		readonly id?: string,
+		options?: ErrorOptions,
+	) {
+		super(`${field}: ${rule}. Task state unchanged.`, options);
+	}
+}
+
+function checkSchema<S extends TSchema>(schema: S, value: unknown, field: string): Static<S> {
+	if (!Value.Check(schema, value)) {
+		const error = Value.Errors(schema, value)[0];
+		const suffix = error?.keyword === "additionalProperties" ? `/${error.params.additionalProperties.join(",")}` : "";
+		throw new TaskError(
+			"invalid_input",
+			`${field}${error?.instancePath ?? ""}${suffix}`,
+			// TypeBox reports an unexpected key as a false schema at that key; say what it means.
+			error?.keyword === "boolean"
+				? "is not an allowed field"
+				: (error?.message ?? "must match the declared schema"),
+		);
+	}
+	return value;
+}
+
+export function validate<S extends TSchema>(schema: S, value: unknown, field: string): Static<S> {
+	return checkSchema(schema, toPlainJson(value, field), field);
+}
+
+export function parseRead(value: unknown): ReadInput {
+	const input = validate(ReadSchema, value, "query");
+	if (input.view === "details") {
+		if (!input.ids || input.scope !== undefined || input.afterId !== undefined)
+			throw new TaskError("invalid_input", "query", "details requires ids and forbids scope and afterId");
+	} else if (input.ids !== undefined) {
+		throw new TaskError("invalid_input", "ids", "is only allowed with view details");
+	}
+	return input;
+}
+
+/** Validate once and return a plain copy so later reads cannot observe a value that changes or throws. */
+function toPlainJson(value: unknown, field: string): unknown {
+	try {
+		return cloneJsonValue(value, field, new Set());
+	} catch (error) {
+		if (error instanceof TaskError) throw error;
+		// Inspecting hostile values (throwing getters or proxy traps) must fail closed, not escape as a raw error.
+		throw new TaskError("invalid_input", field, "must contain readable JSON values", undefined, undefined, {
+			cause: error,
+		});
+	}
+}
+function cloneJsonValue(value: unknown, field: string, ancestors: Set<object>): unknown {
+	if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+	// Negative zero would persist as 0, so the live and restored state would differ.
+	if (typeof value === "number" && Number.isFinite(value) && !Object.is(value, -0)) return value;
+	if (typeof value !== "object" || ancestors.has(value) || ancestors.size >= LIMITS.jsonDepth)
+		throw new TaskError(
+			"invalid_input",
+			field,
+			`must contain finite, acyclic JSON values within ${LIMITS.jsonDepth} nesting levels`,
+		);
+	if (
+		typeof (value as { toJSON?: unknown }).toJSON === "function" ||
+		(!Array.isArray(value) &&
+			Object.getPrototypeOf(value) !== Object.prototype &&
+			Object.getPrototypeOf(value) !== null)
+	)
+		throw new TaskError("invalid_input", field, "must contain only JSON objects and arrays");
+	if (Array.isArray(value)) {
+		const keys = Object.keys(value);
+		if (keys.length !== value.length || keys.some((key, index) => key !== String(index)))
+			throw new TaskError(
+				"invalid_input",
+				field,
+				"must contain arrays whose enumerable keys are exactly their indices",
+			);
+	}
+	ancestors.add(value);
+	const copy = Array.isArray(value)
+		? value.map((child) => cloneJsonValue(child, field, ancestors))
+		: Object.fromEntries(Object.entries(value).map(([key, child]) => [key, cloneJsonValue(child, field, ancestors)]));
+	ancestors.delete(value);
+	return copy;
+}
+
+export function validateTaskFields(patch: TaskPatch, field: string): void {
+	// TypeBox counts graphemes; JSON Schema consumers count code points. Enforce the portable bound here.
+	for (const key of ["subject", "description", "progress", "owner", "activeForm"] as const) {
+		const value = patch[key];
+		const limit = TaskSchema.properties[key].maxLength;
+		if (typeof value === "string" && Array.from(value).length > limit)
+			throw new TaskError("invalid_input", `${field}/${key}`, `must contain at most ${limit} Unicode code points`);
+	}
+}
+
+/**
+ * A union reports only its first branch's failure ("requires task" for a bad update). Validate each operation
+ * against the branch its `action` names so the error points at the real problem.
+ */
+function checkOperations(value: unknown): void {
+	const operations = isPlainObject(value) ? value.operations : undefined;
+	if (!Array.isArray(operations)) return;
+	for (const [index, operation] of operations.entries()) {
+		if (!isPlainObject(operation)) continue;
+		const field = `write/operations/${index}`;
+		const branch =
+			typeof operation.action === "string" && Object.hasOwn(OPERATION_SCHEMAS, operation.action)
+				? OPERATION_SCHEMAS[operation.action as keyof typeof OPERATION_SCHEMAS]
+				: undefined;
+		if (!branch) throw new TaskError("invalid_input", `${field}/action`, "must be one of create, update, delete");
+		checkSchema(branch, operation, field);
+	}
+}
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function parseWrite(value: unknown): WriteInput {
+	value = toPlainJson(value, "write");
+	checkOperations(value);
+	const input = checkSchema(WriteSchema, value, "write");
+	for (const [index, op] of input.operations.entries()) {
+		const patch = op.action === "create" ? op.task : op.action === "update" ? op.set : undefined;
+		if (patch) validateTaskFields(patch, `operations/${index}`);
+	}
+	return input;
+}
+
+export const SummarySchema = Type.Object(
+	{
+		id: IdSchema,
+		subject: TaskSchema.properties.subject,
+		status: StatusSchema,
+		owner: TaskSchema.properties.owner,
+		blockedBy: Type.Array(IdSchema),
+	},
+	{ additionalProperties: false },
+);
+export const SummaryPageSchema = Type.Object(
+	{
+		ok: Type.Literal(true),
+		view: Type.Literal("summary"),
+		scope: Type.Union([Type.Literal("active"), Type.Literal("all")]),
+		tasks: Type.Array(SummarySchema),
+		total: Type.Integer(),
+		omitted: Type.Integer(),
+		nextAfterId: Type.Optional(IdSchema),
+	},
+	{ additionalProperties: false },
+);
+export const DetailPageSchema = Type.Object(
+	{
+		ok: Type.Literal(true),
+		view: Type.Literal("details"),
+		tasks: Type.Array(
+			Type.Object({ ...TaskSchema.properties, blockedBy: Type.Array(IdSchema) }, { additionalProperties: false }),
+		),
+		nextIds: Type.Array(IdSchema),
+	},
+	{ additionalProperties: false },
+);
+export const WriteResultSchema = Type.Object(
+	{
+		ok: Type.Literal(true),
+		changed: Type.Boolean(),
+		outcomes: Type.Array(
+			Type.Object(
+				{
+					action: Type.Union([Type.Literal("create"), Type.Literal("update"), Type.Literal("delete")]),
+					id: IdSchema,
+					ref: Type.Optional(RefSchema),
+					released: Type.Optional(Type.Array(IdSchema)),
+					changed: Type.Boolean(),
+				},
+				{ additionalProperties: false },
+			),
+		),
+		active: SummaryPageSchema,
+		nextReady: Type.Optional(SummarySchema),
+	},
+	{ additionalProperties: false },
+);
+export const FailureSchema = Type.Object(
+	{
+		ok: Type.Literal(false),
+		error: Type.Object(
+			{
+				code: Type.String(),
+				field: Type.String(),
+				message: Type.String(),
+				operationIndex: Type.Optional(Type.Integer()),
+				id: Type.Optional(IdSchema),
+			},
+			{ additionalProperties: false },
+		),
+		active: Type.Optional(SummaryPageSchema),
+	},
+	{ additionalProperties: false },
+);
+export type Failure = Static<typeof FailureSchema>;

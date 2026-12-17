@@ -1,0 +1,44 @@
+{
+  "name": "@criogaid/pi-code-map",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Tree-sitter code outline and multi-range / symbol-anchored reader for Pi, compatible with @criogaid/pi-hashline-edit.",
+  "keywords": [
+    "pi-package",
+    "pi"
+  ],
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build",
+    "prepack": "npm run build",
+    "test": "node --test src/**/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "bench": "node dist/bench/outline-bench.js"
+  },
+  "dependencies": {
+    "@repomix/tree-sitter-wasms": "^0.1.17",
+    "typescript": "^5.8.0",
+    "web-tree-sitter": "^0.25.10"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": ">=1.5.0",
+    "@earendil-works/pi-tui": ">=1.5.0",
+    "typebox": "*"
+  },
+  "pi": {
+    "extensions": [
+      "./dist/src/index.js"
+    ]
+  },
+  "license": "MIT"
+}
