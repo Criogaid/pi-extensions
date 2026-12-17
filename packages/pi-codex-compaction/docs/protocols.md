@@ -48,6 +48,11 @@ When you run `/persistent` with `gpt-6.3-astra` on `openai-responses`, the exten
 
 With Codex, the first model request after each 12-hour interval on the same task refreshes the 24-hour budget. Long runs can cost more.
 
+Both local tools stay `model-only` and unavailable to CodeMode. Pi hides their ordinary declarations from history. Successful `tool_execution_end` events include `result.structuredContent` matching each tool’s `outputSchema`.
+
+- `clock.curr_time` shows the model text such as `It is 2026-12-17 09:15:49 UTC.` The event’s `utc` is the same instant as an ISO 8601 string with milliseconds, for example `2026-12-17T09:15:49.123Z`.
+- `clock.sleep` accepts an integer `duration_ms` from 1 to 43,200,000. The model sees elapsed seconds and either `Sleep completed.` or `Sleep interrupted by new input.` The event reports measured `elapsedMs` (number) and `interrupted` (boolean). Steering interrupts the wait. Queued follow-ups wait for the task to finish. Cancelling the session aborts the call.
+
 For a gateway that supports the public protocol, merge this snippet into its provider entry. You can also set `compat.persistentReasoning.protocol` directly on a model. Both methods let you override the default or enable another `openai-responses` model ID.
 
 ```json

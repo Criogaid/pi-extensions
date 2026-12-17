@@ -58,6 +58,8 @@ To always use text summaries, turn off `Remote Compaction V2`. Instructions such
 
 With `gpt-6.3-astra` on `openai-responses`, run `/persistent`. The footer shows `Persistent` and a countdown once a deadline is available. Run the command again to return to Pi’s current thinking level. Switching models or reloading Pi turns the mode off. Long runs can cost more.
 
+With the Codex protocol, only the model can call the local clock tools. Pi execution events also report UTC for `clock.curr_time` and elapsed milliseconds and interruption status for `clock.sleep`. CodeMode scripts cannot call either tool.
+
 The [protocol guide](docs/protocols.md) explains the clocks, time budgets and protocol overrides for other models and gateways.
 
 ## Configuration

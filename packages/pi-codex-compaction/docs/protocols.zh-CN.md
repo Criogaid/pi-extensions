@@ -48,6 +48,11 @@ npm 版 0.6.0 通过 SSE 发送 V2 请求。源码版使用 `openai-responses` �
 
 使用 Codex 协议时，同一任务每满 12 小时，下一次模型请求会刷新 24 小时的时间预算。长时间运行可能增加费用。
 
+两个本地工具均保持 `model-only`，CodeMode 无法调用。Pi 会在历史记录中过滤它们的常规工具声明。调用成功时，`tool_execution_end` 事件中的 `result.structuredContent` 符合各自的 `outputSchema`。
+
+- `clock.curr_time` 向模型显示的文本形如 `It is 2026-12-17 09:15:49 UTC.`。事件的 `utc` 用精确到毫秒的 ISO 8601 字符串表示同一时刻，例如 `2026-12-17T09:15:49.123Z`。
+- `clock.sleep` 接受 1 到 43,200,000 之间的整数 `duration_ms`。模型会看到实际耗时（秒）和 `Sleep completed.` 或 `Sleep interrupted by new input.`。事件提供实测毫秒数 `elapsedMs`（number）和中断标记 `interrupted`（boolean）。针对当前任务的即时输入会中断等待，排队的后续任务会等当前任务结束。取消会话会终止调用。
+
 若网关支持公开协议，可将下面这段配置合并到对应的服务商条目中。也可以直接在模型条目上设置 `compat.persistentReasoning.protocol`。这两种方式都可以覆盖默认协议，或为其他 `openai-responses` 模型 ID 开启持续推理。
 
 ```json

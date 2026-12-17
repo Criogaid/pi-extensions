@@ -80,13 +80,32 @@ export function createClockTools(pi: ExtensionAPI) {
   const currTime = defineTool({
     ...CURRENT_TIME,
     exposure: "model-only",
+    outputSchema: {
+      type: "object",
+      properties: { utc: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$" } },
+      required: ["utc"],
+      additionalProperties: false,
+    },
     defaultActive: false,
     prepareLoadout() { return { hiddenDeclarations: [this.name] }; },
-    execute: async () => ({ content: [{ type: "text", text: `It is ${utcTime(Date.now())}.` }], details: {} }),
+    async execute() {
+      const now = Date.now();
+      return {
+        content: [{ type: "text", text: `It is ${utcTime(now)}.` }],
+        details: {},
+        structuredContent: { utc: new Date(now).toISOString() },
+      };
+    },
   });
 
   const sleep = defineTool({
     ...SLEEP,
+    outputSchema: {
+      type: "object",
+      properties: { elapsedMs: { type: "number", minimum: 0 }, interrupted: { type: "boolean" } },
+      required: ["elapsedMs", "interrupted"],
+      additionalProperties: false,
+    },
     exposure: "model-only",
     defaultActive: false,
     prepareLoadout() { return { hiddenDeclarations: [this.name] }; },
@@ -115,9 +134,14 @@ export function createClockTools(pi: ExtensionAPI) {
           clearTimeout(timer);
         }
       }
-      const seconds = ((performance.now() - started) / 1000).toFixed(4);
+      const elapsedMs = performance.now() - started;
+      const seconds = (elapsedMs / 1000).toFixed(4);
       const status = interrupted ? "Sleep interrupted by new input." : "Sleep completed.";
-      return { content: [{ type: "text", text: `Wall time: ${seconds} seconds\n${status}` }], details: {} };
+      return {
+        content: [{ type: "text", text: `Wall time: ${seconds} seconds\n${status}` }],
+        details: {},
+        structuredContent: { elapsedMs, interrupted },
+      };
     },
   });
 

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
+import { describeToolOutput, renderToolOutputType } from "@earendil-works/pi-codemode/declarations";
+import { Value } from "typebox/value";
 import codexCompaction from "../src/index.js";
-import { isObjectArray } from "../src/protocol.js";
+import { isObject, isObjectArray } from "../src/protocol.js";
 import { astraModel, isolateAgentConfig, sessionFixture, sseResponse } from "./helpers.js";
 
 isolateAgentConfig();
@@ -33,7 +35,14 @@ async function clockFixture(t: TestContext, calls: ReturnType<typeof clockCall>[
   });
   t.after(() => fixture.close());
   await fixture.session.prompt("/persistent");
-  return fixture;
+  const events = new Map<string, unknown>();
+  const unsubscribe = fixture.session.subscribe((event) => {
+    if (event.type !== "tool_execution_end") return;
+    const result: unknown = event.result;
+    if (isObject(result)) events.set(event.toolName, result.structuredContent);
+  });
+  t.after(unsubscribe);
+  return { ...fixture, events };
 }
 
 type ClockFixture = Awaited<ReturnType<typeof clockFixture>>;
@@ -62,6 +71,15 @@ async function duringSleep(fixture: ClockFixture, action: () => Promise<unknown>
   }
 }
 
+function checkSleep(fixture: ClockFixture, interrupted: boolean) {
+  const output = fixture.events.get("sleep");
+  assert.ok(isObject(output) && typeof output.elapsedMs === "number");
+  assert.equal(output.interrupted, interrupted);
+  const status = interrupted ? "Sleep interrupted by new input." : "Sleep completed.";
+  assert.equal(clockResults(fixture).find((result) => result.name === "sleep")?.text,
+    `Wall time: ${(output.elapsedMs / 1000).toFixed(4)} seconds\n${status}`);
+}
+
 test("the local clock namespace reads UTC and reports measured sleep time", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 10, 12, 34, 56, 789) });
   const fixture = await clockFixture(t, [clockCall("curr_time", {}, 0), clockCall("sleep", { duration_ms: 30 }, 1)]);
@@ -81,6 +99,25 @@ test("the local clock namespace reads UTC and reports measured sleep time", asyn
   assert.deepEqual(results.map(({ name, isError }) => [name, isError]), [["curr_time", false], ["sleep", false]]);
   assert.equal(results[0].text, "It is 2026-12-10 12:34:56 UTC.");
   const elapsed = /^Wall time: (\d+\.\d{4}) seconds\nSleep completed\.$/.exec(results[1].text);
+  assert.deepEqual(fixture.events.get("curr_time"), { utc: "2026-12-10T12:34:56.789Z" });
+  checkSleep(fixture, false);
+  for (const name of ["curr_time", "sleep"]) {
+    const tool = fixture.session.getAllTools().find((entry) => entry.name === name);
+    assert.equal(tool?.exposure, "model-only");
+    assert.ok(!fixture.session.getCallableToolNames().includes(name));
+    const schema = tool?.outputSchema;
+    assert.ok(isObject(schema));
+    assert.ok(Value.Check(schema, fixture.events.get(name)));
+    assert.equal(Value.Check(schema, {}), false);
+    const type = renderToolOutputType(schema);
+    const summary = describeToolOutput(name, schema);
+    assert.ok(summary);
+    for (const field of name === "curr_time" ? ["utc: string"] : ["elapsedMs: number", "interrupted: boolean"]) {
+      assert.ok(type.includes(field), type);
+      assert.ok(summary.includes(field.split(":")[0]), summary);
+    }
+  }
+  assert.doesNotMatch(JSON.stringify(fixture.requests[1].payload.input), /elapsedMs|structuredContent|\.789Z/);
   assert.ok(elapsed, results[1].text);
   assert.ok(Number(elapsed[1]) >= 0.015, results[1].text);
   assert.deepEqual(fixture.errors, []);
@@ -113,6 +150,7 @@ for (const [method, steer] of Object.entries(steeringMethods)) {
     await duringSleep(fixture, () => steer(fixture.session, "Stop waiting and continue."));
     const [result] = clockResults(fixture);
     assert.equal(result.isError, false);
+    checkSleep(fixture, true);
     assert.match(result.text, /^Wall time: \d+\.\d{4} seconds\nSleep interrupted by new input\.$/);
     assert.match(JSON.stringify(fixture.requests[1].payload.input), /Stop waiting and continue\./);
     assert.deepEqual(fixture.errors, []);
@@ -125,6 +163,7 @@ test("sleep notices steering already queued before the model finishes issuing th
   });
   await fixture.session.prompt("Wait unless there is queued input.");
   const [result] = clockResults(fixture);
+  checkSleep(fixture, true);
   assert.equal(result.isError, false);
   assert.match(result.text, /^Wall time: \d+\.\d{4} seconds\nSleep interrupted by new input\.$/);
   assert.match(JSON.stringify(fixture.requests[1].payload.input), /Already waiting in the queue\./);
@@ -137,6 +176,7 @@ test("cancelling the session aborts sleep and leaves it ready for the next promp
   const [result] = clockResults(fixture);
   assert.equal(result.isError, true);
   assert.match(result.text, /abort/i);
+  assert.equal(fixture.events.get("sleep"), undefined);
   assert.equal(fixture.requests.length, 1);
   await fixture.session.prompt("Resume with a new request.");
   assert.equal(fixture.requests.length, 2);

@@ -58,6 +58,8 @@ pi install ./packages/pi-codex-compaction
 
 使用 `openai-responses` 的 `gpt-6.3-astra` 时，执行 `/persistent`。页脚会显示 `Persistent`，取得截止时间后会显示倒计时。再次执行可恢复 Pi 当前的思考等级。切换模型或重载 Pi 会关闭持续推理。长时间运行可能增加费用。
 
+使用 Codex 协议时，只有模型能调用本地时钟工具。Pi 的执行事件还会提供 `clock.curr_time` 的 UTC 时间，以及 `clock.sleep` 的实际耗时（毫秒）和中断状态。CodeMode 脚本无法调用这两个工具。
+
 [协议指南](docs/protocols.zh-CN.md)介绍了持续推理的时钟和时间预算，以及如何为其他模型或网关指定协议。
 
 ## 配置
