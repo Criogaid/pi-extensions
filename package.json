@@ -32,6 +32,13 @@
     "prettier": "^3.8.0",
     "typebox": "1.3.27",
     "semver": "7.8.6",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vitest": "5.0.5"
+  },
+  "overrides": {
+    "@earendil-works/pi-coding-agent@1.10.0": {
+      "minimatch": "11.0.13",
+      "semver": "$semver"
+    }
   }
 }
