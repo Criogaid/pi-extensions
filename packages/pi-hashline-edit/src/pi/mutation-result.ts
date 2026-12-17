@@ -139,7 +139,7 @@ export function describeMutationFailure(
 
 /**
  * Build the mutation result from commit, freshness, and command facts; the TUI uses its diff
- * details. The model receives Bash content before the status report. Scripts receive the
+ * details. The model receives the status report before Bash content. Scripts receive the
  * follow-up status and Bash's structured fields in `then_run`.
  */
 export function finalizeMutation<TDetails extends object>(

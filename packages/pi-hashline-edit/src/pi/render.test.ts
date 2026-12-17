@@ -1067,7 +1067,7 @@ test("delegated NUL read returns only {} → renders the payload on replay", asy
   const result = await callTool(tool, args);
   assert.ok(result.details?.nativeRead);
   assert.deepEqual(result.content, [{ type: "text", text: "{}" }]);
-  assert.deepEqual(result.structuredContent, { text: "{}" });
+  assert.deepEqual(result.structuredContent, { text: "{}", nativeRead: true });
 
   const { content, details } = result;
   const replayed: Pick<typeof result, "content" | "details"> = JSON.parse(
@@ -1158,12 +1158,7 @@ test("success renderers receive replayed or hooked reports → display only sche
     ]) {
       const output = show(invalid, payload("VISIBLE_PAYLOAD"));
       assert.doesNotMatch(output, /UNTRUSTED_REPORT_FACT|CHECKED_REPORT_RECOVERY/);
-      if (name === "write") assert.equal(output, "");
-      else
-        assert.match(
-          output,
-          name === "edit" || name === "replace" ? /No diff available/ : /VISIBLE_PAYLOAD/,
-        );
+      assert.match(output, /VISIBLE_PAYLOAD/);
     }
     if (tool.name === "grep" || tool.name === "read") {
       const foreign = '{"hook":"VISIBLE_JSON"}';

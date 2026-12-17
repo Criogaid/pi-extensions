@@ -10,26 +10,48 @@
  * @module pi-hashline-edit/pi
  */
 
-import { type AnchorFormatter, displayCarriageReturns } from "./anchor-format.ts";
+import { type AnchorFormatter, displayCarriageReturns, ROW_SEPARATOR } from "./anchor-format.ts";
 import { splitLines } from "../core/lines.ts";
 import type { AnchorFailure } from "../core/types.ts";
 import { mergeRanges } from "../core/ranges.ts";
 import { HashlineError } from "../core/errors.ts";
 import { formatByteSize, leadingEntriesWithin, type OutputBudgets } from "./budgets.ts";
-import type { AnchorFailureFact, ErrorFacts } from "./report-schema.ts";
+import type { AnchorFailureFact, AnchorRecovery, ErrorFacts } from "./report-schema.ts";
 
 type MismatchFacts = ErrorFacts<"ANCHOR_MISMATCH">;
+
+type RecoveryEntry = AnchorRecovery["failures"][number];
+type RecoveryRow = [string, string];
+
+export class AnchorMismatchError extends HashlineError<"ANCHOR_MISMATCH"> {
+  readonly recovery: AnchorRecovery;
+  constructor(facts: MismatchFacts, recovery: AnchorRecovery) {
+    super("ANCHOR_MISMATCH", "Anchors did not match the current file.", { facts });
+    this.recovery = recovery;
+  }
+}
+
+function displayRow([anchor, content]: RecoveryRow): string {
+  return anchor + ROW_SEPARATOR + displayCarriageReturns(content);
+}
+
+function displayFailure(entry: RecoveryEntry): AnchorFailureFact {
+  if ("observed" in entry) return { ...entry, observed: displayRow(entry.observed) };
+  if ("content" in entry) return { ...entry, content: displayCarriageReturns(entry.content) };
+  return entry;
+}
 
 const CONTEXT_RADIUS = 3;
 
 /** Keep complete observation rows in contiguous neighborhoods, lowest lines first. */
-function collectNeighborhoods(
+function collectNeighborhoods<Row extends RecoveryRow | string>(
   lines: readonly string[],
   candidateLines: ReadonlySet<number>,
   shownLines: ReadonlySet<number>,
   anchors: AnchorFormatter,
   budget: OutputBudgets,
-): Pick<MismatchFacts, "candidateNeighborhoods" | "omittedNeighborhoodRows"> {
+  format: (row: RecoveryRow) => Row,
+): { candidateNeighborhoods?: { lines: string; rows: Row[] }[]; omittedNeighborhoodRows?: number } {
   if (candidateLines.size === 0) return {};
   const windows = mergeRanges(
     Array.from(candidateLines, (line) => [
@@ -38,7 +60,7 @@ function collectNeighborhoods(
     ]),
   );
   let total = 0;
-  const groups: { lines: string; rows: string[] }[] = [];
+  const groups: { lines: string; rows: Row[] }[] = [];
   let first = 0;
   let previous = -1;
   let shown = 0;
@@ -48,9 +70,12 @@ function collectNeighborhoods(
     for (let line = start; line < end; line++) {
       if (shownLines.has(line)) continue;
       total++;
-      const text = anchors.row(line, lines[line - 1]);
-      // Neighborhoods must not bypass the standalone candidate's complete-row limit.
-      if (candidateLines.has(line) && Buffer.byteLength(text) > budget.fieldBytes) continue;
+      const content = lines[line - 1];
+      const row: RecoveryRow = [anchors.anchor(line, content), content];
+      // Neighborhoods cannot bypass the candidate's complete-row limit.
+      if (candidateLines.has(line) && Buffer.byteLength(displayRow(row)) > budget.fieldBytes)
+        continue;
+      const text = format(row);
       const group = line === previous + 1 ? groups.at(-1) : undefined;
       const range = `${group ? first : line}-${line}`;
       const overhead = group
@@ -84,7 +109,7 @@ function failureEntry(
   anchors: AnchorFormatter,
   currentLines: readonly string[],
   budget: OutputBudgets,
-): AnchorFailureFact {
+): RecoveryEntry {
   const rowTooLarge = `row exceeds ${formatByteSize(budget.fieldBytes)}`;
   const cited = {
     field: `steps[${f.opIndex}].${f.which}`,
@@ -102,7 +127,7 @@ function failureEntry(
       const content = currentLines[newLine - 1];
       // Count the full row against the field budget, including the anchor in `candidate`.
       return Buffer.byteLength(anchors.row(newLine, content), "utf8") <= budget.fieldBytes
-        ? { ...shifted, content: displayCarriageReturns(content) }
+        ? { ...shifted, content }
         : { ...shifted, notShown: rowTooLarge };
     }
     case "ambiguous": {
@@ -120,9 +145,9 @@ function failureEntry(
       const unresolved = { ...cited, result: "unresolved" as const };
       const content = currentLines[f.cited.line - 1];
       if (content === undefined) return { ...unresolved, notShown: "cited line is out of range" };
-      const row = anchors.row(f.cited.line, content);
-      return Buffer.byteLength(row, "utf8") <= budget.fieldBytes
-        ? { ...unresolved, observed: row }
+      const observed: RecoveryRow = [anchors.anchor(f.cited.line, content), content];
+      return Buffer.byteLength(displayRow(observed)) <= budget.fieldBytes
+        ? { ...unresolved, observed }
         : { ...unresolved, notShown: rowTooLarge };
     }
   }
@@ -136,17 +161,21 @@ export function describeEditFailure(
   budget: OutputBudgets,
 ): HashlineError<"ANCHOR_MISMATCH"> {
   const currentLines = splitLines(currentText);
-  const entries = failures.map((failure) => failureEntry(failure, anchors, currentLines, budget));
-  // Match the prefix kept by the report layer so omitted entries leave their rows eligible.
+  const raw = failures.map((failure) => failureEntry(failure, anchors, currentLines, budget));
+  const entries = raw.map(displayFailure);
   const visibleEntries = leadingEntriesWithin(entries, budget.blockBytes);
+  const scriptEntries = leadingEntriesWithin(raw, budget.blockBytes);
   const candidateLines = new Set<number>();
   const shownLines = new Set<number>();
+  const scriptShown = new Set<number>();
   for (const [index, { recovery, cited }] of failures.entries()) {
     const entry = visibleEntries[index];
+    const script = scriptEntries[index];
     switch (recovery.kind) {
       case "found":
         candidateLines.add(recovery.newLine);
         if (entry && "content" in entry) shownLines.add(recovery.newLine);
+        if (script && "content" in script) scriptShown.add(recovery.newLine);
         break;
       case "ambiguous":
         for (const { line } of recovery.candidates) {
@@ -155,13 +184,35 @@ export function describeEditFailure(
         break;
       case "none":
         if (entry && "observed" in entry) shownLines.add(cited.line);
+        if (script && "observed" in script) scriptShown.add(cited.line);
         break;
     }
   }
-  return new HashlineError("ANCHOR_MISMATCH", "Anchors did not match the current file.", {
-    facts: {
+  return new AnchorMismatchError(
+    {
       failures: entries,
-      ...collectNeighborhoods(currentLines, candidateLines, shownLines, anchors, budget),
+      ...collectNeighborhoods(
+        currentLines,
+        candidateLines,
+        shownLines,
+        anchors,
+        budget,
+        displayRow,
+      ),
     },
-  });
+    {
+      failures: scriptEntries,
+      ...(raw.length > scriptEntries.length
+        ? { omittedFailures: raw.length - scriptEntries.length }
+        : {}),
+      ...collectNeighborhoods(
+        currentLines,
+        candidateLines,
+        scriptShown,
+        anchors,
+        budget,
+        (row) => row,
+      ),
+    },
+  );
 }

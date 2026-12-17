@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import type { AgentToolCallOutcome, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { TestContext } from "node:test";
@@ -27,11 +28,24 @@ export function commandCompletion(
   };
 }
 
-/** The first text block of a single-output command, when it precedes the mutation report. */
+/** Check the framing separately, then compare every original block with Bash's result. */
+export function commandBlocks(result: Pick<AgentToolResult<unknown>, "content">) {
+  const [, first, ...rest] = result.content;
+  if (!first) return [];
+  assert.equal(first.type, "text");
+  const label = "Command output:";
+  if (first.text === label) {
+    assert.equal(rest[0]?.type, "image");
+    return rest;
+  }
+  assert.ok(first.text.startsWith(label + "\n"));
+  return [{ ...first, text: first.text.slice(label.length + 1) }, ...rest];
+}
+
 export function commandOutput(
   result: Pick<AgentToolResult<unknown>, "content">,
 ): string | undefined {
-  const payload = result.content.length > 1 ? result.content[0] : undefined;
+  const [payload] = commandBlocks(result);
   return payload?.type === "text" ? payload.text : undefined;
 }
 

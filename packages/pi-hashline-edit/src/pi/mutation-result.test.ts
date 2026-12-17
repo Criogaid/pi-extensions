@@ -52,8 +52,8 @@ test("Bash override supplies only display content → scripts get the command st
     );
     const blocks = result.content.map((block) => (block.type === "text" ? block.text : ""));
     const stated = { publication: "PUBLISHED", then_run: { status: "failed" } };
-    assert.deepEqual(blocks.slice(0, -1), output ? [output] : [], name);
-    assert.deepEqual(JSON.parse(blocks.at(-1) ?? ""), stated, name);
+    assert.deepEqual(blocks.slice(1), output ? ["Command output:\n" + output] : [], name);
+    assert.deepEqual(JSON.parse(blocks[0]), stated, name);
     assert.deepEqual(reportOf(result, "write")?.then_run, stated.then_run, name);
     assert.deepEqual(result.structuredContent, stated, name);
     assert.ok(Value.Check(tool.outputSchema, result.structuredContent), name);

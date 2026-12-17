@@ -1,5 +1,5 @@
 /**
- * Override grep: content rows with anchors enabled can feed edit when UTF-8 is valid.
+ * Override grep: only complete valid UTF-8 rows can carry edit anchors.
  * grep-scope admits paths, grep-candidates selects candidates with rg, grep-search matches
  * them with native JavaScript (core/search), grep-output states the payload and every report
  * fact, and grep-render draws the card. This module owns the schema and execution order.
@@ -10,7 +10,13 @@ import { resolve } from "node:path";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Text } from "@earendil-works/pi-tui";
-import { renderOutputPreview, renderToolError, reportLines, splitReport } from "./render.ts";
+import {
+  renderOutputPreview,
+  renderToolError,
+  renderUnverifiedOutput,
+  reportLines,
+  splitReport,
+} from "./render.ts";
 import { shortenHomePath } from "./path.ts";
 import { CONTEXT_SEPARATOR, createAnchorFormatter, ROW_SEPARATOR } from "./anchor-format.ts";
 import { CONTEXT_GAP, grepOutput } from "./grep-output.ts";
@@ -22,7 +28,8 @@ import { GREP_FLAGS } from "../core/search.ts";
 import { GREP_CONTEXT_RANGE, POSITIVE_SAFE_INTEGER, STRICT_SAMPLING } from "./schema.ts";
 import { callSignal, throwIfCancelled } from "./error-text.ts";
 import { reportResult, runTool, type ReportDetails } from "./report.ts";
-import { SCRIPT_OUTPUT_SCHEMAS } from "./report-schema.ts";
+import { SCRIPT_OUTPUT_SCHEMAS, type GrepScriptOutput } from "./report-schema.ts";
+import { MAX_UNNARROWED_SCAN_BYTES } from "./budgets.ts";
 import type { HashlineEditConfig, ToolEnvironment } from "./config.ts";
 import {
   checkRegexArguments,
@@ -58,7 +65,7 @@ function createGrepSchema({ defaultLimit, defaultContext }: HashlineEditConfig["
       }),
       anchors: Type.Boolean({
         description:
-          "true adds LINE#HASH edit anchors for valid UTF-8. false shows plain numbered match and context lines.",
+          "true adds LINE#HASH edit anchors to complete valid UTF-8 rows. false shows plain numbered match and context lines.",
       }),
       ignoreCase: Type.Optional(
         Type.Boolean({
@@ -110,7 +117,7 @@ export function makeGrepOverride({ cwd, config, budgets }: ToolEnvironment) {
     name: "grep" as const,
     label: "grep",
     description:
-      "Search file contents line by line. Set anchors to true for LINE#HASH edit anchors on valid UTF-8 or false for plain numbered rows. Invalid UTF-8 has plain previews. NUL-containing files are skipped. Directory searches respect ignore rules except for files and directories a positive glob matches, and skip .git and linked directories, even beneath a directory named in path. To search an ignored file or one of those directories, name it itself in path. Use this tool instead of running rg or grep in a shell to search files.",
+      "Search file contents line by line. Set anchors to true for LINE#HASH edit anchors on complete valid UTF-8 rows or false for plain numbered rows. Cut lines and invalid UTF-8 have plain previews. NUL-containing files are skipped. Directory searches respect ignore rules except for files and directories a positive glob matches, and skip .git and linked directories, even beneath a directory named in path. To search an ignored file or one of those directories, name it itself in path. Use this tool instead of running rg or grep in a shell to search files.",
     promptSnippet: "Search file contents",
     promptGuidelines: [
       "When you need several independent searches, send them as separate grep calls in one response; they run in parallel.",
@@ -139,6 +146,8 @@ export function makeGrepOverride({ cwd, config, budgets }: ToolEnvironment) {
       if (isPartial) return new Text(theme.fg("warning", "Searching…"), 0, 0);
       if (context.isError) return renderToolError(result, "grep", theme, expanded, context);
       const { content, report } = splitReport(result, "grep");
+      if (content.length > 1)
+        return renderUnverifiedOutput(content, report, expanded, theme, context);
       const payload = content[0];
       const lines = payload?.type === "text" ? toDisplayLines(payload.text, theme) : [];
       return renderOutputPreview(
@@ -176,7 +185,7 @@ export function makeGrepOverride({ cwd, config, budgets }: ToolEnvironment) {
           timeoutMs: config.grep.regexTimeoutMs,
           signal,
         });
-        const { payload, facts, payloadShowsCounts, next } = await grepOutput({
+        const { payload, files, facts, payloadShowsCounts, next } = await grepOutput({
           cwd,
           search,
           context: params.context ?? config.grep.defaultContext,
@@ -189,12 +198,27 @@ export function makeGrepOverride({ cwd, config, budgets }: ToolEnvironment) {
           literalPipe: literal && patterns.some((pattern) => pattern.includes("|")),
           budget,
         });
-        return reportResult(
+        const result = reportResult(
           { tool: "grep", path: params.path, ...facts, payloadShowsCounts },
           payload === undefined ? [] : [{ type: "text" as const, text: payload }],
           budget,
           { variant: next },
         );
+        const { report } = result.details;
+        const structuredContent: GrepScriptOutput = { files };
+        if (report.outputLimit !== undefined) {
+          structuredContent.truncated = true;
+          structuredContent.matchedLines = facts.matches;
+          structuredContent.matchedFiles = facts.files;
+        }
+        if (report.matchLimit !== undefined) structuredContent.matchLimit = report.matchLimit;
+        if (report.scanLimit !== undefined) structuredContent.scanLimit = MAX_UNNARROWED_SCAN_BYTES;
+        if (report.missing) structuredContent.missing = report.missing;
+        if (report.omittedMissing) structuredContent.omittedMissing = report.omittedMissing;
+        if (report.invalidUtf8) structuredContent.invalidUtf8 = report.invalidUtf8;
+        if (report.diagnostics !== undefined) structuredContent.diagnostics = report.diagnostics;
+        if (report.literalPipe) structuredContent.literalPipe = true;
+        return { ...result, structuredContent };
       });
     },
   } satisfies GrepTool;

@@ -14,6 +14,7 @@ import {
   reportLines,
   renderCardBody,
   renderToolError,
+  renderUnverifiedOutput,
   splitReport,
 } from "./render.ts";
 import type { MutationOutcome } from "./mutation-result.ts";
@@ -82,7 +83,9 @@ export function makeWriteOverride(env: MutationToolEnvironment) {
     ) {
       if (context.isError)
         return renderToolError(result, "write", theme, options.expanded, context);
-      const { report } = splitReport(result, "write");
+      const { report, content } = splitReport(result, "write");
+      if (content.length && content === result.content)
+        return renderUnverifiedOutput(content, report, options.expanded, theme, context);
       const lines = [
         ...(report?.publication === "NOT_PUBLISHED" ? [theme.fg("success", NO_NET_CHANGE)] : []),
         ...(report ? reportLines(report, theme, MUTATION_CARD_SHOWN) : []),

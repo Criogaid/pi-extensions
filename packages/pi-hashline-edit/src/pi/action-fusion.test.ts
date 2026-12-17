@@ -11,7 +11,12 @@ import { openTestSession, responseStream } from "../testing/session.testing.ts";
 import { pairwise } from "../testing/pairwise.testing.ts";
 import { callTool, createToolContext as ctx } from "./tool-call.testing.ts";
 import { makeEditOverride, makeReplaceTool, makeWriteOverride } from "./tool-factories.testing.ts";
-import { commandCompletion, commandOutput, createFusionContext } from "./action-fusion.testing.ts";
+import {
+  commandBlocks,
+  commandCompletion,
+  commandOutput,
+  createFusionContext,
+} from "./action-fusion.testing.ts";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { ActionFusionProgress } from "./report-schema.ts";
 import {
@@ -311,11 +316,11 @@ test("edit and replace share one scheduler and preserve mutation results", async
       },
       { ctx: context },
     );
-    const editOutput = editResult.content.at(-1);
+    const editOutput = editResult.content[0];
     assert.ok(editOutput?.type === "text");
     assert.equal(reportOf(editResult, "edit")?.then_run?.status, "succeeded");
-    assert.deepEqual(editResult.content.slice(0, -1), [{ type: "text", text: "checked" }]);
-    const replaceOutput = replaceResult.content.at(-1);
+    assert.deepEqual(commandBlocks(editResult), [{ type: "text", text: "checked" }]);
+    const replaceOutput = replaceResult.content[0];
     assert.ok(replaceOutput?.type === "text");
     assert.equal(reportOf(replaceResult, "replace")?.then_run?.status, "succeeded");
     assert.deepEqual(calls, ["check edit", "check replace"]);

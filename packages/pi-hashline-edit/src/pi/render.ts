@@ -270,11 +270,7 @@ export function reportLines(
   return lines;
 }
 
-/**
- * A successful result's checked report and payload. Strip only a trailing block whose recorded
- * index and text agree with the result. A hook can remove the report and leave identical payload
- * text at an earlier index.
- */
+/** Fold only the exact receipt at its recorded position. A payload may itself look like JSON. */
 export function splitReport(
   result: Pick<AgentToolResult<unknown>, "content" | "details">,
   tool: ReportTool,
@@ -288,13 +284,42 @@ export function splitReport(
     typeof details === "object" && details !== null
       ? Reflect.get(details, "reportBlockIndex")
       : undefined;
-  const last = content.at(-1);
+  if (!report || typeof reportBlockIndex !== "number") return { content, report };
+  const block = content[reportBlockIndex];
+  if (block?.type !== "text") return { content, report };
+  const last = content.length - 1;
+  const position = report.publication === undefined ? last : 0;
   const ours =
-    report !== undefined &&
-    reportBlockIndex === content.length - 1 &&
-    last?.type === "text" &&
-    last.text === renderReport(report);
-  return { content: ours ? content.slice(0, -1) : content, report };
+    (reportBlockIndex === position && block.text === renderReport(report)) ||
+    (reportBlockIndex === last && block.text === renderReport(report, true));
+  return { content: ours ? content.toSpliced(reportBlockIndex, 1) : content, report };
+}
+
+function payloadLines(content: AgentToolResult<unknown>["content"], theme: Theme): string[] {
+  return content.flatMap((block) =>
+    block.type === "text"
+      ? String(block.text)
+          .split("\n")
+          .map((line) => renderPlainOutputLine(line, theme))
+      : [theme.fg("dim", "[image]")],
+  );
+}
+
+/** A hook or a legacy entry may supply text that cannot be attributed to the tool. */
+export function renderUnverifiedOutput(
+  content: AgentToolResult<unknown>["content"],
+  report: Report | undefined,
+  expanded: boolean,
+  theme: Theme,
+  hints: ExpandHints,
+): Text {
+  return renderOutputPreview(
+    payloadLines(content, theme),
+    expanded,
+    theme,
+    hints,
+    report ? reportLines(report, theme) : [],
+  );
 }
 
 /** Serialize raw request arguments for error inspection, falling back for non-JSON values. */
@@ -459,7 +484,9 @@ export function diffCardRenderers<TArgs>(
       if (isPartial) return new Text(theme.fg("warning", pending), 0, 0);
       if (context.isError) return renderToolError(result, tool, theme, expanded, context);
       const diff = result.details?.diff;
-      const { report } = splitReport(result, tool);
+      const { report, content } = splitReport(result, tool);
+      if (!diff && content.length && content === result.content)
+        return renderUnverifiedOutput(content, report, expanded, theme, context);
       const facts = report ? reportLines(report, theme, MUTATION_CARD_SHOWN) : [];
       if (diff) {
         const rows = diff.split("\n");
@@ -467,6 +494,11 @@ export function diffCardRenderers<TArgs>(
         publishDiffCounts(rows, context, (counts) => {
           context.state.callText?.setText(header(context.args, theme, context.cwd, counts));
         });
+        // A saved diff remains useful even when a hook replaced the text. Never turn
+        // the replacement into a status, but keep it available when expanded.
+        if (expanded && content.length && content === result.content) {
+          facts.push(theme.fg("dim", "Tool output:"), ...payloadLines(content, theme));
+        }
         return renderDiffPreview(diff, rows, expanded, theme, context, facts);
       }
       const emptyDiff =

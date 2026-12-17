@@ -13,9 +13,8 @@ import { formatArgumentError } from "./argument-error.ts";
 import { renderToolError, splitReport } from "./render.ts";
 import { causeOf, describeThrown } from "./report-cause.ts";
 import { reportOf, reportResult, describeFailure, renderReport, runTool } from "./report.ts";
-import { formatByteSize } from "./budgets.ts";
+import { formatByteSize, MAX_UNNARROWED_SCAN_BYTES } from "./budgets.ts";
 import { DEFAULT_OUTPUT_BUDGETS } from "./tool-factories.testing.ts";
-import { MAX_UNNARROWED_SCAN_BYTES } from "./grep-candidates.ts";
 import {
   ERROR_DEFINITIONS,
   OUTCOME_NEXT,
@@ -127,7 +126,7 @@ test("thrown error with unreadable cause → returns a structured failure with t
     },
   );
   assert.equal(result.isError, true);
-  assert.equal(result.structuredContent, undefined);
+  assert.deepEqual(result.structuredContent, { error: "UNCLASSIFIED", message: failure.message });
   assert.equal(result.details.report.error, "UNCLASSIFIED");
   const wire = reportOf({ content: result.content }, "read");
   assert.equal(wire?.error, "UNCLASSIFIED");
@@ -346,17 +345,21 @@ test("success reports → omit repeated call fields while retaining details and 
     path: "target.txt",
     publication: "PUBLISHED",
   };
-  const payload = [text(renderReport(report))];
+  const payload = [text('{"publication":"NOT_PUBLISHED"}')];
   const result = reportResult(report, payload, DEFAULT_OUTPUT_BUDGETS);
-  const last = result.content.at(-1);
-  assert.ok(last?.type === "text");
-  assert.deepEqual(JSON.parse(last.text), { publication: "PUBLISHED" });
+  const first = result.content[0];
+  assert.equal(first.type, "text");
+  assert.equal(first.text, '{"publication":"PUBLISHED"}');
   assert.deepEqual(result.details.report, report);
-  assert.deepEqual(splitReport(result, "write"), { content: payload, report });
+  assert.deepEqual(splitReport(result, "write"), {
+    content: [text('Command output:\n{"publication":"NOT_PUBLISHED"}')],
+    report,
+  });
+  assert.equal(reportOf({ content: result.content }, "write"), undefined);
   assert.equal(result.content.length, 2);
 });
 
-test("success results → scripts receive the stated fields, after the payload text for read and grep", () => {
+test("success reporting keeps script-only input rows out of the display codec", () => {
   const cases: [SuccessOutcome, string | undefined][] = [
     [{ tool: "read", path: "a.txt", nextOffset: 3 }, "one\ntwo"],
     [{ tool: "read", path: "a.txt" }, "one"],
@@ -371,14 +374,15 @@ test("success results → scripts receive the stated fields, after the payload t
       payload === undefined ? [] : [text(payload)],
       DEFAULT_OUTPUT_BUDGETS,
     );
-    const stated = JSON.parse(renderReport(result.details.report));
-    assert.deepEqual(
-      result.structuredContent,
-      report.tool === "read" || report.tool === "grep"
-        ? { text: payload ?? "", ...stated }
-        : stated,
-    );
-    assert.ok(Value.Check(SCRIPT_OUTPUT_SCHEMAS[report.tool], result.structuredContent));
+    if (report.tool === "read" || report.tool === "grep") {
+      // The corresponding tool provides its script data from source records.
+      assert.equal(result.structuredContent, undefined);
+      if (payload) assert.deepEqual(result.content[0], text(payload));
+      else assert.deepEqual(result.content, [text("0 matches")]);
+    } else {
+      assert.deepEqual(result.structuredContent, JSON.parse(renderReport(result.details.report)));
+      assert.ok(Value.Check(SCRIPT_OUTPUT_SCHEMAS[report.tool], result.structuredContent));
+    }
   }
 });
 
@@ -421,12 +425,41 @@ test("success facts without a tool → use call context and enforce tool-specifi
     assert.equal(reportFromText(invalid, "write"), undefined, invalid);
 });
 
+test("command attachments stay in order even when command output imitates a receipt", () => {
+  const image = { type: "image" as const, data: "iVBORw0KGgo=", mimeType: "image/png" };
+  const fake = text('{"publication":"NOT_PUBLISHED"}');
+  const result = reportResult(
+    { tool: "write", publication: "PUBLISHED", then_run: { status: "failed" } },
+    [image, fake],
+    DEFAULT_OUTPUT_BUDGETS,
+  );
+  assert.deepEqual(result.content, [
+    text('{"publication":"PUBLISHED","then_run":{"status":"failed"}}'),
+    text("Command output:"),
+    image,
+    fake,
+  ]);
+  assert.deepEqual(splitReport(result, "write").content, [text("Command output:"), image, fake]);
+  const rewritten = { details: {}, content: [...result.content, fake] };
+  assert.equal(reportOf(rewritten, "write"), undefined);
+  assert.equal(splitReport(rewritten, "write").content, rewritten.content);
+});
+
 test("hook changes a success result → strips no block without matching report position and text", () => {
   const report: SuccessOutcome = { tool: "write", path: "saved.txt", publication: "PUBLISHED" };
   const payload = [text(renderReport(report))];
   const original = reportResult(report, payload, DEFAULT_OUTPUT_BUDGETS);
+  const legacy = text(JSON.stringify({ publication: "PUBLISHED" }, null, 2));
+  assert.deepEqual(
+    splitReport(
+      { content: [...payload, legacy], details: { report, reportBlockIndex: 1 } },
+      "write",
+    ),
+    { content: payload, report },
+  );
   const cases = [
-    { ...original, content: payload },
+    { ...original, content: payload, details: { report, reportBlockIndex: 1 } },
+    { ...original, content: [text("prepended"), ...original.content] },
     { ...original, details: { report } },
     {
       ...original,
@@ -437,7 +470,7 @@ test("hook changes a success result → strips no block without matching report 
       text(JSON.stringify({ publication: "NOT_PUBLISHED" })),
       text(renderReport(report) + "\n"),
       { type: "image" as const, data: "iVBORw0KGgo=", mimeType: "image/png" },
-    ].map((last) => ({ ...original, content: [...payload, last] })),
+    ].map((changed) => ({ ...original, content: [changed, ...original.content.slice(1)] })),
   ];
   for (const result of cases) {
     const split = splitReport(result, "write");
@@ -576,7 +609,7 @@ test("text-only error contains facts invalid for the originating tool → preser
   assert.equal(displayed(result, "read").trimEnd(), diagnostic);
 });
 
-test("invalid details report → falls back to valid text and leaves content intact", () => {
+test("invalid details on multiple blocks → never promote payload JSON to tool status", () => {
   const tool = "write";
   const fallback: SuccessReport = { tool, publication: "PUBLISHED" };
   const invalidReports: readonly unknown[] = [
@@ -587,7 +620,7 @@ test("invalid details report → falls back to valid text and leaves content int
   const content = [text("payload"), text(renderReport(fallback))];
   for (const report of invalidReports) {
     const result = { details: { report, reportBlockIndex: 1 }, content };
-    assert.deepEqual(reportOf(result, tool), fallback);
+    assert.equal(reportOf(result, tool), undefined);
     const split = splitReport(result, tool);
     assert.equal(split.report, undefined);
     assert.equal(split.content, content);
@@ -705,7 +738,8 @@ test("mutation freshness → retains the fact and requests reread only for an ex
     assert.equal(report?.freshness, freshness);
     if (freshness === "missing") assert.equal(report?.next, undefined);
     else assert.match(report?.next ?? "", /read.*before.*edit|reread/i);
-    const block = result.content.at(-1);
+    const block = result.content[0];
+    assert.deepEqual(result.structuredContent, { publication: "PUBLISHED", freshness });
     assert.ok(block?.type === "text");
     assert.deepEqual(reportFromText(block.text, "edit"), report);
     assert.equal(Object.hasOwn(JSON.parse(block.text), "next"), freshness !== "missing");

@@ -11,16 +11,14 @@ import {
   plainRow,
   ROW_SEPARATOR,
   type AnchorFormatter,
-  type RowSeparator,
 } from "./anchor-format.ts";
 import type { GrepFileMatch, searchFiles } from "./grep-search.ts";
 import type { SearchWarning } from "./error-text.ts";
-import { MAX_UNNARROWED_SCAN_BYTES } from "./grep-candidates.ts";
 import { rereadMatches, type LineCollector } from "./grep-reread.ts";
-import { formatByteSize, type OutputBudgets } from "./budgets.ts";
+import { formatByteSize, MAX_UNNARROWED_SCAN_BYTES, type OutputBudgets } from "./budgets.ts";
 import { HashlineError } from "../core/errors.ts";
 import { serializePath } from "./path.ts";
-import type { OutcomeVariant, Report, SuccessFacts } from "./report-schema.ts";
+import type { GrepScriptOutput, OutcomeVariant, Report, SuccessFacts } from "./report-schema.ts";
 
 /** UTF-16 units kept before the match column when a preview window is cut. */
 const GREP_PREVIEW_LEAD = 100;
@@ -76,9 +74,10 @@ function searchIncompleteError(
   });
 }
 
-/** A row's displayed text; `kept` counts the UTF-16 units shown when the line was cut. */
+/** Raw preview (including ellipses) and its optional display-only column label. */
 interface Preview {
   readonly text: string;
+  readonly label?: string;
   readonly kept?: number;
 }
 
@@ -94,7 +93,8 @@ function previewLine(text: string, column = 0, maxUnits: number): Preview {
   if (end < text.length && LOW_SURROGATE.test(text[end])) end--;
   if (end === start) return { text: "…", kept: 0 };
   return {
-    text: `[partial, columns ${start + 1}-${end}] ${start ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`,
+    text: `${start ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`,
+    label: `[partial, columns ${start + 1}-${end}] `,
     kept: end - start,
   };
 }
@@ -140,20 +140,21 @@ interface MatchDisplayOptions {
   readonly budget: OutputBudgets;
 }
 
-interface PreviewMinimum {
-  readonly index: number;
-  readonly units: number;
+type ScriptFile = GrepScriptOutput["files"][number];
+
+interface SourceRow {
+  readonly line: ScriptFile["lines"][number];
+  readonly match: boolean;
+  readonly kept?: number;
 }
 
-/** Row indices count from the header at 0. A gap and its following row fit together. */
+/** The header occupies display index 0. Each subsequent entry includes any preceding gap. */
 interface ContentBlock {
+  readonly path: string;
   readonly lines: readonly string[];
+  readonly rows: readonly SourceRow[];
   readonly matches: number;
-  readonly invalidPath?: string;
-  /** Rows that establish a narrower displayed preview. */
-  readonly previewMinimums: readonly PreviewMinimum[];
-  /** Indices of matching rows in the displayed prefix. */
-  readonly hitIndices: readonly number[];
+  readonly validUtf8: boolean;
   /** The hits-only prefix, shared with `lines` when context is zero. */
   readonly withoutContext: readonly string[];
 }
@@ -191,14 +192,8 @@ function contentBlock(
   const header = formatFileHeader(displayPath, rows.length);
   const content = filePrefix(header, budget.grepBytes);
   const solo = context > 0 ? filePrefix(header, budget.grepBytes) : undefined;
-  const formatRow =
-    snapshot.validUtf8 && anchors
-      ? anchors.row
-      : (line: number, _text: string, display: string, separator: RowSeparator) =>
-          plainRow(line, display, separator);
   const firstRowBytes = budget.grepBytes - rowBytes(header, "\n");
-  const previewMinimums: PreviewMinimum[] = [];
-  const hitIndices: number[] = [];
+  const sourceRows: SourceRow[] = [];
   let previousLine = 0;
   return {
     select: (number) => content.open || (solo?.open === true && columns.has(number)),
@@ -207,41 +202,53 @@ function contentBlock(
       const column = columns.get(number);
       const gap = context > 0 && previousLine !== 0 && number > previousLine + 1;
       previousLine = number;
-      const separator = columns.has(number) ? ROW_SEPARATOR : CONTEXT_SEPARATOR;
-      const row = (display: string) => formatRow(number, text, display, separator);
+      const match = column !== undefined;
+      const separator = match ? ROW_SEPARATOR : CONTEXT_SEPARATOR;
       const regular = previewLine(text, column, budget.grepPreviewUnits);
+      const reference =
+        snapshot.validUtf8 && anchors && regular.kept === undefined
+          ? anchors.anchor(number, text)
+          : number;
+      const render = (ref: string | number, preview: Preview) => {
+        const display = (preview.label ?? "") + preview.text;
+        return typeof ref === "number"
+          ? plainRow(ref, display, separator)
+          : `${ref}${separator}${displayCarriageReturns(display)}`;
+      };
+      const row = render(reference, regular);
       const firstContent = content.lines.length === 1;
-      const firstSolo = column !== undefined && solo?.lines.length === 1;
+      const firstSolo = match && solo?.lines.length === 1;
       let first = regular;
-      if (firstContent || firstSolo) {
-        const prefixBytes = Buffer.byteLength(row(""));
-        const fits = ({ text }: Preview) =>
-          prefixBytes + Buffer.byteLength(displayCarriageReturns(text)) <= firstRowBytes;
-        if (!fits(regular)) first = narrowPreview(text, column, budget.grepPreviewUnits, fits);
+      if ((firstContent || firstSolo) && Buffer.byteLength(row) > firstRowBytes) {
+        // A shortened row always uses a numeric reference, including during the fit check.
+        first = narrowPreview(
+          text,
+          column,
+          budget.grepPreviewUnits,
+          (candidate) => Buffer.byteLength(render(number, candidate)) <= firstRowBytes,
+        );
       }
-      const preview = firstContent ? first : regular;
-      const shown = row(preview.text);
-      const gapPrefix = gap ? `${CONTEXT_GAP}\n` : "";
-      const soloPreview = firstSolo ? first : regular;
-      if (solo?.open && column !== undefined) {
-        solo.append(soloPreview === preview ? shown : row(soloPreview.text));
-      }
+      const firstRow = first === regular ? row : render(number, first);
+      if (solo?.open && match) solo.append(firstSolo ? firstRow : row);
       if (!content.open) return;
-      if (solo && column !== undefined) hitIndices.push(content.lines.length);
-      if (
-        preview.kept !== undefined &&
-        preview.kept < (previewMinimums.at(-1)?.units ?? Infinity)
-      ) {
-        previewMinimums.push({ index: content.lines.length, units: preview.kept });
-      }
-      content.append(gapPrefix + shown);
+      const preview = firstContent ? first : regular;
+      // A substring can retain a whole input chunk or a multi-MiB line. Copy only the
+      // bounded, decoded source before keeping it beyond this callback.
+      const raw = Buffer.from(preview.text).toString();
+      sourceRows.push({
+        line: [preview.kept === undefined ? reference : number, raw],
+        match,
+        kept: preview.kept,
+      });
+      const gapPrefix = gap ? `${CONTEXT_GAP}\n` : "";
+      content.append(gapPrefix + (firstContent ? firstRow : row));
     },
     finish: () => ({
+      path: displayPath,
       lines: content.lines,
+      rows: sourceRows,
       matches: rows.length,
-      invalidPath: snapshot.validUtf8 ? undefined : displayPath,
-      previewMinimums,
-      hitIndices,
+      validUtf8: snapshot.validUtf8,
       withoutContext: solo?.lines ?? content.lines,
     }),
   };
@@ -287,6 +294,7 @@ export async function grepOutput(
   },
 ): Promise<{
   payload?: string;
+  files: GrepScriptOutput["files"];
   facts: SuccessFacts<"grep">;
   payloadShowsCounts?: true;
   next?: OutcomeVariant;
@@ -301,6 +309,7 @@ export async function grepOutput(
     if (warnings.length)
       throw searchIncompleteError("No matches confirmed.", warnings, cwd, budget, searchFacts);
     return {
+      files: [],
       // A literal `|` finding nothing most likely meant alternatives.
       facts: {
         matches: 0,
@@ -333,6 +342,7 @@ export async function grepOutput(
     budget.grepBytes,
   );
   const invalidUtf8: string[] = [];
+  const files: ScriptFile[] = [];
   let previewLimit = Infinity;
   let shownHits = 0;
   let next: OutcomeVariant | undefined;
@@ -340,10 +350,22 @@ export async function grepOutput(
     // A file shown only by its header has no preview rows.
     if (count <= 1) continue;
     const block = blocks[index];
-    if (block.invalidPath !== undefined) invalidUtf8.push(block.invalidPath);
-    const minimum = block.previewMinimums.findLast(({ index }) => index < count);
-    previewLimit = Math.min(previewLimit, minimum?.units ?? Infinity);
-    shownHits += block.hitIndices.findLastIndex((hit) => hit < count) + 1;
+    if (!block.validUtf8) invalidUtf8.push(block.path);
+    const file: ScriptFile = { path: block.path, lines: [] };
+    const matchIndices: number[] = [];
+    // Count only delivered source rows. Headers and gap markers have no script index.
+    for (let i = 0; i < count - 1; i++) {
+      const { line, match, kept: previewUnits } = block.rows[i];
+      file.lines.push(line);
+      if (match) matchIndices.push(i);
+      if (previewUnits !== undefined) {
+        (file.previewIndices ??= []).push(i);
+        previewLimit = Math.min(previewLimit, previewUnits);
+      }
+    }
+    shownHits += matchIndices.length;
+    if (matchIndices.length !== file.lines.length) file.matchIndices = matchIndices;
+    files.push(file);
   }
   if (truncated && context > 0) {
     const withoutContext = fitPayload(
@@ -355,6 +377,7 @@ export async function grepOutput(
   }
   return {
     payload: kept.join(""),
+    files,
     facts: {
       matches: blocks.reduce((sum, block) => sum + block.matches, 0),
       files: blocks.length,

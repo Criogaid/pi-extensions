@@ -3,6 +3,9 @@
  * The context window is a capacity hint, not a tokenizer or remaining-context counter.
  */
 
+/** An unfiltered search stops queuing files once the candidate bytes reach this limit. */
+export const MAX_UNNARROWED_SCAN_BYTES = 256 * 1024 * 1024;
+
 // A read is a chosen window of one file; a grep is a probe whose size the caller cannot predict.
 // At four bytes per token a full read spends about a sixteenth of the window, a full grep a
 // thirty-second.

@@ -146,9 +146,9 @@ test("installed extension completes file, worker, and command operations", {
   assert.equal(next, actions.length + 1);
   for (const id of ["write", "read", "grep", "edit", "replace"]) result(id);
   const written = result("write").content;
-  assert.equal(reportOf({ content: written }, "write")?.then_run?.status, "succeeded");
-  const output = written.length > 1 ? written[0] : undefined;
-  assert.match(output?.type === "text" ? output.text : "", /PACKAGE_COMMAND_OK/);
+  assert.equal(reportOf({ content: [written[0]] }, "write")?.then_run?.status, "succeeded");
+  const output = written[1];
+  assert.match(output?.type === "text" ? output.text : "", /^Command output:\nPACKAGE_COMMAND_OK/);
   assert.equal(await readFile(join(cwd, "fixture.txt"), "utf8"), "edited after\nkeep\n");
 });
 

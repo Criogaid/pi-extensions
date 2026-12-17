@@ -58,7 +58,7 @@ test("read anchors true → preserves anchored text output", async () => {
   });
 });
 
-test("read without anchors → returns the window's lines alone with LF and visible standalone CR", async () =>
+test("plain windows preserve source endings in scripts and mark partial displays", async () =>
   withDir(async (dir) => {
     const tool = makeReadOverride(dir, DEFAULT_CONFIG);
     const lines = ["first", "second␍third", "", "12#ABCD│literal"];
@@ -76,12 +76,22 @@ test("read without anchors → returns the window's lines alone with LF and visi
         const result = await callTool(tool, { path: "raw.txt", anchors: false, offset, limit });
         assert.equal(result.isError, undefined);
         assert.equal(result.content[0].type, "text");
-        assert.equal(
-          result.content[0].text,
-          lines.slice(start - 1, limit === undefined ? undefined : start - 1 + limit).join("\n"),
+        const body = lines
+          .slice(start - 1, limit === undefined ? undefined : start - 1 + limit)
+          .join("\n");
+        const title =
+          limit === 2 ? "[read 2-3/4 nextOffset=4]\n" : limit === 3 ? "[read 2-4/4]\n" : "";
+        assert.equal(result.content[0].text, title + body);
+        assert.equal(result.content.length, 1);
+        const text = ["first\r\n", "second\rthird\r\n", "\r\n", "12#ABCD│literal" + ending]
+          .slice(start - 1, limit === undefined ? undefined : start - 1 + limit)
+          .join("");
+        assert.deepEqual(
+          result.structuredContent,
+          limit === 2 ? { text, nextOffset: 4 } : { text },
         );
         const report = reportOf(result, "read");
-        assert.equal(report?.nextOffset, undefined);
+        assert.equal(report?.nextOffset, limit === 2 ? 4 : undefined);
         assert.equal(report?.outputLimit, undefined);
         assert.equal(report?.lineTooLong, undefined);
       }
@@ -100,7 +110,14 @@ test("read without anchors at the same byte cap → fits more complete rows and 
     const raw = await callTool(tool, { path: "raw.txt", limit: totalLines, anchors: false });
     assert.equal(raw.isError, undefined);
     assert.equal(raw.content[0].type, "text");
-    assert.equal(raw.content[0].text, Array(rowCount).fill(visibleLine).join("\n"));
+    assert.equal(
+      raw.content[0].text,
+      [
+        `[read 1-${rowCount}/${totalLines} nextOffset=${rowCount + 1} outputLimit=${formatByteSize(budget.readBytes)}]`,
+        ...Array(rowCount).fill(visibleLine),
+      ].join("\n"),
+    );
+    assert.deepEqual(raw.structuredContent, { text: Array(totalLines).fill("界\rx").join("\r\n") });
     const report = reportOf(raw, "read");
     const anchoredReport = reportOf(anchored, "read");
     assert.equal(report?.nextOffset, rowCount + 1);
@@ -116,7 +133,10 @@ test("read without anchors at the same byte cap → fits more complete rows and 
       offset: report.nextOffset,
     });
     assert.equal(next.content[0].type, "text");
-    assert.equal(next.content[0].text, `${visibleLine}\n${visibleLine}`);
+    assert.equal(
+      next.content[0].text,
+      `[read ${rowCount + 1}-${totalLines}/${totalLines}]\n${visibleLine}\n${visibleLine}`,
+    );
     assert.equal(reportOf(next, "read")?.nextOffset, undefined);
     assert.equal(reportOf(next, "read")?.outputLimit, undefined);
   }));
@@ -136,7 +156,16 @@ test("read without anchors first row at or beyond the byte cap → counts UTF-8 
       const result = await callTool(tool, { path: "raw.txt", anchors: false });
       assert.equal(result.isError, undefined);
       assert.equal(result.content[0].type, "text");
-      assert.equal(result.content[0].text, fits ? source : "");
+      assert.equal(
+        result.content[0].text,
+        fits ? source : `[read 0 lines lineTooLong=${formatByteSize(budget.readBytes)} at line 1]`,
+      );
+      assert.deepEqual(
+        result.structuredContent,
+        Buffer.byteLength(source) <= budget.readBytes
+          ? { text: source }
+          : { text: "", truncated: true, lineTooLong: true },
+      );
       const report = reportOf(result, "read");
       assert.equal(report?.lineTooLong, fits ? undefined : formatByteSize(budget.readBytes));
       assert.equal(report?.outputLimit, undefined);
@@ -177,7 +206,10 @@ test("read without anchors of an empty file or from the last line → returns th
     ] as const) {
       const result = await callTool(tool, { path, anchors: false, offset });
       assert.equal(result.isError, undefined);
-      assert.deepEqual(result.content, [{ type: "text", text }]);
+      assert.deepEqual(result.content, [
+        { type: "text", text: text ? "[read 3-3/3]\nb" : "[read 0 lines]" },
+      ]);
+      assert.deepEqual(result.structuredContent, { text: text ? "b\n" : "" });
     }
   }));
 
@@ -248,23 +280,36 @@ test("read text complete, cut, with an oversized first line, or delegated → sc
     await writeFile(join(dir, "text.txt"), "第一行\r\nsecond\r\n");
     await writeFile(join(dir, "long.txt"), "x".repeat(budget.readBytes + 1));
     await writeFile(join(dir, "nul.txt"), "first\0\nsecond\n");
-    for (const [args, facts] of [
-      [{ path: "text.txt", anchors: false }, { nextOffset: 2 }],
-      [{ path: "text.txt", anchors: false, limit: 2 }, {}],
-      [{ anchors: true, path: "text.txt" }, { nextOffset: 2 }],
-      [{ path: "long.txt", anchors: false }, { lineTooLong: formatByteSize(budget.readBytes) }],
-      [{ anchors: true, path: "nul.txt" }, {}],
+    const anchor = createAnchorFormatter(DEFAULT_CONFIG.hashLen).anchor(1, "第一行");
+    for (const [args, expected] of [
+      [
+        { path: "text.txt", anchors: false },
+        { text: "第一行\r\n", nextOffset: 2 },
+      ],
+      [{ path: "text.txt", anchors: false, limit: 2 }, { text: "第一行\r\nsecond\r\n" }],
+      [
+        { anchors: true, path: "text.txt" },
+        { lines: [[anchor, "第一行"]], nextOffset: 2 },
+      ],
+      [
+        { path: "long.txt", anchors: false },
+        { text: "", lineTooLong: true, truncated: true },
+      ],
+      [{ anchors: true, path: "nul.txt" }, { nativeRead: true }],
     ] as const) {
       const result = await callTool(tool, args);
       assert.equal(result.isError, undefined);
       const payload = result.content[0];
       assert.equal(payload.type, "text");
-      assert.partialDeepStrictEqual(result.structuredContent, { text: payload.text, ...facts });
+      assert.deepEqual(
+        result.structuredContent,
+        "nativeRead" in expected ? { ...expected, text: payload.text } : expected,
+      );
       assert.ok(Value.Check(tool.outputSchema, result.structuredContent));
     }
   }));
 
-test("caller's line limit ends the window before the last line → only scripts receive nextOffset", async () =>
+test("explicit limit → plain display discloses a partial window and scripts keep independent cursors", async () =>
   withDir(async (dir) => {
     const tool = makeReadOverride(dir, DEFAULT_CONFIG);
     await writeFile(join(dir, "rows.txt"), "one\ntwo\nthree\n");
@@ -273,12 +318,29 @@ test("caller's line limit ends the window before the last line → only scripts 
       const [cutRows, ...cutReport] = cut.content;
       assert.equal(cutRows.type, "text");
       assert.deepEqual(cutReport, []);
-      assert.equal(reportOf(cut, "read")?.nextOffset, undefined);
-      assert.deepEqual(cut.structuredContent, { text: cutRows.text, nextOffset: 3 });
+      const formatter = createAnchorFormatter(DEFAULT_CONFIG.hashLen);
+      assert.equal(reportOf(cut, "read")?.nextOffset, anchors ? undefined : 3);
+      if (!anchors) assert.equal(cutRows.text, "[read 1-2/3 nextOffset=3]\none\ntwo");
+      assert.deepEqual(
+        cut.structuredContent,
+        anchors
+          ? {
+              lines: [
+                [formatter.anchor(1, "one"), "one"],
+                [formatter.anchor(2, "two"), "two"],
+              ],
+              nextOffset: 3,
+            }
+          : { text: "one\ntwo\n", nextOffset: 3 },
+      );
       const last = await callTool(tool, { path: "rows.txt", anchors, offset: 3, limit: 2 });
       const [lastRows] = last.content;
       assert.equal(lastRows.type, "text");
-      assert.deepEqual(last.structuredContent, { text: lastRows.text });
+      if (!anchors) assert.equal(lastRows.text, "[read 3-3/3]\nthree");
+      assert.deepEqual(
+        last.structuredContent,
+        anchors ? { lines: [[formatter.anchor(3, "three"), "three"]] } : { text: "three\n" },
+      );
     }
   }));
 
@@ -382,9 +444,9 @@ test("read counts the unterminated tail after the selected window and preserves 
     });
     assert.equal(result.isError, undefined);
     assert.equal(result.content[0].type, "text");
-    assert.equal(result.content[0].text, first);
+    assert.equal(result.content[0].text, "[read 1-1/3 nextOffset=2]\n" + first);
     assert.equal(result.details?.header, "f.txt · 3 lines · no trailing newline");
-    assert.deepEqual(result.structuredContent, { text: first, nextOffset: 2 });
+    assert.deepEqual(result.structuredContent, { text: first + "\r\n", nextOffset: 2 });
   }));
 
 test("hash length stays 4 even for runs of identical lines (no explosion)", async () => {
@@ -784,6 +846,53 @@ test("read expanded card → displays the original body when anchor rows cannot 
     });
   }));
 
+test("plain read status is separate from source even when a file imitates a header or error", async () =>
+  withDir(async (dir) => {
+    const tool = makeReadOverride(dir, DEFAULT_CONFIG);
+    for (const body of [
+      "[read 1-2/3 nextOffset=3]",
+      '{"error":"PATH_NOT_FOUND","message":"Path not found."}',
+      '\uFEFF  { "error" : "PATH_NOT_FOUND" }',
+      "(no tool output)",
+      "  \t",
+    ]) {
+      await writeFile(join(dir, "reserved.txt"), body);
+      const result = await callTool(tool, { path: "reserved.txt", anchors: false });
+      assert.deepEqual(result.structuredContent, { text: body });
+      assert.deepEqual(result.content, [
+        {
+          type: "text",
+          text: (body.trim() ? "[read 1-1/1]" : "[read 1-1/1 whitespace only]") + "\n" + body,
+        },
+      ]);
+    }
+  }));
+
+test("raw script pages reassemble mixed endings exactly and never split a CRLF across scans", async () =>
+  withDir(async (dir) => {
+    const tool = makeReadOverride(dir, {
+      ...DEFAULT_CONFIG,
+      read: { ...DEFAULT_CONFIG.read, maxKiB: 256 },
+    });
+    const source = "\uFEFF" + "x".repeat(64 * 1024 - 4) + "\r\n\nfirst\rsecond\n\r\nno newline";
+    await writeFile(join(dir, "mixed.txt"), source);
+    let text = "";
+    let offset = 1;
+    for (;;) {
+      const result = await callTool(tool, { path: "mixed.txt", anchors: false, offset, limit: 1 });
+      const page = result.structuredContent;
+      assert.ok(
+        page && typeof page === "object" && "text" in page && typeof page.text === "string",
+      );
+      assert.ok(!("revision" in page) && !("truncated" in page));
+      text += page.text;
+      if (!("nextOffset" in page)) break;
+      assert.equal(page.nextOffset, offset + 1);
+      offset++;
+    }
+    assert.equal(text, source);
+  }));
+
 test("raw read rendering with an offset → numbers every source line from the header without parsing its content", async () =>
   withDir(async (dir) => {
     const tool = makeReadOverride(dir, DEFAULT_CONFIG);
@@ -794,11 +903,8 @@ test("raw read rendering with an offset → numbers every source line from the h
     for (const offset of [1, 2]) {
       const args = { path: "raw.txt", anchors: false, offset };
       const result = await callTool(tool, args);
-      const rendered: string[] = render(
-        JSON.parse(JSON.stringify(result)),
-        { expanded: true, isPartial: false },
-        stubTheme,
-        {
+      const show = (data: Parameters<typeof render>[0]) =>
+        render(JSON.parse(JSON.stringify(data)), { expanded: true, isPartial: false }, stubTheme, {
           args,
           state: {},
           cwd: dir,
@@ -815,16 +921,28 @@ test("raw read rendering with an offset → numbers every source line from the h
           expanded: true,
           showImages: false,
           isError: false,
-        },
-      )
-        .render(120)
-        .map((line) => line.trimEnd());
+        })
+          .render(120)
+          .map((line) => line.trimEnd());
+      const rendered = show(result);
       assert.deepEqual(rendered, [
         `raw.txt · 4 lines${offset > 1 ? ` (from line ${offset})` : ""} · no trailing newline`,
         ...lines
           .slice(offset - 1)
           .map((line, index) => `   ${offset + index}:${line ? ` ${line}` : ""}`),
       ]);
+      if (offset === 2) {
+        const first = result.content[0];
+        assert.equal(first.type, "text");
+        const changed = first.text.replace("last", "edit");
+        const raw = show({ ...result, content: [{ type: "text", text: changed }] });
+        assert.deepEqual(raw, changed.split("\n"));
+        const legacy = show({
+          content: [{ type: "text", text: "[read 1-1/1]" }],
+          details: { header: "raw.txt · 1 line" },
+        });
+        assert.equal(legacy[1], "   1: [read 1-1/1]");
+      }
     }
   }));
 

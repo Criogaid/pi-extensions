@@ -77,6 +77,7 @@ export type RowSeparator = typeof ROW_SEPARATOR | typeof CONTEXT_SEPARATOR;
 /** Anchor serialization bound to a caller-supplied hash length. */
 export interface AnchorFormatter {
   reference(line: number, hash: string): string;
+  anchor(line: number, content: string): string;
   row(line: number, content: string, displayContent?: string, separator?: RowSeparator): string;
 }
 
@@ -92,9 +93,12 @@ export function plainRow(line: number, displayContent: string, separator: RowSep
 
 export function createAnchorFormatter(hashLen: number): AnchorFormatter {
   const reference = (line: number, hash: string) => `${line}#${hash}`;
+  const anchor = (line: number, content: string) =>
+    reference(line, computeLineHash(line, content, hashLen));
   return {
     reference,
+    anchor,
     row: (line, content, displayContent = content, separator = ROW_SEPARATOR) =>
-      `${reference(line, computeLineHash(line, content, hashLen))}${separator}${displayCarriageReturns(displayContent)}`,
+      `${anchor(line, content)}${separator}${displayCarriageReturns(displayContent)}`,
   };
 }

@@ -6,7 +6,13 @@ import { Type } from "typebox";
 import { createCodemodeToolDefinition } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/codemode/tool.js";
 import { openTestSession, responseStream, SESSION_TIMEOUT_MS } from "../testing/session.testing.ts";
 import { createActionFusionScheduler, observeFusionToolCall } from "./action-fusion.ts";
-import { DEFAULT_CONFIG, makeReadOverride, makeWriteOverride } from "./tool-factories.testing.ts";
+import {
+  DEFAULT_CONFIG,
+  makeEditOverride,
+  makeGrepOverride,
+  makeReadOverride,
+  makeWriteOverride,
+} from "./tool-factories.testing.ts";
 
 for (const entry of ["direct", "codemode"] as const) {
   test(`${entry} mutation waits on then_run → the call and model continuation stay pending`, {
@@ -104,11 +110,11 @@ for (const entry of ["direct", "codemode"] as const) {
   });
 }
 
-test("codemode script reads and writes → receives each success as an object and a failure as a rejection", {
+test("CodeMode returns raw text, reusable anchors and classified failure data", {
   timeout: SESSION_TIMEOUT_MS,
 }, async (t) => {
   const { cwd, session, model } = await openTestSession(t, {
-    tools: ["read", "write", "bash", "codemode"],
+    tools: ["read", "grep", "edit", "write", "bash", "codemode"],
     configure(pi, cwd) {
       pi.registerTool(
         makeReadOverride(cwd, {
@@ -116,6 +122,8 @@ test("codemode script reads and writes → receives each success as an object an
           read: { ...DEFAULT_CONFIG.read, defaultLimit: 2 },
         }),
       );
+      pi.registerTool(makeGrepOverride(cwd, DEFAULT_CONFIG));
+      pi.registerTool(makeEditOverride(cwd, DEFAULT_CONFIG));
       pi.on("tool_call", observeFusionToolCall);
       pi.registerTool(
         makeWriteOverride(
@@ -127,20 +135,25 @@ test("codemode script reads and writes → receives each success as an object an
     },
   });
   await writeFile(join(cwd, "rows.txt"), "one\ntwo\nthree\n");
+  await writeFile(join(cwd, "View.xaml"), '<Grid>\r\n  <Button Content="Save" />\n</Grid>');
   const code = [
     'const cut = await tools.read({ path: "rows.txt", anchors: false });',
     'const head = await tools.read({ path: "rows.txt", anchors: false, limit: 1 });',
     'const rest = await tools.read({ path: "rows.txt", anchors: false, offset: cut.nextOffset });',
-    'let pastEnd = "resolved";',
-    "try {",
-    '  await tools.read({ path: "rows.txt", anchors: false, offset: 4 });',
-    "} catch (error) {",
-    "  pastEnd = String(error);",
-    "}",
+    'const pastEnd = await tools.read({ path: "rows.txt", anchors: false, offset: 4 });',
+    'const {lines} = await tools.read({path:"View.xaml", anchors:true, limit:3});',
+    'const {files} = await tools.grep({path:["View.xaml"], anchors:true, pattern:["<Button"], literal:true, context:1});',
+    "const {path, matchIndices} = files[0];",
+    "const [anchor, button] = files[0].lines[matchIndices[0]];",
+    'const args = {path, steps:[{action:"replace", anchor, lines:[button.replace("Save","OK")]}]};',
+    "const edit = await tools.edit(args);",
+    "const stale = await tools.edit(args);",
+    'const readType = await api("read");',
+    'const grepType = await api("grep");',
     'const command = "exit 7";',
     "const bash = await tools.bash({ command });",
     'const saved = await tools.write({ path: "new.txt", mode: "create", content: "x\\n", then_run: { command } });',
-    "text(JSON.stringify({ cut, head, rest, pastEnd, bash, saved }));",
+    "text(JSON.stringify({ cut, head, rest, pastEnd, bash, saved, lines, files, edit, stale, readType, grepType }));",
   ].join("\n");
   let requests = 0;
   session.agent.streamFunction = () => {
@@ -164,13 +177,25 @@ test("codemode script reads and writes → receives each success as an object an
     .map((block) => block.text)
     .join("\n");
   assert.equal(result.isError, false, output);
-  const { cut, head, rest, pastEnd, bash, saved } = JSON.parse(
-    output.slice(output.indexOf("{"), output.lastIndexOf("}") + 1),
+  const { cut, head, rest, pastEnd, bash, saved, lines, files, edit, stale, readType, grepType } =
+    JSON.parse(output.slice(output.indexOf("{"), output.lastIndexOf("}") + 1));
+  assert.deepEqual(cut, { text: "one\ntwo\n", nextOffset: 3 });
+  assert.deepEqual(head, { text: "one\n", nextOffset: 2 });
+  assert.deepEqual(rest, { text: "three\n" });
+  assert.equal(pastEnd.error, "OFFSET_PAST_END");
+  assert.equal(pastEnd.totalLines, 3);
+  assert.deepEqual(files, [{ path: "View.xaml", lines, matchIndices: [1] }]);
+  assert.equal(lines[1][1], '  <Button Content="Save" />');
+  assert.deepEqual(edit, { publication: "PUBLISHED" });
+  assert.equal(stale.error, "ANCHOR_MISMATCH");
+  assert.equal(stale.publication, "NOT_PUBLISHED");
+  assert.equal(stale.failures[0].observed[1], '  <Button Content="OK" />');
+  assert.equal(
+    (await readFile(join(cwd, "View.xaml"), "utf8")).split("\n")[1].trimEnd(),
+    '  <Button Content="OK" />',
   );
-  assert.partialDeepStrictEqual(cut, { text: "one\ntwo", nextOffset: 3 });
-  assert.deepEqual(head, { text: "one", nextOffset: 2 });
-  assert.deepEqual(rest, { text: "three" });
-  assert.match(pastEnd, /OFFSET_PAST_END[\s\S]*"totalLines": 3/);
+  assert.match(JSON.stringify(readType), /\[anchor, content\]/);
+  assert.match(JSON.stringify(grepType), /[Zz]ero-based/);
   const { wall_time_seconds: bashTime, ...bashFields } = bash;
   const { wall_time_seconds: fusedTime, ...fusedFields } = saved.then_run;
   assert.equal(typeof bashTime, "number");

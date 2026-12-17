@@ -163,7 +163,7 @@ test("nested read with a changing getter → Pi hooks and execution use the chec
   assert.ok(outcome);
   assert.equal(outcome.isError, false, JSON.stringify(outcome.content));
   assert.deepEqual(observed, [{ path, offset: 1, limit: 1, anchors: false }]);
-  assert.deepEqual(outcome.content[0], { type: "text", text: "first" });
+  assert.deepEqual(outcome.content[0], { type: "text", text: "[read 1-1/2 nextOffset=2]\nfirst" });
 });
 
 test("nested edit supplies malformed arrays before Pi coercion → rejects at the caller's path", async (t) => {

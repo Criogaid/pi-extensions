@@ -851,8 +851,9 @@ test("failed commands preserve mutation results and stay out of all main card re
       );
       const report = detailsReport(result.details, tool);
       assert.equal(report?.publication, "PUBLISHED");
-      const last = result.content.at(-1);
-      assert.ok(last?.type === "text");
+      const receipt = result.content[0];
+      assert.equal(receipt?.type, "text");
+      assert.deepEqual(JSON.parse(receipt.text).then_run, { status: "failed" });
       assert.equal(report?.then_run?.status, "failed");
       assert.match(commandOutput(result) ?? "", /command-only diagnostic/);
       if (path !== "write.txt")
@@ -1310,16 +1311,23 @@ test("shifted unique candidate → displays standalone CR without altering its a
       steps: [{ action: "delete", anchor: h(before, 1) }],
     });
     assert.equal(await readFile(file, "utf8"), "a\rb\n");
-    const report = failureReport(
-      await call(makeEditOverride(dir, DEFAULT_CONFIG), {
-        path: file,
-        steps: [{ action: "delete", anchor: h(before, 2) }],
-      }),
-    );
+    const result = await callTool(makeEditOverride(dir, DEFAULT_CONFIG), {
+      path: file,
+      steps: [{ action: "delete", anchor: h(before, 2) }],
+    });
+    const report = failureReport(result);
     const failure = report.failures?.[0];
     assert.ok(failure && "content" in failure);
     assert.equal(failure.candidate, h("a\rb\n", 1));
     assert.equal(failure.content, "a␍b");
+    assert.ok(
+      Value.Check(makeEditOverride(dir, DEFAULT_CONFIG).outputSchema, result.structuredContent),
+    );
+    assert.partialDeepStrictEqual(result.structuredContent, {
+      error: "ANCHOR_MISMATCH",
+      publication: "NOT_PUBLISHED",
+      failures: [{ candidate: failure.candidate, content: "a\rb" }],
+    });
   }));
 
 test("edit receives multiple wrong-length anchors → reports each location with one recovery hint", async () =>

@@ -1021,7 +1021,7 @@ test("tools share physical lines and anchors across text representations", async
   }
 });
 
-test("long-line previews preserve full-line anchors across literal and JavaScript regex queries", async () => {
+test("long matches and context → only complete UTF-8 lines carry edit anchors", async () => {
   const directory = await mkdtemp(join(tmpdir(), "hl-grep-preview-"));
   try {
     const long = "😀界".repeat(220) + "NEEDLE" + "tail".repeat(200);
@@ -1041,17 +1041,32 @@ test("long-line previews preserve full-line anchors across literal and JavaScrip
         undefined,
       );
       const output = result.content[0].text;
-      const row = output.split("\n").find((line: string) => line.startsWith("1#"));
-      assert.ok(
-        row.startsWith(`1#${computeLineHash(1, long, 4)}${ROW_SEPARATOR}[partial, columns `),
-      );
+      const [, row, complete, last] = output.split("\n");
+      assert.ok(row.startsWith(`1${ROW_SEPARATOR}[partial, columns `));
       assert.ok(row.includes("NEEDLE"));
       assert.equal(Buffer.from(row).toString("utf8"), row);
-      assert.ok(
-        output.includes(
-          `3#${computeLineHash(3, context, 4)}${CONTEXT_SEPARATOR}[partial, columns 1-${DEFAULT_OUTPUT_BUDGETS.grepPreviewUnits - 1}]`,
-        ),
+      const anchor = `2#${computeLineHash(2, "follow", 4)}`;
+      assert.equal(complete, `${anchor}${CONTEXT_SEPARATOR}follow`);
+      const units = DEFAULT_OUTPUT_BUDGETS.grepPreviewUnits;
+      assert.equal(
+        last,
+        `3${CONTEXT_SEPARATOR}[partial, columns 1-${units - 1}] ${context.slice(0, units - 1)}…`,
       );
+      const start = long.indexOf("NEEDLE") - 100;
+      assert.deepEqual(result.structuredContent, {
+        files: [
+          {
+            path: "long.txt",
+            lines: [
+              [1, `…${long.slice(start, start + units)}…`],
+              [anchor, "follow"],
+              [3, `${context.slice(0, units - 1)}…`],
+            ],
+            matchIndices: [0],
+            previewIndices: [0, 2],
+          },
+        ],
+      });
       assert.equal(
         reportOf(result, "grep")?.linePreviewLimit,
         DEFAULT_OUTPUT_BUDGETS.grepPreviewUnits - 1,
@@ -1110,6 +1125,10 @@ test("all text tools share logical CRLF matching, anchors, and mutation separato
     );
     assert.ok(carriage.content[0].text.includes(rows[3]));
     assert.ok(!carriage.content[0].text.includes(rows[1]));
+    const raw = "stand\rCR\r";
+    assert.deepEqual(carriage.structuredContent, {
+      files: [{ path: "mixed.txt", lines: [[`4#${computeLineHash(4, raw, 4)}`, raw]] }],
+    });
     const standaloneEnd = await invoke(
       grep,
       "grep",
@@ -1348,6 +1367,20 @@ test("invalid UTF-8 matches use plain previews while valid files retain edit anc
         `3${CONTEXT_SEPARATOR}after`,
       ]);
       assert.deepEqual(reportOf(result, "grep")?.invalidUtf8, ["invalid.txt"]);
+      assert.deepEqual(result.structuredContent, {
+        files: [
+          {
+            path: "invalid.txt",
+            lines: [
+              [1, "before"],
+              [2, "needle �"],
+              [3, "after"],
+            ],
+            matchIndices: [1],
+          },
+        ],
+        invalidUtf8: ["invalid.txt"],
+      });
       assert.doesNotMatch(result.content[0].text, /\d+#/);
       assert.equal(reportOf(result, "grep")?.diagnostics, undefined);
       assert.equal(reportOf(result, "grep")?.scanLimit, undefined);

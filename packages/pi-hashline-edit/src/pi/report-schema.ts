@@ -3,10 +3,9 @@
  * in the order the model reads it, each error code with its facts and recovery,
  * and the recovery that follows from a successful result's facts.
  *
- * One report describes every result of every tool, success or failure. A
- * failure report is the entire result; a success report follows the tool's
- * content payload (read rows, grep rows). Each field has one
- * owning layer, so no fact can be stated twice. report.ts
+ * Failure reports stand alone. Mutation receipts precede command output;
+ * read and grep reports follow their payload unless the window already
+ * carries its own status. Each field has one owning layer. report.ts
  * omits the call's tool and path from result text; render.ts uses the full report for the TUI.
  *
  * Types derive from these schemas. src/core imports only types from this module,
@@ -135,16 +134,19 @@ const NOT_SHOWN_SCHEMA = Type.String({
   description: "Why content (shifted) or observed (unresolved) is absent.",
 });
 
-const ANCHOR_FAILURE_SCHEMA = Type.Union([
-  anchorFailureSchema("shifted", { candidate: Type.String(), content: Type.String() }),
-  anchorFailureSchema("shifted", { candidate: Type.String(), notShown: NOT_SHOWN_SCHEMA }),
-  anchorFailureSchema("ambiguous", {
-    candidates: Type.Array(Type.String(), { minItems: 2 }),
-    omittedCandidates: opt(Type.Integer({ minimum: 1 })),
-  }),
-  anchorFailureSchema("unresolved", { observed: Type.String() }),
-  anchorFailureSchema("unresolved", { notShown: NOT_SHOWN_SCHEMA }),
-]);
+function anchorFailures<T extends TSchema>(observed: T) {
+  return Type.Union([
+    anchorFailureSchema("shifted", { candidate: Type.String(), content: Type.String() }),
+    anchorFailureSchema("shifted", { candidate: Type.String(), notShown: NOT_SHOWN_SCHEMA }),
+    anchorFailureSchema("ambiguous", {
+      candidates: Type.Array(Type.String(), { minItems: 2 }),
+      omittedCandidates: opt(Type.Integer({ minimum: 1 })),
+    }),
+    anchorFailureSchema("unresolved", { observed }),
+    anchorFailureSchema("unresolved", { notShown: NOT_SHOWN_SCHEMA }),
+  ]);
+}
+const ANCHOR_FAILURE_SCHEMA = anchorFailures(Type.String());
 export type AnchorFailureFact = Static<typeof ANCHOR_FAILURE_SCHEMA>;
 
 const ARGUMENT_ISSUE_SCHEMA = Type.Object(
@@ -584,7 +586,6 @@ export const REPORT_SCHEMA = Type.Object({
 });
 type ReportFields = Static<typeof REPORT_SCHEMA>;
 
-const TEXT_OUTPUT = { text: Type.String() };
 const FILE_PUBLICATION = { publication: PUBLICATION_SCHEMA };
 const MUTATION_OUTPUT = {
   ...facts([], ["freshness", "freshnessError"]).properties,
@@ -602,48 +603,166 @@ const MUTATION_OUTPUT = {
   ),
 };
 
-function scriptOutput<P extends TProperties>(properties: P) {
-  const fields = { ...properties, next: REPORT_SCHEMA.properties.next };
-  const order = Object.keys(REPORT_SCHEMA.properties);
-  // The payload's text sorts first. Reordering preserves the exact property schemas.
-  const ordered = Object.fromEntries(
-    Object.entries(fields).sort(([a], [b]) => order.indexOf(a) - order.indexOf(b)),
-  ) as typeof fields;
-  return Type.Object(ordered, { additionalProperties: false });
-}
-
-/** The full facts of each success, in script output order. Reports may omit facts already shown. */
-export const SCRIPT_OUTPUT_SCHEMAS = {
-  read: scriptOutput({
-    ...TEXT_OUTPUT,
-    ...facts([], ["nextOffset", "lineTooLong", "outputLimit"]).properties,
-  }),
-  grep: scriptOutput({
-    ...TEXT_OUTPUT,
-    ...facts(
-      ["matches", "files"],
-      [
-        "missing",
-        "omittedMissing",
-        "matchLimit",
-        "scanLimit",
-        "outputLimit",
-        "linePreviewLimit",
-        "invalidUtf8",
-        "diagnostics",
-        "literalPipe",
-      ],
-    ).properties,
-  }),
-  edit: scriptOutput({ ...FILE_PUBLICATION, ...MUTATION_OUTPUT }),
-  replace: scriptOutput({
-    ...FILE_PUBLICATION,
-    ...facts(["matches"]).properties,
-    ...MUTATION_OUTPUT,
-  }),
-  write: scriptOutput({ ...FILE_PUBLICATION, ...MUTATION_OUTPUT }),
+/** Model and TUI facts, before suppressing facts already present in the payload. */
+const OUTCOME_SCHEMAS = {
+  read: facts([], ["nextOffset", "lineTooLong", "outputLimit"]),
+  grep: facts(
+    ["matches", "files"],
+    [
+      "missing",
+      "omittedMissing",
+      "matchLimit",
+      "scanLimit",
+      "outputLimit",
+      "linePreviewLimit",
+      "invalidUtf8",
+      "diagnostics",
+      "literalPipe",
+    ],
+  ),
+  edit: Type.Object({ ...FILE_PUBLICATION, ...MUTATION_OUTPUT }, { additionalProperties: false }),
+  replace: Type.Object(
+    {
+      ...FILE_PUBLICATION,
+      ...facts(["matches"]).properties,
+      ...MUTATION_OUTPUT,
+    },
+    { additionalProperties: false },
+  ),
+  write: Type.Object({ ...FILE_PUBLICATION, ...MUTATION_OUTPUT }, { additionalProperties: false }),
 };
-export type ReportTool = keyof typeof SCRIPT_OUTPUT_SCHEMAS;
+export type ReportTool = keyof typeof OUTCOME_SCHEMAS;
+
+const ANCHORED_LINE = Type.Tuple([Type.String(), Type.String()]);
+const READ_PAGE = {
+  nextOffset: opt(FACT_FIELDS.nextOffset.schema),
+  truncated: opt(Type.Literal(true)),
+  lineTooLong: opt(Type.Literal(true)),
+};
+const CLOSED = { additionalProperties: false };
+const READ_TEXT = Type.Object({ text: Type.String(), ...READ_PAGE }, CLOSED);
+const READ_LINES = Type.Object(
+  {
+    lines: Type.Array(ANCHORED_LINE, {
+      description: "[anchor, content] per complete line. Pass anchor to edit.",
+    }),
+    ...READ_PAGE,
+  },
+  CLOSED,
+);
+export type ReadPage = Static<typeof READ_TEXT> | Static<typeof READ_LINES>;
+
+const lineIndex = (description: string) =>
+  opt(Type.Array(Type.Integer({ minimum: 0 }), { description }));
+const GREP_FILE = Type.Object(
+  {
+    path: Type.String(),
+    lines: Type.Array(
+      Type.Tuple([Type.Union([Type.String(), Type.Integer({ minimum: 1 })]), Type.String()]),
+      {
+        description:
+          "[anchor, content] or [line, content] per row. Only string anchors are editable.",
+      },
+    ),
+    matchIndices: lineIndex("Zero-based indices in lines. Omitted when every row matches."),
+    previewIndices: lineIndex(
+      "Zero-based indices of shortened previews in lines. See invalidUtf8 for encoding errors.",
+    ),
+  },
+  CLOSED,
+);
+const SCAN_BYTES = opt(count("Byte limit reached while scanning candidate files."));
+const GREP_OUTPUT = Type.Object(
+  {
+    files: Type.Array(GREP_FILE),
+    matchedLines: opt(Type.Integer({ minimum: 0 })),
+    matchedFiles: opt(Type.Integer({ minimum: 0 })),
+    ...facts(
+      [],
+      ["missing", "omittedMissing", "matchLimit", "invalidUtf8", "diagnostics", "literalPipe"],
+    ).properties,
+    scanLimit: SCAN_BYTES,
+    truncated: opt(Type.Literal(true)),
+  },
+  CLOSED,
+);
+export type GrepScriptOutput = Static<typeof GREP_OUTPUT>;
+
+const RECOVERY = {
+  failures: Type.Array(anchorFailures(ANCHORED_LINE), {
+    description: "An observed row is [anchor, content]. Check its target before retrying.",
+  }),
+  candidateNeighborhoods: opt(
+    Type.Array(
+      Type.Object(
+        {
+          lines: Type.String(),
+          rows: Type.Array(ANCHORED_LINE, { description: "[anchor, content] per nearby line." }),
+        },
+        CLOSED,
+      ),
+    ),
+  ),
+  ...facts([], ["omittedFailures", "omittedNeighborhoodRows"]).properties,
+};
+export type AnchorRecovery = Static<TObject<typeof RECOVERY>>;
+
+// Invalid arguments fail before execution. Their diagnostic belongs to the wire
+// report, not the schema for a resolved script call.
+const ERROR_FIELDS = {
+  error: literalUnion(ERROR_CODES.filter((code) => code !== "INVALID_ARGUMENTS")),
+  message: Type.String(),
+  cause: opt(CAUSE_SCHEMA),
+  ...facts([], ["missing", "omittedMissing"]).properties,
+};
+const MUTATION_ERROR = {
+  ...ERROR_FIELDS,
+  ...FILE_PUBLICATION,
+  then_run: MUTATION_OUTPUT.then_run,
+};
+export const SCRIPT_OUTPUT_SCHEMAS = {
+  read: Type.Union([
+    READ_TEXT,
+    READ_LINES,
+    Type.Object({ text: Type.String(), nativeRead: Type.Literal(true) }, CLOSED),
+    Type.Object({ ...ERROR_FIELDS, totalLines: opt(FACT_FIELDS.totalLines.schema) }, CLOSED),
+  ]),
+  grep: Type.Union([
+    GREP_OUTPUT,
+    Type.Object(
+      {
+        ...ERROR_FIELDS,
+        scanLimit: SCAN_BYTES,
+        diagnostics: opt(FACT_FIELDS.diagnostics.schema),
+        timeoutMs: opt(FACT_FIELDS.timeoutMs.schema),
+      },
+      CLOSED,
+    ),
+  ]),
+  edit: Type.Union([
+    OUTCOME_SCHEMAS.edit,
+    Type.Object(
+      {
+        ...MUTATION_ERROR,
+        ...RECOVERY,
+        failures: opt(RECOVERY.failures),
+        conflict: opt(FACT_FIELDS.conflict.schema),
+      },
+      CLOSED,
+    ),
+  ]),
+  replace: Type.Union([
+    OUTCOME_SCHEMAS.replace,
+    Type.Object(
+      {
+        ...MUTATION_ERROR,
+        ...facts([], ["conflict", "line", "unmatched", "omittedUnmatched", "timeoutMs"]).properties,
+      },
+      CLOSED,
+    ),
+  ]),
+  write: Type.Union([OUTCOME_SCHEMAS.write, Type.Object(MUTATION_ERROR, CLOSED)]),
+} satisfies Record<ReportTool, TSchema>;
 /** Tools whose reports carry publication, freshness, and the then_run outcome. */
 const MUTATION_TOOLS = ["edit", "replace", "write"] as const satisfies readonly ReportTool[];
 export type MutationToolName = (typeof MUTATION_TOOLS)[number];
@@ -686,7 +805,7 @@ const SUCCESS_SCHEMAS = REPORT_TOOLS.map((tool) =>
   Type.Object(
     {
       ...COMMON_WIRE_FIELDS,
-      ...Type.Pick(REPORT_SCHEMA, Object.keys(SCRIPT_OUTPUT_SCHEMAS[tool].properties)).properties,
+      ...Type.Pick(REPORT_SCHEMA, Object.keys(OUTCOME_SCHEMAS[tool].properties)).properties,
       ...(isMutationTool(tool) ? MUTATION_PRESENTATION : {}),
       tool: Type.Literal(tool),
     },
@@ -717,10 +836,7 @@ type FailureToolFields =
   | { tool: (typeof NON_MUTATION_TOOLS)[number] };
 
 /** Success facts before projecting them into the model, script, and TUI results. */
-export type SuccessFacts<T extends ReportTool> = Omit<
-  Static<(typeof SCRIPT_OUTPUT_SCHEMAS)[T]>,
-  "text" | "next"
->;
+export type SuccessFacts<T extends ReportTool> = Static<(typeof OUTCOME_SCHEMAS)[T]>;
 
 /** The tool's own part of a mutation outcome. Publication comes directly from the commit. */
 export type MutationFacts<T extends MutationToolName> = {

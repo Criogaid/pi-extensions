@@ -23,6 +23,7 @@ import type { ThenRunInput } from "../pi/fusion-arguments.ts";
 import { DEFAULT_OUTPUT_BUDGETS, makeWriteOverride } from "../pi/tool-factories.testing.ts";
 import { contentText } from "@earendil-works/pi-ai";
 import { reportOf } from "../pi/report.ts";
+import { commandBlocks } from "../pi/action-fusion.testing.ts";
 
 /** Exercise the default runner through a real parent tool call, with no provider traffic. */
 async function openSession(
@@ -127,8 +128,8 @@ type FusedResult = Awaited<ReturnType<Awaited<ReturnType<typeof openSession>>["r
 
 function assertNativeContent(result: FusedResult, status: CommandStatus) {
   assert.ok(result.bashResult, "Pi must emit the nested Bash result");
-  assert.deepEqual(result.content.slice(0, -1), result.bashResult.content);
-  assert.deepEqual(reportOf({ content: result.content }, "write")?.then_run, { status });
+  assert.deepEqual(commandBlocks(result), result.bashResult.content);
+  assert.deepEqual(reportOf({ content: [result.content[0]] }, "write")?.then_run, { status });
   assert.ok(Value.Check(SCRIPT_OUTPUT_SCHEMAS.write, result.structuredContent));
   return result.bashResult.structuredContent;
 }
@@ -357,7 +358,7 @@ for (const [freshness, source, expectedFile, status] of [
     assert.equal(result.report?.publication, "PUBLISHED");
     assert.equal(result.report.then_run?.status, status);
     assert.equal(result.report.freshness, freshness);
-    const wire = reportOf({ content: result.content }, "write");
+    const wire = reportOf({ content: [result.content[0]] }, "write");
     assert.equal(wire?.freshness, freshness);
     if (freshness === "changed") assert.match(wire.next ?? "", /Read the file/);
     else assert.equal(wire.next, undefined);
@@ -564,7 +565,7 @@ for (const { name, structuredContent, expectedStatus, scriptFields, lastBlock } 
     assert.equal(executions, 1);
     assert.equal(result.report?.then_run?.status, expectedStatus);
     assert.deepEqual(assertNativeContent(result, expectedStatus), structuredContent);
-    assert.deepEqual(result.content.slice(0, -1), final.content);
+    assert.deepEqual(commandBlocks(result), final.content);
     assert.deepEqual(result.structuredContent, {
       publication: "PUBLISHED",
       then_run: { status: expectedStatus, ...scriptFields },
@@ -669,9 +670,9 @@ for (const { name, isError, status, damage } of [
 
     const result = await f.run({ command: "check" });
     assert.equal(bashEnded, true);
-    assert.deepEqual(result.content.slice(0, -1), [{ type: "text", text: "checked" }]);
-    assert.deepEqual(f.progress.at(-1)?.result?.content, result.content.slice(0, -1));
-    const wire = reportOf({ content: result.content }, "write");
+    assert.deepEqual(commandBlocks(result), [{ type: "text", text: "checked" }]);
+    assert.deepEqual(f.progress.at(-1)?.result?.content, commandBlocks(result));
+    const wire = reportOf({ content: [result.content[0]] }, "write");
     assert.equal(wire?.publication, "PUBLISHED", result.text);
     assert.equal(wire.then_run?.status, status);
     assert.equal(result.modelRequests, 1, "Preserve the nested result's request to stop the batch");
@@ -708,7 +709,7 @@ test("session Bash result with unreadable structured output → preserves native
   assertNativeContent(result, "failed");
   assert.match(result.text, /Command exited with code 7/);
   assert.ok(!result.text.includes(diagnostic), "The observer diagnostic belongs in details only");
-  assert.equal(reportOf({ content: result.content }, "write")?.publication, "PUBLISHED");
+  assert.equal(reportOf({ content: [result.content[0]] }, "write")?.publication, "PUBLISHED");
   assert.deepEqual(result.report?.progressError, { message: diagnostic });
   assert.deepEqual(result.structuredContent, {
     publication: "PUBLISHED",

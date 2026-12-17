@@ -10,7 +10,7 @@ import type { ActionFusionProgress } from "./report-schema.ts";
 import type { CommandResult } from "./report-schema.ts";
 import { reportOf } from "./report.ts";
 import { makeWriteOverride } from "./tool-factories.testing.ts";
-import { commandCompletion, createFusionContext } from "./action-fusion.testing.ts";
+import { commandBlocks, commandCompletion, createFusionContext } from "./action-fusion.testing.ts";
 import { callTool } from "./tool-call.testing.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ProcessTerminal, TuiMainScreen } from "@earendil-works/pi-tui";
@@ -271,12 +271,12 @@ test("Fusion command outcomes → progress, cards, and reports preserve command 
       assert.equal(Object.hasOwn(saved.data, "result"), expected !== undefined);
       assert.deepEqual(saved.data.result, expected);
       assert.equal(Object.hasOwn(h.entries[0].data, "result"), false);
-      const block = result.content.at(-1);
+      const block = result.content[0];
       assert.ok(block?.type === "text");
       const report = reportOf({ content: [block] }, "write");
       assert.ok(report);
       assert.deepEqual(report.then_run, { status: command });
-      assert.deepEqual(result.content.slice(0, -1), expected?.content ?? []);
+      assert.deepEqual(commandBlocks(result), expected?.content ?? []);
       if (scenario === "cancelled-after-exit") {
         assert.deepEqual(result.structuredContent, {
           publication: "PUBLISHED",

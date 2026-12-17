@@ -1,17 +1,10 @@
 /**
  * The plugin's single result protocol.
  *
- * Every result of every tool states its facts in one report (report-schema.ts).
- * Layers return structured facts and never append sentences: the commit layer
- * owns publication and freshness; each tool owns its outcome facts;
- * Action Fusion owns `then_run`. This module builds the
- * report of a success or a failure, derives its single `next`, and owns the
- * one model-facing serialization: one JSON object in schema order, without the
- * call's own tool and path. A success puts it after the content payload;
- * a failure is the report alone. The TUI receives the full report in details.
- * Scripts receive a success as one object with the same fields, and the facts
- * the text omits because the payload or the call already shows them; a failure
- * carries none, so their call rejects with the report text.
+ * Presentation and script output share the outcome of one execution. The
+ * model gets a compact receipt, rows or both. Details keep the information
+ * needed to render and replay it. Reads and searches supply their own data
+ * from source rows; mutations project the settled command and commit facts.
  *
  * Throw sites classify failures as `HashlineError` (core/errors.ts); a failure
  * beneath the failing step becomes structured `cause`, never part of `message`.
@@ -20,7 +13,7 @@
  */
 
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { contentText } from "@earendil-works/pi-ai";
+import { AnchorMismatchError } from "./failure-context.ts";
 import { Value } from "typebox/value";
 import {
   errorMessage,
@@ -30,7 +23,7 @@ import {
   pathError,
 } from "../core/errors.ts";
 import { boundedText, causeOf } from "./report-cause.ts";
-import { leadingEntriesWithin, type OutputBudgets } from "./budgets.ts";
+import { leadingEntriesWithin, MAX_UNNARROWED_SCAN_BYTES, type OutputBudgets } from "./budgets.ts";
 import { cancellationError } from "./error-text.ts";
 import { serializeAbsolutePath } from "./path.ts";
 import {
@@ -40,7 +33,6 @@ import {
   OUTCOME_NEXT,
   PUBLICATION_NEXT,
   REPORT_SCHEMA,
-  SCRIPT_OUTPUT_SCHEMAS,
   WIRE_REPORT_SCHEMA,
   type ErrorCode,
   type FailureReport,
@@ -55,7 +47,7 @@ import {
 /** Every result's details carry its report for the TUI; Pi does not send details to the model. */
 export interface ReportDetails<TReport extends Report = Report> {
   readonly report: TReport;
-  /** Zero-based index of the report block appended to a success result, if any. */
+  /** Zero-based position of the tool-owned receipt in the content blocks. */
   readonly reportBlockIndex?: number;
 }
 
@@ -81,9 +73,12 @@ function statedFields(report: ReportText): Record<string, unknown> {
   );
 }
 
-/** Serialize the stated fields as the one JSON object a result's text carries. */
-export function renderReport(report: ReportText): string {
-  return JSON.stringify(statedFields(report), null, 2);
+/** Historical receipts were indented. Match their exact encoding only during replay. */
+export function renderReport(report: ReportText, legacy = false): string {
+  const fields = statedFields(report);
+  if (!legacy && fields.matches === 0 && fields.files === 0 && Object.keys(fields).length === 2)
+    return "0 matches";
+  return JSON.stringify(fields, null, legacy ? 2 : undefined);
 }
 
 function checkWireReport(value: unknown): Report | undefined {
@@ -125,15 +120,17 @@ export function detailsReport(details: unknown, contextTool: ReportTool): Report
   }
 }
 
-/** Tool results carry their report in details; Pi argument failures carry it as their final text block. */
+/** A standalone diagnostic can survive without details. Multiple blocks may include command output. */
 export function reportOf(
   result: { readonly content: Content; readonly details?: unknown },
   tool: ReportTool,
 ): Report | undefined {
   const report = detailsReport(result.details, tool);
   if (report) return report;
-  const last = result.content.at(-1);
-  return last?.type === "text" ? decodeReport(last.text, tool) : undefined;
+  const [only] = result.content;
+  return result.content.length === 1 && only.type === "text"
+    ? decodeReport(only.text, tool)
+    : undefined;
 }
 
 /**
@@ -168,10 +165,17 @@ function boundFacts<R extends Partial<Report>>(report: R, budget: OutputBudgets)
   return bounded as R;
 }
 
-/**
- * Project one complete outcome into the script fields and report. The report follows the
- * supplied payload and omits facts already shown by the call or payload.
- */
+/** Label command data without changing the receipt, reordering attachments or touching Bash's result. */
+function commandPayload(payload: Content): Content {
+  const [first, ...rest] = payload;
+  if (!first) return [];
+  const label = "Command output:";
+  return first.type === "text"
+    ? [{ ...first, text: label + "\n" + first.text }, ...rest]
+    : [{ type: "text", text: label }, ...payload];
+}
+
+/** Suppress facts already visible in the payload or originating call. */
 export function reportResult<TDetails extends object | undefined>(
   outcome: SuccessOutcome,
   payload: Content,
@@ -179,9 +183,11 @@ export function reportResult<TDetails extends object | undefined>(
   {
     details,
     variant,
+    inlineStatus,
   }: {
     readonly details?: TDetails;
     readonly variant?: OutcomeVariant;
+    readonly inlineStatus?: boolean;
   } = {},
 ): AgentToolResult<TDetails & ReportDetails<SuccessReport>> {
   const bounded = boundFacts(outcome, budget);
@@ -195,32 +201,56 @@ export function reportResult<TDetails extends object | undefined>(
   if (command) complete.then_run = { status: command.status };
   const next = outcomeNext(complete, variant);
   if (next !== undefined) complete.next = next;
-  const appendReport =
-    reportEntries(complete).some(([key]) => !MODEL_OMITTED_FIELDS.has(key as ModelOmittedField)) ||
-    payload.length === 0;
+  const mutation = complete.publication !== undefined;
+  const receipt =
+    !inlineStatus &&
+    (payload.length === 0 ||
+      reportEntries(complete).some(([key]) => !MODEL_OMITTED_FIELDS.has(key as ModelOmittedField)))
+      ? { type: "text" as const, text: renderReport(complete) }
+      : undefined;
+  const content = !receipt
+    ? payload
+    : mutation
+      ? [receipt, ...commandPayload(payload)]
+      : [...payload, receipt];
   return {
-    content: appendReport ? [...payload, { type: "text", text: renderReport(complete) }] : payload,
+    content,
     details: {
       ...details,
       report: complete,
-      ...(appendReport ? { reportBlockIndex: payload.length } : {}),
+      ...(receipt ? { reportBlockIndex: mutation ? 0 : payload.length } : {}),
     } as TDetails & ReportDetails<SuccessReport>,
-    // The schema-derived outcome carries only JSON facts. The codec projects them in wire order.
-    structuredContent: {
-      ...("text" in SCRIPT_OUTPUT_SCHEMAS[bounded.tool].properties
-        ? { text: contentText(payload) }
-        : {}),
-      ...statedFields({ ...bounded, next }),
-    } as NonNullable<AgentToolResult<unknown>["structuredContent"]>,
+    // Only the settled schema fields go to scripts. "next" is a display instruction.
+    ...(mutation
+      ? {
+          structuredContent: statedFields(bounded) as NonNullable<
+            AgentToolResult<unknown>["structuredContent"]
+          >,
+        }
+      : {}),
   };
 }
 
-/** A failed result: the report is its entire content, flagged so Pi reports it as an error. */
-function failureResult(report: FailureReport): AgentToolResult<ReportDetails<FailureReport>> {
+/** Copy only bounded evidence. Never infer raw rows from the model's rendered anchors. */
+function failureResult(
+  report: FailureReport,
+  error: unknown,
+): AgentToolResult<ReportDetails<FailureReport>> {
   const complete = Object.fromEntries(reportEntries(report)) as FailureReport;
+  const script = statedFields(complete);
+  delete script.next;
+  if (error instanceof AnchorMismatchError && complete.error === "ANCHOR_MISMATCH") {
+    delete script.omittedFailures;
+    delete script.candidateNeighborhoods;
+    delete script.omittedNeighborhoodRows;
+    Object.assign(script, error.recovery);
+  }
+  if (complete.scanLimit !== undefined) script.scanLimit = MAX_UNNARROWED_SCAN_BYTES;
   return {
     content: [{ type: "text", text: renderReport(complete) }],
     details: { report: complete },
+    // Field selection above drops the static schema type, but all values come from JSON facts.
+    structuredContent: script as NonNullable<AgentToolResult<unknown>["structuredContent"]>,
     isError: true,
   };
 }
@@ -308,6 +338,6 @@ export async function runTool<T>(
   try {
     return await run();
   } catch (error) {
-    return failureResult(describe(tool, error, context));
+    return failureResult(describe(tool, error, context), error);
   }
 }

@@ -27,14 +27,10 @@ import {
 } from "./rg-process.ts";
 import { lineCandidatePatterns, rgCodePoint } from "./rg-regex.ts";
 import type { SearchWarning } from "./error-text.ts";
+import { MAX_UNNARROWED_SCAN_BYTES } from "./budgets.ts";
 
 /** Beyond this many candidate lines, a file's every line is checked instead. */
 const MAX_CANDIDATE_LINES = 64 * 1024;
-/**
- * When every file in scope is a candidate, files stop being listed once this many bytes of
- * them were queued; README's search limits link here.
- */
-export const MAX_UNNARROWED_SCAN_BYTES = 256 * 1024 * 1024;
 /** Candidate patterns match original bytes exactly as written; JavaScript decides case and encoding. */
 const BYTE_PATTERN_ARGS = ["--engine=default", "--case-sensitive", "--encoding=none"];
 

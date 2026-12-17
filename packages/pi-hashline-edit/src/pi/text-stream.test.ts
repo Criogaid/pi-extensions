@@ -100,8 +100,8 @@ test("selected line exceeds the byte bound → calls onExceeded once and still d
     assert.equal(stats.totalLines, 4);
     assert.equal(exceeded, 1);
     assert.deepEqual(seen, [
-      { number: 2, byteLength: 4, carriageReturns: 0, text: "界x" },
-      { number: 3, byteLength: 4, carriageReturns: 0, text: "keep" },
+      { number: 2, byteLength: 4, carriageReturns: 0, text: "界x", ending: "\r\n" },
+      { number: 3, byteLength: 4, carriageReturns: 0, text: "keep", ending: "\n" },
     ]);
   }));
 

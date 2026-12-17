@@ -4,7 +4,7 @@ import { syncBuiltinESMExports } from "node:module";
 import os, { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
-import { formatByteSize } from "../pi/budgets.ts";
+import { formatByteSize, MAX_UNNARROWED_SCAN_BYTES } from "../pi/budgets.ts";
 import { OUTCOME_NEXT } from "../pi/report-schema.ts";
 import { reportOf } from "../pi/report.ts";
 import { callTool } from "../pi/tool-call.testing.ts";
@@ -17,7 +17,6 @@ const { makeMockGrep } = await import("../pi/grep-rg.testing.ts").finally(() => 
   syncBuiltinESMExports();
 });
 const { DEFAULT_CONFIG, makeGrepOverride } = await import("../pi/tool-factories.testing.ts");
-const { MAX_UNNARROWED_SCAN_BYTES } = await import("../pi/grep-candidates.ts");
 const { grepCounts } = await import("../pi/grep-output.testing.ts");
 // This alternative exceeds the line translation budget. A query with a wildcard
 // alternative also has no required literal, so the candidate stage lists all files.
@@ -111,6 +110,15 @@ test("all-file candidates reach the scan budget exactly → stop before the next
         assert.equal(report.next, scanLimitNext);
         assert.equal(result.content[0].type, "text");
         if (scenario.matches) assert.match(result.content[0].text, /fixture\.txt/);
+        else assert.notEqual(result.content[0].text, "0 matches");
+        assert.partialDeepStrictEqual(result.structuredContent, {
+          scanLimit: MAX_UNNARROWED_SCAN_BYTES,
+        });
+        if (!scenario.matches)
+          assert.deepEqual(result.structuredContent, {
+            files: [],
+            scanLimit: MAX_UNNARROWED_SCAN_BYTES,
+          });
       }
     });
   }

@@ -29,7 +29,7 @@ Requires Pi 1.5.0 or later and local files. For remote or custom storage, set [`
 pi install npm:@criogaid/pi-hashline-edit
 ```
 
-The npm release (0.16.0) uses `settings.json`. The source version adds separate configuration files and automatic migration.
+The npm release (0.16.0) uses `settings.json`. The source version adds separate configuration files and automatic migration. The direct tool output and CodeMode results described below are unreleased.
 
 <details>
 <summary>Install from source</summary>
@@ -58,7 +58,7 @@ You’ll see a diff in Pi’s terminal showing just the return line changing fro
 
 ### Change one occurrence
 
-A call to `read` with `{"path":"greet.ts","anchors":true}` returns the following text. If you only know the snippet, `grep` with `anchors: true` also gives you anchors.
+When the model calls `read` directly with `{"path":"greet.ts","anchors":true}`, it sees the following text. If you only know the snippet, `grep` with `anchors: true` also gives you anchors.
 
 ```text
 greet.ts · 3 lines
@@ -76,11 +76,11 @@ Copy the part before `§` into an `edit` step. Supply only the new line, includi
 }
 ```
 
-Line 2 must still match `GFYR`. On success the model receives `{ "publication": "PUBLISHED" }`. Get fresh anchors before the next change. The one exception is after `edit`, when lines above the first change keep their anchors.
+Line 2 must still match `GFYR`. On success the model receives `{"publication":"PUBLISHED"}`. Get fresh anchors before the next change. The one exception is after `edit`, when lines above the first change keep their anchors.
 
 ### Recover a moved line
 
-If someone adds a line at the top between the read and the edit, Hashline writes nothing. Here’s an excerpt from the report.
+If someone inserts a line at the top between the read and the edit, Hashline writes nothing. Here’s part of the report the model sees on a direct call, formatted for readability.
 
 ```json
 {
@@ -91,9 +91,9 @@ If someone adds a line at the top between the read and the edit, Hashline writes
 }
 ```
 
-Check that `3#CTW7` points to the intended return statement before resubmitting. Hashline checks the new anchor again. If in doubt, read or search again with anchors.
+Confirm that `3#CTW7` points to the intended return statement before resubmitting. Hashline checks the new anchor again. If in doubt, read or search again with anchors. See [anchor recovery in CodeMode](docs/limits.md#anchor-recovery) for the script fields.
 
-Argument errors identify the field and suggest a `fix`. For a failure during or after a write, check `publication` and follow `next` before retrying. `PUBLISHED` means the change went through, `NOT_PUBLISHED` means it didn’t, and `UNKNOWN` means you need to inspect the file.
+Argument errors identify the field and suggest a `fix`. On a direct call, follow `next` when present. If a write reports an error, check `publication` before retrying. For `UNKNOWN` or a missing result, read the file first.
 
 ### Rename across a file and run a check
 
@@ -107,22 +107,47 @@ Use `replace` for repeated matches or part of a long line. This call renames eve
 }
 ```
 
-Action Fusion runs `then_run` through the session’s Bash tool after a successful `edit`, `replace` or `write`. Approvals and hooks still apply. A failed check leaves the file change in place. Use `write` to create a file or supply its full replacement.
+Action Fusion runs `then_run` through the session’s Bash tool after a successful `edit`, `replace` or `write`. Approvals and hooks still apply. A failed check does not roll back the write. Use `write` to create a file or supply its full replacement.
+
+### Find anchors in CodeMode
+
+Use the `[anchor, content]` pairs in `page.lines` directly. This script finds `return` statements on the current page of `greet.ts` and sends back their anchors and the next offset, if any.
+
+```js
+try {
+  const page = await tools.read({ path: "greet.ts", anchors: true })
+  if (page.error) return { error: page.error, message: page.message }
+  if (!page.lines) return "No editable text"
+  if (page.lineTooLong) return "Line exceeds the read budget"
+  const anchors = page.lines.filter(([, line]) => line.includes("return ")).map(([anchor]) => anchor)
+  return { anchors, nextOffset: page.nextOffset }
+} catch (error) {
+  return { rejected: String(error) }
+}
+```
+
+**Handle both failure paths.** Pi can reject the promise before execution if validation fails or permission is denied. When Hashline handles a failure, the promise resolves to an object with a top-level `error` code, `message` and any recovery data. Check `error` even in a batch of fulfilled promises. Success has no `ok` flag.
 
 ## Tool reference
 
-Hashline overrides `read`, `grep`, `edit` and `write` and adds `replace`. Paths can be relative, absolute, home-relative (`~`), prefixed with `@` or expressed as `file://` URLs. Windows also accepts `/c/...`. Pass JSON booleans for `anchors` and `literal`. In Pi codemode, each successful call returns one object. Follow `next` when present.
+Hashline overrides `read`, `grep`, `edit` and `write` and adds `replace`. Paths can be relative, absolute, home-relative (`~`), prefixed with `@` or expressed as `file://` URLs. Windows also accepts `/c/...`. Pass JSON booleans for `anchors` and `literal`.
+
+On direct calls, the model sees text or images in `content`. Failures carry `isError: true`. Instructions in `next` are for the model only. CodeMode scripts get structured values without a second copy of the display text. Only what a script sends back with `return` or `text()` reaches the model.
 
 ### `read`
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `path` | string | Yes | File to read. |
-| `anchors` | boolean | Yes | `true` adds a header and `LINE#HASH§` prefixes. `false` returns plain lines and can save roughly a third of the tokens. |
+| `anchors` | boolean | Yes | `true` for editable line anchors, `false` for plain text. |
 | `offset` | integer | No | First line, starting at 1. Defaults to 1. |
 | `limit` | integer | No | Positive line count. Defaults to `read.defaultLimit` (2,000). |
 
-Returns UTF-8 `text` with CRLF displayed as LF and lone CR as `␍`. Resume at `nextOffset` if given. `lineTooLong` and `outputLimit` flag size limits. Images and files containing NUL go to Pi’s built-in reader. Images return as attachments and reach scripts as Pi image blocks.
+**Direct calls** show a path header and `LINE#HASH§` prefixes with anchors. Plain text normally appears on its own. CRLF displays as LF and lone CR as `␍`. A leading `[read …]` identifies a partial page, empty or whitespace-only content, or text that could look like a tool message.
+
+**CodeMode** returns `{ lines: [[anchor, content], …] }` without line terminators or `{ text }` with the original terminators. Resume at `nextOffset` when present. See [pagination and long lines](docs/limits.md#reading-pages).
+
+Pi’s built-in reader handles images and files containing NUL. Images appear as attachments and reach scripts as `{ type: "image", data, mimeType, note }`. Native text returns as `{ text, nativeRead: true }` even when anchors were requested.
 
 ### `grep`
 
@@ -130,16 +155,18 @@ Returns UTF-8 `text` with CRLF displayed as LF and lone CR as `␍`. Resume at `
 | --- | --- | --- | --- |
 | `pattern` | string[] | Yes | One or more nonempty patterns. Any match selects the line. Give literal alternatives separately because `\|` is ordinary text in literal mode. |
 | `literal` | boolean | Yes | `true` for text, `false` for JavaScript regex. |
-| `anchors` | boolean | Yes | `true` adds edit anchors to valid UTF-8, `false` shows line numbers. |
+| `anchors` | boolean | Yes | `true` adds anchors to complete, valid UTF-8 lines. `false` and all previews use line numbers. |
 | `path` | string[] | No | One or more existing files or directories. Defaults to the working directory. No wildcards. |
 | `glob` | string[] | No | One or more ordered filename patterns, e.g. `["*.ts","!**/*.test.ts"]`. |
 | `ignoreCase` | boolean | No | Defaults to ignoring case only if every pattern can be analyzed and none contains uppercase letters. |
-| `context` | integer | No | 0–20 lines before and after each hit, for display only. Default 0. |
+| `context` | integer | No | 0–20 lines before and after each hit. Default 0. |
 | `limit` | integer | No | Positive maximum number of matching lines across all files. Default 100. |
 
 Directory searches follow ignore rules unless a positive glob matches. They skip `.git` and linked directories. To search a skipped path, name it directly. Files containing NUL are skipped. Invalid UTF-8 gets plain previews.
 
-In `text`, matching rows use `§` and context rows use `¦` after the number or anchor. `matches` and `files` count hits and matching files. Check [search diagnostics](docs/limits.md#search-coverage) before treating a result as complete.
+**Direct calls** group lines by file. Matches use `§` and context uses `¦` after the number or anchor. Previews carry a preview marker and a line number only. A complete search with no hits and no diagnostics shows `0 matches`.
+
+**CodeMode** returns `{ files: [{ path, lines, matchIndices?, previewIndices? }] }` or `{ files: [] }` for no hits. Use the [per-file indices and search diagnostics](docs/limits.md#search-coverage) to distinguish matches, context, previews and incomplete results.
 
 ### `edit`
 
@@ -183,7 +210,7 @@ Every rule must match. Overlapping matches or a missed rule reject the batch. Re
 | `then_run.command` | string | With `then_run` | Nonblank Bash command. |
 | `then_run.timeout` | number | No | Seconds, greater than 0 and at most 2,147,483.647. No timeout by default. |
 
-All three return `publication` and may include `freshness`, `freshnessError` and the separate `then_run` result. Check [write and command outcomes](docs/limits.md#write-outcomes) before repeating a command.
+A typical success returns only `publication`, plus `matches` for `replace`. Results may also include `freshness`, `freshnessError` and `then_run`. Pi shows the diff in the terminal. Check [write and command outcomes](docs/limits.md#write-outcomes) separately before retrying.
 
 ## Configuration
 
@@ -231,7 +258,7 @@ A hash depends on both the line number and the text. For a range, Hashline verif
 
 ### Output budgets
 
-With a 384,000-token window, `read` gets 93.8 KiB and `grep` gets 46.9 KiB. With an unknown window they get 64 KiB and 50 KiB respectively. See [budget calculations and search limits](docs/limits.md#output-budgets).
+With a 384,000-token window, the model gets 93.8 KiB for `read` and 46.9 KiB for `grep`. With an unknown window the limits are 64 KiB and 50 KiB respectively. Script results can end at a different line. See [budget calculations and search limits](docs/limits.md#output-budgets).
 
 ## Limitations
 

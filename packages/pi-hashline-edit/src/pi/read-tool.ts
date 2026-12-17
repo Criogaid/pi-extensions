@@ -10,6 +10,7 @@
  * @module pi-hashline-edit/pi
  */
 
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
 import {
@@ -23,10 +24,9 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { Text } from "@earendil-works/pi-tui";
 import { IsString, IsUnion, Type, type TSchema } from "typebox";
-import { scanTextLines } from "./text-stream.ts";
+import { readWindow } from "./read-window.ts";
 import {
   createAnchorFormatter,
-  displayCarriageReturns,
   type HashlineRow,
   parseHashline,
   ROW_SEPARATOR,
@@ -47,7 +47,6 @@ import { requireRegularFile } from "./file-read.ts";
 import { callSignal, throwIfCancelled } from "./error-text.ts";
 import { reportResult, runTool, type ReportDetails } from "./report.ts";
 import { SCRIPT_OUTPUT_SCHEMAS } from "./report-schema.ts";
-import { formatByteSize } from "./budgets.ts";
 import type { ToolEnvironment } from "./config.ts";
 import { createArgumentBoundary, noArgumentProduct } from "./argument-validation.ts";
 
@@ -55,10 +54,15 @@ const DEFAULT_OFFSET = 1;
 
 /**
  * Pi's read details for a delegated native read; the report states this read's own facts.
- * `header` is the header line of a read with `anchors: false`: the TUI shows it and the
- * result text omits it.
+ * Plain reads carry the terminal header separately. Only exceptional windows
+ * add a model status line. A hook changing that text invalidates row numbering.
  */
-type ReadDetails = (ReadToolDetails & { nativeRead?: true; header?: string }) &
+interface ReadFrame {
+  readonly status: string;
+  readonly count: number;
+  readonly textHash: string;
+}
+type ReadDetails = (ReadToolDetails & { nativeRead?: true; header?: string; frame?: ReadFrame }) &
   Partial<ReportDetails>;
 
 // Pi's public factory erases the output type. Its toReadOutput emits only these variants.
@@ -68,7 +72,7 @@ type NativeReadOutput = string | (Pick<ImageContent, keyof ImageContent> & { not
 function readOutputSchema(native: TSchema | undefined): TSchema {
   const nativeVariants = native !== undefined && IsUnion(native) ? native.anyOf : [];
   return Type.Union([
-    SCRIPT_OUTPUT_SCHEMAS.read,
+    ...SCRIPT_OUTPUT_SCHEMAS.read.anyOf,
     ...nativeVariants.filter((variant) => !IsString(variant)),
   ]);
 }
@@ -92,6 +96,54 @@ function formatReadHeader(
   return `${path} · ${count}${shownFrom}${finalNewline ? "" : " · no trailing newline"}`;
 }
 const READ_HEADER = /^(.+?) · ((\d+) lines?(?: \(from line (\d+)\))?(?: · no trailing newline)?)$/s;
+
+function displayHash(text: string): string {
+  return createHash("sha256").update(text, "utf16le").digest("base64url");
+}
+
+function plainWindow(
+  body: string,
+  start: number,
+  count: number,
+  total: number,
+  nextOffset?: number,
+  limitText?: string,
+): { text: string; frame?: ReadFrame } {
+  const trimmed = body.trim();
+  if (
+    start === 1 &&
+    count === total &&
+    trimmed &&
+    trimmed !== "(no tool output)" &&
+    !/^(?:\[read |\{\s*"error"\s*:)/.test(trimmed)
+  )
+    return { text: body };
+
+  const facts = [count ? `${start}-${start + count - 1}/${total}` : "0 lines"];
+  if (!count && limitText) facts.push(`lineTooLong=${limitText} at line ${start}`);
+  if (count && !trimmed) facts.push("whitespace only");
+  if (nextOffset !== undefined) facts.push(`nextOffset=${nextOffset}`);
+  if (count && limitText) facts.push(`outputLimit=${limitText}`);
+  const status = `[read ${facts.join(" ")}]`;
+  const text = count ? status + "\n" + body : status;
+  return { text, frame: { status, count, textHash: displayHash(text) } };
+}
+
+function unframe(text: string, frame: ReadFrame): string | undefined {
+  if (
+    typeof frame?.status !== "string" ||
+    !frame.status.startsWith("[read ") ||
+    frame.status.includes("\n") ||
+    !Number.isSafeInteger(frame.count) ||
+    frame.count < 0 ||
+    frame.textHash !== displayHash(text)
+  )
+    return undefined;
+  if (frame.count === 0) return text === frame.status ? "" : undefined;
+  const prefix = frame.status + "\n";
+  if (!text.startsWith(prefix)) return undefined;
+  return text.slice(prefix.length);
+}
 
 /**
  * Render the expanded read body for the TUI: color the header and render the rows
@@ -174,7 +226,7 @@ export function makeReadOverride(
         }),
       ),
       anchors: Type.Boolean({
-        description: `true returns a header and LINE#HASH${ROW_SEPARATOR} prefixes for editing. false returns the lines alone for reading or parsing.`,
+        description: `true returns LINE#HASH${ROW_SEPARATOR} prefixes for editing. false shows plain text with a status line only when needed.`,
       }),
     },
     { additionalProperties: false },
@@ -184,7 +236,7 @@ export function makeReadOverride(
   return {
     name: "read" as const,
     label: "read",
-    description: `Read a file's text; images return as attachments. Set anchors to true for LINE#HASH${ROW_SEPARATOR}content lines and a header, or false for the lines alone. CRLF line endings show as LF and standalone CR as ␍.`,
+    description: `Read text or an image. Set anchors to true for LINE#HASH${ROW_SEPARATOR}content rows. Plain reads mark partial, blank or ambiguous results. Display shows CRLF as LF and standalone CR as ␍.`,
     promptSnippet: "Read file text, with line anchors for edit",
     promptGuidelines: ["Files containing NUL go to native read without a Hashline header."],
     parameters,
@@ -211,14 +263,30 @@ export function makeReadOverride(
       // Collapsed (not expanded): show nothing — the call line carries the
       // title, matching the built-in read's fold behavior.
       if (!expanded) return new Text("", 0, 0);
-      const payload = content[0];
-      const text = payload?.type === "text" ? payload.text : "";
-      // Only a read with `anchors: false` carries its header in details, which records the call
-      // that ran; arguments Pi cannot coerce do not describe it.
+      const raw = content
+        .filter((block) => block.type === "text")
+        .map((block) => block.text)
+        .join("\n");
+      const frame = result.details?.frame;
+      const text = frame === undefined ? raw : unframe(raw, frame);
+      const plainHeader = result.details?.header;
+      if (
+        text === undefined ||
+        content.length > 1 ||
+        (frame !== undefined && !plainHeader) ||
+        (plainHeader !== undefined &&
+          (typeof plainHeader !== "string" || !READ_HEADER.test(plainHeader)))
+      ) {
+        return renderCardBody(
+          raw.split("\n").map((line) => renderPlainOutputLine(line, theme)),
+          theme,
+          context,
+        );
+      }
       const body = renderReadBody(
         text,
         String(context.args?.path ?? ""),
-        result.details?.header,
+        plainHeader,
         report?.lineTooLong,
         theme,
       );
@@ -245,9 +313,6 @@ export function makeReadOverride(
         const start = params.offset ?? DEFAULT_OFFSET;
         const limit = params.limit ?? defaultLimit;
         const plain = !anchored;
-        const formatRow = plain
-          ? (_line: number, content: string) => displayCarriageReturns(content)
-          : createAnchorFormatter(hashLen).row;
         const report = { tool: "read" as const, path: params.path };
         const readNative = async () => {
           // Bind I/O to our target: native resolution may normalize or try filename variants.
@@ -270,40 +335,26 @@ export function makeReadOverride(
           const delegated = reportResult(report, result.content, budget, {
             details: { ...result.details, nativeRead: true as const },
           });
-          // Pi gives scripts an image as its image block; delegated text is the report's `text`.
+          // Pi's native read returns a string or a structured image.
           const output = result.structuredContent as NativeReadOutput;
-          return typeof output === "string"
-            ? delegated
-            : { ...delegated, structuredContent: output };
+          return {
+            ...delegated,
+            structuredContent:
+              typeof output === "string" ? { text: output, nativeRead: true } : output,
+          };
         };
 
         // Opening a FIFO or device can block before any cancellation check runs.
         requireRegularFile(await stat(absPath));
         if (await detectSupportedImageMimeTypeFromFile(absPath)) return readNative();
 
-        const rows: string[] = [];
-        const crExpansion = Buffer.byteLength(displayCarriageReturns("\r")) - 1;
-        let remainingBytes = maxBytes + 1; // The first row has no preceding LF.
-        let budgetExceeded = false;
-        const stats = await scanTextLines(
+        const stats = await readWindow(
           absPath,
-          (number) => !budgetExceeded && number >= start && number - start < limit,
-          ({ number, byteLength, carriageReturns, text }) => {
-            const rowBytes =
-              byteLength + carriageReturns * crExpansion + Buffer.byteLength(formatRow(number, ""));
-            const cost = rowBytes + 1;
-            if (cost > remainingBytes) {
-              budgetExceeded = true;
-              return;
-            }
-            rows.push(formatRow(number, text));
-            remainingBytes -= cost;
-          },
-          {
-            signal,
-            // A line longer than the whole budget ends the window.
-            bound: { maxBytes, onExceeded: () => (budgetExceeded = true) },
-          },
+          start,
+          limit,
+          maxBytes,
+          anchored ? createAnchorFormatter(hashLen) : undefined,
+          signal,
         );
         if (stats.hasNul) return readNative();
         // Rows without a header show no rows and one empty row as the same text, so a window that
@@ -314,9 +365,7 @@ export function makeReadOverride(
             ...(stats.totalLines === 0 ? { next: "emptyFile" as const } : {}),
           });
         }
-        const nextOffset = start + rows.length;
-        const hasMoreLines = rows.length > 0 && nextOffset <= stats.totalLines;
-        const limitText = budgetExceeded ? formatByteSize(maxBytes) : undefined;
+        const { rows, nextOffset, limitText, page } = stats;
         const limitFact =
           rows.length === 0 ? { lineTooLong: limitText } : { outputLimit: limitText };
         const header = formatReadHeader(
@@ -326,19 +375,25 @@ export function makeReadOverride(
           stats.finalNewline,
         );
         const body = rows.join("\n");
-        const text = plain ? body : `${header}\n${body}`;
-
-        return reportResult(
+        const display = plain
+          ? plainWindow(body, start, rows.length, stats.totalLines, nextOffset, limitText)
+          : { text: header + "\n" + body };
+        const result = reportResult(
           {
             ...report,
-            nextOffset: hasMoreLines ? nextOffset : undefined,
-            callShowsNextOffset: !budgetExceeded && params.limit !== undefined ? true : undefined,
+            nextOffset,
+            callShowsNextOffset:
+              anchored && !limitText && params.limit !== undefined ? true : undefined,
             ...limitFact,
           },
-          [{ type: "text", text }],
+          [{ type: "text", text: display.text }],
           budget,
-          { details: plain ? { header } : undefined },
+          {
+            details: plain ? { header, ...(display.frame && { frame: display.frame }) } : undefined,
+            inlineStatus: plain,
+          },
         );
+        return { ...result, structuredContent: page };
       });
     },
   } satisfies ToolDefinition<typeof parameters, ReadDetails | undefined>;

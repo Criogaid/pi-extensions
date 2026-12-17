@@ -134,13 +134,14 @@ test("publication boundary and observer failures → preserve recovery and emit 
           assert.equal(result.content.length, 1);
           const block = result.content[0];
           assert.equal(block.type, "text");
+          assert.partialDeepStrictEqual(result.structuredContent, {
+            error: report.error,
+            publication,
+            cause: report.cause,
+            then_run: { status: "skipped" },
+          });
           const diagnostic = block.text;
-          for (const once of [
-            original.message,
-            report.message,
-            '"then_run"',
-            '"status": "skipped"',
-          ])
+          for (const once of [original.message, report.message, '"then_run"', '"status":"skipped"'])
             assert.equal(diagnostic.split(once).length - 1, 1);
           assert.equal(commands, 0);
           assert.deepEqual(

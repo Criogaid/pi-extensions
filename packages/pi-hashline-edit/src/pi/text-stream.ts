@@ -70,6 +70,7 @@ interface ScannedLine {
   readonly byteLength: number;
   readonly carriageReturns: number;
   readonly text: string;
+  readonly ending: "" | "\n" | "\r\n";
 }
 
 /** A bound on the bytes retained per line, and what receives a selected line beyond it. */
@@ -124,7 +125,8 @@ function createLineConsumer(
   let selected = select(number);
   let lastChar = "";
   let finalNewline = true;
-  const emitLine = (terminatorCrBytes: 0 | 1) => {
+  const emitLine = (ending: ScannedLine["ending"]) => {
+    const terminatorCrBytes = ending === "\r\n" ? 1 : 0;
     const logicalBytes = byteLength - terminatorCrBytes;
     if (bound && logicalBytes > bound.maxBytes) bound.onExceeded();
     else {
@@ -134,6 +136,7 @@ function createLineConsumer(
         byteLength: logicalBytes,
         carriageReturns: carriageReturns - terminatorCrBytes,
         text: terminatorCrBytes === 0 ? text : text.slice(0, -terminatorCrBytes),
+        ending,
       });
     }
     carriageReturns = 0;
@@ -163,13 +166,13 @@ function createLineConsumer(
           else parts = [];
         }
         if (lf === -1) break;
-        if (selected) emitLine(lastChar === "\r" ? 1 : 0);
+        if (selected) emitLine(lastChar === "\r" ? "\r\n" : "\n");
         selected = select(++number);
         start = lf + 1;
       }
     },
     finish() {
-      if (!finalNewline && selected) emitLine(0);
+      if (!finalNewline && selected) emitLine("");
     },
     get totalLines() {
       return finalNewline ? number - 1 : number;

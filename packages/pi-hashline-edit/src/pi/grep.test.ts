@@ -94,6 +94,10 @@ const text = (result: any): string => result.content[0].text;
 const call = (tool: any, params: any, signal?: AbortSignal) =>
   callTool(tool, params, { toolCallId: "0", signal });
 
+function anchoredLine(number: number, content: string): [string, string] {
+  return [`${number}#${computeLineHash(number, content, DEFAULT_CONFIG.hashLen)}`, content];
+}
+
 test("regex patterns → call rendering shows the pattern without trailing flags", () => {
   initTheme("dark");
   const { backend } = fakeBackend();
@@ -395,7 +399,7 @@ test("missing grep paths exceed the diagnostic block → reports the fitting pre
           path: [...missing, ...existing],
         });
         assert.equal(result.isError, error ? true : undefined);
-        const report = reportOf({ content: result.content }, "grep");
+        const report = reportOf({ content: result.content.slice(-1) }, "grep");
         assert.equal(report?.error, error);
         assert.ok(report?.missing?.length);
         const bytes = Buffer.byteLength(JSON.stringify(report.missing));
@@ -414,12 +418,9 @@ test("missing grep paths exceed the diagnostic block → reports the fitting pre
         assert.equal(detailsReport?.omittedMissing, report.omittedMissing);
         if (error === undefined) {
           assert.deepEqual(result.structuredContent, {
-            text: text(result),
-            matches: 1,
-            files: 1,
+            files: [{ path: "present.txt", lines: [anchoredLine(1, "value")] }],
             missing: report.missing,
             omittedMissing: report.omittedMissing,
-            next: report.next,
           });
         }
       });
@@ -476,6 +477,8 @@ test("existing grep paths have no matches alongside a missing path → succeeds 
     assert.equal(report?.files, 0);
     assert.deepEqual(report?.missing, [join(dir, "missing.txt").replaceAll("\\", "/")]);
     assert.match(report?.next ?? "", /Correct the missing paths/);
+    assert.notEqual(text(result), "0 matches");
+    assert.deepEqual(result.structuredContent, { files: [], missing: report.missing });
   }));
 
 test("matched files → full-line hash anchors", async () => {
@@ -502,6 +505,7 @@ test("grep payload blocks → only a single complete content block omits report 
     const paths = [join(dir, "a.txt"), join(dir, "b.txt")];
     await Promise.all(paths.map((path) => writeFile(path, "needle\nneedle\n")));
     const truncatedBytes = Buffer.byteLength("a.txt · 2 matches\n");
+    const invalidOutputs: string[] = [];
     for (const [fileCount, truncated, reported] of [
       [1, false, false],
       [2, false, true],
@@ -537,20 +541,20 @@ test("grep payload blocks → only a single complete content block omits report 
       );
       const blocks = fileCount === 0 || !reported ? 1 : 2;
       assert.equal(result.content.length, blocks, context);
-      assert.ok(
-        tool.outputSchema && Value.Check(tool.outputSchema, result.structuredContent),
-        context,
-      );
-      assert.partialDeepStrictEqual(
+      const files = ["a.txt", "b.txt"].slice(0, fileCount).map((path) => ({
+        path,
+        lines: [anchoredLine(1, "needle"), anchoredLine(2, "needle")],
+      }));
+      assert.deepEqual(
         result.structuredContent,
-        {
-          text: fileCount === 0 ? "" : text(result),
-          matches: fileCount * 2,
-          files: fileCount,
-        },
+        truncated ? { files: [], matchedLines: 2, matchedFiles: 1, truncated: true } : { files },
         context,
       );
+      if (!tool.outputSchema || !Value.Check(tool.outputSchema, result.structuredContent)) {
+        invalidOutputs.push(context);
+      }
     }
+    assert.deepEqual(invalidOutputs, [], "Every grep result must satisfy the output schema");
   }));
 
 test("model budget grows → grep returns more matched rows within that call's allowance", async () =>
@@ -674,6 +678,21 @@ test("grep byte limit with context → rerunning with context 0 fits only matchi
     const args = { path, pattern: "needle", literal: true, anchors: false };
     const contextual = await callTool(tool, { ...args, context: 1 });
     assert.deepEqual(text(contextual).split("\n"), [header, contextRow, hits[0]]);
+    assert.deepEqual(contextual.structuredContent, {
+      files: [
+        {
+          path: "budget.txt",
+          lines: [
+            [1, before],
+            [2, "needle"],
+          ],
+          matchIndices: [1],
+        },
+      ],
+      matchedLines: 2,
+      matchedFiles: 1,
+      truncated: true,
+    });
     assert.equal(
       reportOf(contextual, "grep")?.next,
       "Set context to 0 to see more of the omitted matches.",
@@ -692,6 +711,20 @@ test("grep byte limit with context → rerunning with context 0 fits only matchi
       reportOf(tighter, "grep")?.next,
       "Narrow path, glob, or pattern to see the omitted output.",
     );
+
+    const contextOnly = await callTool(
+      makeMockGrep(dir, DEFAULT_CONFIG, backend, () => ({
+        ...DEFAULT_OUTPUT_BUDGETS,
+        grepBytes: Buffer.byteLength(`${header}\n${contextRow}`),
+      })),
+      { ...args, context: 1 },
+    );
+    assert.deepEqual(contextOnly.structuredContent, {
+      files: [{ path: "budget.txt", lines: [[1, before]], matchIndices: [] }],
+      matchedLines: 2,
+      matchedFiles: 1,
+      truncated: true,
+    });
   }));
 
 test("grep byte limit with every line matched → removing context is not suggested", async () =>
@@ -738,6 +771,17 @@ test("grep with context and multiple patterns → uses the match separator for e
           return `${prefix}${separator}${content}`;
         }),
       );
+      assert.deepEqual(result.structuredContent, {
+        files: [
+          {
+            path: "context.txt",
+            lines: expected.map(([content], i) =>
+              anchors ? anchoredLine(i + 1, content) : [i + 1, content],
+            ),
+            matchIndices: [1, 2],
+          },
+        ],
+      });
     }
   }));
 
@@ -765,9 +809,28 @@ test("context rows around matches that are far apart → a gap row separates the
     assert.deepEqual(await shown(1), ["1", "2", "3", "4", "5", CONTEXT_GAP, "9", "10", "11"]);
     // Without context every row is a match, and no row marks the distance between them.
     assert.deepEqual(await shown(0), ["2", "4", "10"]);
+    const grouped = await callTool(tool, {
+      path,
+      pattern: ["needle"],
+      literal: true,
+      anchors: false,
+      context: 1,
+    });
+    assert.deepEqual(grouped.structuredContent, {
+      files: [
+        {
+          path: "gaps.txt",
+          lines: [1, 2, 3, 4, 5, 9, 10, 11].map((n) => [
+            n,
+            `${hits.has(n) ? "needle" : "other"} ${n}`,
+          ]),
+          matchIndices: [1, 3, 6],
+        },
+      ],
+    });
   }));
 
-test("small grep payload and a long multibyte path → keeps the only anchored match", async () =>
+test("small grep payload and a long multibyte path → keeps a numbered match preview", async () =>
   withDir(async (dir) => {
     const subdir = join(dir, "项目".repeat(25));
     const path = join(subdir, `${"文档".repeat(25)}.md`);
@@ -791,8 +854,9 @@ test("small grep payload and a long multibyte path → keeps the only anchored m
 
     const payload = text(result);
     const [, row = ""] = payload.split("\n");
-    const parsedRow = parseHashline(row);
-    assert.ok(parsedRow, `Expected an anchored match row after the header:\n${payload}`);
+    assert.equal(parseHashline(row), null);
+    const parsedRow = parseDisplayRow(row);
+    assert.ok(parsedRow, `Expected a numbered match row after the header:\n${payload}`);
     assert.equal(parsedRow.lineNo, "1");
     assert.ok(Buffer.byteLength(payload) <= budget.grepBytes);
 
@@ -804,6 +868,16 @@ test("small grep payload and a long multibyte path → keeps the only anchored m
     assert.ok(report);
     assert.equal(report.linePreviewLimit, width);
     assert.equal(report.outputLimit, undefined);
+    assert.deepEqual(result.structuredContent, {
+      files: [
+        {
+          path: `${"项目".repeat(25)}/${"文档".repeat(25)}.md`,
+          lines: [[1, `${line.slice(0, width)}…`]],
+          previewIndices: [0],
+        },
+      ],
+      matchLimit: 1,
+    });
   }));
 
 test("grep preview ends between surrogate halves → stops before the complete character", async () =>
@@ -820,7 +894,10 @@ test("grep preview ends between surrogate halves → stops before the complete c
       anchors: true,
     });
     const [, row = ""] = text(result).split("\n");
-    assert.equal(parseHashline(row)?.content, `[partial, columns 1-${units}] ${prefix}…`);
+    assert.equal(row, `1§[partial, columns 1-${units}] ${prefix}…`);
+    assert.deepEqual(result.structuredContent, {
+      files: [{ path: "a.txt", lines: [[1, `${prefix}…`]], previewIndices: [0] }],
+    });
     assert.equal(reportOf(result, "grep")?.linePreviewLimit, units);
   }));
 
@@ -832,7 +909,8 @@ test("a tiny row budget at an astral match → shows the complete character or j
     const { backend } = fakeBackend({ paths: [path] });
     const args = { path, pattern, literal: true, anchors: true };
     const full = await callTool(makeMockGrep(dir, DEFAULT_CONFIG, backend), args);
-    const prefix = text(full).split(pattern)[0];
+    assert.match(text(full), /1#[0-9A-Z]+§🍊/);
+    const prefix = "a.txt · 1 match\n1§";
     for (const [preview, kept] of [
       [`${pattern}…`, 2],
       ["…", 0],
@@ -847,6 +925,9 @@ test("a tiny row budget at an astral match → shows the complete character or j
       );
       assert.equal(text(result), expected);
       assert.equal(reportOf(result, "grep")?.linePreviewLimit, kept);
+      assert.deepEqual(result.structuredContent, {
+        files: [{ path: "a.txt", lines: [[1, preview]], previewIndices: [0] }],
+      });
     }
   }));
 
@@ -890,6 +971,23 @@ test("grep output truncates preview rows → reports only displayed preview fact
         keptLines === rows.length ? budget.grepPreviewUnits : undefined,
       );
       assert.deepEqual(grepCounts(result), { matches: 5, files: 2 });
+      const first = { path: "a.txt", lines: [1, 2, 3].map((n) => anchoredLine(n, "needle")) };
+      const truncated = { matchedLines: 5, matchedFiles: 2, truncated: true };
+      if (keptLines <= headerIndex + 1) {
+        assert.deepEqual(result.structuredContent, { files: [first], ...truncated });
+        continue;
+      }
+      const invalid = { path: "z.txt", lines: [[1, "needle"]] };
+      const cut = keptLines !== rows.length;
+      if (!cut) {
+        const line = "needle �" + "z".repeat(budget.grepPreviewUnits + 1);
+        invalid.lines.push([2, line.slice(0, budget.grepPreviewUnits) + "…"]);
+      }
+      assert.deepEqual(result.structuredContent, {
+        files: [first, cut ? invalid : { ...invalid, previewIndices: [1] }],
+        invalidUtf8: ["z.txt"],
+        ...(cut ? truncated : {}),
+      });
     }
   }));
 
@@ -963,6 +1061,10 @@ test("file changes after matching → content omits changed files", async (t) =>
             assert.deepEqual(grepCounts(result), { matches: 1, files: 1 });
             assert.match(text(result), /unchanged\.txt · 1 match/);
             assert.doesNotMatch(text(result), /grep\.txt ·/);
+            assert.deepEqual(result.structuredContent, {
+              files: [{ path: "unchanged.txt", lines: [anchoredLine(1, "needle")] }],
+              diagnostics: reportOf(result, "grep")?.diagnostics,
+            });
           } else {
             assert.equal(result.isError, true);
             assert.equal(reportOf(result, "grep")?.error, "SEARCH_INCOMPLETE");
@@ -1235,7 +1337,7 @@ test("aligns TUI line numbers across files to the widest result", () => {
   );
 });
 
-test("collapsed card with more rows than its preview → hides rows but still shows the report's facts", async () => {
+test("collapsed and expanded cards retain report facts for limited and empty searches", async () => {
   await withDir(async (dir) => {
     const file = join(dir, "a.ts");
     await writeFile(file, Array.from({ length: 40 }, (_, index) => `alpha ${index}\n`).join(""));
@@ -1245,9 +1347,9 @@ test("collapsed card with more rows than its preview → hides rows but still sh
     const facts = reportOf(result, "grep");
     assert.equal(facts?.matchLimit, 30);
     const plain = { fg: (_color: string, value: string) => value, bold: (value: string) => value };
-    const render = (expanded: boolean): string[] =>
+    const render = (expanded: boolean, output = result): string[] =>
       tool.renderResult!(
-        result,
+        output,
         { isPartial: false, expanded },
         plain as any,
         {
@@ -1266,6 +1368,13 @@ test("collapsed card with more rows than its preview → hides rows but still sh
     );
     assert.ok(stated.length > 0);
     assert.deepEqual(collapsed.slice(-stated.length), stated);
+    const empty = await call(tool, { ...args, pattern: ["absent"] });
+    assert.deepEqual(empty.structuredContent, { files: [] });
+    assert.deepEqual(grepCounts(empty), { matches: 0, files: 0 });
+    for (const expanded of [false, true]) {
+      assert.deepEqual(render(expanded, empty), ["matches: 0", "files: 0"]);
+    }
+    assert.equal(text(empty), "0 matches");
   });
 });
 
@@ -1284,6 +1393,10 @@ test("matching rows exceed limit → bounded results offer optional continuation
     });
     assert.match(text(result), /1#[0-9A-Z]+§alpha beta/);
     assert.equal(reportOf(result, "grep")?.matchLimit, limit);
+    assert.deepEqual(result.structuredContent, {
+      files: [{ path: "a.ts", lines: [anchoredLine(1, "alpha beta")] }],
+      matchLimit: limit,
+    });
     assert.match(
       reportOf(result, "grep")?.next ?? "",
       /if you need more matches.*raise limit.*after the last one shown/i,
@@ -1336,6 +1449,8 @@ test("literal pipe patterns find no match → alternatives recovery preserves li
       assert.equal(Object.hasOwn(report, "literalPipe"), literalPipe, context);
       assert.equal(report.literalPipe, literalPipe ? true : undefined, context);
       if (literalPipe) {
+        assert.notEqual(text(result), "0 matches", context);
+        assert.deepEqual(result.structuredContent, { files: [], literalPipe: true }, context);
         assert.match(
           report.next ?? "",
           /if you meant alternatives.*each as its own pattern item.*otherwise.*literal matching/i,
@@ -1909,6 +2024,14 @@ test("sparse, dense and all-line requests → keep empty rows, standalone CR, an
         { lineNo: "5", content: "needle␍", context: false },
         { lineNo: "8", content: "tail␍", context: false },
       ]);
+      assert.deepEqual(result.structuredContent, {
+        files: [
+          {
+            path: "input.txt",
+            lines: [anchoredLine(3, ""), anchoredLine(5, "needle\r"), anchoredLine(8, "tail\r")],
+          },
+        ],
+      });
     }
   }));
 

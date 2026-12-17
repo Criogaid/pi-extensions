@@ -29,7 +29,7 @@
 pi install npm:@criogaid/pi-hashline-edit
 ```
 
-npm 上的 0.16.0 版使用 `settings.json`。当前源码版新增了独立配置文件，能自动迁移旧设置。
+npm 上的 0.16.0 版使用 `settings.json`。当前源码版新增了独立配置文件，能自动迁移旧设置。下文介绍的工具直调输出和 CodeMode 返回值尚未发布。
 
 <details>
 <summary>从源码安装</summary>
@@ -58,7 +58,7 @@ Pi 终端会显示修改前后的差异。只有 `return` 那一行变了，原�
 
 ### 只改其中一处
 
-用 `{"path":"greet.ts","anchors":true}` 调用 `read`，会得到下面的内容。如果只知道一段文本，也可以用 `grep` 搜索，传入 `anchors: true` 就能拿到锚点。
+模型用 `{"path":"greet.ts","anchors":true}` 直接调用 `read` 时，会看到下面的文本。如果只知道一段文本，也可以用 `grep` 搜索，传入 `anchors: true` 就能拿到锚点。
 
 ```text
 greet.ts · 3 lines
@@ -76,11 +76,11 @@ greet.ts · 3 lines
 }
 ```
 
-只有第 2 行仍与 `GFYR` 匹配时才会写入。成功后模型收到 `{ "publication": "PUBLISHED" }`。下次修改前要重新获取锚点。只有用 `edit` 修改时，第一处改动上方的旧锚点才仍然有效。
+只有第 2 行仍与 `GFYR` 匹配时才会写入。成功后模型收到 `{"publication":"PUBLISHED"}`。下次修改前要重新获取锚点。只有用 `edit` 修改时，第一处改动上方的旧锚点才仍然有效。
 
 ### 找回移动过的行
 
-读取之后、编辑之前，如果有人在文件开头插入一行，Hashline 就会拒绝写入。下面是报告节选。
+读取之后、编辑之前，如果有人在文件开头插入一行，Hashline 就会拒绝写入。下面节选了模型直调时看到的回执，换行方便阅读。
 
 ```json
 {
@@ -91,9 +91,9 @@ greet.ts · 3 lines
 }
 ```
 
-先确认 `3#CTW7` 指向要改的那条 `return` 语句，再重新提交。Hashline 会再次校验新锚点。拿不准时，带上锚点重新读取或搜索。
+先确认 `3#CTW7` 指向要改的那条 `return` 语句，再重新提交。Hashline 会再次校验新锚点。拿不准时，带上锚点重新读取或搜索。脚本返回的字段见[锚点失配后的处理](docs/limits.zh-CN.md#锚点失配后的处理)。
 
-参数出错时，报告会指出字段并给出修改建议 `fix`。如果在写入时或写入后报错，重试前先查看 `publication`，按 `next` 提示操作。`PUBLISHED` 表示已经写入，`NOT_PUBLISHED` 表示尚未写入，`UNKNOWN` 表示需要检查文件才能确定。
+参数出错时，回执会指出字段并给出修改建议 `fix`。模型直调时，有 `next` 就按提示操作。写入报错后，重试前先看 `publication`。如果是 `UNKNOWN` 或没拿到结果，先读回文件核实。
 
 ### 在整个文件里改名并运行检查
 
@@ -107,22 +107,47 @@ greet.ts · 3 lines
 }
 ```
 
-启用 Action Fusion 后，`edit`、`replace` 或 `write` 成功时会通过当前会话的 Bash 工具运行 `then_run`，审批和钩子照常生效。检查失败也会保留已经写入的改动。要新建文件或完整覆盖文件，请用 `write`。
+启用 Action Fusion 后，`edit`、`replace` 或 `write` 成功时会通过当前会话的 Bash 工具运行 `then_run`，审批和钩子照常生效。检查失败不会回滚写入。要新建文件或完整覆盖文件，请用 `write`。
+
+### 在 CodeMode 中查找锚点
+
+直接使用 `page.lines` 里的 `[anchor, content]`。下面的脚本在 `greet.ts` 的当前页查找 `return` 语句，只把锚点和可用的续读行号发回给模型。
+
+```js
+try {
+  const page = await tools.read({ path: "greet.ts", anchors: true })
+  if (page.error) return { error: page.error, message: page.message }
+  if (!page.lines) return "No editable text"
+  if (page.lineTooLong) return "Line exceeds the read budget"
+  const anchors = page.lines.filter(([, line]) => line.includes("return ")).map(([anchor]) => anchor)
+  return { anchors, nextOffset: page.nextOffset }
+} catch (error) {
+  return { rejected: String(error) }
+}
+```
+
+**脚本要处理两种失败。** 参数校验失败或权限被拒绝时，Pi 可能在执行前就拒绝 Promise。Hashline 能处理的失败会作为结果返回，对象顶层有错误码 `error`、`message` 和可用的恢复信息。即使整批 Promise 都正常返回，也要逐项检查 `error`。成功时没有 `ok` 字段。
 
 ## 工具参考
 
-Hashline 接管 Pi 的 `read`、`grep`、`edit` 和 `write`，另加 `replace`。路径支持相对路径、绝对路径、`~`、`@` 前缀和 `file://` URL。Windows 还支持 `/c/...` 形式的盘符路径。`anchors` 和 `literal` 只接受 JSON 布尔值。在 Pi 的 codemode 中，每次成功调用都返回一个对象。有 `next` 时按提示继续。
+Hashline 接管 Pi 的 `read`、`grep`、`edit` 和 `write`，另加 `replace`。路径支持相对路径、绝对路径、`~`、`@` 前缀和 `file://` URL。Windows 还支持 `/c/...` 形式的盘符路径。`anchors` 和 `literal` 只接受 JSON 布尔值。
+
+直调时，模型看到的是 `content` 中的文本或图片。失败时带有 `isError: true` 标记。`next` 只给模型提供操作提示。CodeMode 脚本拿到结构化数据，不会再附一份展示文本。只有脚本通过 `return` 或 `text()` 发回的内容才会交给模型。
 
 ### `read`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `path` | string | 是 | 要读取的文件。 |
-| `anchors` | boolean | 是 | `true` 添加文件信息和 `LINE#HASH§` 行前缀。`false` 只返回原文，通常能省下约三分之一的 token。 |
+| `anchors` | boolean | 是 | `true` 返回带编辑锚点的行，`false` 返回纯文本。 |
 | `offset` | integer | 否 | 起始行号，从 1 开始，默认 1。 |
 | `limit` | integer | 否 | 最多读取多少行，取正整数。默认用 `read.defaultLimit`（2,000）。 |
 
-返回的 `text` 是 UTF-8 文本，CRLF 显示为 LF，单独的 CR 显示为 `␍`。有 `nextOffset` 时从该行继续读。`lineTooLong` 和 `outputLimit` 表示触及长度限制。图片和含 NUL 字节的文件交给 Pi 内置工具读取，图片以附件形式返回，脚本收到的是 Pi 的图片对象。
+**模型直调**时，带锚点的结果有路径标题和 `LINE#HASH§` 行前缀。纯文本通常只显示正文，CRLF 显示为 LF，单独的 CR 显示为 `␍`。只读了一部分、正文为空或全是空白、开头像工具消息时，正文前会加一行 `[read …]` 说明。
+
+**CodeMode** 在带锚点时返回 `{ lines: [[anchor, content], …] }`，行内容不含行尾换行符。纯文本返回 `{ text }`，保留原始换行符。有 `nextOffset` 时从该行继续读。详见[分页读取与超长行](docs/limits.zh-CN.md#分页读取与超长行)。
+
+图片和含 NUL 字节的文件交给 Pi 内置工具读取。图片以附件形式显示，脚本收到 `{ type: "image", data, mimeType, note }`。内置工具返回文本时，脚本收到 `{ text, nativeRead: true }`，即使请求了锚点也一样。
 
 ### `grep`
 
@@ -130,16 +155,18 @@ Hashline 接管 Pi 的 `read`、`grep`、`edit` 和 `write`，另加 `replace`�
 | --- | --- | --- | --- |
 | `pattern` | string[] | 是 | 至少一个非空模式。任一模式匹配就选中该行。按字面搜索时 `\|` 只是普通字符，多个候选词要分开写。 |
 | `literal` | boolean | 是 | `true` 按字面搜索，`false` 使用 JavaScript 正则表达式。 |
-| `anchors` | boolean | 是 | `true` 为有效的 UTF-8 内容添加编辑锚点，`false` 只标行号。 |
+| `anchors` | boolean | 是 | `true` 为完整且有效的 UTF-8 行添加锚点。`false` 或只返回预览时用数字行号。 |
 | `path` | string[] | 否 | 一个或多个已有文件或目录，默认为当前工作目录。不展开通配符。 |
 | `glob` | string[] | 否 | 按顺序应用的一个或多个文件名模式，例如 `["*.ts","!**/*.test.ts"]`。 |
 | `ignoreCase` | boolean | 否 | 省略时，只有所有模式都能分析且都不含大写字母，才忽略大小写。 |
-| `context` | integer | 否 | 每处匹配前后各显示 0–20 行，只供查看，默认 0。 |
+| `context` | integer | 否 | 每处匹配前后各返回 0–20 行，默认 0。 |
 | `limit` | integer | 否 | 所有文件合计最多匹配多少行，取正整数，默认 100。 |
 
 搜索目录时遵守忽略规则，但正向 glob 模式匹配的路径除外。搜索会跳过 `.git` 和链接目录，要搜这些路径，请在 `path` 中直接指定。含 NUL 字节的文件会被跳过，无效 UTF-8 内容只显示普通预览。
 
-`text` 里，匹配行的行号或锚点后面是 `§`，上下文行用 `¦`。`matches` 和 `files` 分别统计匹配行数和命中文件数。判断结果是否完整前，先看[搜索诊断](docs/limits.zh-CN.md#搜索范围)。
+**模型直调**时，结果按文件分组。匹配行的行号或锚点后面是 `§`，上下文行用 `¦`。预览行标明是预览，只给数字行号。搜索完整结束、没有命中也没有诊断信息时，只显示 `0 matches`。
+
+**CodeMode** 返回 `{ files: [{ path, lines, matchIndices?, previewIndices? }] }`，没有命中时返回 `{ files: [] }`。用[文件内的索引和搜索诊断](docs/limits.zh-CN.md#搜索范围)区分匹配行、上下文、预览和不完整的结果。
 
 ### `edit`
 
@@ -183,7 +210,7 @@ Hashline 接管 Pi 的 `read`、`grep`、`edit` 和 `write`，另加 `replace`�
 | `then_run.command` | string | 提供 `then_run` 时必填 | Bash 命令，不能全为空白。 |
 | `then_run.timeout` | number | 否 | 超时秒数，大于 0 且不超过 2,147,483.647。默认不限时。 |
 
-三个工具都返回 `publication`，还可能包含 `freshness`、`freshnessError` 和单独的 `then_run` 结果。重新运行命令前，先核对[写入和命令结果](docs/limits.zh-CN.md#写入结果)。
+成功时通常只返回 `publication`，`replace` 还会返回 `matches`。结果也可能包含 `freshness`、`freshnessError` 和 `then_run`。差异在 Pi 终端里显示。重试前先分别核对[写入和命令结果](docs/limits.zh-CN.md#写入结果)。
 
 ## 配置
 
@@ -231,7 +258,7 @@ Hashline 接管 Pi 的 `read`、`grep`、`edit` 和 `write`，另加 `replace`�
 
 ### 输出预算
 
-模型的上下文窗口为 384,000 token 时，`read` 可返回 93.8 KiB，`grep` 可返回 46.9 KiB。窗口大小未知时，两者分别为 64 KiB 和 50 KiB。详见[预算计算和搜索限制](docs/limits.zh-CN.md#输出预算)。
+模型的上下文窗口为 384,000 token 时，`read` 的展示上限为 93.8 KiB，`grep` 为 46.9 KiB。窗口大小未知时，两者分别为 64 KiB 和 50 KiB。脚本收到的最后一行可能不同。详见[预算计算和搜索限制](docs/limits.zh-CN.md#输出预算)。
 
 ## 使用限制
 
