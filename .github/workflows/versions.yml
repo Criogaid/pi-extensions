@@ -8,12 +8,15 @@ concurrency:
   group: version-packages
   cancel-in-progress: false
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   versions:
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      number: ${{ steps.changesets.outputs.pullRequestNumber }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -25,10 +28,23 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm ci --ignore-scripts
-      - uses: changesets/action@v1
+      - id: changesets
+        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1
         with:
           version: npm run version-packages
           title: "chore: version packages"
           commit: "chore: version packages"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # A GITHUB_TOKEN PR does not trigger pull_request_target.
+  label:
+    needs: versions
+    if: needs.versions.outputs.number != ''
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/labels.yml
+    with:
+      version_pr: ${{ needs.versions.outputs.number }}
