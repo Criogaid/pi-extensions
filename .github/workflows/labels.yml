@@ -1,0 +1,39 @@
+name: Package labels
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+  issues:
+    types: [opened, edited]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Only load trusted scripts. PR paths and issue text are data from the API.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/${{ github.event.repository.default_branch }}
+          sparse-checkout: scripts/automation
+          persist-credentials: false
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const { issueLabels, pullRequestLabels } = await import(
+              `${process.env.GITHUB_WORKSPACE}/scripts/automation/labels.mjs`
+            );
+            const { owner, repo, number } = context.issue;
+            const labels = context.payload.issue
+              ? issueLabels(context.payload.issue.body ?? "")
+              : pullRequestLabels(await github.paginate(github.rest.pulls.listFiles, {
+                  owner, repo, pull_number: number, per_page: 100
+                }));
+            if (labels.length) {
+              await github.rest.issues.addLabels({ owner, repo, issue_number: number, labels });
+            }

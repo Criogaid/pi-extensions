@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      grep: ${{ steps.plan.outputs.grep }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - id: plan
+        run: node scripts/automation/ci.mjs
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+  root:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check:root
+
+  check:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.plugin }} (${{ matrix.os }}, Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      WORKSPACE: packages/${{ matrix.plugin }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - if: startsWith(matrix.node, '22')
+        run: npm install --global npm@11
+      - run: npm ci
+      - run: npm run check --workspace "$WORKSPACE"
+        shell: bash
+      - if: matrix.plugin == 'pi-todos'
+        run: npm pack --workspace "$WORKSPACE" --dry-run --ignore-scripts --json
+        shell: bash
+
+  grep:
+    needs: plan
+    if: needs.plan.outputs.grep == 'true'
+    uses: ./.github/workflows/grep-matrices.yml
+
+  required:
+    name: CI result
+    needs: [plan, root, check, grep]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          test "$PLAN" = success
+          test "$RUN_GREP" = false || test "$GREP" = success
+          test "$MATRIX" = '[]' || { test "$ROOT" = success && test "$CHECK" = success; }
+        env:
+          GREP: ${{ needs.grep.result }}
+          RUN_GREP: ${{ needs.plan.outputs.grep }}
+          PLAN: ${{ needs.plan.result }}
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+          ROOT: ${{ needs.root.result }}
+          CHECK: ${{ needs.check.result }}

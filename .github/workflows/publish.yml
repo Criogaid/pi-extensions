@@ -1,0 +1,78 @@
+name: Publish
+run-name: Publish ${{ inputs.plugin }} to npm (${{ inputs.tag }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: Plugin to publish from main
+        type: choice
+        required: true
+        options:
+          - pi-code-map
+          - pi-codex-compaction
+          - pi-file-links
+          - pi-hashline-edit
+          - pi-model-catalog
+          - pi-openai-ws
+          - pi-shell-distill
+          - pi-subagent
+          - pi-todos
+      tag:
+        description: npm distribution tag
+        type: string
+        required: true
+        default: latest
+
+concurrency:
+  group: publish-${{ inputs.plugin }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PLUGIN: ${{ inputs.plugin }}
+      DIST_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: npm ci
+      - id: release
+        run: node scripts/automation/release.mjs
+      - run: npm run check:root
+      - run: npm run check --workspace "packages/$PLUGIN"
+      - name: Pack and verify the selected plugin
+        run: |
+          npm pack --workspace "packages/$PLUGIN" --ignore-scripts --json > "$RUNNER_TEMP/pack.json"
+          node scripts/automation/pack.mjs
+      - name: Publish the verified tarball
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TARBALL: ${{ steps.release.outputs.tarball }}
+        run: |
+          : "${NODE_AUTH_TOKEN:?NPM_TOKEN is required}"
+          npm publish "./$TARBALL" --ignore-scripts --access public --provenance --tag "$DIST_TAG"
+      - name: Create the package tag and GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          flags=()
+          if [[ "$DIST_TAG" != latest ]]; then flags+=(--latest=false); fi
+          if [[ "${RELEASE_TAG#*@}" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --title "$RELEASE_TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"

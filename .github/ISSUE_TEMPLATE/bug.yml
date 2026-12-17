@@ -1,0 +1,43 @@
+name: Bug report / 报告问题
+description: Report unexpected behavior. / 反馈实际行为与预期不符的问题。
+body:
+  - type: dropdown
+    id: plugin
+    attributes:
+      label: Plugin / 插件
+      description: Select all affected plugins. / 可多选。
+      multiple: true
+      options:
+        - pi-code-map
+        - pi-codex-compaction
+        - pi-file-links
+        - pi-hashline-edit
+        - pi-model-catalog
+        - pi-openai-ws
+        - pi-shell-distill
+        - pi-subagent
+        - pi-todos
+        - Monorepo or unsure / 仓库整体或不确定
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Versions and OS / 版本和操作系统
+      description: Include plugin, Pi, Node.js and OS versions. / 请填写插件、Pi、Node.js 和系统版本。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: Share the smallest example. Remove secrets and private data. / 请提供最小示例，删去密钥和隐私信息。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior / 预期和实际结果
+      description: Include relevant errors or screenshots. / 可附上相关报错或截图。
+    validations:
+      required: true
