@@ -54,11 +54,11 @@ const EDIT_OPS = {
   },
   delete: { meaning: "Delete the cited line(s).", required: ["anchor"], optional: ["end"] },
   insert_after: {
-    meaning: "Insert lines after the anchor line, which is kept; do not repeat it in lines.",
+    meaning: "Insert lines after the anchor line. Do not repeat it.",
     required: ["anchor", "lines"],
   },
   insert_before: {
-    meaning: "Insert lines before the anchor line, which is kept; do not repeat it in lines.",
+    meaning: "Insert lines before the anchor line. Do not repeat it.",
     required: ["anchor", "lines"],
   },
   append: { meaning: "Add lines at the end of the file.", required: ["lines"] },
@@ -101,7 +101,7 @@ function buildEditSchema(hashLen: number) {
     },
     {
       additionalProperties: false,
-      description: "One step. Omit, or set to null, each field its action does not take.",
+      description: "Omit unused fields or set them to null.",
     },
   );
   return Type.Object(
@@ -110,7 +110,7 @@ function buildEditSchema(hashLen: number) {
       steps: Type.Array(editOpSchema, {
         minItems: 1,
         maxItems: MAX_EDIT_OPS,
-        description: `Steps applied to one snapshot; ranges must not overlap. Each gap between lines takes at most one insertion; insert_after N and insert_before N+1 target the same gap, so put all new lines for a gap in one step. An insertion at the start of a replaced or deleted range goes before it. Anchors are LINE#HASH with exactly ${hashLen} hash characters. Copy each anchor from read, grep, or edit failure diagnostics; never write a hash you have not seen there. Shell output such as sed, head, or cat has no anchors, so read or grep those lines first.`,
+        description: `One snapshot. No overlapping ranges. One insertion per gap. Combine insert_after N and insert_before N+1. Insertions at the start of a replaced or deleted range go first. Copy LINE#HASH anchors (${hashLen} hash characters) only from read, grep or edit failure diagnostics. Never invent hashes. Shell output lacks anchors, so read or grep first.`,
       }),
     },
     { additionalProperties: false },
@@ -304,7 +304,7 @@ export function makeEditOverride(env: MutationToolEnvironment) {
       tool: "edit",
       schema,
       description:
-        "Edit whole lines using LINE#HASH anchors checked against the current file. Use replace instead when the same change repeats in several places, or when only a fragment of a long line changes.",
+        "Edit whole lines with LINE#HASH anchors verified against the file. Use replace for repeated changes or fragments of long lines.",
       promptSnippet: "Edit file lines using verified anchors",
       promptGuidelines: [
         "Batch all steps for one file into a single edit call, and send changes to different files in the same response; they do not interfere.",

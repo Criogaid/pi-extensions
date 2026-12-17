@@ -386,6 +386,22 @@ test("success reporting keeps script-only input rows out of the display codec", 
   }
 });
 
+test("script mutation errors advertise command status only, even if publication succeeded", () => {
+  for (const tool of ["edit", "replace", "write"] as const) {
+    const failed = {
+      error: "POST_PROCESS_FAILED",
+      message: "Result failed.",
+      publication: "PUBLISHED",
+    };
+    const status = "failed";
+    const bash = { status, output: "check", exit_code: 1, truncated: false, wall_time_seconds: 1 };
+    assert.ok(Value.Check(SCRIPT_OUTPUT_SCHEMAS[tool], { ...failed, then_run: { status } }));
+    assert.equal(Value.Check(SCRIPT_OUTPUT_SCHEMAS[tool], { ...failed, then_run: bash }), false);
+    const success = { publication: "PUBLISHED", ...(tool === "replace" ? { matches: 1 } : {}) };
+    assert.ok(Value.Check(SCRIPT_OUTPUT_SCHEMAS[tool], { ...success, then_run: bash }));
+  }
+});
+
 test("declared script outputs → require the fields every success of the tool carries", () => {
   const incomplete: [ReportTool, object][] = [
     ["read", {}],

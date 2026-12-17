@@ -216,7 +216,7 @@ export function makeReadOverride(
       offset: Type.Optional(
         Type.Number({
           ...POSITIVE_SAFE_INTEGER,
-          description: `1-based line to start from (default ${DEFAULT_OFFSET}). For a large file, set offset and limit to read only the relevant section.`,
+          description: `First line (1-based, default ${DEFAULT_OFFSET}). Use with limit for large files.`,
         }),
       ),
       limit: Type.Optional(
@@ -226,7 +226,7 @@ export function makeReadOverride(
         }),
       ),
       anchors: Type.Boolean({
-        description: `true returns LINE#HASH${ROW_SEPARATOR} prefixes for editing. false shows plain text with a status line only when needed.`,
+        description: "true for editable anchors, false for plain text.",
       }),
     },
     { additionalProperties: false },
@@ -236,7 +236,7 @@ export function makeReadOverride(
   return {
     name: "read" as const,
     label: "read",
-    description: `Read text or an image. Set anchors to true for LINE#HASH${ROW_SEPARATOR}content rows. Plain reads mark partial, blank or ambiguous results. Display shows CRLF as LF and standalone CR as ␍.`,
+    description: `Read text or images. Anchored rows use LINE#HASH${ROW_SEPARATOR}content. Plain reads mark partial, blank or ambiguous results. Display maps CRLF to LF and lone CR to ␍.`,
     promptSnippet: "Read file text, with line anchors for edit",
     promptGuidelines: ["Files containing NUL go to native read without a Hashline header."],
     parameters,

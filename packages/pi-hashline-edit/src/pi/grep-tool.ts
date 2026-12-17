@@ -47,42 +47,40 @@ function createGrepSchema({ defaultLimit, defaultContext }: HashlineEditConfig["
   return Type.Object(
     {
       pattern: nonEmptyStrings(
-        "Patterns; a line matches if any of them matches. With literal true, | is an ordinary character, so give alternatives as separate items. Regex syntax is JavaScript, as in replace.",
+        "Match any pattern. In literal mode | is text. List alternatives separately.",
       ),
       path: Type.Optional(
-        nonEmptyStrings(
-          "Existing files or directories; omit to search the working directory. Wildcards are not expanded.",
-        ),
+        nonEmptyStrings("Existing paths, no wildcards. Defaults to the working directory."),
       ),
       glob: Type.Optional(
         nonEmptyStrings(
-          "Filename wildcards go here, not in path: ordered globs; prefix exclusions with !, e.g. ['*.ts', '!**/*.test.ts'].",
+          "Ordered filename globs. Prefix exclusions with !, e.g. ['*.ts', '!**/*.test.ts'].",
         ),
       ),
       literal: Type.Boolean({
         description:
-          "true: match the text exactly, including regex punctuation; use it for names, paths, and code snippets. false: JavaScript regex, where foo(0) matches foo0; use it only for an intentional regex.",
+          "Use true for literal names, paths or code. Use false only for JavaScript regex (foo(0) matches foo0).",
       }),
       anchors: Type.Boolean({
         description:
-          "true adds LINE#HASH edit anchors to complete valid UTF-8 rows. false shows plain numbered match and context lines.",
+          "true for edit anchors, false for numbered rows. Cut or invalid UTF-8 rows are always plain previews.",
       }),
       ignoreCase: Type.Optional(
         Type.Boolean({
           description:
-            "true ignores case, false matches case. When omitted, case is ignored only when no pattern contains an uppercase letter (a pattern that cannot be analyzed counts as uppercase).",
+            "true ignores case, false respects it. Default is true if all patterns can be analyzed and no pattern contains an uppercase letter.",
         }),
       ),
       context: Type.Optional(
         Type.Number({
           ...GREP_CONTEXT_RANGE,
-          description: `Lines shown before and after each match (${GREP_CONTEXT_RANGE.minimum}-${GREP_CONTEXT_RANGE.maximum}, default ${defaultContext}); display only, not matched. A context row ends its line number or LINE#HASH anchor with ${CONTEXT_SEPARATOR} instead of ${ROW_SEPARATOR}, and a ${CONTEXT_GAP} row separates groups of rows that are not adjacent lines. Use 3-5 when searching code to edit.`,
+          description: `Extra lines per side (${GREP_CONTEXT_RANGE.minimum}-${GREP_CONTEXT_RANGE.maximum}, default ${defaultContext}). Use 3-5 for edits. Mark context with ${CONTEXT_SEPARATOR} instead of ${ROW_SEPARATOR} and gaps with a ${CONTEXT_GAP} row.`,
         }),
       ),
       limit: Type.Optional(
         Type.Number({
           ...POSITIVE_SAFE_INTEGER,
-          description: `Maximum matching lines across all files (default ${defaultLimit}).`,
+          description: `Max matching lines overall (default ${defaultLimit}).`,
         }),
       ),
     },
@@ -117,7 +115,7 @@ export function makeGrepOverride({ cwd, config, budgets }: ToolEnvironment) {
     name: "grep" as const,
     label: "grep",
     description:
-      "Search file contents line by line. Set anchors to true for LINE#HASH edit anchors on complete valid UTF-8 rows or false for plain numbered rows. Cut lines and invalid UTF-8 have plain previews. NUL-containing files are skipped. Directory searches respect ignore rules except for files and directories a positive glob matches, and skip .git and linked directories, even beneath a directory named in path. To search an ignored file or one of those directories, name it itself in path. Use this tool instead of running rg or grep in a shell to search files.",
+      "Search file contents by line instead of shell rg or grep. Only complete valid UTF-8 rows can carry LINE#HASH anchors. Skips files with NUL. Directory searches honor ignores unless a positive glob matches, and skip .git and linked subdirectories. Name an ignored file or skipped directory directly in path to search it.",
     promptSnippet: "Search file contents",
     promptGuidelines: [
       "When you need several independent searches, send them as separate grep calls in one response; they run in parallel.",

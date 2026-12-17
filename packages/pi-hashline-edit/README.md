@@ -128,6 +128,8 @@ try {
 
 **Handle both failure paths.** Pi can reject the promise before execution if validation fails or permission is denied. When Hashline handles a failure, the promise resolves to an object with a top-level `error` code, `message` and any recovery data. Check `error` even in a batch of fulfilled promises. Success has no `ok` flag.
 
+Use `await api("edit")` in CodeMode to see the tool's return type, including its error codes and recovery fields. If the file operation returns a top-level `error`, any `then_run` field carries only the command status. A successful file operation can include the Bash result even when the command fails.
+
 ## Tool reference
 
 Hashline overrides `read`, `grep`, `edit` and `write` and adds `replace`. Paths can be relative, absolute, home-relative (`~`), prefixed with `@` or expressed as `file://` URLs. Windows also accepts `/c/...`. Pass JSON booleans for `anchors` and `literal`.

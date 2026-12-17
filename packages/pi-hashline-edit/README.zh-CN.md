@@ -128,6 +128,8 @@ try {
 
 **脚本要处理两种失败。** 参数校验失败或权限被拒绝时，Pi 可能在执行前就拒绝 Promise。Hashline 能处理的失败会作为结果返回，对象顶层有错误码 `error`、`message` 和可用的恢复信息。即使整批 Promise 都正常返回，也要逐项检查 `error`。成功时没有 `ok` 字段。
 
+在 CodeMode 中用 `await api("edit")` 查询工具的返回类型，包括它可能报告的错误码和恢复字段。文件操作返回顶层 `error` 时，若有 `then_run`，其中只包含命令状态。文件操作成功时，即使命令失败，也可以拿到 Bash 的执行结果。
+
 ## 工具参考
 
 Hashline 接管 Pi 的 `read`、`grep`、`edit` 和 `write`，另加 `replace`。路径支持相对路径、绝对路径、`~`、`@` 前缀和 `file://` URL。Windows 还支持 `/c/...` 形式的盘符路径。`anchors` 和 `literal` 只接受 JSON 布尔值。

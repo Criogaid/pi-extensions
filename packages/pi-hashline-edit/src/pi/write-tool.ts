@@ -51,7 +51,7 @@ export function makeWriteOverride(env: MutationToolEnvironment) {
       tool: "write",
       schema: writeSchema,
       description:
-        "Write a whole file exactly as supplied, including its line endings. Do not use write for partial changes to an existing file; use edit or replace. Choose create for a new file or overwrite for an existing file. Creates missing parent directories.",
+        "Write a complete file in create or overwrite mode. Creates missing parent directories. Use edit or replace for partial changes.",
       promptSnippet: "Write complete file content to a path",
       check: (args, report) => {
         const content = (args as { content?: unknown } | null)?.content;

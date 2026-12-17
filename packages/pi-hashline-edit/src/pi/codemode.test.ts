@@ -196,6 +196,10 @@ test("CodeMode returns raw text, reusable anchors and classified failure data", 
   );
   assert.match(JSON.stringify(readType), /\[anchor, content\]/);
   assert.match(JSON.stringify(grepType), /[Zz]ero-based/);
+  assert.match(readType, /OFFSET_PAST_END/);
+  assert.doesNotMatch(readType, /ANCHOR_MISMATCH|RIPGREP_FAILED|NO_MATCH/);
+  assert.match(grepType, /RIPGREP_FAILED/);
+  assert.doesNotMatch(grepType, /OFFSET_PAST_END|PUBLISH_FAILED/);
   const { wall_time_seconds: bashTime, ...bashFields } = bash;
   const { wall_time_seconds: fusedTime, ...fusedFields } = saved.then_run;
   assert.equal(typeof bashTime, "number");

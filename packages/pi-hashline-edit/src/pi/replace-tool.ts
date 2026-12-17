@@ -103,7 +103,7 @@ export function makeReplaceTool(env: MutationToolEnvironment) {
       tool: "replace",
       schema: replaceSchema,
       description:
-        "Replace every match of one or more literal or JavaScript-regex rules in a file. Rules swap only their matched fragments in one call, without line anchors. Use edit instead for inserting, deleting, or rewriting whole lines. Overlapping matches or a rule with no match reject the whole call.",
+        "Replace all literal or JavaScript regex matches without anchors. Overlaps or unmatched rules reject the call. Use edit for whole-line changes.",
       promptSnippet: "Replace matching text across a file",
       check: checkReplaceArguments,
       run: (params, target) => runReplace(target, params.replacements, env.config),

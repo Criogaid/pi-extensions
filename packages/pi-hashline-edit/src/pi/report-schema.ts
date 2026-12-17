@@ -392,13 +392,18 @@ function facts<const R extends readonly FactName[], const O extends readonly Fac
 }
 const NONE = facts([]);
 
+/** Tools whose reports carry publication, freshness and the then_run outcome. */
+const MUTATION_TOOLS = ["edit", "replace", "write"] as const satisfies readonly ReportTool[];
+export type MutationToolName = (typeof MUTATION_TOOLS)[number];
+
 /**
- * Each error code: its facts and its recovery. `next.default` is the code's
- * recovery; other keys are the only alternatives a throw site may select.
+ * tools limits the script declaration to the operations that can emit this error.
+ * Shared errors omit it. Invalid arguments reject before execution.
+ * next.default is the usual recovery. Only named alternatives can override it.
  * Once a mutation reached or may have reached the file, PUBLICATION_NEXT replaces them.
  */
 export const ERROR_DEFINITIONS = {
-  INVALID_ARGUMENTS: { facts: facts(["issues"], ["omittedIssues", "schemaLimited"]) },
+  INVALID_ARGUMENTS: { tools: [], facts: facts(["issues"], ["omittedIssues", "schemaLimited"]) },
   OPERATION_ABORTED: { facts: NONE },
   PATH_NOT_FOUND: {
     facts: facts([], ["missing", "omittedMissing"]),
@@ -417,6 +422,7 @@ export const ERROR_DEFINITIONS = {
   UNSUPPORTED_TEXT: { facts: NONE },
   INVALID_UNICODE: { facts: NONE },
   ANCHOR_MISMATCH: {
+    tools: ["edit"],
     facts: facts(
       ["failures"],
       ["omittedFailures", "candidateNeighborhoods", "omittedNeighborhoodRows"],
@@ -427,12 +433,14 @@ export const ERROR_DEFINITIONS = {
     },
   },
   OVERLAPPING_EDITS: {
+    tools: ["edit"],
     facts: facts(["conflict"]),
     next: {
       default: "Merge them into one step per range or position.",
     },
   },
   NO_MATCH: {
+    tools: ["replace"],
     facts: facts(["unmatched"], ["omittedUnmatched"]),
     next: {
       default:
@@ -440,15 +448,17 @@ export const ERROR_DEFINITIONS = {
     },
   },
   OVERLAPPING_MATCHES: {
+    tools: ["replace"],
     facts: facts(["conflict", "line"]),
     next: {
       default:
         "Change the conflicting rules so their matches do not overlap, or merge them into one rule.",
     },
   },
-  REGEX_TIMEOUT: { facts: facts(["timeoutMs"]) },
-  REGEX_WORKER_FAILED: { facts: facts([], ["exitCode"]) },
+  REGEX_TIMEOUT: { tools: ["grep", "replace"], facts: facts(["timeoutMs"]) },
+  REGEX_WORKER_FAILED: { tools: ["grep", "replace"], facts: facts([], ["exitCode"]) },
   TARGET_EXISTS: {
+    tools: ["write"],
     facts: NONE,
     next: {
       default:
@@ -456,6 +466,7 @@ export const ERROR_DEFINITIONS = {
     },
   },
   OFFSET_PAST_END: {
+    tools: ["read"],
     facts: facts(["totalLines"]),
     next: {
       default: "Set offset to at most totalLines, or omit it.",
@@ -466,19 +477,24 @@ export const ERROR_DEFINITIONS = {
     facts: NONE,
     next: { default: "Use the path of a regular file." },
   },
-  MULTIPLE_HARD_LINKS: { facts: NONE },
-  SYMLINK_UNRESOLVED: { facts: NONE },
-  PUBLISH_FAILED: { facts: NONE },
-  POST_PROCESS_FAILED: { facts: NONE },
+  MULTIPLE_HARD_LINKS: { tools: MUTATION_TOOLS, facts: NONE },
+  SYMLINK_UNRESOLVED: { tools: MUTATION_TOOLS, facts: NONE },
+  PUBLISH_FAILED: { tools: MUTATION_TOOLS, facts: NONE },
+  POST_PROCESS_FAILED: { tools: MUTATION_TOOLS, facts: NONE },
   SEARCH_INCOMPLETE: {
+    tools: ["grep"],
     facts: facts(["diagnostics"], ["scanLimit", "missing", "omittedMissing"]),
   },
-  RIPGREP_FAILED: { facts: NONE },
-  UNSUPPORTED_PATH: { facts: NONE },
+  RIPGREP_FAILED: { tools: ["grep"], facts: NONE },
+  UNSUPPORTED_PATH: { tools: ["grep"], facts: NONE },
   UNCLASSIFIED: { facts: NONE },
 } as const satisfies Record<
   string,
-  { facts: TObject; next?: { default: string } & Record<string, string> }
+  {
+    facts: TObject;
+    tools?: readonly ReportTool[];
+    next?: { default: string } & Record<string, string>;
+  }
 >;
 
 type Definitions = typeof ERROR_DEFINITIONS;
@@ -707,31 +723,42 @@ const RECOVERY = {
 };
 export type AnchorRecovery = Static<TObject<typeof RECOVERY>>;
 
-// Invalid arguments fail before execution. Their diagnostic belongs to the wire
-// report, not the schema for a resolved script call.
-const ERROR_FIELDS = {
-  error: literalUnion(ERROR_CODES.filter((code) => code !== "INVALID_ARGUMENTS")),
-  message: Type.String(),
-  cause: opt(CAUSE_SCHEMA),
-  ...facts([], ["missing", "omittedMissing"]).properties,
-};
-const MUTATION_ERROR = {
-  ...ERROR_FIELDS,
-  ...FILE_PUBLICATION,
-  then_run: MUTATION_OUTPUT.then_run,
-};
+function scriptErrorFields(tool: ReportTool) {
+  const codes = ERROR_CODES.filter((code) => {
+    const definition = ERROR_DEFINITIONS[code];
+    return !("tools" in definition) || definition.tools.some((name) => name === tool);
+  });
+  return {
+    error: literalUnion(codes),
+    message: Type.String(),
+    cause: opt(CAUSE_SCHEMA),
+    ...facts([], ["missing", "omittedMissing"]).properties,
+  };
+}
+
+function mutationErrorFields(tool: MutationToolName) {
+  return {
+    ...scriptErrorFields(tool),
+    ...FILE_PUBLICATION,
+    then_run: REPORT_SCHEMA.properties.then_run,
+  };
+}
+
 export const SCRIPT_OUTPUT_SCHEMAS = {
   read: Type.Union([
     READ_TEXT,
     READ_LINES,
     Type.Object({ text: Type.String(), nativeRead: Type.Literal(true) }, CLOSED),
-    Type.Object({ ...ERROR_FIELDS, totalLines: opt(FACT_FIELDS.totalLines.schema) }, CLOSED),
+    Type.Object(
+      { ...scriptErrorFields("read"), totalLines: opt(FACT_FIELDS.totalLines.schema) },
+      CLOSED,
+    ),
   ]),
   grep: Type.Union([
     GREP_OUTPUT,
     Type.Object(
       {
-        ...ERROR_FIELDS,
+        ...scriptErrorFields("grep"),
         scanLimit: SCAN_BYTES,
         diagnostics: opt(FACT_FIELDS.diagnostics.schema),
         timeoutMs: opt(FACT_FIELDS.timeoutMs.schema),
@@ -743,7 +770,7 @@ export const SCRIPT_OUTPUT_SCHEMAS = {
     OUTCOME_SCHEMAS.edit,
     Type.Object(
       {
-        ...MUTATION_ERROR,
+        ...mutationErrorFields("edit"),
         ...RECOVERY,
         failures: opt(RECOVERY.failures),
         conflict: opt(FACT_FIELDS.conflict.schema),
@@ -755,17 +782,14 @@ export const SCRIPT_OUTPUT_SCHEMAS = {
     OUTCOME_SCHEMAS.replace,
     Type.Object(
       {
-        ...MUTATION_ERROR,
+        ...mutationErrorFields("replace"),
         ...facts([], ["conflict", "line", "unmatched", "omittedUnmatched", "timeoutMs"]).properties,
       },
       CLOSED,
     ),
   ]),
-  write: Type.Union([OUTCOME_SCHEMAS.write, Type.Object(MUTATION_ERROR, CLOSED)]),
+  write: Type.Union([OUTCOME_SCHEMAS.write, Type.Object(mutationErrorFields("write"), CLOSED)]),
 } satisfies Record<ReportTool, TSchema>;
-/** Tools whose reports carry publication, freshness, and the then_run outcome. */
-const MUTATION_TOOLS = ["edit", "replace", "write"] as const satisfies readonly ReportTool[];
-export type MutationToolName = (typeof MUTATION_TOOLS)[number];
 /** Argument rejections may omit message; Pi supplies none for them. */
 const MESSAGE_OPTIONAL = "INVALID_ARGUMENTS" satisfies ErrorCode;
 
