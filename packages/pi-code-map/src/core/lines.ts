@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CodeMapError, type ErrorCode } from "./errors.ts";
 import { DEFAULT_HASH_LEN } from "./hash.ts";
 
 const STRICT_UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -42,7 +43,10 @@ export function resolveToolPath(cwd: string, rawPath: string): string {
     try {
       return fileURLToPath(cleaned);
     } catch (err) {
-      throw new Error(`Invalid file URL "${rawPath}": ${err instanceof Error ? err.message : String(err)}`);
+      throw new CodeMapError(
+        "INVALID_ARGUMENTS",
+        `Invalid file URL "${rawPath}": ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
   if (cleaned === "~" || cleaned.startsWith("~/") || cleaned.startsWith("~\\")) {
@@ -57,20 +61,15 @@ export function resolveToolPath(cwd: string, rawPath: string): string {
   return resolve(cwd, cleaned);
 }
 
-const NON_TEXT_READ_ERROR_CODES = new Set(["ENOENT", "BINARY_FILE", "UNSUPPORTED_ENCODING"]);
-
-function nonTextReadError(code: "ENOENT" | "BINARY_FILE" | "UNSUPPORTED_ENCODING", message: string): Error {
-  return Object.assign(new Error(message), { code });
-}
+const NON_TEXT_READ_ERROR_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
+  "PATH_NOT_FOUND",
+  "UNSUPPORTED_TEXT",
+  "UNSUPPORTED_ENCODING",
+]);
 
 /** Whether `err` indicates that a file could not be read as UTF-8 text (missing, binary NUL, or invalid UTF-8). */
 export function isNonTextReadError(err: unknown): boolean {
-  return (
-    err instanceof Error &&
-    "code" in err &&
-    typeof err.code === "string" &&
-    NON_TEXT_READ_ERROR_CODES.has(err.code)
-  );
+  return err instanceof CodeMapError && NON_TEXT_READ_ERROR_CODES.has(err.code);
 }
 
 /**
@@ -84,22 +83,25 @@ export function readUtf8TextFile(filePath: string, displayPath = filePath): stri
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === "ENOENT") {
-      throw nonTextReadError("ENOENT", `File not found: ${displayPath}`);
+      throw new CodeMapError("PATH_NOT_FOUND", `File not found: ${displayPath}`);
     }
     if (code === "EISDIR") {
-      throw new Error(`Path is a directory, not a file: ${displayPath}`);
+      throw new CodeMapError("NOT_REGULAR_FILE", `Path is a directory, not a file: ${displayPath}`);
     }
-    throw new Error(`Cannot read ${displayPath}: ${err instanceof Error ? err.message : String(err)}`);
+    throw new CodeMapError(
+      "FILESYSTEM_ERROR",
+      `Cannot read ${displayPath}: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
   if (buf.includes(0)) {
-    throw nonTextReadError(
-      "BINARY_FILE",
+    throw new CodeMapError(
+      "UNSUPPORTED_TEXT",
       `Binary file (contains NUL bytes) is not supported: ${displayPath}. Use native read or bash instead.`,
     );
   }
   try {
     return STRICT_UTF8_DECODER.decode(buf);
   } catch {
-    throw nonTextReadError("UNSUPPORTED_ENCODING", `UNSUPPORTED_ENCODING: File is not valid UTF-8: ${displayPath}`);
+    throw new CodeMapError("UNSUPPORTED_ENCODING", `File is not valid UTF-8: ${displayPath}`);
   }
 }

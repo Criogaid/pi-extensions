@@ -211,7 +211,7 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
 
     const javaSrc = "public record Pair(int a, int b) {\n  public Pair {\n    if (a < 0) throw new IllegalArgumentException();\n  }\n}\n";
     const javaOut = await outlineFile("Pair.java", { source: javaSrc });
-    assert.ok(javaOut.entries.some((e) => e.kind === "compact_constructor_declaration"));
+    assert.ok(javaOut.entries.some((e) => e.name === "Pair" && e.kind === "constructor"));
   });
 
   it("handles CommonMark fences (4 backticks), BOM first heading, indented headings, and ## C#", async () => {
@@ -316,7 +316,7 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
       "static const int UNINIT_CONST;",
     ].join("\n");
     const cppOut = await outlineFile("types.cpp", { source: cppSrc, maxDepth: 3 });
-    assert.ok(cppOut.entries.some((e) => e.name === "MyNode" && e.kind === "type_definition"));
+    assert.ok(cppOut.entries.some((e) => e.name === "MyNode" && e.kind === "type"));
     assert.ok(cppOut.entries.some((e) => e.name === "First"));
     assert.ok(cppOut.entries.some((e) => e.name === "Second"));
     assert.ok(cppOut.entries.some((e) => e.name === "Callback"));

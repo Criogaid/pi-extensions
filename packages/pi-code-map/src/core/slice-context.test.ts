@@ -24,8 +24,8 @@ it("expands context at file boundaries and merges only ranges that touch after e
   ].join("\n"));
 });
 
-for (const [prefix, anchor, unusedChars] of [["", "1#SR72§", 0], ["a", "1#53NS§", 1]] as const) {
-  it(`keeps whole emoji in an anchored giant-line preview with ${prefix.length} extra ASCII characters`, async () => {
+for (const prefix of ["", "a"]) {
+  it(`keeps whole emoji in a non-editable preview with ${prefix.length} extra ASCII characters`, async () => {
     const maxChars = 32_000;
     const result = await readSlice("a", {
       source: prefix + "🙂".repeat(20_000),
@@ -36,16 +36,17 @@ for (const [prefix, anchor, unusedChars] of [["", "1#SR72§", 0], ["a", "1#53NS�
 
     assert.equal(result.truncated, true);
     assert.ok(result.text.isWellFormed(), "the preview must keep complete UTF-16 surrogate pairs");
-    // The one-character prefix leaves the cut between the two units of the next emoji.
-    assert.equal(result.text.length, maxChars - unusedChars);
-    assert.deepEqual(result.shownRanges, [{ start: 1, end: 1 }]);
-    const preview = result.text.split("\n")[2];
-    assert.ok(preview.startsWith(`${anchor}${prefix}🙂`), "the preview must include the full anchor and source");
-    assert.ok(preview.endsWith("…"));
+    // Depending on prefix parity the last available code unit may not fit another emoji.
+    assert.ok(result.text.length <= maxChars && result.text.length >= maxChars - 1);
+    assert.deepEqual(result.shownRanges, []);
+    const preview = result.text.split("\n").find(line => line.includes("🙂"));
+    assert.ok(preview && preview.includes(prefix + "🙂") && preview.includes("…"));
+    assert.match(preview, /1/);
+    assert.doesNotMatch(preview, /1#/);
   });
 }
 
-it("prints a preview only if the complete anchor and source character fit", async (t) => {
+it("prints a numbered preview only when a whole source character fits", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pi-slice-preview-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, "sample.txt");
@@ -55,21 +56,28 @@ it("prints a preview only if the complete anchor and source character fit", asyn
   const anchor = full.text.match(/^1#[0-9A-HJKMNP-TV-Z]{8}§/m)?.[0];
   assert.ok(anchor, full.text);
 
-  // In UTF-16 code units, 196 fits the header, recovery hint, anchor, one source character and ellipsis.
-  const previewBudgetChars = 196;
-  const tightBudgetChars = previewBudgetChars - 1;
+  // Find the transition without fixing the length of the recovery message.
+  let tightBudgetChars = 1;
+  let previewBudgetChars = 400;
+  while (previewBudgetChars - tightBudgetChars > 1) {
+    const maxChars = Math.floor((previewBudgetChars + tightBudgetChars) / 2);
+    const sample = await readSlice(path, { ...options, maxChars });
+    if (sample.text.includes("x…")) previewBudgetChars = maxChars;
+    else tightBudgetChars = maxChars;
+  }
   const tight = await readSlice(path, { ...options, maxChars: tightBudgetChars });
   assert.equal(tight.truncated, true);
   assert.ok(tight.text.length <= tightBudgetChars, tight.text);
   assert.match(tight.text, /single line L1 is 500 chars/);
-  assert.doesNotMatch(tight.text, /^1#/m);
+  assert.doesNotMatch(tight.text, /^1#|x…/m);
   assert.deepEqual(tight.shownRanges, []);
 
   const preview = await readSlice(path, { ...options, maxChars: previewBudgetChars });
   assert.equal(preview.truncated, true);
   assert.equal(preview.text.length, previewBudgetChars, preview.text);
-  assert.ok(preview.text.split("\n").includes(`${anchor}x…`), preview.text);
-  assert.deepEqual(preview.shownRanges, [{ start: 1, end: 1 }]);
+  assert.match(preview.text, /^[^#\n]*1[^#\n]*x…/m);
+  assert.doesNotMatch(preview.text, /1#/);
+  assert.deepEqual(preview.shownRanges, []);
 });
 
 it("reads an empty file as zero lines without emitting a phantom anchor", async (t) => {

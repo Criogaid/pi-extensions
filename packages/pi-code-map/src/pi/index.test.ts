@@ -6,6 +6,7 @@ import { after, before, describe, it } from "node:test";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
 import { registerCodeMap, resolveEffectiveHashLen } from "./index.ts";
+import { checkError } from "../../tests/tool-fixture.ts";
 
 function createMockPi() {
   const tools = new Map<string, any>();
@@ -83,7 +84,9 @@ describe("registerCodeMap Pi adapter validation", () => {
       );
       Object.assign(validated, { [field]: extra.slice(0, 2) });
       const result = await tool.execute(name, validated, undefined, undefined, { cwd });
-      assert.match(result.structuredContent.text, /demo\.ts/);
+      assert.match(result.content[0].text, /demo\.ts/);
+      assert.ok(Value.Check(tool.outputSchema, result.structuredContent));
+      assert.ok(!("text" in result.structuredContent));
     }
   });
 
@@ -114,11 +117,25 @@ describe("registerCodeMap Pi adapter validation", () => {
       const [directory, file] = mixed.content[0].text.split("\n\n");
       assert.equal(directory, "auth · 2 source files\nlogin.ts  handleLogin [L1-L1]\nsessions.ts  Session [L1-L1]");
       assert.match(file, /class Session\n  \[L1\] close\(\)/);
+      assert.ok(Value.Check(outline.outputSchema, mixed.structuredContent));
+      assert.deepEqual(mixed.structuredContent, {
+        results: [
+          { path: "auth", files: [
+            { path: "auth/login.ts", symbols: [["handleLogin", 1, 1, "function"]] },
+            { path: "auth/sessions.ts", symbols: [["Session", 1, 1, "class"]] },
+          ] },
+          { path: "auth/sessions.ts", symbols: [
+            ["Session", 1, 1, "class", "class Session"],
+            ["Session.close", 1, 1, "method", "close()", 1],
+          ] },
+        ],
+      });
       const filtered = await outline.execute(
         "filtered-outline", { paths: ["auth"], filter: "handleLogin" }, undefined, undefined, { cwd: dir },
       );
       assert.match(filtered.content[0].text, /login\.ts  handleLogin/);
       assert.doesNotMatch(filtered.content[0].text, /sessions\.ts/);
+      assert.deepEqual(filtered.structuredContent.results[0].files, [mixed.structuredContent.results[0].files[0]]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -140,6 +157,12 @@ describe("registerCodeMap Pi adapter validation", () => {
     assert.match(text, /file59\.ts  symbol59/);
     assert.doesNotMatch(text, /file60\.ts/);
     assert.match(text, /1 files not scanned/);
+    assert.ok(Array.isArray(result.structuredContent.results));
+    const [directory] = result.structuredContent.results;
+    assert.equal(directory.unscannedFiles, 1);
+    assert.equal(directory.files.length, 60);
+    assert.equal(directory.files.at(-1).path.replace(/^\.\//, ""), "file59.ts");
+    assert.ok(!("omittedFiles" in directory || "truncated" in directory));
   });
 
   it("bundles directly referenced same-file declarations after all requested slices", async () => {
@@ -183,6 +206,9 @@ describe("registerCodeMap Pi adapter validation", () => {
         undefined, undefined, { cwd: dir },
       );
       assert.equal(direct.content[0].text.match(/function parseBody/g)?.length, 1);
+      assert.deepEqual(direct.structuredContent.files[0].dependencies, [{
+        start: 1, text: "type RequestOptions = { id: string };", symbols: [["RequestOptions", 1, 1]],
+      }]);
       const invalid = await read.execute(
         "local-without-symbols",
         { path: "login.ts", ranges: [{ start: 3, end: 3 }], bundle: "local" },
@@ -190,6 +216,7 @@ describe("registerCodeMap Pi adapter validation", () => {
       );
       assert.equal(invalid.isError, true);
       assert.match(invalid.content[0].text, /requires a non-empty symbols array/);
+      checkError(invalid.structuredContent, "INVALID_ARGUMENTS");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -221,19 +248,15 @@ describe("registerCodeMap Pi adapter validation", () => {
       assert.ok(batchRes.content[0].text.split("\n").includes("export function beta() {"));
       assert.ok(Value.Check(readSliceTool.outputSchema, batchRes.structuredContent));
       assert.deepEqual(batchRes.structuredContent, {
-        text: batchRes.content[0].text,
         files: [
-          {
-            ok: true, path: "a.ts", totalLines: 3, shownRanges: [{ start: 1, end: 3 }],
-            missingSymbols: [], truncated: false,
-          },
-          {
-            ok: true, path: "b.ts", totalLines: 4, shownRanges: [{ start: 2, end: 4 }],
-            missingSymbols: [], truncated: false,
-          },
+          { path: "a.ts", slices: [{
+            lines: [["1#RSCJ", "export function alpha() {"], ["2#TKWD", "  return 1;"], ["3#FNSZ", "}"]],
+            symbols: [["alpha", 1, 3]],
+          }] },
+          { path: "b.ts", slices: [{
+            start: 2, text: "export function beta() {\n  return alpha();\n}", symbols: [["beta", 2, 4]],
+          }] },
         ],
-        slices: 2,
-        truncated: false,
       });
 
       // Omitting symbols/ranges in files[] batch mode reads the whole file cleanly within water-filled budget.
@@ -258,7 +281,8 @@ describe("registerCodeMap Pi adapter validation", () => {
       );
       assert.equal(mixedRes.isError, true);
       assert.ok(/cannot mix/i.test(mixedRes.content[0].text));
-      assert.equal(mixedRes.structuredContent, undefined);
+      checkError(mixedRes.structuredContent, "INVALID_ARGUMENTS");
+      assert.ok(!("files" in mixedRes.structuredContent));
 
       const locateTool = tools.get("locate");
       const locRes = await locateTool.execute(
@@ -273,8 +297,13 @@ describe("registerCodeMap Pi adapter validation", () => {
       assert.ok(locRes.content[0].text.includes("b.ts :: beta [L2-4]"));
       assert.ok(locRes.content[0].text.includes("=== DEFINITION BODIES ==="));
       assert.ok(Value.Check(locateTool.outputSchema, locRes.structuredContent));
-      const { card: _card, ...counts } = locRes.details;
-      assert.deepEqual(locRes.structuredContent, { text: locRes.content[0].text, ...counts });
+      assert.partialDeepStrictEqual(locRes.details, { totalDefs: 1, totalRefs: 2, omittedBodies: 0, candidateFiles: 2 });
+      assert.deepEqual(locRes.structuredContent.results[0].defs, [
+        ["a.ts", ["alpha", 1, 3, "function", "function alpha()"], 0],
+      ]);
+      assert.deepEqual(locRes.structuredContent.bodies, [
+        { path: "a.ts", start: 1, text: "export function alpha() {\n  return 1;\n}" },
+      ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -292,14 +321,16 @@ describe("registerCodeMap Pi adapter validation", () => {
       const missingRes = await readSliceTool.execute("1", { path: "nope.ts", ranges: [{ start: 1, end: 2 }] }, undefined, undefined, { cwd: dir });
       assert.equal(missingRes.isError, true);
       assert.ok(missingRes.content[0].text.includes("nope.ts"));
-      assert.equal(missingRes.structuredContent, undefined);
+      checkError(missingRes.structuredContent, "PATH_NOT_FOUND");
 
       const binRes = await readSliceTool.execute("2", { path: "bin.dat", ranges: [{ start: 1, end: 2 }] }, undefined, undefined, { cwd: dir });
       assert.equal(binRes.isError, true);
       assert.ok(/binary|NUL/i.test(binRes.content[0].text));
+      checkError(binRes.structuredContent, "UNSUPPORTED_TEXT");
 
       const emptyRes = await readSliceTool.execute("3", { path: "nope.ts" }, undefined, undefined, { cwd: dir });
       assert.equal(emptyRes.isError, true);
+      checkError(emptyRes.structuredContent, "INVALID_ARGUMENTS");
 
       // Invalid UTF-8 bytes must be rejected with UNSUPPORTED_ENCODING instead of issuing replacement anchors.
       const badUtf8 = join(dir, "bad.txt");
@@ -313,6 +344,7 @@ describe("registerCodeMap Pi adapter validation", () => {
       );
       assert.equal(badRes.isError, true);
       assert.ok(badRes.content[0].text.includes("UNSUPPORTED_ENCODING"));
+      checkError(badRes.structuredContent, "UNSUPPORTED_ENCODING");
 
       // Project-level .pi/settings.json hashlineEdit.hashLen=6 must be honored (snapshotted per session),
       // file:// URLs with %20 spaces must resolve, and filenames with leading spaces must NOT be trimmed.
@@ -523,4 +555,25 @@ describe("registerCodeMap Pi adapter validation", () => {
       rmSync(fakeHome, { recursive: true, force: true });
     }
   });
+});
+
+it("rejects shifted tuple slots, invalid source positions and negative body indices in registered schemas", () => {
+  const { pi, tools } = createMockPi();
+  registerCodeMap(pi);
+  const file = (symbol: readonly unknown[]) => ({ results: [{ path: "file.ts", symbols: [symbol] }] });
+  const slice = (line: readonly unknown[]) => ({ files: [{ path: "file.ts", slices: [{ lines: [line] }] }] });
+  const def = (index: number) => ({
+    results: [{ query: "go", defs: [["file.ts", ["go", 1, 1, "function", "function go()"], index]] }],
+    bodies: [{ path: "file.ts", start: 1, text: "function go() {}" }],
+  });
+  for (const [name, valid, invalid] of [
+    ["outline", file(["go", 1, 1, "function", "function go()"]), file(["go", 0, 1, "function", "function go()"])],
+    ["outline", file(["C.go", 1, 1, "method", "go()", 1]), file(["C.go", 1, 1, "method", 1])],
+    ["read_slice", slice(["1#15NH", "function go() {}"]), slice([1, "function go() {}"])],
+    ["locate", def(0), def(-1)],
+  ] as const) {
+    const schema = tools.get(name).outputSchema;
+    assert.ok(Value.Check(schema, valid), name + " must accept a valid tuple");
+    assert.ok(!Value.Check(schema, invalid), name + " must reject the malformed tuple");
+  }
 });

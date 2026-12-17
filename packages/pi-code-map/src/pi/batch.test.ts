@@ -1,40 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { it, type TestContext } from "node:test";
-import type { ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import { registerCodeMap } from "./index.ts";
-
-function setup(t: TestContext) {
-  const cwd = mkdtempSync(join(tmpdir(), "pi-code-map-batch-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  type Execute = Parameters<ExtensionAPI["registerTool"]>[0]["execute"];
-  const tools = new Map<string, Execute>();
-  const pi: Pick<ExtensionAPI, "registerTool" | "on"> = {
-    registerTool(tool) {
-      // Each test call supplies the argument shape registered for that tool name.
-      tools.set(tool.name, tool.execute as Execute);
-    },
-    on() {
-      return () => {};
-    },
-  };
-  // The adapter only uses the registration method and the working directory from the execution context.
-  registerCodeMap(pi as ExtensionAPI);
-  const ctx = { cwd } as ExtensionToolContext;
-  return {
-    write: (path: string, source: string) => writeFileSync(join(cwd, path), source),
-    async run(name: "outline" | "read_slice", params: Record<string, unknown>) {
-      const execute = tools.get(name);
-      assert.ok(execute);
-      const result = await execute(name, params, undefined, undefined, ctx);
-      const block = result.content[0];
-      assert.equal(block.type, "text");
-      return { ...result, text: block.text };
-    },
-  };
-}
+import { it } from "node:test";
+import { checkError, record, setup } from "../../tests/tool-fixture.ts";
 
 it("shares the outline budget across files and preserves the complete small outline", async (t) => {
   const { write, run } = setup(t);
@@ -57,6 +23,19 @@ it("shares the outline budget across files and preserves the complete small outl
   assert.match(batch.text, /leftItem0[\s\S]+smallMarker[\s\S]+rightItem0/);
   assert.ok(batch.text.includes(small.text));
   assert.doesNotMatch(batch.text, /leftTail|rightTail/);
+  record(batch.data);
+  assert.ok(Array.isArray(batch.data.results));
+  assert.deepEqual(batch.data.results.map(file => file.path), ["left.ts", "small.ts", "right.ts"]);
+  for (const [i, file] of batch.data.results.entries()) {
+    const total = i === 1 ? 1 : 501;
+    const omitted = total - file.symbols.length;
+    assert.ok(file.symbols.length > 0 && omitted >= 0);
+    assert.equal(file.omittedSymbols, omitted || undefined);
+    assert.equal(file.truncated, omitted ? true : undefined);
+  }
+  assert.deepEqual(batch.data.results[1], {
+    path: "small.ts", symbols: [["smallMarker", 1, 1, "function", "function smallMarker()"]],
+  });
 });
 
 it("keeps the preceding outline row when a following row exactly fills its batch budget", async (t) => {
@@ -85,19 +64,26 @@ it("returns outline results alongside missing-file errors in request order", asy
   assert.equal(batch.isError, false);
   assert.partialDeepStrictEqual(batch.details, { files: 2, succeeded: 1 });
   assert.match(batch.text, /^missing\.ts: [^\n]+\n\ngood\.ts[^\n]*\n[\s\S]+goodMarker/);
-  assert.deepEqual(batch.structuredContent, { text: batch.text, files: 2, succeeded: 1 });
+  record(batch.data);
+  assert.ok(Array.isArray(batch.data.results));
+  const [missing, good] = batch.data.results;
+  checkError(missing, "PATH_NOT_FOUND");
+  assert.equal(missing.path, "missing.ts");
+  assert.deepEqual(good, { path: "good.ts", symbols: [["goodMarker", 1, 1, "function", "function goodMarker()"]] });
+  assert.deepEqual(batch.data, { results: [missing, good] });
 
   const failed = await run("outline", { paths: ["missing.ts"] });
   assert.equal(failed.isError, true);
-  assert.equal(failed.structuredContent, undefined);
+  checkError(failed.data, "PATH_NOT_FOUND");
 });
 
 it("shares the slice budget across files and preserves the complete small slice", async (t) => {
   const { write, run } = setup(t);
-  for (const name of ["left", "right"]) {
+  const largeFile = (name: string) => {
     const lines = Array.from({ length: 200 }, (_, i) => `${name}Line${i} ${"x".repeat(90)}`);
-    write(`${name}.txt`, [...lines, `${name}Tail`].join("\n"));
-  }
+    return [...lines, `${name}Tail`].join("\n");
+  };
+  for (const name of ["left", "right"]) write(`${name}.txt`, largeFile(name));
   write("small.txt", "smallMarker\n");
 
   const left = await run("read_slice", { files: [{ path: "left.txt" }] });
@@ -118,25 +104,16 @@ it("shares the slice budget across files and preserves the complete small slice"
   const rightLines = [...batch.text.matchAll(/^rightLine\d+ /gm)].length;
   assert.ok(leftLines > 0 && leftLines < 201);
   assert.ok(rightLines > 0 && rightLines < 201);
-  assert.deepEqual(batch.structuredContent, {
-    text: batch.text,
-    files: [
-      {
-        ok: true, path: "left.txt", totalLines: 201, shownRanges: [{ start: 1, end: leftLines }],
-        missingSymbols: [], truncated: true,
-      },
-      {
-        ok: true, path: "small.txt", totalLines: 1, shownRanges: [{ start: 1, end: 1 }],
-        missingSymbols: [], truncated: false,
-      },
-      {
-        ok: true, path: "right.txt", totalLines: 201, shownRanges: [{ start: 1, end: rightLines }],
-        missingSymbols: [], truncated: true,
-      },
-    ],
-    slices: 3,
-    truncated: true,
-  });
+  const blocks = batch.text.split(/\n\n(?=small\.txt|right\.txt)/);
+  for (const [block, shown] of [[blocks[0], leftLines], [blocks[2], rightLines]] as const) {
+    assert.match(block, new RegExp(`remaining[^\\n]*?(?<!\\d)${shown + 1}\\b[^\\n]*?201\\b`, "i"));
+  }
+  // Each script result keeps its full per-file budget even though the model shares one budget.
+  assert.deepEqual(batch.data, { files: [
+    { path: "left.txt", slices: [{ start: 1, text: largeFile("left") }] },
+    { path: "small.txt", slices: [{ start: 1, text: "smallMarker" }] },
+    { path: "right.txt", slices: [{ start: 1, text: largeFile("right") }] },
+  ] });
 });
 
 it("returns readable slices alongside their missing-file errors in request order", async (t) => {
@@ -146,37 +123,50 @@ it("returns readable slices alongside their missing-file errors in request order
   const batch = await run("read_slice", { files: [{ path: "good.txt" }, { path: "missing.txt" }] });
   assert.equal(batch.isError, false);
   assert.partialDeepStrictEqual(batch.details, { files: 2, succeeded: 1, slices: 1, truncated: false });
-  assert.match(batch.text, /^good\.txt[\s\S]+goodMarker\n\nmissing\.txt: File not found: missing\.txt$/);
-  assert.deepEqual(batch.structuredContent, {
-    text: batch.text,
-    files: [
-      {
-        ok: true, path: "good.txt", totalLines: 1, shownRanges: [{ start: 1, end: 1 }],
-        missingSymbols: [], truncated: false,
-      },
-      { ok: false, path: "missing.txt", error: batch.text.split("\n\n")[1] },
-    ],
-    slices: 1,
-    truncated: false,
-  });
+  assert.match(batch.text, /^good\.txt[\s\S]+goodMarker\n\nmissing\.txt: PATH_NOT_FOUND: File not found: missing\.txt$/);
+  record(batch.data);
+  assert.ok(Array.isArray(batch.data.files));
+  const missing = batch.data.files[1];
+  checkError(missing, "PATH_NOT_FOUND");
+  assert.equal(missing.path, "missing.txt");
+  assert.deepEqual(batch.data, { files: [
+    { path: "good.txt", slices: [{ start: 1, text: "goodMarker" }] }, missing,
+  ] });
 
   const failed = await run("read_slice", { files: [{ path: "missing.txt" }] });
   assert.equal(failed.isError, true);
-  assert.equal(failed.structuredContent, undefined);
+  checkError(failed.data, "PATH_NOT_FOUND");
 });
 
-it("reports an oversized source preview as a returned line in a single-file call", async (t) => {
+it("keeps a preview out of editable slices and stops retries on an oversized first line", async (t) => {
   const { write, run } = setup(t);
   write("long.txt", "😀".repeat(20_000));
   const result = await run("read_slice", { path: "long.txt", ranges: [{ start: 1, end: 1 }], anchors: true });
-  assert.match(result.text, /^1#[0-9A-HJKMNP-TV-Z]+§😀.+…$/mu);
-  assert.deepEqual(result.structuredContent, {
-    text: result.text,
+  assert.ok(result.text.length <= 32_000 && result.text.isWellFormed());
+  assert.match(result.text, /^[^#\n]*1[^#\n]*😀.+…/mu);
+  assert.doesNotMatch(result.text, /1#[0-9A-Z]+/);
+  assert.match(result.text, /remaining[^\n]*1/i);
+  assert.match(result.text, /lineTooLong|too long|exceed|cannot fit/i);
+  assert.deepEqual(result.data, {
     files: [{
-      ok: true, path: "long.txt", totalLines: 1, shownRanges: [{ start: 1, end: 1 }],
-      missingSymbols: [], truncated: true,
+      path: "long.txt", slices: [], truncated: true, lineTooLong: true, remaining: [{ start: 1, end: 1 }],
     }],
-    slices: 1,
-    truncated: true,
   });
 });
+
+for (const name of ["outline", "read_slice"] as const) {
+  it(name + " retains ordered item errors when the entire batch fails", async (t) => {
+    const { run } = setup(t);
+    const paths = ["z.ts", "a.ts"];
+    const result = await run(name, name === "outline" ? { paths } : { files: paths.map(path => ({ path })) });
+    assert.equal(result.isError, true);
+    assert.match(result.text, /failed|failure|no .*succeeded/i);
+    assert.match(result.text, /z\.ts[\s\S]+a\.ts/);
+    checkError(result.data, "BATCH_FAILED");
+    record(result.data);
+    const items = result.data[name === "outline" ? "results" : "files"];
+    assert.ok(Array.isArray(items));
+    assert.deepEqual(items.map(item => item.path), paths);
+    for (const item of items) checkError(item, "PATH_NOT_FOUND");
+  });
+}

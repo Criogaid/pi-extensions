@@ -13,7 +13,8 @@ import {
   buildOperatorProbe,
   buildQualifiedProbe,
   collectOccurrences,
-  collectSubstringOccurrences,
+  collectOccurrenceSpans,
+  collectSubstringSpans,
   type ColumnSpan,
   type LineProbe,
   withTemplatesStripped,
@@ -35,12 +36,17 @@ import {
 } from "./query.ts";
 import type { RawMatch } from "./scan.ts";
 
+/** A shorter reference line is shown in full regardless of which occurrence represents it. */
+export const MAX_REF_SNIPPET_CHARS = 140;
+
 /** 0: exact-case word; 1: case-insensitive word; 2: substring. */
 type MatchTier = 0 | 1 | 2;
 
 export interface RefHit {
   readonly file: CandidateFile;
   readonly line: RawMatch;
+  /** Columns of the match in `line.text`. */
+  readonly span: ColumnSpan;
   readonly tier: MatchTier;
   readonly enclosing: OutlineEntry | null;
   /** The match was found in comment-masked text. */
@@ -49,7 +55,9 @@ export interface RefHit {
 
 export interface RankedRefs {
   readonly hits: readonly RefHit[];
-  /** How many looser matches were left out, formatted for the REFS header. Empty when none were. */
+  /** How many looser matches were left out. */
+  readonly looserCount: number;
+  /** `looserCount` formatted for the REFS header. Empty when it is zero. */
   readonly looserNote: string;
   readonly hasCodeRefs: boolean;
 }
@@ -169,11 +177,6 @@ function findEnclosingSymbol(outline: FileOutline | undefined, line: number, col
   return best;
 }
 
-function matches(re: RegExp, text: string): boolean {
-  re.lastIndex = 0;
-  return re.test(text);
-}
-
 /** Finds and ranks the references of one query. File texts derived for it are cached until it is dropped. */
 export class RefFinder {
   readonly #queryLower: string;
@@ -239,13 +242,22 @@ export class RefFinder {
     const found = this.#bestOccurrences(view, this.#patternsFor(operator, language), spans);
     if (found === null) return [];
     const refs = new Map<string, RefHit>();
-    for (const col of found.cols) {
-      const enclosing = findEnclosingSymbol(file.outline, line.line, col);
+    // Only break ties among the selected, non-binding occurrences. A fresh search can pick a declaration
+    // or a different caller on the same line. Markdown masking can shift columns, so require aligned text.
+    const masked = found.spans.length > 1 && line.text.length > MAX_REF_SNIPPET_CHARS && file.outline
+      ? (await this.#getCodeLines(file))?.[line.line - 1]
+      : undefined;
+    for (const span of found.spans) {
+      const enclosing = findEnclosingSymbol(file.outline, line.line, span[0]);
       const key = enclosing
         ? `${enclosing.qualifiedName}:${enclosing.startLine}-${enclosing.endLine}:${enclosing.startCol ?? 0}`
         : "";
-      if (refs.has(key)) continue;
-      refs.set(key, { file, line, tier: found.tier, enclosing, isInMaskedCode: view.isInMaskedCode });
+      const previous = refs.get(key);
+      if (previous) {
+        if (masked?.length !== line.text.length) continue;
+        if (masked.slice(...previous.span).trim() || !masked.slice(...span).trim()) continue;
+      }
+      refs.set(key, { file, line, span, tier: found.tier, enclosing, isInMaskedCode: view.isInMaskedCode });
     }
     return [...refs.values()];
   }
@@ -258,16 +270,21 @@ export class RefFinder {
     view: LineView,
     patterns: PatternPair,
     bindings: readonly ColumnSpan[],
-  ): { readonly tier: MatchTier; readonly cols: readonly number[] } | null {
-    const collect = (re: RegExp) =>
-      [...new Set(view.probes.flatMap((probe) => collectOccurrences(re, probe, bindings)))].sort((a, b) => a - b);
+  ): { readonly tier: MatchTier; readonly spans: readonly ColumnSpan[] } | null {
+    const collect = (re: RegExp) => {
+      const byStart = new Map<number, ColumnSpan>();
+      for (const span of view.probes.flatMap((probe) => collectOccurrenceSpans(re, probe, bindings))) {
+        if (!byStart.has(span[0])) byStart.set(span[0], span);
+      }
+      return [...byStart.values()].sort((a, b) => a[0] - b[0]);
+    };
     const exact = collect(patterns.exact);
-    if (exact.length > 0) return { tier: 0, cols: exact };
+    if (exact.length > 0) return { tier: 0, spans: exact };
     const ci = collect(patterns.ci);
-    if (ci.length > 0) return { tier: 1, cols: ci };
+    if (ci.length > 0) return { tier: 1, spans: ci };
     if (!view.allowSubstring) return null;
-    const substring = collectSubstringOccurrences(view.line, this.#queryLower, bindings);
-    return substring.length > 0 ? { tier: 2, cols: substring } : null;
+    const substring = collectSubstringSpans(view.line, this.#queryLower, bindings);
+    return substring.length > 0 ? { tier: 2, spans: substring } : null;
   }
 
   #operatorView(file: CandidateFile, { line, text }: RawMatch, { pattern }: OperatorQuery): LineView | null {
@@ -348,8 +365,9 @@ export class RefFinder {
     return lines;
   }
 
-  async #isInCode(hit: RefHit, mode: CodeMatchMode): Promise<boolean> {
-    if (hit.isInMaskedCode) return mode !== "exact" || hit.tier === 0;
+  /** Columns where the hit line mentions the query outside comments, for the first pattern that does. */
+  async #codeSpans(hit: RefHit, mode: CodeMatchMode): Promise<readonly ColumnSpan[]> {
+    if (hit.isInMaskedCode) return mode !== "exact" || hit.tier === 0 ? [hit.span] : [];
     const side = mode === "exact" ? "exact" : "ci";
     const codeLines = await this.#getCodeLines(hit.file);
     const codeLine = codeLines?.[hit.line.line - 1];
@@ -358,30 +376,45 @@ export class RefFinder {
     if (codeLines && codeLine !== undefined) {
       if (this.#operator && !isMarkdownPath(hit.file.absPath)) {
         const probe = buildOperatorProbe(codeLines, hit.line.line - 1);
-        if (collectOccurrences(this.#operator.pattern[side], probe, []).length > 0) return true;
+        const spans = collectOccurrenceSpans(this.#operator.pattern[side], probe, []);
+        if (spans.length > 0) return spans;
       }
       if (language && qualified) {
         const probe = buildQualifiedProbe(codeLines, hit.line.line - 1, this.#segmentCount, language);
-        if (collectOccurrences(qualified, probe, []).length > 0) return true;
+        const spans = collectOccurrenceSpans(qualified, probe, []);
+        if (spans.length > 0) return spans;
       }
     }
-    const { text } = buildLineProbe(codeLine ?? hit.line.text, language);
+    const probe = buildLineProbe(codeLine ?? hit.line.text, language);
     const word = (this.#operator?.pattern ?? this.#word)[side];
-    if (matches(word, text) || (qualified && matches(qualified, text))) return true;
-    return mode === "any" && !this.#isQualified && !this.#operator && text.toLowerCase().includes(this.#queryLower);
+    for (const pattern of qualified ? [word, qualified] : [word]) {
+      const spans = collectOccurrenceSpans(pattern, probe, []);
+      if (spans.length > 0) return spans;
+    }
+    const allowSubstring = mode === "any" && !this.#isQualified && !this.#operator;
+    return allowSubstring ? collectSubstringSpans(probe, this.#queryLower, []) : [];
   }
 
   async #hasCodeHit(hits: readonly RefHit[], mode: CodeMatchMode): Promise<boolean> {
     for (const hit of hits) {
-      if (await this.#isInCode(hit, mode)) return true;
+      if ((await this.#codeSpans(hit, mode)).length > 0) return true;
     }
     return false;
   }
 
+  /** Hits outside comments, moved from a mention in a comment to one in the code of the same enclosing symbol. */
   async #keepCodeHits(hits: readonly RefHit[], mode: CodeMatchMode): Promise<RefHit[]> {
     const kept: RefHit[] = [];
     for (const hit of hits) {
-      if (await this.#isInCode(hit, mode)) kept.push(hit);
+      const spans = await this.#codeSpans(hit, mode);
+      if (spans.length === 0) continue;
+      const { file, line, enclosing } = hit;
+      // Masking a Markdown line inside a list or quote also strips its marker, which shifts the columns.
+      const isAligned = (await this.#getCodeLines(file))?.[line.line - 1]?.length === line.text.length;
+      const span = isAligned
+        ? spans.find(([start]) => findEnclosingSymbol(file.outline, line.line, start) === enclosing)
+        : undefined;
+      kept.push(span ? { ...hit, span } : hit);
     }
     return kept;
   }
@@ -406,12 +439,18 @@ export class RefFinder {
     if (!hasCodeRefs && best.length > 0) {
       const codeWords = mode === "exact" ? await this.#keepCodeHits(words, "word") : [];
       if (codeWords.length > 0) {
-        return { hits: codeWords, looserNote: note(hits.length - words.length, "substring"), hasCodeRefs: true };
+        const substringCount = hits.length - words.length;
+        return {
+          hits: codeWords,
+          looserCount: substringCount,
+          looserNote: note(substringCount, "substring"),
+          hasCodeRefs: true,
+        };
       }
       const codeHits = await this.#keepCodeHits(hits, "any");
-      if (codeHits.length > 0) return { hits: codeHits, looserNote: "", hasCodeRefs: true };
+      if (codeHits.length > 0) return { hits: codeHits, looserCount: 0, looserNote: "", hasCodeRefs: true };
     }
-    return { hits: best, looserNote: note(looserCount, looserKind), hasCodeRefs };
+    return { hits: best, looserCount, looserNote: note(looserCount, looserKind), hasCodeRefs };
   }
 }
 

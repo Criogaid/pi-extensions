@@ -92,7 +92,7 @@ read_slice({
 
 即使在 Windows 上，`glob` 也只能用 `/` 分隔路径。包含反斜杠的模式会报错。要匹配左方括号本身，请用 `[[]`，例如用 `[[]id[]].ts` 匹配 `[id].ts`。
 
-设置 `readDefs: true` 后，先为索引预留空间，再用剩余空间显示定义正文和省略提示。`details.omittedBodies` 统计完全没有显示源码的定义数。只显示了部分正文时，结果会标出从哪里继续读。
+设置 `readDefs: true` 后，先为索引预留空间，再用剩余空间显示定义正文和省略提示。有定义连一个完整行都没显示时，提示会给出数量。只显示了部分正文时，会列出还没读的行。较长的引用行只截取命中处附近的 140 个字符，不带锚点。
 
 ### `outline`
 
@@ -102,7 +102,7 @@ read_slice({
 | `filter` | string | 否 | 在名称、限定名或签名中查找包含指定文本的条目，忽略大小写。 |
 | `maxDepth` | integer | 否 | 嵌套深度，范围 0–4。文件默认 2，目录默认 0。调高后可以展开成员。对 Markdown 来说，0 表示显示一、二级标题。 |
 
-文件大纲列出符号或标题，标明起止行号，两端都计入。目录大纲只列出支持的直接子文件，每个文件一行，最多显示 6 个符号，默认只显示顶层符号。每次调用每个目录最多扫描 60 个文件。
+文件大纲列出符号或标题，标明起止行号，两端都计入。目录大纲只列出支持的直接子文件，每个文件一行，最多显示 6 个符号，默认只显示顶层符号。每次调用每个目录最多扫描 60 个文件。末尾的提示会分别说明有多少文件没有扫描，又有多少文件扫描了却放不下。
 
 ### `read_slice`
 
@@ -118,27 +118,81 @@ read_slice({
 
 使用 `files` 时，把 `path`、`symbols`、`ranges` 和 `bundle` 放在对应的文件条目里。只有 `anchors` 和 `contextLines` 可以写在顶层供所有文件共用。条目里的设置优先。起始行必须在文件内，且 `start ≤ end`。结束行超出文件时，只读到最后一行。
 
+文件放不下时，文本末尾用 `remaining` 列出还没读的行，本地依赖的未读行列在 `remainingDependencies` 里。把它们作为 `ranges` 传回来就能接着读，`anchors` 保持不变，不再传 `symbols` 或 `bundle`，`contextLines` 保持为 0。
+
 ### Codemode 返回值
 
-直接调用时返回文本。通过 `tools.*` 调用成功后，返回对象的 `text` 字段包含同样的正文。脚本里原来用 `text(result)` 显示正文的地方，改用 `text(result.text)`。
+直接调用时返回文本。在脚本里通过 `tools.*` 调用时返回数据，不再附带展示用的文本。行号从 1 开始，两端都计入。可选字段没有内容时会省略。运行 `return await api("read_slice")` 可以查看工具的完整类型。
 
-| 工具 | `text` 以外的字段 |
+| 工具 | 返回内容 |
 | --- | --- |
-| `locate` | `totalDefs`、`totalRefs`、`omittedBodies`、`candidateFiles`、`truncated`。计数来自本次扫描，也包含受显示预算限制而省略的命中。 |
-| `outline` | `files`（请求的路径数）、`succeeded`（成功生成大纲的路径数）。 |
-| `read_slice` | `files`、`slices`（解析出的切片数）、`truncated`。`files` 按请求顺序排列，单文件调用也返回一个元素。 |
+| `locate` | `results` 按去重后的查询排列，每项含 `query`、`defs` 和 `refs`。设置 `readDefs: true` 时另有 `bodies`。 |
+| `outline` | `results` 按请求顺序排列。文件含 `path` 和 `symbols`，目录含 `path` 和 `files`。 |
+| `read_slice` | `files` 按请求顺序排列，每项含 `path` 和 `slices`。设置 `bundle: "local"` 时另有 `dependencies`。 |
 
-`read_slice` 的成功文件条目包含 `ok: true`、`path`、`totalLines`、`shownRanges`、`missingSymbols` 和 `truncated`。`shownRanges` 按输出顺序给出正文实际包含的起止行，两端都计入，超长行预览也计入。批量调用中失败的文件条目含 `ok: false`、`path` 和 `error`。整个调用失败时，脚本会收到包含原有错误文本的异常。
+数量较多的记录用数组表示，每个位置的含义固定。
+
+| 字段 | 记录 |
+| --- | --- |
+| 文件的 `symbols` | `[qualifiedName, start, end, kind, signature, depth?]` |
+| 目录的 `files[].symbols` | `[qualifiedName, start, end, kind]`，非顶层符号为 `[qualifiedName, start, end, kind, null, depth]` |
+| `defs` | `[path, symbol, bodyIndex?]`，`symbol` 与文件的符号记录相同，`bodyIndex` 是 `bodies` 中从 0 开始的索引 |
+| `refs` | `[path, enclosing, [[line, snippet], ...]]`，`enclosing` 为 `[qualifiedName, start, end, kind, signature?]`，顶层引用为 `null` |
+
+普通片段和正文包含 `start` 和 `text`。设置 `anchors: true` 时改用 `lines`，每行是 `[anchor, content]`，其中的锚点可以直接传给 Hashline 的 `edit`。按符号读取的片段还带有 `symbols`，每项是 `[qualifiedName, start, end]`。即使片段被截断，这里仍是符号的完整范围。
 
 ```js
-const result = await tools.read_slice({
-  path: "src/auth/login.ts",
-  symbols: ["handleLogin"],
-});
-text(result.files.flatMap((file) => file.ok ? file.shownRanges : []));
+const result = await tools.locate({ queries: ["handleLogin"], path: "src", readDefs: true });
+if (result.error) return result;
+const [{ defs, refs }] = result.results;
+return {
+  definitions: defs.map(([path, [name, start], bodyIndex]) => ({
+    at: `${path}:${start}`,
+    name,
+    code: result.bodies[bodyIndex]?.text,
+  })),
+  callers: refs.map(([path, enclosing]) => `${path} ${enclosing?.[0] ?? "(top level)"}`),
+};
 ```
 
-批量调用时，如果所有条目都失败，整个调用就会报错。部分成功时，请逐项查看结果。
+#### 错误和不完整的结果
+
+先检查 `error`。调用失败时，`error` 是 `PATH_NOT_FOUND` 这样的稳定错误码，`message` 说明原因。批量调用中失败的条目留在原位，内容为 `{ path, error, message }`。所有条目都失败时，顶层也会带上 `error`。多个条目时为 `BATCH_FAILED`，只有一个条目时沿用它自己的错误码。参数未通过校验或调用被 Pi 拦下时，Promise 仍会被拒绝。
+
+| 字段 | 含义 |
+| --- | --- |
+| `truncated` | 结果因输出上限被截断。 |
+| `omittedSymbols`、`omittedFiles`、`omittedDefs`、`omittedRefs`、`omittedBodies` | 已经找到但没有返回的条目数。 |
+| `unscannedFiles` | 目录中超出 60 个文件上限、没有扫描的源文件数。 |
+| `scanLimit`、`parseLimit` | `locate` 触及的每轮文件数上限。 |
+| `matchLimit` | `locate` 触及了单个文件或整次扫描的匹配上限。 |
+| `missingSymbols` | 在文件中没有找到的符号名。 |
+| `unsupported` | 没有适用于该文件类型的解析器，`symbols` 为空不代表文件里没有内容。 |
+| `failedFiles` | `locate` 读取正文时无法再次读取的文件。 |
+
+#### 分页读取长文件
+
+即使是批量调用，脚本也能从每个文件拿到最多 32,000 个字符。`remaining` 的格式与 `ranges` 相同。每次最多传 32 个范围，其余的留给后面的调用。
+
+```js
+let ranges = [{ start: 1, end: 5000 }];
+const lines = [];
+while (ranges.length > 0) {
+  const result = await tools.read_slice({
+    path: "src/auth/login.ts",
+    ranges: ranges.slice(0, 32),
+    anchors: true,
+  });
+  if (result.error) return result;
+  const [file] = result.files;
+  if (file.lineTooLong) return `Line ${file.remaining[0].start} is too long to read`;
+  lines.push(...file.slices.flatMap((slice) => slice.lines));
+  ranges = [...(file.remaining ?? []), ...ranges.slice(32)];
+}
+return lines.filter(([, content]) => content.includes("TODO")).map(([anchor]) => anchor);
+```
+
+`remainingDependencies` 的读法相同。`pendingSymbols` 给出还没有返回任何一行的符号范围。如果文件在两次调用之间发生变化，各页内容可能对不上。
 
 ## 配置
 
@@ -173,9 +227,9 @@ Code Map 也能读取用户或项目 `settings.json` 中的 `hashlineEdit`。同
 
 ## 使用限制
 
-- `locate` 跳过超过 2 MiB 的文件。只要有一项请求的定义或引用没有命中，结果就会提示这个上限，每次调用只提示一次。用 `path` 直接指定超限文件时，会显示文件名和字节数。
+- `locate` 跳过超过 2 MiB 的文件。只要有一项请求的定义或引用没有命中，结果就会提示这个上限，每次调用只提示一次。用 `path` 直接指定超限文件时，会返回 `FILE_TOO_LARGE` 错误，说明文件的字节数和上限。
 - 扫描不完整或输出被截断时，先缩小 `path` 或 `glob` 的范围再查，不能据此断定没有调用方。
-- Code Map 拒绝无效的 UTF-8 和 NUL 字节。`read_slice` 预览超长行时，只有在完整锚点和预览文本都放得下时才会附上锚点。空间不足时会提示截断。
+- Code Map 拒绝无效的 UTF-8 和 NUL 字节。一行太长、输出放不下时，只显示行号和预览，不附锚点。这一行仍算未读，不能凭预览直接编辑。
 
 ## 开发
 

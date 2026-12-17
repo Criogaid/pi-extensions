@@ -185,12 +185,36 @@ it("aligns file groups and keeps literal separators, blank lines, and read error
     ],
   });
   const body = read.render(true).body;
-  assert.match(body[0], /^missing\.txt: File not found/);
+  assert.match(body[0], /^missing\.txt: PATH_NOT_FOUND: File not found/);
   assert.ok(body.includes(String.raw`     1: › 12#AB§literal\u001b`));
   assert.ok(body.includes("     2: ›    deeper"));
   assert.ok(body.includes("     3: ›"));
   assert.ok(body.includes("   101: › const total = 2;"));
-  assert.match(read.render(false).body[0], /^missing\.txt: File not found/);
+  assert.match(read.render(false).body[0], /^missing\.txt: PATH_NOT_FOUND: File not found/);
+});
+
+it("replays the displayed batch with the right source positions when script slices are longer", async (t) => {
+  const { write, call } = fixture(t);
+  for (const name of ["left", "right"]) {
+    const rows = Array.from({ length: 300 }, (_, i) => name + String(i + 1).padStart(3, "0") + "x".repeat(60));
+    write(name + ".txt", rows.join("\n"));
+  }
+  const batch = await call("read_slice", { files: [{ path: "left.txt" }, { path: "right.txt" }], anchors: true });
+  assert.doesNotMatch(batch.text, /left300|right300/);
+  const expanded = batch.render(true, structuredClone(batch.result)).body;
+  for (const name of ["left", "right"]) {
+    const visible = batch.text.split("\n").filter(line => line.includes("§" + name));
+    assert.ok(visible.length > 0 && visible.length < 300);
+    const rows = expanded.filter(line => line.includes(": " + name));
+    assert.equal(rows.length, visible.length);
+    for (const [i, row] of rows.entries()) {
+      assert.equal(row.trim(), (i + 1) + ": " + visible[i].split("§")[1]);
+    }
+  }
+  assert.ok(batch.render(false).body.some(row => row.includes("1: left001")));
+  const rewritten = batch.text.replace("right001", "other001");
+  const hooked = { ...batch.result, content: [{ type: "text" as const, text: rewritten }] };
+  assert.deepEqual(batch.render(true, hooked).body, rewritten.split("\n"));
 });
 
 it("uses source rows only for inline locate bodies and falls back for rewritten or old results", async (t) => {

@@ -32,7 +32,7 @@ export interface CandidateFile {
   /** `hits` were rebuilt from a validated read of the whole file. */
   synced: boolean;
   outline?: FileOutline;
-  /** Validated full text, kept only when inlining or C++ operator masking needs it. */
+  /** Validated full text kept for inlining or masking comments when selecting references. */
   source?: string;
   /** `outline` was rebuilt because the file changed after its first outline. */
   reoutlined: boolean;

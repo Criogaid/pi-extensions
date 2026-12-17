@@ -5,6 +5,7 @@ import { getOutlineFingerprint, MAX_OUTLINE_DEPTH, outlineFile } from "../outlin
 import { readSourceSnapshot, sameFingerprint } from "../outline/cache.ts";
 import { type CandidateFile, isMarkdownPath, type ParseSelection } from "./candidates.ts";
 import { buildOperatorFlexPattern } from "./query.ts";
+import { MAX_REF_SNIPPET_CHARS } from "./refs.ts";
 import type { ScanPlan } from "./scan-plan.ts";
 import { createLineMatcher, MAX_MATCHES_PER_FILE, matchLines } from "./scan.ts";
 
@@ -133,6 +134,8 @@ export class SnapshotLoader {
 
   #shouldRetain(file: CandidateFile, source: string): boolean {
     if (this.#needs.bodies && file.outline) return true;
+    // A long line can have both commented and live mentions. Mask the same snapshot that supplied its columns.
+    if (this.#needs.refs && file.outline && file.hits.some((hit) => hit.text.length > MAX_REF_SNIPPET_CHARS)) return true;
     return (
       this.#hasOperatorQuery &&
       !isMarkdownPath(file.absPath) &&

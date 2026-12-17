@@ -16,13 +16,48 @@ Tree-sitter WASM parses TypeScript, TSX, JavaScript, JSX, Python, Go, C, C++, C#
 - Outlines include classes, structs, interfaces, traits, enums, namespaces, modules, type aliases and `typedef` declarations, including file-scoped namespaces in C#.
 - Top-level declarations include TS/JS `const` and exports (including destructuring and multiple declarators), Go `const`, Rust `const` and `static`, and C/C++ `const`, `constexpr` and `#define`.
 
+### Symbol kinds
+
+Scripts get a `kind` with every symbol. `outline` and `locate` share one classification across languages.
+
+| Group | Kinds |
+| --- | --- |
+| Types | `class`, `interface`, `struct`, `union`, `enum`, `record`, `trait`, `impl`, `type`, `annotation`, `delegate` |
+| Scopes | `namespace`, `module` |
+| Callables | `function`, `method`, `constructor`, `destructor`, `macro` |
+| Values | `const`, `variable`, `static`, `field`, `property` |
+| Markdown | `h1` to `h6` |
+
+Some grammars use one node for functions and methods. Code Map then looks at the enclosing declaration in the same file. When that cannot settle it, `kind` keeps the Tree-sitter node type. For example, `void Store::save() {}` stays `function_definition` when `Store` is declared in a header, since it could be a class or a namespace.
+
 ### Reusing a parse
 
 `locate`, `outline` and symbol-based `read_slice` share cached outlines. Code Map compares `(ino, size, mtimeNs, ctimeNs)` before and after reading and checks the fingerprint again before caching or reusing an outline. A stable file can skip another WASM parse.
 
 ## Output and anchors
 
-Batch output uses water filling. Small files that fit get their full results. The remaining space is redistributed among larger files. `outline` shares 24,000 UTF-16 code units across the batch and `read_slice` shares 32,000. `locate` has its own 24,000-unit budget for the index and bodies.
+Batch output uses water filling. Small files that fit get their full results. The remaining space is redistributed among larger files. `outline` shares 24,000 UTF-16 code units across the batch and `read_slice` shares 32,000. `locate` has its own 24,000-unit budget for the index and bodies. A direct call gets the same text with or without CodeMode.
+
+Text keeps whole lines only. When a file is cut, its notice lists the unread ranges as `remaining` and `remainingDependencies`. If not even the first unread line fits, a preview shows its line number without a hash. The notice says whether that line fits in a call of its own.
+
+### Data for scripts
+
+[Script results](../README.md#codemode-results) come from the same parse and file snapshot as the text, without reading the file again. They have their own budgets, so a script can receive more than the text shows. Sizes are in UTF-16 code units.
+
+| Tool | Budget |
+| --- | --- |
+| `read_slice` | 32,000 per file, counting lines as the text would display them. |
+| `outline` | 24,000 of serialized records per requested path. |
+| `locate` | 24,000 of serialized definitions and references per call, shared by the queries, and another 24,000 for body lines, shared by the files. |
+
+Only complete records are returned, always from the start of each list. The last group of references may keep just its first lines. Repeating a call on unchanged files gives the same result.
+
+- **Source lines** — `text` joins lines with LF and adds no final line break. Within a line, a BOM or lone CR is kept. The direct text displays a lone CR as `␍`.
+- **Merged slices** — Adjacent and overlapping selections become one slice. Its `symbols` still list every requested symbol. Lines you asked for are removed from `dependencies`.
+- **Shared bodies** — Definitions that overlap or nest in the same file snapshot share one entry in `bodies`. Neighbors that only touch stay separate. If the two search passes saw different versions of a file, their bodies stay separate too.
+- **Cut bodies** — `truncated` marks a body that ends early. Count its lines to see whether one definition in a shared body is complete, or read the definition’s range again.
+- **References** — The matcher passes on the position it found, so a long line is cut around that match. If the first mention sits in a comment and a looser match in code was chosen, the snippet shows the code.
+- **Omitted matches** — `omittedDefs` and `omittedRefs` include related and case-insensitive or substring matches that were found but left out. They do not estimate files that were not scanned.
 
 At `session_start`, Code Map snapshots the effective [`hashLen`](../README.md#configuration) per workspace without starting a subprocess. If a headless session skips that event, the first call that needs the length captures it. Code Map rejects invalid UTF-8 and NUL bytes. Its FNV-1a hashes use Crockford base32 and match Hashline’s anchors byte for byte at the same length.
 

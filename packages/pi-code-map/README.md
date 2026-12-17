@@ -92,7 +92,7 @@ For a whole file within the output budget, supply just its `path` inside `files`
 
 Use `/` in globs, even on Windows. A backslash is rejected. Use `[[]` for a literal opening bracket, as in `[[]id[]].ts` to match `[id].ts`.
 
-With `readDefs: true`, the index gets space first. The rest goes to bodies and omission notices. `details.omittedBodies` counts bodies with no source shown. A partial body includes a resume position.
+With `readDefs: true`, the index gets space first. The rest goes to bodies and omission notices. A note counts the definitions with no complete line shown. A partial body lists the lines left to read. Long reference lines are cut to 140 characters around the match and never carry an anchor.
 
 ### `outline`
 
@@ -102,7 +102,7 @@ With `readDefs: true`, the index gets space first. The rest goes to bodies and o
 | `filter` | string | No | Case-insensitive substring of the name, qualified name or signature. |
 | `maxDepth` | integer | No | Nesting depth, 0–4. Defaults to 2 for files and 0 for directories. Raise it to include members. For Markdown, 0 includes levels 1 and 2. |
 
-Files return symbols or headings with inclusive line spans. A directory shows one row per supported direct child, up to six symbols per file and 60 files per directory per call. By default those rows show top-level symbols.
+Files return symbols or headings with inclusive line spans. A directory shows one row per supported direct child, up to six symbols per file and 60 files per directory per call. By default those rows show top-level symbols. Closing notes separate files that were not scanned from scanned files that did not fit.
 
 ### `read_slice`
 
@@ -118,27 +118,81 @@ Files return symbols or headings with inclusive line spans. A directory shows on
 
 With `files`, put `path`, `symbols`, `ranges` and `bundle` inside each applicable entry. Only `anchors` and `contextLines` can be shared at the top level. Per-file values override them. A range must start inside the file with `start ≤ end`. The end is clipped to the last line.
 
+When a file does not fit, the text ends with its unread lines as `remaining` and, for local dependencies, `remainingDependencies`. Pass them back as `ranges` with the same `anchors`, without `symbols` or `bundle`, and leave `contextLines` at 0.
+
 ### Codemode results
 
-Direct calls return text. Successful `tools.*` calls return an object with the same body in `text`. To display it in a script, change `text(result)` to `text(result.text)`.
+Direct calls return text. `tools.*` calls in a script return data without the display text. Lines count from 1 and both ends are inclusive. Optional fields are left out when they have nothing to say. Run `return await api("read_slice")` to see a tool’s full type.
 
-| Tool | Fields besides `text` |
+| Tool | Result |
 | --- | --- |
-| `locate` | `totalDefs`, `totalRefs`, `omittedBodies`, `candidateFiles`, `truncated`. Counts cover the scan, including hits omitted for space. |
-| `outline` | `files` (paths requested), `succeeded` (paths outlined). |
-| `read_slice` | `files`, `slices` (resolved slices), `truncated`. Files follow request order, with one entry for a single file. |
+| `locate` | `results` with `query`, `defs` and `refs` per distinct query, plus `bodies` with `readDefs: true`. |
+| `outline` | `results` in request order. A file has `path` and `symbols`, a directory has `path` and `files`. |
+| `read_slice` | `files` in request order, each with `path`, `slices` and, for `bundle: "local"`, `dependencies`. |
 
-Successful `read_slice` entries contain `ok: true`, `path`, `totalLines`, `shownRanges`, `missingSymbols` and `truncated`. Ranges are inclusive, in display order, and include long-line previews. Failed batch entries contain `ok: false`, `path` and `error`. A whole-call failure throws with the original error text.
+Frequent records are arrays with fixed positions.
+
+| Field | Record |
+| --- | --- |
+| File `symbols` | `[qualifiedName, start, end, kind, signature, depth?]` |
+| Directory `files[].symbols` | `[qualifiedName, start, end, kind]`, or `[qualifiedName, start, end, kind, null, depth]` below the top level |
+| `defs` | `[path, symbol, bodyIndex?]`, where `symbol` is a file symbol and `bodyIndex` is an index in `bodies` from 0 |
+| `refs` | `[path, enclosing, [[line, snippet], ...]]`, where `enclosing` is `[qualifiedName, start, end, kind, signature?]` or `null` at top level |
+
+A slice or body holds `start` and `text` when plain, or `lines` of `[anchor, content]` with `anchors: true`. Each anchor goes straight to Hashline’s `edit`. A slice read by symbol also has `symbols` of `[qualifiedName, start, end]` with each full span, even if the slice was cut.
 
 ```js
-const result = await tools.read_slice({
-  path: "src/auth/login.ts",
-  symbols: ["handleLogin"],
-});
-text(result.files.flatMap((file) => file.ok ? file.shownRanges : []));
+const result = await tools.locate({ queries: ["handleLogin"], path: "src", readDefs: true });
+if (result.error) return result;
+const [{ defs, refs }] = result.results;
+return {
+  definitions: defs.map(([path, [name, start], bodyIndex]) => ({
+    at: `${path}:${start}`,
+    name,
+    code: result.bodies[bodyIndex]?.text,
+  })),
+  callers: refs.map(([path, enclosing]) => `${path} ${enclosing?.[0] ?? "(top level)"}`),
+};
 ```
 
-A batch with no successes fails as a whole. Check the individual entries when a batch partly succeeds.
+#### Errors and partial results
+
+Check `error` first. A failed call returns a stable code such as `PATH_NOT_FOUND` in `error`, with the explanation in `message`. In a batch, a failed item keeps its place as `{ path, error, message }`. If every item fails, the top level also has `error`. It is `BATCH_FAILED` for several items and the item’s own code for one. Arguments that fail validation and calls blocked by Pi still reject the promise.
+
+| Field | Meaning |
+| --- | --- |
+| `truncated` | The output budget cut this result. |
+| `omittedSymbols`, `omittedFiles`, `omittedDefs`, `omittedRefs`, `omittedBodies` | Known entries that were not returned. |
+| `unscannedFiles` | Source files in a directory past the 60-file limit. |
+| `scanLimit`, `parseLimit` | File limits per pass that `locate` reached. |
+| `matchLimit` | `locate` reached its limit on matches per file or scan. |
+| `missingSymbols` | Requested names with no match in the file. |
+| `unsupported` | The file type has no parser, so an empty `symbols` says nothing about its contents. |
+| `failedFiles` | Files that `locate` could not read again for their bodies. |
+
+#### Read a long file in pages
+
+A script gets up to 32,000 characters per file, even in a batch. `remaining` uses the same objects as `ranges`. Send at most 32 at a time and keep the rest for later calls.
+
+```js
+let ranges = [{ start: 1, end: 5000 }];
+const lines = [];
+while (ranges.length > 0) {
+  const result = await tools.read_slice({
+    path: "src/auth/login.ts",
+    ranges: ranges.slice(0, 32),
+    anchors: true,
+  });
+  if (result.error) return result;
+  const [file] = result.files;
+  if (file.lineTooLong) return `Line ${file.remaining[0].start} is too long to read`;
+  lines.push(...file.slices.flatMap((slice) => slice.lines));
+  ranges = [...(file.remaining ?? []), ...ranges.slice(32)];
+}
+return lines.filter(([, content]) => content.includes("TODO")).map(([anchor]) => anchor);
+```
+
+Read `remainingDependencies` the same way. `pendingSymbols` gives the spans of symbols without any returned line. If the file changes between calls, the pages may not match.
 
 ## Configuration
 
@@ -173,9 +227,9 @@ In the historical six-file sample (`d84110a`, `o200k_base` BPE, `hashLen=2`), fu
 
 ## Limitations
 
-- `locate` skips files over 2 MiB. If any requested definition or reference search has no hits, the output mentions the limit once per call. A direct `path` to an oversized file reports its name and size in bytes.
+- `locate` skips files over 2 MiB. If any requested definition or reference search has no hits, the output mentions the limit once per call. A direct `path` to an oversized file fails with `FILE_TOO_LARGE`, its size in bytes and the limit.
 - Treat a partial scan or truncated output as incomplete. Narrow `path` or `glob` before concluding that a symbol has no callers.
-- Code Map rejects invalid UTF-8 and NUL bytes. A long-line preview in `read_slice` includes the anchor only when the full anchor and preview fit. Otherwise the result reports truncation.
+- Code Map rejects invalid UTF-8 and NUL bytes. A line too long for the output appears as a preview with its line number and no anchor. It counts as unread and cannot be edited from the preview.
 
 ## Development
 

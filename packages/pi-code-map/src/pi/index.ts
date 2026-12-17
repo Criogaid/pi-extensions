@@ -2,31 +2,34 @@ import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { type ToolCall, validateToolArguments } from "@earendil-works/pi-ai";
 import { type ExtensionAPI, type ExtensionContext, getAgentDir, type ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { type TObject, Type } from "typebox";
+import { type Static, type TObject, Type } from "typebox";
 import { throwIfAborted } from "../core/abort.ts";
 import { formatDirectoryOutline, outlineDirectory } from "../core/directory.ts";
+import { type Failure, failureOf, formatFailure } from "../core/errors.ts";
 import { DEFAULT_HASH_LEN, isHashLen } from "../core/hash.ts";
 import { resolveToolPath } from "../core/lines.ts";
 import { LOCAL_BUNDLE } from "../core/local-dependencies.ts";
 import { locateSymbolsWithLayout } from "../core/locate.ts";
 import { formatOutline, outlineFile } from "../core/outline.ts";
 import { FILE_BLOCK_SEPARATOR, joinFileBlocks, type OutputBlock } from "../core/output-layout.ts";
-import { readSliceWithLayout } from "../core/slice.ts";
+import { pagePlan, planSlices, renderPlan, SLICE_PAGE_CHARS } from "../core/slice.ts";
 import { clampText, splitBudget } from "../core/text.ts";
 import { readPluginConfig } from "../generated/config.ts";
 import { cardDetails, codeMapRenderers } from "./render.ts";
 import {
-  batchScriptResult,
+  directoryOutput,
+  failedItem,
+  fileOutlineOutput,
   LINE_RANGE_SCHEMA,
+  locateOutput,
+  outlineOutput,
   SCRIPT_OUTPUT_SCHEMAS,
-  type ScriptOutput,
-  scriptResult,
   sliceFileOutput,
+  sliceOutput,
   textContent,
 } from "./script-output.ts";
 
 const DEFAULT_OUTLINE_BUDGET_CHARS = 24_000;
-const DEFAULT_SLICE_BUDGET_CHARS = 32_000;
 
 /** Request provider strict JSON Schema sampling when supported; fall back gracefully otherwise. */
 const STRICT_SAMPLING = {
@@ -48,18 +51,44 @@ const FILE_SLICE_SCHEMA = Type.Object(
   { additionalProperties: false },
 );
 
-function errorResult(message: string) {
-  return {
-    isError: true,
-    content: textContent(message),
-    details: { error: message },
-  };
+type FileSliceRequest = Static<typeof FILE_SLICE_SCHEMA>;
+
+/** The whole request failed and has no items to report. */
+function requestFailure(failure: Failure) {
+  const text = formatFailure(failure);
+  return { isError: true, content: textContent(text), structuredContent: { ...failure }, details: { error: text } };
+}
+
+/** The error of a batch without any success. One item keeps its own code. */
+function batchFailure(failures: readonly Failure[]): Failure {
+  return failures.length === 1
+    ? failures[0]
+    : { error: "BATCH_FAILED", message: `All ${failures.length} items failed. Each item has its own error.` };
 }
 
 /** Budget per block of a batch joined by blank lines. */
 function allocateBlockBudgets(lengths: readonly number[], totalChars: number): number[] {
   const separatorChars = (lengths.length - 1) * FILE_BLOCK_SEPARATOR.length;
   return splitBudget(lengths, totalChars - separatorChars);
+}
+
+/** Text of a failed batch: the failure of the whole batch first, then that of each item. */
+function failedBatchText(failure: Failure, itemTexts: readonly string[], maxChars: number): string {
+  const heading = itemTexts.length > 1 ? `${formatFailure(failure)}\n` : "";
+  const budgets = allocateBlockBudgets(itemTexts.map((text) => text.length), maxChars - heading.length);
+  return heading + itemTexts.map((text, i) => clampText(text, budgets[i])).join(FILE_BLOCK_SEPARATOR);
+}
+
+function readRequestOf(params: FileSliceRequest, defaults: Pick<FileSliceRequest, "anchors" | "contextLines">) {
+  const { path, symbols, ranges, bundle } = params;
+  return {
+    displayPath: path,
+    symbols,
+    ranges,
+    bundle,
+    anchors: params.anchors ?? defaults.anchors ?? false,
+    contextLines: params.contextLines ?? defaults.contextLines ?? 0,
+  };
 }
 
 function registerCodeMapTool<TParams extends TObject, Details>(
@@ -160,14 +189,15 @@ export function registerCodeMap(pi: ExtensionAPI): void {
           signal,
         });
         throwIfAborted(signal);
-        const { text, files, ...facts } = res;
-        return scriptResult({ text, ...facts } satisfies ScriptOutput<"locate">, {
-          ...facts,
-          ...cardDetails(text, files),
-        });
+        const { text, files, report, ...facts } = res;
+        return {
+          content: textContent(text),
+          structuredContent: locateOutput(report, { anchors: params.anchors ?? false, hashLen }),
+          details: { ...facts, ...cardDetails(text, files) },
+        };
       } catch (err) {
         throwIfAborted(signal);
-        return errorResult(err instanceof Error ? err.message : String(err));
+        return requestFailure(failureOf(err));
       }
     },
   });
@@ -200,9 +230,10 @@ export function registerCodeMap(pi: ExtensionAPI): void {
           try {
             const abs = resolveToolPath(cwd, rawPath);
             if (statSync(abs, { throwIfNoEntry: false })?.isDirectory()) {
-              const res = await outlineDirectory(abs, rawPath, { maxDepth: params.maxDepth, filter: params.filter, signal });
+              const { maxDepth, filter } = params;
+              const res = await outlineDirectory(abs, rawPath, { cwd, maxDepth, filter, signal });
               const render = (maxChars?: number) => formatDirectoryOutline(res, maxChars);
-              return { ok: true as const, path: rawPath, render, fullText: render() };
+              return { path: rawPath, output: directoryOutput(res), render, fullText: render() };
             }
             const res = await outlineFile(abs, {
               displayPath: rawPath,
@@ -210,37 +241,50 @@ export function registerCodeMap(pi: ExtensionAPI): void {
               filter: params.filter,
             });
             const render = (maxChars?: number) => formatOutline(res, { maxChars });
-            return { ok: true as const, path: rawPath, render, fullText: render() };
+            return { path: rawPath, output: fileOutlineOutput(res), render, fullText: render() };
           } catch (err) {
             throwIfAborted(signal);
+            const failure = failureOf(err);
             return {
-              ok: false as const,
-              fullText: `${rawPath}: ${err instanceof Error ? err.message : String(err)}`,
+              failure,
+              output: failedItem(rawPath, failure),
+              fullText: `${rawPath}: ${formatFailure(failure)}`,
             };
           }
         }),
       );
       throwIfAborted(signal);
 
+      const results = parsed.map((p) => p.output);
+      const failures = parsed.flatMap((p) => (p.failure ? [p.failure] : []));
+      const facts = { files: parsed.length, succeeded: parsed.length - failures.length };
+      if (facts.succeeded === 0) {
+        const failure = batchFailure(failures);
+        return {
+          isError: true,
+          content: textContent(
+            failedBatchText(failure, parsed.map((p) => p.fullText), DEFAULT_OUTLINE_BUDGET_CHARS),
+          ),
+          structuredContent: outlineOutput(results, failure),
+          details: { ...facts, error: formatFailure(failure) },
+        };
+      }
+
       const budgets = allocateBlockBudgets(
         parsed.map((p) => p.fullText.length),
         DEFAULT_OUTLINE_BUDGET_CHARS,
       );
-      const blocks = parsed.map((p, i): OutputBlock => {
-        if (p.ok) {
-          const text = p.fullText.length > budgets[i] ? p.render(budgets[i]) : p.fullText;
-          return { text, file: { path: p.path } };
-        }
-        return { text: clampText(p.fullText, budgets[i]) };
-      });
-      const successCount = parsed.filter((p) => p.ok).length;
-      const joined = joinFileBlocks(blocks);
-
-      const facts = { files: params.paths.length, succeeded: successCount };
-      return batchScriptResult({ text: joined.text, ...facts } satisfies ScriptOutput<"outline">, {
-        ...facts,
-        ...cardDetails(joined.text, joined.files),
-      });
+      const joined = joinFileBlocks(parsed.map((p, i): OutputBlock => {
+        if (p.failure) return { text: clampText(p.fullText, budgets[i]) };
+        const text = p.fullText.length > budgets[i] ? p.render(budgets[i]) : p.fullText;
+        return { text, file: { path: p.path } };
+      }));
+      return {
+        isError: false,
+        content: textContent(joined.text),
+        structuredContent: outlineOutput(results),
+        details: { ...facts, ...cardDetails(joined.text, joined.files) },
+      };
     },
   });
 
@@ -280,113 +324,114 @@ export function registerCodeMap(pi: ExtensionAPI): void {
           params.ranges !== undefined ||
           params.bundle !== undefined
         ) {
-          return errorResult(
-            "read_slice cannot mix `files[]` with top-level `path`, `symbols`, `ranges`, or `bundle`; put each file's targets inside `files[]`.",
-          );
+          return requestFailure({
+            error: "INVALID_ARGUMENTS",
+            message:
+              "read_slice cannot mix `files[]` with top-level `path`, `symbols`, `ranges`, or `bundle`; put each file's targets inside `files[]`.",
+          });
         }
         const preliminary = await Promise.all(
           params.files.map(async (item) => {
             throwIfAborted(signal);
             try {
-              const abs = resolveToolPath(cwd, item.path);
-              const hasSpec =
-                Boolean(item.symbols && item.symbols.length > 0) ||
-                Boolean(item.ranges && item.ranges.length > 0);
-              const sliceOpts = {
-                displayPath: item.path,
-                symbols: item.symbols,
-                ranges: item.ranges,
-                bundle: item.bundle,
-                wholeFile: !hasSpec,
-                anchors: item.anchors ?? params.anchors ?? false,
+              const wholeFile = !item.symbols?.length && !item.ranges?.length;
+              const plan = await planSlices(resolveToolPath(cwd, item.path), {
+                ...readRequestOf(item, params),
+                wholeFile,
                 hashLen,
-                contextLines: item.contextLines ?? params.contextLines ?? 0,
-                maxChars: DEFAULT_SLICE_BUDGET_CHARS,
-              };
-              const res = await readSliceWithLayout(abs, sliceOpts);
-              return { ok: true as const, abs, sliceOpts, res };
+              });
+              return { plan, output: sliceFileOutput(plan, pagePlan(plan)), full: renderPlan(plan, SLICE_PAGE_CHARS) };
             } catch (err) {
               throwIfAborted(signal);
+              const failure = failureOf(err);
               return {
-                ok: false as const,
-                errorText: `${item.path}: ${err instanceof Error ? err.message : String(err)}`,
+                failure,
+                output: failedItem(item.path, failure),
+                errorText: `${item.path}: ${formatFailure(failure)}`,
               };
             }
           }),
         );
         throwIfAborted(signal);
 
-        const budgets = allocateBlockBudgets(
-          preliminary.map((p) => (p.ok ? p.res.text.length : p.errorText.length)),
-          DEFAULT_SLICE_BUDGET_CHARS,
-        );
+        const files = preliminary.map((p) => p.output);
+        const failures = preliminary.flatMap((p) => (p.failure ? [p.failure] : []));
+        if (failures.length === preliminary.length) {
+          const failure = batchFailure(failures);
+          const errorTexts = preliminary.flatMap((p) => (p.failure ? [p.errorText] : []));
+          return {
+            isError: true,
+            content: textContent(failedBatchText(failure, errorTexts, SLICE_PAGE_CHARS)),
+            structuredContent: sliceOutput(files, failure),
+            details: { files: files.length, succeeded: 0, error: formatFailure(failure) },
+          };
+        }
 
+        const budgets = allocateBlockBudgets(
+          preliminary.map((p) => (p.failure ? p.errorText.length : p.full.text.length)),
+          SLICE_PAGE_CHARS,
+        );
         const blocks: OutputBlock[] = [];
-        const files: ScriptOutput<"read_slice">["files"] = [];
-        let successCount = 0;
         let totalSlices = 0;
         let anyTruncated = false;
-
-        for (let i = 0; i < preliminary.length; i++) {
-          const p = preliminary[i];
-          if (!p.ok) {
-            const error = clampText(p.errorText, budgets[i]);
-            blocks.push({ text: error });
-            files.push({ ok: false, path: params.files[i].path, error });
-            if (error !== p.errorText) anyTruncated = true;
+        for (const [i, p] of preliminary.entries()) {
+          if (p.failure) {
+            const text = clampText(p.errorText, budgets[i]);
+            blocks.push({ text });
+            if (text !== p.errorText) anyTruncated = true;
             continue;
           }
-          successCount++;
-          const res = p.res.text.length > budgets[i]
-            ? await readSliceWithLayout(p.abs, { ...p.sliceOpts, ...p.res.snapshot, maxChars: budgets[i] })
-            : p.res;
+          const res = p.full.text.length > budgets[i] ? renderPlan(p.plan, budgets[i]) : p.full;
           blocks.push(res);
-          files.push(sliceFileOutput(res));
           totalSlices += res.resolvedRanges.length;
           if (res.truncated) anyTruncated = true;
         }
-
         const joined = joinFileBlocks(blocks);
-
-        const facts = { slices: totalSlices, truncated: anyTruncated };
-        const output = { text: joined.text, files, ...facts } satisfies ScriptOutput<"read_slice">;
-        return batchScriptResult(output, {
-          files: params.files.length,
-          succeeded: successCount,
-          ...facts,
-          ...cardDetails(joined.text, joined.files),
-        });
+        return {
+          isError: false,
+          content: textContent(joined.text),
+          structuredContent: sliceOutput(files),
+          details: {
+            files: files.length,
+            succeeded: files.length - failures.length,
+            slices: totalSlices,
+            truncated: anyTruncated,
+            ...cardDetails(joined.text, joined.files),
+          },
+        };
       }
 
       // Single-file mode
-      if (!params.path) {
-        return errorResult("read_slice requires either `path` (with symbols/ranges) or `files[]`.");
+      const { path } = params;
+      if (!path) {
+        return requestFailure({
+          error: "INVALID_ARGUMENTS",
+          message: "read_slice requires either `path` (with symbols/ranges) or `files[]`.",
+        });
       }
 
       try {
         throwIfAborted(signal);
-        const abs = resolveToolPath(cwd, params.path);
-        const res = await readSliceWithLayout(abs, {
-          displayPath: params.path,
-          symbols: params.symbols,
-          ranges: params.ranges,
-          bundle: params.bundle,
-          anchors: params.anchors ?? false,
+        const plan = await planSlices(resolveToolPath(cwd, path), {
+          ...readRequestOf({ ...params, path }, {}),
           hashLen,
-          contextLines: params.contextLines ?? 0,
-          maxChars: DEFAULT_SLICE_BUDGET_CHARS,
         });
+        const res = renderPlan(plan, SLICE_PAGE_CHARS);
         throwIfAborted(signal);
-        const facts = { slices: res.resolvedRanges.length, truncated: res.truncated };
-        const output = { text: res.text, files: [sliceFileOutput(res)], ...facts } satisfies ScriptOutput<"read_slice">;
-        return scriptResult(output, {
-          ...facts,
-          missingSymbols: res.missingSymbols,
-          ...cardDetails(res.text, [{ ...res.file, offset: 0 }]),
-        });
+        return {
+          content: textContent(res.text),
+          structuredContent: sliceOutput([sliceFileOutput(plan, pagePlan(plan))]),
+          details: {
+            slices: res.resolvedRanges.length,
+            truncated: res.truncated,
+            missingSymbols: res.missingSymbols,
+            ...cardDetails(res.text, [{ ...res.file, offset: 0 }]),
+          },
+        };
       } catch (err) {
         throwIfAborted(signal);
-        return errorResult(err instanceof Error ? err.message : String(err));
+        const failure = failureOf(err);
+        return { ...requestFailure(failure), structuredContent: sliceOutput([failedItem(path, failure)], failure) };
       }
     },
   });

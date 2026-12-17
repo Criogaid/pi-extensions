@@ -41,7 +41,16 @@ export function computeLineHash(line: number, content: string, len = DEFAULT_HAS
 
 export const ROW_SEPARATOR = "§";
 
+/** The `LINE#HASH` string Hashline's edit tools accept. */
+export function formatAnchor(line: number, content: string, hashLen = DEFAULT_HASH_LEN): string {
+  return `${line}#${computeLineHash(line, content, hashLen)}`;
+}
+
+/** Line content as displayed. A lone CR would otherwise look like a line break. */
+export function formatLineContent(content: string): string {
+  return content.includes("\r") ? content.replace(/\r/g, "␍") : content;
+}
+
 export function formatAnchoredLine(line: number, content: string, hashLen = DEFAULT_HASH_LEN): string {
-  const display = content.includes("\r") ? content.replace(/\r/g, "␍") : content;
-  return `${line}#${computeLineHash(line, content, hashLen)}${ROW_SEPARATOR}${display}`;
+  return `${formatAnchor(line, content, hashLen)}${ROW_SEPARATOR}${formatLineContent(content)}`;
 }

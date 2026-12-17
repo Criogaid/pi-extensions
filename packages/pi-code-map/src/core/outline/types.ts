@@ -1,4 +1,5 @@
 export interface OutlineEntry {
+  /** Kind shared by every language (`class`, `method`, `const`), or the parser's node type where none is certain. */
   readonly kind: string;
   readonly name: string;
   readonly qualifiedName: string;

@@ -105,8 +105,11 @@ function emitVariableDeclarators(
 
     const ownStart = isMulti && di > 0 ? nodeSpan(vd) : span;
     const ownEnd = isMulti ? nodeEndPos(vd) : span;
+    const rawValue = vd.childForFieldName("value");
+    const value = nameNode.type === "identifier" && rawValue ? unwrapJsParens(rawValue) : null;
+    const bindingKind = keyword === "const" ? "const" : keyword ? "variable" : decl.type;
     const entry = {
-      kind: decl.type,
+      kind: value ? valueKind(value, { callable: "function", other: bindingKind }) : bindingKind,
       signature: isMulti ? `${keyword ?? "const"} ${compactSignature(ctx, vd)}` : compactSignature(ctx, decl),
       span: {
         startLine: ownStart.startLine,
@@ -128,10 +131,9 @@ function emitVariableDeclarators(
       });
     }
 
-    const value = vd.childForFieldName("value");
-    if (nameNode.type === "identifier" && value) {
+    if (value) {
       const scope = normalizeIdentifierForSpec(nameNode.text, ctx.spec.id);
-      walkValueMembers(ctx, unwrapJsParens(value), site.depth + 1, [...site.scopePath, scope]);
+      walkValueMembers(ctx, value, site.depth + 1, [...site.scopePath, scope]);
     }
   }
 }
@@ -283,15 +285,23 @@ function commonJsExportKey(ctx: WalkContext, left: SyntaxNode): PropertyKey | nu
   return property ? { name: normalizeIdentifierForSpec(property.text, ctx.spec.id), spanNode: property } : null;
 }
 
-/** Kind of an entry that names an assigned or property value. */
-function valueKind(value: SyntaxNode, functionKind: string): string {
-  if (value.type === "class") return "class";
-  return FUNCTION_VALUES.has(value.type) ? functionKind : "variable_declarator";
+/** Kinds of an exported or object property value that is not a class. */
+interface ValueKinds {
+  readonly callable: string;
+  readonly other: string;
 }
 
-function emitNamedValue(ctx: WalkContext, site: DeclSite, key: PropertyKey, value: SyntaxNode, functionKind: string): void {
+const EXPORT_KINDS: ValueKinds = { callable: "function", other: "variable" };
+const MEMBER_KINDS: ValueKinds = { callable: "method", other: "property" };
+
+function valueKind(value: SyntaxNode, { callable, other }: ValueKinds): string {
+  if (value.type === "class") return "class";
+  return FUNCTION_VALUES.has(value.type) ? callable : other;
+}
+
+function emitNamedValue(ctx: WalkContext, site: DeclSite, key: PropertyKey, value: SyntaxNode, kinds: ValueKinds): void {
   pushEntry(ctx, {
-    kind: valueKind(value, functionKind),
+    kind: valueKind(value, kinds),
     name: key.name,
     qualifiedName: qualify(ctx, site.scopePath, key.name),
     signature: compactSignature(ctx, site.target),
@@ -322,14 +332,14 @@ function emitCommonJsExport(ctx: WalkContext, site: DeclSite, assignment: Syntax
       name: nameNode?.text ? normalizeIdentifierForSpec(nameNode.text, ctx.spec.id) : "default",
       spanNode: nameNode ?? left.childForFieldName("property") ?? left,
     };
-    emitNamedValue(ctx, site, key, right, "function_declaration");
+    emitNamedValue(ctx, site, key, right, EXPORT_KINDS);
     walkValueMembers(ctx, right, site.depth + 1, scopeOf(key.name));
     return site.index;
   }
 
   const key = commonJsExportKey(ctx, left);
   if (!key?.name) return null;
-  emitNamedValue(ctx, site, key, right, "function_declaration");
+  emitNamedValue(ctx, site, key, right, EXPORT_KINDS);
   walkValueMembers(ctx, right, site.depth + 1, scopeOf(key.name), { allowScalarPairs: true });
   return site.index;
 }
@@ -347,7 +357,7 @@ function emitExpressionStatement(ctx: WalkContext, site: DeclSite): number | nul
 function emitShorthandProperty(ctx: WalkContext, site: DeclSite): number {
   const name = normalizeIdentifierForSpec(site.target.text, ctx.spec.id);
   if (site.inherited.allowScalarPairs && site.scopePath.length > 0 && name) {
-    emitNamedValue(ctx, site, { name, spanNode: site.target }, site.target, "method_definition");
+    emitNamedValue(ctx, site, { name, spanNode: site.target }, site.target, MEMBER_KINDS);
   }
   return site.index;
 }
@@ -363,7 +373,7 @@ function emitObjectPair(ctx: WalkContext, site: DeclSite): number {
   const value = unwrapJsParens(rawValue);
   const { allowScalarPairs } = site.inherited;
   const isListed = allowScalarPairs || value.type === "class" || FUNCTION_VALUES.has(value.type);
-  if (isListed) emitNamedValue(ctx, site, key, value, "method_definition");
+  if (isListed) emitNamedValue(ctx, site, key, value, MEMBER_KINDS);
   walkValueMembers(ctx, value, site.depth + 1, [...site.scopePath, key.name], { allowScalarPairs });
   return site.index;
 }

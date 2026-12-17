@@ -1,9 +1,9 @@
-import { clampText } from "../text.ts";
+import type { OutlineEntry } from "../outline/types.ts";
+import { clampAround, clampText } from "../text.ts";
 import type { QueryDefs } from "./definitions.ts";
-import type { RankedRefs, RefHit } from "./refs.ts";
+import { MAX_REF_SNIPPET_CHARS, type RankedRefs, type RefHit } from "./refs.ts";
 import { MAX_SCAN_FILE_BYTES } from "./scan.ts";
 
-const MAX_REF_SNIPPET_CHARS = 140;
 export const SCAN_FILE_LIMIT = `${MAX_SCAN_FILE_BYTES / 1024 ** 2} MiB`;
 const SIZE_NOTE = `Files over ${SCAN_FILE_LIMIT} are not searched.`;
 const INDEX_CUT_NOTE = "\n[... index truncated; narrow path/glob or queries]";
@@ -40,10 +40,6 @@ export function renderIndex(
   };
 }
 
-function trimSnippet(lineText: string): string {
-  return clampText(lineText.trim(), MAX_REF_SNIPPET_CHARS);
-}
-
 export function renderDefs({ matched, shown }: QueryDefs): string[] {
   if (shown.length === 0) return [EMPTY_DEFS];
   const omitted = matched.length - shown.length;
@@ -56,34 +52,62 @@ export function renderDefs({ matched, shown }: QueryDefs): string[] {
   ];
 }
 
-interface RefGroup {
-  readonly first: RefHit;
-  /** File, qualified name and line span of the enclosing symbol. Overloads written on one line share it. */
-  readonly label: string;
-  readonly firstLine: number;
-  readonly firstCol: number;
-  readonly lines: string[];
+/** References on the lines of one enclosing symbol, or of a file's top level. */
+export interface RefGroup {
+  readonly path: string;
+  readonly enclosing: OutlineEntry | null;
+  /** Another group has the same path, qualified name and lines, so only the signature tells them apart. */
+  readonly isOverloaded: boolean;
+  readonly lines: readonly (readonly [line: number, snippet: string])[];
+}
+
+/** The references of one query within its `maxRefs` limit. */
+export interface SelectedRefs {
+  readonly groups: readonly RefGroup[];
+  readonly totalCount: number;
+  readonly fileCount: number;
+  /** References in `groups` and beyond `maxRefs`, without looser matches. */
+  readonly omittedCount: number;
+  readonly omittedGroupCount: number;
+  readonly looserCount: number;
+  readonly looserNote: string;
+}
+
+/** The trimmed hit line, or the part of it around the match. */
+function snippetOf({ line: { text }, span: [from, to] }: RefHit): string {
+  const trimmed = text.trim();
+  const indent = text.length - text.trimStart().length;
+  const toColumn = (col: number) => Math.min(Math.max(0, col - indent), trimmed.length);
+  return clampAround(trimmed, toColumn(from), toColumn(to), MAX_REF_SNIPPET_CHARS);
 }
 
 /** References grouped by the symbol that contains them, production files before tests. */
 function groupRefs(hits: readonly RefHit[]): RefGroup[] {
-  const groups = new Map<string, RefGroup>();
+  interface HitGroup {
+    readonly first: RefHit;
+    /** File, qualified name and line span of the enclosing symbol. Overloads written on one line share it. */
+    readonly label: string;
+    readonly firstLine: number;
+    readonly firstCol: number;
+    readonly hits: RefHit[];
+  }
+  const groups = new Map<string, HitGroup>();
+  const groupsPerLabel = new Map<string, number>();
   for (const hit of hits) {
     const { file, enclosing, line } = hit;
-    const symbol = enclosing
-      ? `${enclosing.qualifiedName} [L${enclosing.startLine}-${enclosing.endLine}]`
-      : "(top-level)";
+    const symbol = enclosing ? `${enclosing.qualifiedName} [${enclosing.startLine}-${enclosing.endLine}]` : "";
     const label = `${file.relPath} :: ${symbol}`;
     const firstCol = enclosing?.startCol ?? 0;
     const key = `${label}:${firstCol}`;
     let group = groups.get(key);
     if (!group) {
-      group = { first: hit, label, firstLine: enclosing?.startLine ?? line.line, firstCol, lines: [] };
+      group = { first: hit, label, firstLine: enclosing?.startLine ?? line.line, firstCol, hits: [] };
       groups.set(key, group);
+      groupsPerLabel.set(label, (groupsPerLabel.get(label) ?? 0) + 1);
     }
-    group.lines.push(`    L${line.line}: ${trimSnippet(line.text)}`);
+    group.hits.push(hit);
   }
-  return [...groups.values()].sort((a, b) => {
+  const sorted = [...groups.values()].sort((a, b) => {
     const fileA = a.first.file;
     const fileB = b.first.file;
     if (fileA.isTest !== fileB.isTest) return fileA.isTest ? 1 : -1;
@@ -91,36 +115,48 @@ function groupRefs(hits: readonly RefHit[]): RefGroup[] {
     if (byPath !== 0) return byPath;
     return a.firstLine !== b.firstLine ? a.firstLine - b.firstLine : a.firstCol - b.firstCol;
   });
+  return sorted.map(({ first, label, hits: groupHits }) => ({
+    path: first.file.relPath,
+    enclosing: first.enclosing,
+    isOverloaded: first.enclosing !== null && (groupsPerLabel.get(label) ?? 0) > 1,
+    lines: groupHits.map((hit) => [hit.line.line, snippetOf(hit)] as const),
+  }));
 }
 
-export function renderRefs({ hits, looserNote }: RankedRefs, maxRefs: number): string[] {
-  if (hits.length === 0) return [EMPTY_REFS];
-  const groups = groupRefs(hits);
-  const groupsPerLabel = new Map<string, number>();
-  for (const { label } of groups) groupsPerLabel.set(label, (groupsPerLabel.get(label) ?? 0) + 1);
-
-  const fileCount = new Set(hits.map((h) => h.file.relPath)).size;
-  const out = [`REFS (${hits.length} in ${fileCount} file${fileCount === 1 ? "" : "s"}${looserNote}):`];
-  let shownLines = 0;
-  let omittedGroups = 0;
-  for (const { first, label, lines } of groups) {
-    if (shownLines >= maxRefs) {
-      omittedGroups++;
-      continue;
-    }
-    const { file, enclosing } = first;
-    const isOverloaded = (groupsPerLabel.get(label) ?? 0) > 1;
-    const header =
-      enclosing && isOverloaded
-        ? `${file.relPath} :: ${enclosing.signature} [L${enclosing.startLine}-${enclosing.endLine}]`
-        : label;
-    const shown = lines.slice(0, maxRefs - shownLines);
-    out.push(`  ${header}`, ...shown);
-    shownLines += shown.length;
+export function selectRefs({ hits, looserCount, looserNote }: RankedRefs, maxRefs: number): SelectedRefs {
+  const all = groupRefs(hits);
+  const groups: RefGroup[] = [];
+  let shownCount = 0;
+  for (const group of all) {
+    if (shownCount >= maxRefs) break;
+    const lines = group.lines.slice(0, maxRefs - shownCount);
+    groups.push({ ...group, lines });
+    shownCount += lines.length;
   }
-  if (hits.length > shownLines) {
-    const blocks = omittedGroups > 0 ? ` across ${omittedGroups} more blocks` : "";
-    out.push(`  [+${hits.length - shownLines} more refs${blocks}; narrow path/glob or raise maxRefsPerQuery]`);
+  return {
+    groups,
+    totalCount: hits.length,
+    fileCount: new Set(hits.map((h) => h.file.relPath)).size,
+    omittedCount: hits.length - shownCount,
+    omittedGroupCount: all.length - groups.length,
+    looserCount,
+    looserNote,
+  };
+}
+
+export function renderRefs(refs: SelectedRefs): string[] {
+  const { groups, totalCount, fileCount, omittedCount, omittedGroupCount, looserNote } = refs;
+  if (totalCount === 0) return [EMPTY_REFS];
+  const out = [`REFS (${totalCount} in ${fileCount} file${fileCount === 1 ? "" : "s"}${looserNote}):`];
+  for (const { path, enclosing, isOverloaded, lines } of groups) {
+    const symbol = enclosing
+      ? `${isOverloaded ? enclosing.signature : enclosing.qualifiedName} [L${enclosing.startLine}-${enclosing.endLine}]`
+      : "(top-level)";
+    out.push(`  ${path} :: ${symbol}`, ...lines.map(([line, snippet]) => `    L${line}: ${snippet}`));
+  }
+  if (omittedCount > 0) {
+    const blocks = omittedGroupCount > 0 ? ` across ${omittedGroupCount} more blocks` : "";
+    out.push(`  [+${omittedCount} more refs${blocks}; narrow path/glob or raise maxRefsPerQuery]`);
   }
   return out;
 }

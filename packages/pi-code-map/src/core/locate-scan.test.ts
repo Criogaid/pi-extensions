@@ -140,13 +140,21 @@ function locateWithoutRipgrep(options: LocateOptions): unknown {
   const { cwd } = options;
   const code = `
     const { locateSymbols } = await import(${JSON.stringify(new URL("./locate.ts", import.meta.url).href)});
-    console.log(JSON.stringify(await locateSymbols(${JSON.stringify(options)})));
+    const { CodeMapError } = await import(${JSON.stringify(new URL("./errors.ts", import.meta.url).href)});
+    try {
+      console.log(JSON.stringify(await locateSymbols(${JSON.stringify(options)})));
+    } catch (error) {
+      if (!(error instanceof CodeMapError)) throw error;
+      console.log(JSON.stringify({ ...error, message: error.message }));
+    }
   `;
-  return JSON.parse(childProcess.execFileSync(process.execPath, ["--input-type=module", "-e", code], {
+  const result: unknown = JSON.parse(childProcess.execFileSync(process.execPath, ["--input-type=module", "-e", code], {
     encoding: "utf8",
     env: { ...process.env, PATH: "", Path: "", HOME: cwd, USERPROFILE: cwd },
     windowsHide: true,
   }));
+  if (result && typeof result === "object" && "code" in result) throw Object.assign(new Error(), result);
+  return result;
 }
 
 for (const scanner of ["ripgrep", "Node fallback"]) {
@@ -160,10 +168,15 @@ for (const scanner of ["ripgrep", "Node fallback"]) {
     writeFileSync(join(cwd, "at.txt"), atLimit.padEnd(limitBytes));
     writeFileSync(join(cwd, "over.txt"), overLimit.padEnd(limitBytes + 1));
 
-    const locate = (options: LocateOptions) => scanner === "ripgrep"
+    const locate = async (options: LocateOptions) => scanner === "ripgrep"
       ? locateSymbols(options)
       : locateWithoutRipgrep(options);
     assert.partialDeepStrictEqual(await locate({ cwd, queries: ["AtLimitNeedle"], include: "refs" }), {
+      totalRefs: 1,
+      candidateFiles: 1,
+      truncated: false,
+    });
+    assert.partialDeepStrictEqual(await locate({ cwd, path: "at.txt", queries: ["AtLimitNeedle"], include: "refs" }), {
       totalRefs: 1,
       candidateFiles: 1,
       truncated: false,
@@ -172,13 +185,14 @@ for (const scanner of ["ripgrep", "Node fallback"]) {
       text: "No matches found for: OverLimitNeedle\nFiles over 2 MiB are not searched.",
       totalRefs: 0,
       candidateFiles: 0,
-    });
-    assert.partialDeepStrictEqual(await locate({ cwd, path: "over.txt", queries: ["OverLimitNeedle"] }), {
-      text: `over.txt (${limitBytes + 1} bytes) was not searched (over 2 MiB).`,
       totalDefs: 0,
-      totalRefs: 0,
-      candidateFiles: 0,
-      truncated: true,
+      truncated: false,
+    });
+    await assert.rejects(locate({ cwd, path: "over.txt", queries: ["OverLimitNeedle"] }), {
+      name: "CodeMapError",
+      code: "FILE_TOO_LARGE",
+      detail: `over.txt (${limitBytes + 1} bytes) was not searched (over 2 MiB).`,
+      facts: { path: "over.txt", maxBytes: limitBytes },
     });
   });
 

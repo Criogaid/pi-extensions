@@ -16,13 +16,48 @@ Tree-sitter WASM 负责解析 TypeScript、TSX、JavaScript、JSX、Python、Go�
 - 大纲涵盖类、结构体、接口、特征、枚举、命名空间、模块、类型别名和 `typedef` 声明，也支持 C# 的文件范围命名空间。
 - 顶层声明包括 TS/JS 的 `const` 和导出项（含解构和一次声明多个变量的写法）、Go 的 `const`、Rust 的 `const` 和 `static`，以及 C/C++ 的 `const`、`constexpr` 和 `#define`。
 
+### 符号类型
+
+脚本拿到的每个符号都带有 `kind`。`outline` 和 `locate` 共用一套跨语言的分类。
+
+| 分组 | 类型 |
+| --- | --- |
+| 类型声明 | `class`、`interface`、`struct`、`union`、`enum`、`record`、`trait`、`impl`、`type`、`annotation`、`delegate` |
+| 作用域 | `namespace`、`module` |
+| 可调用项 | `function`、`method`、`constructor`、`destructor`、`macro` |
+| 值 | `const`、`variable`、`static`、`field`、`property` |
+| Markdown | `h1` 到 `h6` |
+
+有些语法用同一种节点表示函数和方法，这时 Code Map 会查看同一文件里包含它的声明。仍然无法确定时，`kind` 保留 Tree-sitter 的节点类型。例如 `Store` 声明在头文件里时，`void Store::save() {}` 的类型仍是 `function_definition`，因为 `Store` 可能是类，也可能是命名空间。
+
 ### 复用解析结果
 
 `locate`、`outline` 和按符号读取的 `read_slice` 共用大纲缓存。Code Map 在读取前后比较文件指纹 `(ino, size, mtimeNs, ctimeNs)`，写入缓存或复用大纲前再核对一次。文件没变时就能省去重复的 WASM 解析。
 
 ## 输出和锚点
 
-批量输出时，先给能完整显示的小文件分够空间，再把剩余空间分给较大的文件。整批 `outline` 结果共用 24,000 个 UTF-16 码元，`read_slice` 共用 32,000 个。`locate` 的索引和正文另有 24,000 个码元的额度。
+批量输出时，先给能完整显示的小文件分够空间，再把剩余空间分给较大的文件。整批 `outline` 结果共用 24,000 个 UTF-16 码元，`read_slice` 共用 32,000 个。`locate` 的索引和正文另有 24,000 个码元的额度。是否启用 CodeMode，直接调用得到的文本都一样。
+
+文本只保留完整的行。文件被截断时，提示用 `remaining` 和 `remainingDependencies` 列出还没读的范围。如果连第一个未读行都放不下，就显示行号和预览，不附哈希。提示会说明单独调用一次能否读完这一行。
+
+### 提供给脚本的数据
+
+[脚本的返回值](../README.zh-CN.md#codemode-返回值)与文本来自同一次解析和同一份文件快照，不会重新读取文件。两者各有各的上限，所以脚本拿到的内容可能比文本显示的多。大小按 UTF-16 码元计算。
+
+| 工具 | 上限 |
+| --- | --- |
+| `read_slice` | 每个文件 32,000，按各行在文本中的显示长度计算。 |
+| `outline` | 每个请求路径的序列化记录 24,000。 |
+| `locate` | 每次调用的定义和引用序列化后共 24,000，由各查询分享。正文行另有 24,000，由各文件分享。 |
+
+只返回完整的记录，每个列表都从头开始取。最后一组引用可能只保留前几行。文件不变时，重复调用会得到相同的结果。
+
+- **源码行** — `text` 用 LF 连接各行，末尾不加换行符。行内的 BOM 和单独的 CR 会原样保留。直接调用的文本把单独的 CR 显示为 `␍`。
+- **合并片段** — 相邻和重叠的选择合并成一个片段，`symbols` 仍列出每个请求的符号。主动请求的行不会在 `dependencies` 里重复出现。
+- **共用正文** — 同一份文件快照中重叠或嵌套的定义共用 `bodies` 里的一项，仅仅相邻的定义各占一项。如果两轮搜索读到的文件版本不同，正文也会分开。
+- **截断的正文** — `truncated` 表示正文提前结束。多个定义共用一段正文时，可以按返回的行数判断某个定义是否完整，也可以按定义的范围重新读取。
+- **引用** — 匹配时会记下命中位置，较长的行就围绕这个位置截取。如果最先提到名称的是注释，而最终选用了代码中较宽松的匹配，摘要会显示代码里的位置。
+- **省略的匹配** — `omittedDefs` 和 `omittedRefs` 包括已经找到但没有返回的相关匹配、忽略大小写的匹配和子串匹配，不估算没有扫描的文件。
 
 Code Map 在 `session_start` 时记下各工作区生效的 [`hashLen`](../README.zh-CN.md#配置)，启动时不创建子进程。如果无界面会话跳过这个事件，就在首次需要哈希长度时读取并保存。Code Map 会拒绝无效的 UTF-8 和 NUL 字节。它用 Crockford base32 编码 FNV-1a 哈希值，长度设置相同时，锚点与 Hashline 逐字节一致。
 

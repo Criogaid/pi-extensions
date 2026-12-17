@@ -690,7 +690,14 @@ describe("locateSymbols", () => {
       const r2 = await locateSymbols({ cwd, glob: ["**/*.TS"], queries: ["UniqueNodeGlob"] });
       const r3 = await locateSymbols({ cwd, queries: ["SecretHidden"] });
       const capped = await locateSymbols({ cwd, queries: ["CappedNeedle"], include: "refs", maxRefsPerQuery: 1 });
-      console.log(JSON.stringify({ r1: r1.totalDefs, r2: r2.totalDefs, r3, capped }));
+      // Exercise the registered adapter with the same capped walk and no ripgrep on PATH.
+      const { registerCodeMap } = await import(${JSON.stringify(new URL("../pi/index.ts", import.meta.url).href)});
+      const tools = new Map();
+      registerCodeMap({ registerTool(tool) { tools.set(tool.name, tool); }, on() {} });
+      const result = await tools.get("locate").execute("scan", {
+        queries: ["CappedNeedle"], include: "refs", maxRefsPerQuery: 1,
+      }, undefined, undefined, { cwd });
+      console.log(JSON.stringify({ r1: r1.totalDefs, r2: r2.totalDefs, r3, capped, data: result.structuredContent }));
     `;
     const out = execFileSync(process.execPath, ["--input-type=module", "-e", probeCode], {
       encoding: "utf8",
@@ -708,6 +715,7 @@ describe("locateSymbols", () => {
       r2: number;
       r3: Awaited<ReturnType<typeof locateSymbols>>;
       capped: Awaited<ReturnType<typeof locateSymbols>>;
+      data: unknown;
     };
     assert.equal(parsed.r1, 1, "2,001 earlier .txt files must not crowd out glob:['zz.ts']");
     assert.equal(parsed.r2, 0, "caller glob must be case-sensitive like rg");
@@ -720,6 +728,10 @@ describe("locateSymbols", () => {
     assert.doesNotMatch(parsed.capped.text, /zy\.txt/);
     assert.match(parsed.capped.text, /2000-file scan cap reached/);
     assert.match(parsed.capped.text, /per-file\/scan match cap reached/);
+    assert.partialDeepStrictEqual(parsed.data, {
+      scanLimit: 2_000, matchLimit: true,
+      results: [{ query: "CappedNeedle", refs: [["aa.txt", null, [[1, "CappedNeedle"]]]], omittedRefs: 199 }],
+    });
   });
 
   it("applies glob and ignore precedence within a Git worktree in the Node fallback", async (t) => {

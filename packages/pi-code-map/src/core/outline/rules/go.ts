@@ -43,13 +43,25 @@ function declarationSpecs(site: DeclSite, types: ReadonlySet<string>): DeclSpec[
   );
 }
 
-/** Method declarations of `type Store interface { Save() error }`, including parenthesized interface types. */
-function emitInterfaceMethods(ctx: WalkContext, site: DeclSite, typeSpec: SyntaxNode, name: string): void {
+/** The type a spec names, without parentheses around it. */
+function specifiedType(typeSpec: SyntaxNode): SyntaxNode | null {
   let typeNode =
     typeSpec.childForFieldName("type") ??
     namedChildrenOf(typeSpec).find((c) => c.type === "interface_type" || c.type === "parenthesized_type") ??
     null;
   while (typeNode?.type === "parenthesized_type") typeNode = firstNonComment(typeNode);
+  return typeNode;
+}
+
+function typeKind(typeSpec: SyntaxNode): string {
+  if (typeSpec.type === "type_alias") return "type";
+  const type = specifiedType(typeSpec)?.type;
+  return type === "struct_type" ? "struct" : type === "interface_type" ? "interface" : "type";
+}
+
+/** Method declarations of `type Store interface { Save() error }`, including parenthesized interface types. */
+function emitInterfaceMethods(ctx: WalkContext, site: DeclSite, typeSpec: SyntaxNode, name: string): void {
+  const typeNode = specifiedType(typeSpec);
   if (typeNode?.type !== "interface_type") return;
   for (const { node: method, docStartLine } of childrenOfType(typeNode, INTERFACE_METHODS)) {
     const nameNode =
@@ -78,7 +90,7 @@ function emitTypes(ctx: WalkContext, site: DeclSite): number | null {
     const info: NameInfo = nameNode ? { name: nameNode.text, ...nodeNameSpan(nameNode) } : extractNameInfo(node);
     const signature = compactSignature(ctx, node);
     pushEntry(ctx, {
-      kind: node.type,
+      kind: typeKind(node),
       name: info.name || signature.slice(0, 48),
       qualifiedName: qualify(ctx, site.scopePath, info.name),
       signature: `type ${signature}`,

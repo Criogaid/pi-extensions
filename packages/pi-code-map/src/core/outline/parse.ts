@@ -1,5 +1,6 @@
 import { Parser } from "web-tree-sitter";
 import { blankCpp20ModuleExportFromTree, normalizeCppSpacedOperators } from "./cpp-source.ts";
+import { normalizeKinds } from "./kinds.ts";
 import { getLanguage, type LangSpec } from "./languages.ts";
 import { normalizeRust2024Extern } from "./rust-source.ts";
 import { blankAnonymousDefaultAbstractFromTree } from "./ts-source.ts";
@@ -53,12 +54,13 @@ export async function parseEntries(spec: LangSpec, source: string, maxDepth: num
       tree = parser.parse(parsed.text);
       if (!tree) throw new Error(`Tree-sitter failed to parse ${spec.id}.`);
     }
-    return collectEntries(tree.rootNode, {
+    const entries = collectEntries(tree.rootNode, {
       spec,
       maxDepth,
       originalSource: parsed.text !== source && parsed.text.length === source.length ? source : null,
       restoredKeywords: parsed.restoredKeywords,
     });
+    return normalizeKinds(entries, spec);
   } finally {
     tree?.delete();
     parser.delete();

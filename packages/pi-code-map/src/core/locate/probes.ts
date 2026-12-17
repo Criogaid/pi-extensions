@@ -95,42 +95,51 @@ export function buildOperatorProbe(maskedLines: readonly string[], startIdx: num
   return probe(text);
 }
 
-/** Start column on the line of the span `[start, end)` of `probe.text`, or null when it overlaps a binding. */
-function unboundColumn(
+/** Columns on the line of the span `[start, end)` of `probe.text`, or null when it overlaps a binding. */
+function unboundColumns(
   probe: LineProbe,
   start: number,
   end: number,
   bindings: readonly ColumnSpan[],
-): number | null {
+): ColumnSpan | null {
   const from = Math.max(0, start - probe.lineStart);
   const to = end - probe.lineStart;
   const colStart = probe.columns?.start[from] ?? from;
   const colEnd = probe.columns?.end[to - 1] ?? to;
-  return bindings.some(([bStart, bEnd]) => colStart < bEnd && bStart < colEnd) ? null : colStart;
+  return bindings.some(([bStart, bEnd]) => colStart < bEnd && bStart < colEnd) ? null : [colStart, colEnd];
 }
 
-/** Columns where `re` (global) matches on the probed line outside `bindings`. */
+/** Start columns where `re` (global) matches on the probed line outside `bindings`. */
 export function collectOccurrences(re: RegExp, probe: LineProbe, bindings: readonly ColumnSpan[]): number[] {
-  const cols: number[] = [];
+  return collectOccurrenceSpans(re, probe, bindings).map(([start]) => start);
+}
+
+/** Like `collectOccurrences`, with end columns. A match running onto the next line ends past the probed one. */
+export function collectOccurrenceSpans(
+  re: RegExp,
+  probe: LineProbe,
+  bindings: readonly ColumnSpan[],
+): ColumnSpan[] {
+  const spans: ColumnSpan[] = [];
   re.lastIndex = 0;
   for (let m = re.exec(probe.text); m !== null && m.index < probe.lineEnd; m = re.exec(probe.text)) {
     const end = m.index + m[0].length;
     if (end <= probe.lineStart) continue;
-    const col = unboundColumn(probe, m.index, end, bindings);
-    if (col !== null) cols.push(col);
+    const span = unboundColumns(probe, m.index, end, bindings);
+    if (span !== null) spans.push(span);
   }
-  return cols;
+  return spans;
 }
 
 /**
  * Columns where `needleLower` occurs in `probe.text.toLowerCase()` outside `bindings`. Lowercasing can change the
  * length (`İ` -> `i̇`) and depends on context (final sigma), so offsets are mapped back per code point.
  */
-export function collectSubstringOccurrences(
+export function collectSubstringSpans(
   probe: LineProbe,
   needleLower: string,
   bindings: readonly ColumnSpan[],
-): number[] {
+): ColumnSpan[] {
   const lower = probe.text.toLowerCase();
   const starts: number[] = [];
   const ends: number[] = [];
@@ -144,11 +153,11 @@ export function collectSubstringOccurrences(
       offset += ch.length;
     }
   }
-  const cols: number[] = [];
+  const spans: ColumnSpan[] = [];
   for (let at = lower.indexOf(needleLower); at !== -1; at = lower.indexOf(needleLower, at + needleLower.length)) {
     const last = at + needleLower.length - 1;
-    const col = unboundColumn(probe, starts[at] ?? at, ends[last] ?? last + 1, bindings);
-    if (col !== null) cols.push(col);
+    const span = unboundColumns(probe, starts[at] ?? at, ends[last] ?? last + 1, bindings);
+    if (span !== null) spans.push(span);
   }
-  return cols;
+  return spans;
 }
