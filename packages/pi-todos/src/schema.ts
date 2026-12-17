@@ -27,10 +27,11 @@ const text = (maxLength: number) => ({ ...Type.String({ minLength: 1, pattern: "
 const MetadataSchema = Type.Record(Type.String(), Type.Unknown());
 /** Batch-local name for a task created earlier in the same request. Never stored; starts with a letter so it cannot be an ID. */
 const RefSchema = Type.String({ pattern: "^[A-Za-z][A-Za-z0-9_-]*$", maxLength: LIMITS.refChars });
-const DependenciesSchema = Type.Array(IdSchema, { maxItems: LIMITS.dependencies, uniqueItems: true });
+// Enforce uniqueness at runtime in parseRead/validateTaskFields instead of JSON Schema
+// `uniqueItems`: OpenAI Codex strict schema compilation rejects `uniqueItems`.
+const DependenciesSchema = Type.Array(IdSchema, { maxItems: LIMITS.dependencies });
 const RequestDependenciesSchema = Type.Array(Type.Union([IdSchema, RefSchema]), {
 	maxItems: LIMITS.dependencies,
-	uniqueItems: true,
 });
 const requiredFields = { subject: text(LIMITS.subjectChars), description: text(LIMITS.descriptionChars) };
 const optionalFields = {
@@ -96,7 +97,7 @@ export const ReadSchema = Type.Object(
 		view: Type.Optional(Type.Enum(["summary", "details"])),
 		scope: Type.Optional(Type.Enum(["active", "all"])),
 		afterId: Type.Optional(IdSchema),
-		ids: Type.Optional(Type.Array(IdSchema, { minItems: 1, maxItems: LIMITS.selectedIds, uniqueItems: true })),
+		ids: Type.Optional(Type.Array(IdSchema, { minItems: 1, maxItems: LIMITS.selectedIds })),
 	},
 	{ additionalProperties: false },
 );
@@ -140,11 +141,17 @@ export function validate<S extends TSchema>(schema: S, value: unknown, field: st
 	return checkSchema(schema, toPlainJson(value, field), field);
 }
 
+function assertUniqueItems(values: readonly string[], field: string): void {
+	if (new Set(values).size !== values.length)
+		throw new TaskError("invalid_input", field, "must not contain duplicate items");
+}
+
 export function parseRead(value: unknown): ReadInput {
 	const input = validate(ReadSchema, value, "query");
 	if (input.view === "details") {
 		if (!input.ids || input.scope !== undefined || input.afterId !== undefined)
 			throw new TaskError("invalid_input", "query", "details requires ids and forbids scope and afterId");
+		assertUniqueItems(input.ids, "query/ids");
 	} else if (input.ids !== undefined) {
 		throw new TaskError("invalid_input", "ids", "is only allowed with view details");
 	}
@@ -205,6 +212,7 @@ export function validateTaskFields(patch: TaskPatch, field: string): void {
 		if (typeof value === "string" && Array.from(value).length > limit)
 			throw new TaskError("invalid_input", `${field}/${key}`, `must contain at most ${limit} Unicode code points`);
 	}
+	if (patch.dependsOn) assertUniqueItems(patch.dependsOn, `${field}/dependsOn`);
 }
 
 /**

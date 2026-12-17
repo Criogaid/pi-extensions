@@ -3,7 +3,7 @@ import { Value } from "typebox/value";
 import { describe, expect, it, vi } from "vitest";
 import { createMockCtx, createMockPi, makeState, makeTask, makeTheme } from "../test/helpers/index.js";
 import { formatTaskDetails } from "./format.js";
-import { decodeSnapshot } from "./persistence.js";
+import { decodeSnapshot, TASKS_SNAPSHOT_VERSION } from "./persistence.js";
 import { LIMITS, parseRead, parseWrite, TaskError } from "./schema.js";
 import * as store from "./store.js";
 import { failSession, getTaskState, setForeground, setTaskState } from "./store.js";
@@ -813,4 +813,19 @@ it.each([true, false])("groups the no-argument task list with pending present=%s
 		].join("\n"),
 		"info",
 	);
+});
+
+it("omits JSON Schema uniqueItems while still rejecting duplicate items at runtime", () => {
+	const { captured } = setup();
+	for (const definition of captured.tools.values()) {
+		expect(JSON.stringify(definition.parameters)).not.toContain('"uniqueItems"');
+		expect(JSON.stringify(definition.outputSchema)).not.toContain('"uniqueItems"');
+	}
+	expect(() =>
+		decodeSnapshot({
+			version: TASKS_SNAPSHOT_VERSION,
+			tasks: [makeTask("1"), makeTask("2", { dependsOn: ["1", "1"] })],
+			highWaterMark: 2,
+		}),
+	).toThrow(TaskError);
 });
