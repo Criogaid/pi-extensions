@@ -1,11 +1,10 @@
 <div align="center">
-  <h1>pi-hashline-edit</h1>
+  <h1>@criogaid/pi-hashline-edit</h1>
   <p>
     <strong>按行锚点修改，而不是凭记忆复述文本。</strong><br />
-    为 <a href="https://github.com/earendil-works/pi-coding-agent">Pi</a> 提供带哈希锚点的 <code>read</code>、<code>grep</code>、<code>edit</code>、<code>replace</code> 和 <code>write</code>。
+    为 <a href="https://github.com/earendil-works/pi">Pi</a> 提供带哈希锚点的 <code>read</code>、<code>grep</code>、<code>edit</code>、<code>replace</code> 和 <code>write</code>。
   </p>
   <p>
-    <a href="https://github.com/Criogaid/pi-hashline-edit/actions/workflows/ci.yml"><img src="https://github.com/Criogaid/pi-hashline-edit/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <a href="https://www.npmjs.com/package/@criogaid/pi-hashline-edit"><img src="https://img.shields.io/npm/v/@criogaid/pi-hashline-edit" alt="npm version" /></a>
     <a href="https://www.npmjs.com/package/@criogaid/pi-hashline-edit"><img src="https://img.shields.io/npm/dm/@criogaid/pi-hashline-edit" alt="npm downloads" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/npm/l/@criogaid/pi-hashline-edit" alt="license" /></a>
@@ -60,14 +59,21 @@ greet.ts · 3 lines
 
 模型确认候选后重新提交，新锚点和其他锚点一样再次核对。
 
-## 快速开始
+## 安装
 
-```bash
+```sh
 pi install npm:@criogaid/pi-hashline-edit
 ```
 
+本地开发时，在 [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) 仓库根目录运行以下命令。
+
+```sh
+npm ci && npm run build
+pi install ./packages/pi-hashline-edit
+```
+
 > [!NOTE]
-> 需要 Pi 1.5.0 或更高版本，只处理本地文件。如果使用远程或自定义存储，把 `hashlineEdit.enabled` 设为 `false` 并重新加载 Pi，即可恢复内置工具。
+> 需要 Pi 1.5.0 或更高版本，只处理本地文件。如果使用远程或自定义存储，把 `enabled` 设为 `false` 并重新加载 Pi，即可恢复内置工具。
 
 ## 工具
 
@@ -103,19 +109,19 @@ pi install npm:@criogaid/pi-hashline-edit
 
 ## 配置
 
-在 `~/.pi/agent/settings.json` 或项目的 `.pi/settings.json` 中添加 `hashlineEdit`：
+用户配置文件为 `~/.pi/agent/extensions/pi-hashline-edit/config.json`。设置了 `PI_CODING_AGENT_DIR` 时，用它替换路径中的 `~/.pi/agent`。仅受信任的项目可使用 `<project>/.pi/extensions/pi-hashline-edit/config.json`。配置项直接写在 JSON 根对象中。
+
+升级时会自动迁移用户或项目 `settings.json` 中的 `hashlineEdit` 键。同一范围内已有的有效新配置优先，验证通过后才会自动清理旧配置。
 
 ```json
 {
-  "hashlineEdit": {
-    "enabled": true,
-    "actionFusion": true,
-    "hashLen": 4,
-    "shiftRadius": 15,
-    "read": { "defaultLimit": 2000 },
-    "grep": { "defaultLimit": 100, "defaultContext": 0, "regexTimeoutMs": 5000 },
-    "replace": { "regexTimeoutMs": 5000 }
-  }
+  "enabled": true,
+  "actionFusion": true,
+  "hashLen": 4,
+  "shiftRadius": 15,
+  "read": { "defaultLimit": 2000 },
+  "grep": { "defaultLimit": 100, "defaultContext": 0, "regexTimeoutMs": 5000 },
+  "replace": { "regexTimeoutMs": 5000 }
 }
 ```
 
@@ -131,7 +137,7 @@ pi install npm:@criogaid/pi-hashline-edit
 | `grep.defaultContext` | `0` | 每个匹配前后的上下文行数，0–20。 |
 | `grep.regexTimeoutMs` / `replace.regexTimeoutMs` | `5000` | 单次正则计算的时限，3000–300000 毫秒。 |
 
-Pi 信任当前项目时，插件才会读取项目设置。项目中的 `hashlineEdit` 会整体替换全局配置，非法值回退为默认值。未信任的项目只使用全局配置和默认值。修改设置后需重新加载 Pi。以[配置 schema](src/pi/config.ts) 为准。
+Pi 信任当前项目时，插件才会读取项目设置。项目配置会整体替换全局配置，非法值回退为默认值。未信任的项目只使用全局配置和默认值。修改设置后需重新加载 Pi。以[配置 schema](src/pi/config.ts) 为准。
 
 ## 输出预算
 
@@ -147,11 +153,11 @@ Pi 信任当前项目时，插件才会读取项目设置。项目中的 `hashli
 
 ## 开发
 
-从工作区加载时，Pi 直接使用 TypeScript 源码，修改后执行 `/reload` 即可。`npm pack` 和 `npm publish` 会自动运行 `npm run build`，用 esbuild 预编译工具和两个正则工作线程。插件在 Pi 提供会话的信任状态后读取配置，`hashlineEdit.enabled` 为 `false` 时跳过工具初始化。
+从工作区加载时，Pi 直接使用 TypeScript 源码，修改后执行 `/reload` 即可。`npm pack` 和 `npm publish` 会自动运行 `npm run build`，用 esbuild 预编译工具和两个正则工作线程。插件在 Pi 提供会话的信任状态后读取配置，`enabled` 为 `false` 时跳过工具初始化。
 
-CI 运行 `npm run format:check`、`npm run lint`、`npm run typecheck` 和 `npm run test:all`。正则翻译或候选筛选相关改动还会触发 [`npm run test:cartesian`](.github/workflows/grep-matrices.yml)。借鉴的技术见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+在包目录运行 `npm run format:check`、`npm run lint`、`npm run typecheck` 和 `npm run test:all`。修改正则翻译或候选筛选后还需运行 `npm run test:cartesian`。借鉴的技术见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 
-提问和报告缺陷请到 [GitHub issues](https://github.com/Criogaid/pi-hashline-edit/issues)。欢迎提交 pull request。
+提问和报告缺陷请到 [GitHub issues](https://github.com/Criogaid/pi-extensions/issues)。欢迎提交 pull request。
 
 ## 许可证
 

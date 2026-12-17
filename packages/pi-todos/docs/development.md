@@ -5,28 +5,22 @@
 Use Node.js 22.19+ and npm 11+ from the repository root:
 
 ```sh
-npm ci --ignore-scripts --no-audit --no-fund
-npm run format
-npm run check
-npm test
-npm pack --dry-run --ignore-scripts --json
+npm ci
+npm run check -w packages/pi-todos
+npm pack -w packages/pi-todos --dry-run --ignore-scripts --json
 git diff --check
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the same check, test, and pack
-commands on Node 22.19 and 24 for every push to `main` and every pull request.
-Local `git diff --check` remains a pre-commit step.
-The workflow has not yet run on GitHub. Before the first push it was checked only
-statically: the YAML structure, that every `run` step names an existing npm script,
-and that `package-lock.json` (generated on Windows) lists the Linux x64 native
-packages for Biome, Rolldown, and Lightning CSS that `npm ci` needs on the runner.
+The [CI workflow](../../../.github/workflows/ci.yml) checks affected packages,
+including this one on Node 22.19 and 24. The workspace check runs Biome,
+TypeScript and Vitest. Run `npm run format -w packages/pi-todos` to apply fixes.
 
 Tests make no network model requests. `test/setup.ts` isolates HOME and USERPROFILE,
 removes inherited Pi/XDG configuration locations, and cleans its temporary home.
 Real session tests use their own temporary session directory. Never point
 fixtures at personal configuration or existing sessions.
 
-The default development host is pinned to Pi 1.5.1. The persistence integration
+The root package pins the Pi SDK for development. The persistence integration
 suite exercises its argument preparation, execution pipeline, nested-call
 recorder, session files, branch navigation, and compaction. It also runs real
 AgentSession requests and the codemode QuickJS sandbox with Pi's local faux
@@ -35,7 +29,7 @@ against another installed host, set `PI_TODOS_TEST_HOST_ROOT` to that host's
 package directory (the directory containing its package.json; with a package manager that symlinks packages, use the real path, because the test resolves the host's sibling packages from it), then run:
 
 ```sh
-npm test -- src/persistence.integration.test.ts
+npm test -w packages/pi-todos -- src/persistence.integration.test.ts
 ```
 
 The test resolves that package's SessionManager, wrapper, nested runner, and
@@ -46,13 +40,12 @@ codemode sandbox; it is not interactive UI or live-provider certification. See t
 
 ## Local installation
 
-Install the checkout with `pi install .`, then start a new session. Disable any
+Install the checkout with `pi install ./packages/pi-todos`, then start a new session. Disable any
 other extension registering TaskRead or TaskWrite. Use only the new
 [configuration](configuration.md). The extension deliberately rejects old task
 snapshots; no test or installation step converts existing sessions.
 
-The package is private and distributed through Git or a local path. No runtime
-dependencies are bundled beyond the host-provided peers. `npm pack --dry-run`
+See the [installation instructions](../README.md) for npm availability. `npm pack --dry-run`
 checks packaging without publishing anything.
 
 ## Ownership and invariants

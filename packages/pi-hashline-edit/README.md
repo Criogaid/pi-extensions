@@ -1,11 +1,10 @@
 <div align="center">
-  <h1>pi-hashline-edit</h1>
+  <h1>@criogaid/pi-hashline-edit</h1>
   <p>
     <strong>Edit by line anchor, not by remembered text.</strong><br />
-    Hash-anchored <code>read</code>, <code>grep</code>, <code>edit</code>, <code>replace</code>, and <code>write</code> for <a href="https://github.com/earendil-works/pi-coding-agent">Pi</a>.
+    Hash-anchored <code>read</code>, <code>grep</code>, <code>edit</code>, <code>replace</code>, and <code>write</code> for <a href="https://github.com/earendil-works/pi">Pi</a>.
   </p>
   <p>
-    <a href="https://github.com/Criogaid/pi-hashline-edit/actions/workflows/ci.yml"><img src="https://github.com/Criogaid/pi-hashline-edit/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <a href="https://www.npmjs.com/package/@criogaid/pi-hashline-edit"><img src="https://img.shields.io/npm/v/@criogaid/pi-hashline-edit" alt="npm version" /></a>
     <a href="https://www.npmjs.com/package/@criogaid/pi-hashline-edit"><img src="https://img.shields.io/npm/dm/@criogaid/pi-hashline-edit" alt="npm downloads" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/npm/l/@criogaid/pi-hashline-edit" alt="license" /></a>
@@ -60,14 +59,21 @@ The edit applies only if line 2 still matches `GFYR`. A changed line passes by c
 
 The model confirms the candidate and resubmits; the new anchor is verified like any other.
 
-## Quick start
+## Installation
 
-```bash
+```sh
 pi install npm:@criogaid/pi-hashline-edit
 ```
 
+For local development, run these commands from the [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) repository root.
+
+```sh
+npm ci && npm run build
+pi install ./packages/pi-hashline-edit
+```
+
 > [!NOTE]
-> Requires Pi 1.5.0 or later and works on local files. For remote or custom storage, set `hashlineEdit.enabled` to `false` and reload Pi to restore the built-in tools.
+> Requires Pi 1.5.0 or later and works on local files. For remote or custom storage, set `enabled` to `false` and reload Pi to restore the built-in tools.
 
 ## Tools
 
@@ -103,19 +109,19 @@ The command runs through the session's own Bash tool, so approvals and hooks sti
 
 ## Configuration
 
-Add `hashlineEdit` to `~/.pi/agent/settings.json` or a project's `.pi/settings.json`:
+Use `~/.pi/agent/extensions/pi-hashline-edit/config.json` for user settings. If set, `PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Only trusted projects can use `<project>/.pi/extensions/pi-hashline-edit/config.json`. Put the settings directly in the root JSON object.
+
+Upgrades automatically migrate the `hashlineEdit` key in user or project `settings.json`. A valid new configuration takes precedence in the same scope. Automatic cleanup of the old settings happens only after verification.
 
 ```json
 {
-  "hashlineEdit": {
-    "enabled": true,
-    "actionFusion": true,
-    "hashLen": 4,
-    "shiftRadius": 15,
-    "read": { "defaultLimit": 2000 },
-    "grep": { "defaultLimit": 100, "defaultContext": 0, "regexTimeoutMs": 5000 },
-    "replace": { "regexTimeoutMs": 5000 }
-  }
+  "enabled": true,
+  "actionFusion": true,
+  "hashLen": 4,
+  "shiftRadius": 15,
+  "read": { "defaultLimit": 2000 },
+  "grep": { "defaultLimit": 100, "defaultContext": 0, "regexTimeoutMs": 5000 },
+  "replace": { "regexTimeoutMs": 5000 }
 }
 ```
 
@@ -131,7 +137,7 @@ Add `hashlineEdit` to `~/.pi/agent/settings.json` or a project's `.pi/settings.j
 | `grep.defaultContext` | `0` | Context lines around each match, 0–20. |
 | `grep.regexTimeoutMs` / `replace.regexTimeoutMs` | `5000` | Time limit per regex evaluation, 3000–300000 ms. |
 
-The extension reads project settings only when Pi trusts the project. The project's `hashlineEdit` replaces the entire global group. Untrusted projects use global settings and defaults. Invalid values fall back to their defaults. Reload Pi after changing settings. See the [configuration schema](src/pi/config.ts).
+The extension reads project settings only when Pi trusts the project. The project file replaces the entire global group. Untrusted projects use global settings and defaults. Invalid values fall back to their defaults. Reload Pi after changing settings. See the [configuration schema](src/pi/config.ts).
 
 ## Output budgets
 
@@ -147,11 +153,11 @@ Budgets come from the model's declared context window, counted as one byte per t
 
 ## Development
 
-A checkout loads the TypeScript source directly. `npm pack` and `npm publish` run `npm run build` to precompile the tools and both regex workers with esbuild. The extension reads settings once Pi supplies the session's trust decision. Setting `hashlineEdit.enabled` to `false` skips tool initialization. Changes to a checkout take effect on `/reload` without rebuilding.
+A checkout loads the TypeScript source directly. `npm pack` and `npm publish` run `npm run build` to precompile the tools and both regex workers with esbuild. The extension reads settings once Pi supplies the session's trust decision. Setting `enabled` to `false` skips tool initialization. Changes to a checkout take effect on `/reload` without rebuilding.
 
-CI runs `npm run format:check`, `npm run lint`, `npm run typecheck`, and `npm run test:all`. Changes to regex translation or candidate selection also trigger [`npm run test:cartesian`](.github/workflows/grep-matrices.yml). See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for borrowed techniques.
+From the package directory run `npm run format:check`, `npm run lint`, `npm run typecheck`, and `npm run test:all`. After changing regex translation or candidate selection, also run `npm run test:cartesian`. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for borrowed techniques.
 
-Questions and bug reports go to [GitHub issues](https://github.com/Criogaid/pi-hashline-edit/issues). Pull requests are welcome.
+Questions and bug reports go to [GitHub issues](https://github.com/Criogaid/pi-extensions/issues). Pull requests are welcome.
 
 ## License
 

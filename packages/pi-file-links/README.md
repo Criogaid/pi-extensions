@@ -1,70 +1,87 @@
-# pi-file-links
+# @criogaid/pi-file-links
 
-在 Pi 的交互界面中按住 Ctrl，用鼠标左键点击助手给出的文件链接，即可用系统关联的应用打开文件。需要终端支持 OSC 8 和本地 `file://` 链接，例如 Windows Terminal。
+English · [简体中文](README.zh-CN.md)
 
-## 临时使用
+In Pi’s interactive UI, Ctrl+left-click an assistant file link to open it in the system’s associated application. This requires a terminal with OSC 8 and local `file://` link support, such as Windows Terminal.
 
-在想让 Pi 工作的项目目录里运行以下命令。它只为本次启动加载这个本地插件。
+## Installation
 
-```sh
-pi -e E:/Github/pi-file-links
-```
-
-例如，会话目录为 `E:\Github\demo` 时，模型回复的 `[说明](docs/guide.md)` 依然显示为“说明”，点击目标会变为 `file:///E:/Github/demo/docs/guide.md`。
-
-## 在 Windows Terminal 中运行 WSL
-
-在 WSL 的项目目录里加载同一份插件。如果 E 盘挂载到了别处，请相应调整命令中的路径。
+Once published on npm, install with the following command. Until then, use the local installation below.
 
 ```sh
-pi -e /mnt/e/Github/pi-file-links
+pi install npm:@criogaid/pi-file-links
 ```
 
-Pi 在 Linux 下运行，且环境中同时有 `WSL_DISTRO_NAME` 和 `WT_SESSION` 时，插件会在加载时读取一次 `/proc/self/mounts`。它根据实际的 Windows 盘符挂载点生成链接。挂载发生变化后可执行 `/reload` 刷新。
+For local development, run these commands from the [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) repository root.
 
-以 `Ubuntu-20.04` 为例，E 盘挂载在 `/mnt/e` 时，点击目标如下。
+```sh
+npm ci && npm run build
+pi install ./packages/pi-file-links
+```
 
-| Pi 中的地址 | Windows Terminal 收到的地址 |
+## Usage and configuration
+
+The extension works automatically without a configuration file. To load the built package for one launch, run this in your project directory with the actual package path.
+
+```sh
+pi -e /path/to/pi-extensions/packages/pi-file-links
+```
+
+For example, in a session under `E:\Github\demo`, the assistant’s `[Guide](docs/guide.md)` still displays “Guide” and links to `file:///E:/Github/demo/docs/guide.md`.
+
+## WSL in Windows Terminal
+
+Load the same extension from your WSL project directory. Adjust the path if drive E is mounted elsewhere.
+
+```sh
+pi -e /mnt/e/Github/pi-extensions/packages/pi-file-links
+```
+
+On Linux with both `WSL_DISTRO_NAME` and `WT_SESSION`, the extension reads `/proc/self/mounts` once at load time to identify Windows drive mounts. Run `/reload` after mount changes.
+
+For example, on `Ubuntu-20.04` with E mounted at `/mnt/e` these links reach Windows Terminal.
+
+| Pi target | Windows Terminal target |
 | --- | --- |
 | `/mnt/e/Github/demo/a.ts` | `file:///E:/Github/demo/a.ts` |
-| `/etc/hosts`、`file:///etc/hosts` | `file://wsl.localhost/Ubuntu-20.04/etc/hosts` |
+| `/etc/hosts`, `file:///etc/hosts` | `file://wsl.localhost/Ubuntu-20.04/etc/hosts` |
 
-行内代码里的 Windows 盘符路径会先映射回 WSL 挂载点，确认文件存在后再添加链接。没有相应挂载点时保留行内代码原样。插件不在渲染时运行外部命令。普通 Linux 终端、缺少上述环境变量或无法读取挂载表时沿用原有的本地路径。
+Windows drive paths in inline code map back to WSL mounts for existence checks. Without a matching mount they remain plain code. Rendering runs no external commands. Ordinary Linux terminals, missing environment variables or an unreadable mount table leave local paths in use.
 
-## 行内代码中的路径
+## Paths in inline code
 
-助手回复完成后，像 `` `src/links.ts:42` `` 这样的行内代码也可以点击。原来的路径和行号仍然可见，点击后打开文件。插件只检查含点号或路径分隔符的单行代码，只为已存在的普通文件添加链接。检查使用文件元数据，不读取文件内容。
+After the assistant finishes, inline code such as `` `src/links.ts:42` `` becomes clickable. The path and line number stay visible. Clicking opens the file. Only single-line code containing a dot or path separator is checked. Only existing regular files get links. Checks use metadata without reading contents.
 
-流式输出过程中只转换已有的 Markdown 链接。代码块、图片、链接标签和正文里的裸路径保持原样。思考内容只处理显式链接。
+During streaming only existing Markdown links change. Code blocks, images, link labels and bare paths in prose stay intact. Thinking content gets explicit links only.
 
-## 转换范围
+## Conversion rules
 
-| Markdown 链接中的目标 | 处理方式 |
+| Markdown target | Behavior |
 | --- | --- |
-| `docs/guide.md`、`./a.md`、`../b.md` | 按会话工作目录解析 |
-| `C:\项目\说明.md`、`D:/work/a.ts`、`/D:/work/a.ts` | 保留盘符，按 Windows 路径解析 |
-| `~/notes.md` | 按用户主目录解析 |
-| `src/app.ts:42`、`:42:7`、`:42-60`、`docs/a.md#L10` | 去掉定位信息，打开文件。不会跳到具体行 |
-| `<C:/My Docs/报告 (1).md>`、`docs/a%20b.md` | 处理空格、括号、中文及已有的百分号编码 |
-| 网页、邮箱、已可用的协议链接、页内锚点、网络共享地址 | 保持原样 |
+| `docs/guide.md`, `./a.md`, `../b.md` | Resolve against the session working directory |
+| `C:\Project\Guide.md`, `D:/work/a.ts`, `/D:/work/a.ts` | Resolve as Windows paths with the drive preserved |
+| `~/notes.md` | Resolve against the home directory |
+| `src/app.ts:42`, `:42:7`, `:42-60`, `docs/a.md#L10` | Strip positions and open the file without jumping to a line |
+| `<C:/My Docs/Report (1).md>`, `docs/a%20b.md` | Handle spaces, parentheses, Chinese characters and existing percent encoding |
+| Web, email, existing protocol links, page anchors and network shares | Leave unchanged |
 
-- 支持行内链接和引用式链接。含空格的地址按 Markdown 语法写成 `[报告](<My Docs/报告.md>)`。
-- 通过 [Pi 的 Markdown 转换接口](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/extensions.md#piregistermarkdowntransformertransformer-options) 处理助手回复及思考内容。用户消息、会话文件和模型上下文保持原样。终端不支持超链接时跳过转换。
-- 显式链接沿用上游行为，不检查文件是否存在。扩展名后的查询参数及片段会被移除。没有协议的域名可能被当成文件名。
-- 恢复历史消息时使用当前会话的目录。远程会话或容器与终端使用不同的文件系统时，本地文件链接可能无法打开。
+- Inline and reference links work. Use Markdown angle brackets for spaces, as in `[Report](<My Docs/Report.md>)`.
+- [Pi’s Markdown transformer](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/extensions.md#piregistermarkdowntransformertransformer-options) processes assistant replies and thinking. User messages, session files and model context stay unchanged. Terminals without hyperlink support skip conversion.
+- As upstream, explicit links skip existence checks. Query strings and fragments after file extensions are removed. A domain without a protocol can look like a filename.
+- Restored messages use the current session directory. Remote sessions or containers with a different filesystem from the terminal may generate inaccessible local links.
 
-## 开发
+## Development
 
-在 WSL 里运行测试时，[扩展测试](test/extension.test.ts) 还会用系统自带的 `wslpath -w` 核对 Pi 发给终端的链接目标。
+In WSL, the [extension tests](test/extension.test.ts) also compare terminal targets with the system’s `wslpath -w`.
 
-使用 Node.js 22.19 或更新版本，开发依赖对齐 Pi 1.10.0。Pi 根据 [package.json](package.json) 中的 `pi.extensions` 加载 [插件入口](extensions/file-links.ts)，运行时使用 Pi 提供的模块。
+Use Node.js 22.19+. Development dependencies target Pi 1.10.0. Pi loads the [entry point](extensions/file-links.ts) through `pi.extensions` in [package.json](package.json) and supplies runtime modules.
 
 ```sh
-npm ci
+# Run in the package directory
 npm test
 npm run typecheck
 ```
 
-[解析规则](src/pi-parser.ts) 参照 Pi 的 Markdown 渲染器。[一致性测试](test/parity.test.ts) 通过 Pi TUI 验证可见文字和链接目标。升级 Pi 后应重新执行。
+The [parser](src/pi-parser.ts) follows Pi’s Markdown renderer. Rerun [parity tests](test/parity.test.ts) after Pi upgrades to verify visible text and targets through Pi TUI.
 
-本地分叉自 [Jetemple/pi-file-links](https://github.com/Jetemple/pi-file-links/tree/8f11ddeb14c04a2d25043bb5ad16ace22a6095c8)，保留 [MIT 许可](LICENSE)。
+Forked from [Jetemple/pi-file-links](https://github.com/Jetemple/pi-file-links/tree/8f11ddeb14c04a2d25043bb5ad16ace22a6095c8) under the [MIT license](LICENSE).

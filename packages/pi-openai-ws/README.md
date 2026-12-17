@@ -1,8 +1,8 @@
 <div align="center">
-  <h1>pi-openai-ws</h1>
+  <h1>@criogaid/pi-openai-ws</h1>
   <p>
     <strong>Incremental WebSocket transport for OpenAI Responses gateways.</strong><br />
-    Persistent connections, automatic reconnection, and temporary SSE fallback for <a href="https://github.com/earendil-works/pi-coding-agent">Pi</a>.
+    Persistent connections, automatic reconnection, and temporary SSE fallback for <a href="https://github.com/earendil-works/pi">Pi</a>.
   </p>
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license" /></a>
@@ -14,11 +14,24 @@
 
 **This extension only handles transport.** Pi or another extension controls reasoning effort and its history. The WebSocket carries the same request body Pi would send over SSE, including any replacement returned by `onPayload`. The transport adds the `response.create` envelope, attaches turn state when available, and can replace a matching input prefix with `previous_response_id`.
 
-## Quick start
+## Installation
 
-```bash
-pi install git:github.com/Criogaid/pi-openai-ws
+Once published on npm, install with the following command. Until then, use the local installation below.
+
+```sh
+pi install npm:@criogaid/pi-openai-ws
 ```
+
+For local development, run these commands from the [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) repository root.
+
+```sh
+npm ci && npm run build
+pi install ./packages/pi-openai-ws
+```
+
+## Configuration
+
+This extension uses Pi’s settings and needs no separate configuration file.
 
 Set `"transport": "websocket-cached"` in Pi's `settings.json`, then run `/reload` or restart Pi. Set your gateway `baseUrl` up to `/v1`. Pi's SDK resolves the Responses endpoint. Use HTTPS/WSS on public networks.
 
@@ -56,18 +69,18 @@ Run `/ws` to see whether the last connection is paused, seconds remaining, and s
 
 ## Development
 
-Pi loads [src/index.ts](src/index.ts) directly and supplies `pi-ai`. The only runtime dependency is `ws`. To install locally, run `npm ci` and `pi install .`. Verified with Pi 1.10.0 and Node.js 26.
+Pi loads [src/index.ts](src/index.ts) directly and supplies `pi-ai`. The only runtime dependency is `ws`. Verified with Pi 1.10.0 and Node.js 26.
 
 ```bash
-npm ci
+# Run in the package directory
 npm run format
 npm run typecheck
 npm test
 npm run test:package
 ```
 
-Tests use a local mock gateway. The compaction integration test runs when a sibling `pi-codex-compaction` checkout is present. The package test runs `npm install --omit=dev --omit=peer` in a temporary copy, then loads it through Pi and sends a WS request.
+Tests use a local mock gateway. The compaction integration test runs when a sibling `pi-codex-compaction` package is present. The package test runs `npm install --omit=dev --omit=peer` in a temporary copy, then loads it through Pi and sends a WS request.
 
-[Changelog](CHANGELOG.md) · [Report an issue](https://github.com/Criogaid/pi-openai-ws/issues) · [MIT license](LICENSE)
+[Changelog](CHANGELOG.md) · [Report an issue](https://github.com/Criogaid/pi-extensions/issues) · [MIT license](LICENSE)
 
 To uninstall, run `pi remove` with the path shown in `pi list`.

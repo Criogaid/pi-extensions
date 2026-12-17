@@ -43,7 +43,7 @@ sampled. Raw transcripts and private paths are not included here.
 | A pi-hashline-edit session starting 2026-10-10 contains 82 reminders, 11 on branches whose latest task snapshot is empty. | Replace the timer-driven reminder stream with a bounded view of actual unfinished work. |
 | Task 13 in the pi-hashline-edit session starting 2026-10-11 at 08:55 UTC had its requirements description replaced by execution progress. | Give requirements and the latest checkpoint distinct fields. The overwrite is observed; resulting missed requirements are not proven. |
 | An unknown-ID update in the codex session starting 2026-10-10 returned `Task not found`, followed by a separate List call revealing an empty list. | Make mutation failures explain unchanged state and provide bounded recovery information. The cause of the wrong ID is unknown. |
-| An older pi-provider-zcode session reassigned task 51's dependency from 50 to 49, then removed task 50. | Dependencies must be editable without deleting and recreating the dependent task. |
+| An older Pi session reassigned task 51's dependency from 50 to 49, then removed task 50. | Dependencies must be editable without deleting and recreating the dependent task. |
 
 Separate old `todo` interfaces, current `Task*` interfaces, and intentional tool
 tests when evaluating these observations. Session assistant-message counts are a

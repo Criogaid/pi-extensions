@@ -1,8 +1,8 @@
 <div align="center">
-  <h1>pi-openai-ws</h1>
+  <h1>@criogaid/pi-openai-ws</h1>
   <p>
     <strong>为 OpenAI Responses 网关提供 WebSocket 增量续接。</strong><br />
-    为 <a href="https://github.com/earendil-works/pi-coding-agent">Pi</a> 提供持久连接、断线重连和临时 SSE 回退。
+    为 <a href="https://github.com/earendil-works/pi">Pi</a> 提供持久连接、断线重连和临时 SSE 回退。
   </p>
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license" /></a>
@@ -14,11 +14,24 @@
 
 **这个扩展只负责传输。** 思考强度和历史更新策略由 Pi 或其他扩展决定。WS 发送的请求体与 Pi 直接走 SSE 时一致，也会保留 `onPayload` 返回的替换内容。传输层只添加 `response.create` 帧类型、按需附带轮次状态，并在增量续接时用 `previous_response_id` 代替匹配的输入前缀。
 
-## 快速开始
+## 安装
 
-```bash
-pi install git:github.com/Criogaid/pi-openai-ws
+发布到 npm 后可用以下命令安装。发布前请使用下方的本地安装方式。
+
+```sh
+pi install npm:@criogaid/pi-openai-ws
 ```
+
+本地开发时，在 [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) 仓库根目录运行以下命令。
+
+```sh
+npm ci && npm run build
+pi install ./packages/pi-openai-ws
+```
+
+## 配置
+
+本扩展沿用 Pi 的设置，无需单独的配置文件。
 
 在 Pi 的 `settings.json` 中设置 `"transport": "websocket-cached"`，然后运行 `/reload` 或重启 Pi。网关 `baseUrl` 填到 `/v1`，由 Pi 使用的 SDK 解析 Responses 端点。公网请使用 HTTPS/WSS。
 
@@ -56,10 +69,10 @@ Pi 会在上下文接近上限时调低 `max_output_tokens`，压缩请求也会
 
 ## 开发
 
-Pi 直接加载 [src/index.ts](src/index.ts)，使用宿主提供的 `pi-ai`，运行时依赖只有 `ws`。本地安装可执行 `npm ci` 和 `pi install .`。验证环境为 Pi 1.10.0 和 Node.js 26。
+Pi 直接加载 [src/index.ts](src/index.ts)，使用宿主提供的 `pi-ai`，运行时依赖只有 `ws`。验证环境为 Pi 1.10.0 和 Node.js 26。
 
 ```bash
-npm ci
+# 在包目录中运行
 npm run format
 npm run typecheck
 npm test
@@ -68,6 +81,6 @@ npm run test:package
 
 测试使用本地模拟网关。同级目录存在 `pi-codex-compaction` 时还会运行联合测试。安装测试在临时副本中执行 `npm install --omit=dev --omit=peer`，再用 Pi 加载扩展并发送 WS 请求。
 
-[更新日志](CHANGELOG.md) · [反馈问题](https://github.com/Criogaid/pi-openai-ws/issues) · [MIT 许可证](LICENSE)
+[更新日志](CHANGELOG.md) · [反馈问题](https://github.com/Criogaid/pi-extensions/issues) · [MIT 许可证](LICENSE)
 
 卸载时使用 `pi remove` 加上 `pi list` 中的项目路径。

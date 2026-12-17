@@ -1,11 +1,10 @@
 <div align="center">
-  <h1>pi-codex-compaction</h1>
+  <h1>@criogaid/pi-codex-compaction</h1>
   <p>
     <strong>Codex Remote Compaction V2 for <a href="https://github.com/earendil-works/pi">Pi</a>.</strong><br />
     Use your chat model for remote compaction and choose a separate model for text summaries.
   </p>
   <p>
-    <a href="https://github.com/Criogaid/pi-codex-compaction/actions/workflows/ci.yml"><img src="https://github.com/Criogaid/pi-codex-compaction/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <a href="https://www.npmjs.com/package/@criogaid/pi-codex-compaction"><img src="https://img.shields.io/npm/v/@criogaid/pi-codex-compaction" alt="npm version" /></a>
     <a href="https://www.npmjs.com/package/@criogaid/pi-codex-compaction"><img src="https://img.shields.io/npm/dm/@criogaid/pi-codex-compaction" alt="npm downloads" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/npm/l/@criogaid/pi-codex-compaction" alt="license" /></a>
@@ -13,11 +12,20 @@
   <p>English · <a href="README.zh-CN.md">简体中文</a></p>
 </div>
 
-## Quick start
+## Installation
 
-```bash
+```sh
 pi install npm:@criogaid/pi-codex-compaction
 ```
+
+For local development, run these commands from the [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) repository root.
+
+```sh
+npm ci && npm run build
+pi install ./packages/pi-codex-compaction
+```
+
+## Quick start
 
 Requires Pi 1.5.0 or later. Run `/compact` or let Pi compact automatically. V2 is on by default.
 
@@ -41,7 +49,7 @@ Open `/codex-compaction` to change these settings.
 | `Codex reasoning effort updates` | Off | Send changes in reasoning effort as history items for chat and V2. |
 | `Summary model` | Chat model | Choose a model and thinking level for text summaries only. |
 
-The menu saves to `~/.pi/agent/extensions/pi-codex-compaction/config.json`. For manual edits, use Pi's provider and model IDs and run `/reload` to refresh chat settings. Omit `summaryModel` to use the chat model.
+If set, `PI_CODING_AGENT_DIR` replaces `~/.pi/agent` below. The menu saves to `~/.pi/agent/extensions/pi-codex-compaction/config.json`. For manual edits, use Pi's provider and model IDs and run `/reload` to refresh chat settings. Omit `summaryModel` to use the chat model.
 
 ```json
 {
@@ -102,11 +110,11 @@ For a custom route, set `remoteCompaction.endpoint` to a URL on the same origin 
 - On the default `openai-responses` endpoint, V2 follows Pi's transport setting. With `auto` or `websocket-cached`, a WebSocket-capable provider can send just the new input when the prefix and request settings match. Custom compaction endpoints and `openai-codex-responses` use SSE.
 - If another extension hides a tool without changing the tool list Pi reports, V2 may reuse its earlier declaration.
 - Custom instructions after `/compact` apply only to text summaries.
-- Disable the standalone `@criogaid/pi-codex-reasoning-effort` extension before enabling effort updates.
+- The standalone `@criogaid/pi-codex-reasoning-effort` extension is retired. Remove it and enable reasoning effort updates through `/codex-compaction`.
 
 ## Development
 
-`npm ci --ignore-scripts`, `npm run typecheck`, `npm test`, `npm run pack:check`.
+In the package directory run `npm run typecheck`, `npm test`, `npm run pack:check`.
 
 ## License
 

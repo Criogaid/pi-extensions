@@ -1,4 +1,6 @@
-# pi-subagent
+# @criogaid/pi-subagent
+
+English · [简体中文](README.zh-CN.md)
 
 Subagents for [Pi](https://github.com/earendil-works/pi), built on Pi's SDK. Each
 subagent is an in-process `AgentSession` saved by Pi's `SessionManager`, so the
@@ -13,11 +15,19 @@ accounting, parallel pool) and the session runtime of
 templates, chain mode and the `pi` subprocess runner are gone; agent markdown
 files came back as [agents](#agents). Nothing is kept for compatibility.
 
-## Install
+## Installation
+
+Once published on npm, install with the following command. Until then, use the local installation below.
 
 ```sh
-npm ci --ignore-scripts --no-audit --no-fund
-pi install .
+pi install npm:@criogaid/pi-subagent
+```
+
+For local development, run these commands from the [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) repository root.
+
+```sh
+npm ci && npm run build
+pi install ./packages/pi-subagent
 ```
 
 ## Tools
@@ -54,18 +64,10 @@ pi install .
 - `tools` sets what the subagent may use, as described in
   [Tool scope](#tool-scope). The subagent tools are always excluded, so
   subagents cannot dispatch subagents.
-- 启动只接受 `runs`，立即返回各任务的会话 ID。主 Agent 可以继续调用工具、做自己的工作。
-  如果只剩下等结果，主 Agent 可以简短说明进度，结束这次回复，无需调用 `wait`。
-- 主 Agent 准备正常结束时，插件会等当前分支所有在跑和排队的任务完成，包括分多次启动的任务。
-  等待期间不轮询，也不向主模型发请求。插件把尚未领取的结果（包括失败）合成一条
-  `pi-subagent-result` 消息，让主模型继续处理一次。`pi -p` 也会等到这次处理结束再正常退出。
-  交互界面仍会显示之前的进度回复。
-- 要提前拿到一部分结果，可以用 `subagent_control` 的 `wait` 指定会话，或传
-  `until: "any"` 先拿最早完成的结果。`timeout` 只限制这次显式等待，剩下的任务仍会自动汇合。
-  `wait` 或 `stop` 已经返回的结果不会重复推送。
-- 自动等待没有超时。任务卡住时可以插话让主 Agent 检查或停止它。按 Esc 会结束主 Agent 的等待，
-  子任务会继续运行。在下一次主 Agent 启动前，已完成和稍后到达的结果都只写入对话，
-  不会自动触发新请求。切换分支或关闭会话仍会取消运行中的子任务。
+- Dispatch accepts only `runs` and immediately returns session IDs. The main agent can continue working. When only results remain, it can give a short progress update and end its reply without calling `wait`.
+- Before normal completion the extension waits for all running and queued work on this branch, including separate dispatches. It neither polls nor calls the main model while waiting. All unclaimed results, including failures, arrive in one `pi-subagent-result` message for one follow-up by the main model. `pi -p` waits for that follow-up before exiting normally. The interactive UI keeps the earlier progress reply.
+- For early results, use `subagent_control` with `wait` and selected sessions or `until: "any"` for the first completion. A `timeout` bounds only this explicit wait. Remaining runs still join automatically. Results returned by `wait` or `stop` are never pushed again.
+- Automatic waiting has no timeout. If a run stalls, ask the main agent to inspect or stop it. Esc ends the main agent’s wait while subagents keep running. Until the main agent next starts, finished and incoming results are recorded in the conversation without triggering another request. Switching branches or closing the session still cancels active runs.
 - A result has one section per run: its name, session id and status
   (`done`, `failed`, `aborted`), then its error, if any, and its output, the last
   text the subagent wrote. Reaching the model's output token limit marks the
@@ -75,7 +77,11 @@ pi install .
 
 ### Models
 
-List the models subagents may use in `subagent.json`, each with what it is good
+Use `~/.pi/agent/extensions/pi-subagent/config.json` for user settings. If set, `PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Only trusted projects can use `<project>/.pi/extensions/pi-subagent/config.json`. Put the settings directly in the root JSON object.
+
+Upgrades automatically migrate `~/.pi/agent/subagent.json` and trusted project `.pi/subagent.json`. A valid new configuration takes precedence in the same scope. Automatic cleanup of the old settings happens only after verification.
+
+List the models subagents may use in `config.json`, each with what it is good
 for, and the main agent picks one per run by what the task needs:
 
 ```json
@@ -98,9 +104,7 @@ for, and the main agent picks one per run by what the task needs:
   what it is good and bad at. Count turns as well as price: a cheaper model
   that needs several times the turns can cost more and finish later.
   `thinking` is optional.
-- The user file is `~/.pi/agent/subagent.json`, the project file the nearest
-  `.pi/subagent.json` at or above the cwd. A project file loads only in a
-  trusted project, and its entry for a model replaces the user's.
+- The nearest configuration at or above the working directory in a trusted project replaces whole user entries for matching models.
 - Each turn, the main agent's system prompt lists exactly these models in a
   `subagent_models` section, marking one it cannot use now as unavailable.
   Without a file, or with no models in it, there is no section and nothing
@@ -140,11 +144,8 @@ extension provides them, through the parent:
   nor `tool_search` to reach them.
 - A call runs in the parent with `ctx.executeTool()`: on the parent's
   connections, through the parent's `tool_call` hooks and permission checks.
-  派发结束后发起的 MCP 调用仍经过父会话的权限检查，但不会追加到已经保存的派发结果。
-  子运行统一汇总 MCP 工具用量，显式 `wait` 或 `stop` 领取时只计入一次。
-- 会话首次打开时固定 MCP 工具声明。之后连上的服务器只给新会话提供工具。
-  续跑仍通过当次父会话派发调用。重启后恢复子会话记录中的 MCP 工具和顺序，
-  去掉父会话当前无法调用的工具。没有记录过声明的会话按当前可调用工具选择。
+  MCP calls started after dispatch still pass parent permissions but cannot change the saved dispatch result. Each run aggregates MCP usage, counted once when explicitly collected by `wait` or `stop`.
+- MCP declarations are fixed on first open. Servers connected later supply new sessions only. Continued sessions call through the current parent. After restart, recorded MCP tools keep their order, excluding tools the parent can no longer call. Sessions without recorded declarations select from currently callable tools.
 - Pi can run extension factories before the subagent filters out this extension
   and the extensions that provide the parent's MCP tools. Their `pi.on` lifecycle
   handlers and `pi.registerTool` tools never run in the child. A run whose scope
@@ -160,10 +161,7 @@ extension provides them, through the parent:
   If Pi has no saved decision, the subagent trusts the directory only if it has
   no project resources that require trust. Nothing prompts, signs in, or changes
   configuration.
-- 父会话和子代理的 codemode 脚本共享 Pi 的进程内 worker 队列，
-  `PI_CODEMODE_MAX_WORKERS` 默认为 2。等待空闲 worker 的时间超过 Pi 的上限
-  （脚本超时预算与 60 秒中的较短者）时，脚本会失败，不会开始执行。若所有 worker 都已占用，
-  请在 codemode 外启动或等待同样使用 codemode 的子代理。
+- Parent and child codemode scripts share Pi’s in-process worker queue. `PI_CODEMODE_MAX_WORKERS` defaults to 2. Waiting longer than the smaller of the script timeout budget and 60 seconds fails the script before execution. When all workers are busy, start or wait for codemode-using subagents outside codemode.
 
 ```json
 {
@@ -309,9 +307,7 @@ These need support from Pi that extensions do not have yet:
 - A result message shows its runs' usage, but Pi does not count
   usage of custom messages in the session totals. A later `wait` that returns
   the run counts it.
-- Pi 的扩展能收到输入事件，但收不到消息入队事件。如果其他扩展会异步处理输入，
-  建议先加载这些扩展，再加载本插件。否则自动等待期间的插话可能要等到子任务
-  下一次调用工具、给出回复或结束时才会送达。Esc 不受加载顺序影响。
+- Pi exposes input events to extensions but no message enqueue event. Load asynchronous input extensions first. Otherwise an interruption during automatic waiting may arrive only at the next child tool call, reply or completion. Esc works regardless of load order.
 
 ## UI
 
@@ -341,15 +337,10 @@ no model, and keep their session files in a temporary directory. Neither needs
 provider credentials. They cover session lifecycle and queueing, tool result
 delivery and usage accounting, MCP forwarding, and terminal rendering.
 
-Node 22.19 or later. CI (`.github/workflows/ci.yml`) runs `npm run check` on Linux and Windows with
-Node 22 and 24; some tests that create symlinks skip themselves where the OS forbids it, such as Windows
-without developer mode, and run on Linux.
+Use Node.js 22.19+ and run the checks from the package directory. Test on Linux and Windows with Node 22 and 24. Symlink tests skip where the OS forbids them, such as Windows without developer mode.
 
-The development dependencies pin Pi 1.5.2, which the checks and a real-model smoke run
-cover. The peer dependencies require Pi 1.5.2 or later. Check the list below
-when upgrading Pi.
+The workspace pins Pi 1.10.0 for development. Peer dependencies require Pi 1.5.2 or later. Earlier checks and a real-model smoke run covered Pi 1.5.2.
 
 Parts that depend on Pi internals, to check on every Pi upgrade:
 
-- `src/mcp.ts` 持有父工具转发、范围投影和来源检查。它沿用 Pi 的 MCP 资源工具名单，
-  通过 Pi 为命名内联扩展分配的 `<inline:name>` 路径区分父工具与子扩展注册的同类工具。
+- `src/mcp.ts` forwards parent tools, projects tool scope and checks provenance. It relies on Pi’s MCP resource tool list and the `<inline:name>` paths assigned to named inline extensions to distinguish parent tools from child registrations.

@@ -1,6 +1,6 @@
-# pi-todos
+# @criogaid/pi-todos
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+English · [简体中文](README.zh-CN.md)
 
 A session task system for [Pi](https://github.com/earendil-works/pi). The model
 keeps requirements, current progress, and dependencies in one plan. You inspect
@@ -11,27 +11,22 @@ summaries or complete selected tasks. Every change saves one branch snapshot
 before publishing live state; reads and net no-ops save nothing. Tasks survive
 reload, compaction, and branch navigation, including writes inside codemode.
 
-## Install
+## Installation
+
+Once published on npm, install with the following command. Until then, use the local installation below.
 
 ```sh
-pi install git:github.com/Criogaid/pi-todos
+pi install npm:@criogaid/pi-todos
 ```
 
-Start a new session. This contract has **no backward compatibility**: old task
-tools, argument aliases, snapshots, and removed configuration keys are rejected.
-There are no import or conversion handlers. Existing session files are not
-rewritten or deleted. Use configuration conforming to the
-[new schema](docs/configuration.md) or omit the configuration file.
-
-For a local checkout:
+For local development, run these commands from the [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) repository root.
 
 ```sh
-npm ci --ignore-scripts --no-audit --no-fund
-pi install .
+npm ci && npm run build
+pi install ./packages/pi-todos
 ```
 
-The private package `@criogaid/pi-todos` is distributed through Git or a local
-path. Runtime packages are supplied by Pi; no new runtime dependency is required.
+Start a new session. Pi supplies runtime dependencies. Old task tools, argument aliases, snapshots and removed configuration keys are rejected. Configuration path migration does not convert old task data or rewrite or delete existing session files. Use the [current schema](docs/configuration.md#settings) or omit the file.
 
 ## Use the plan
 
@@ -115,8 +110,9 @@ grouped by status; `/tasks <id>` prints one task's full record. See [display beh
 
 ## Configuration and limits
 
-The optional config file is `~/.config/pi-todos/config.json`, or
-`$XDG_CONFIG_HOME/pi-todos/config.json` when XDG_CONFIG_HOME is an absolute path:
+Use `~/.pi/agent/extensions/pi-todos/config.json` for user settings. If set, `PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Only user settings are supported. Put the settings directly in the root JSON object.
+
+Upgrades automatically migrate `~/.config/pi-todos/config.json` (or `$XDG_CONFIG_HOME/pi-todos/config.json` when `XDG_CONFIG_HOME` is absolute). A valid new configuration takes precedence in the same scope. Automatic cleanup of the old settings happens only after verification.
 
 ```json
 {
@@ -127,8 +123,8 @@ The optional config file is `~/.config/pi-todos/config.json`, or
 ```
 
 Reload after editing. Missing fields use defaults; malformed JSON, unknown keys,
-and invalid values stop loading. The extension never rewrites the config file.
-See [configuration](docs/configuration.md) for defaults and guidance overrides.
+and invalid values stop loading.
+See [configuration](docs/configuration.md#settings) for defaults and guidance overrides.
 
 Input limits and output budgets have one owner, [`LIMITS`](src/schema.ts).
 [The tool reference](docs/tool-schema.md#bounds) documents those values and
@@ -138,11 +134,13 @@ string keys; invalid inputs are rejected before any task changes are saved.
 
 ## Development and requirements
 
-Use Node.js 22.19+ and npm 11+. The development host is pinned to Pi 1.5.1;
+Use Node.js 22.19+ and npm 11+. The development host is pinned to Pi 1.10.0;
 another installed host's execution pipeline and codemode sandbox can be exercised as described in
 [development](docs/development.md), and results are in the [validation record](docs/validation.md). There are no older-host fallback paths.
 The panel requires terminal UI; headless sessions retain task functionality.
 Do not load another extension registering the same tool names.
+
+Run in the package directory.
 
 ```sh
 npm run check

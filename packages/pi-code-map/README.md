@@ -1,6 +1,27 @@
 # @criogaid/pi-code-map
 
-Repo-scale structural symbol locator, Tree-sitter WASM + Markdown outline, and multi-file/symbol-anchored slice reader for [Pi](https://github.com/earendil-works/pi-coding-agent) (`>= 1.5.0`), producing `@criogaid/pi-hashline-edit`-compatible `LINE#HASH§` anchors on demand.
+English · [简体中文](README.zh-CN.md)
+
+Repo-scale structural symbol locator, Tree-sitter WASM + Markdown outline, and multi-file/symbol-anchored slice reader for [Pi](https://github.com/earendil-works/pi) (`>= 1.5.0`), producing `@criogaid/pi-hashline-edit`-compatible `LINE#HASH§` anchors on demand.
+
+## Installation
+
+Once published on npm, install with the following command. Until then, use the local installation below.
+
+```sh
+pi install npm:@criogaid/pi-code-map
+```
+
+For local development, run these commands from the [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) repository root.
+
+```sh
+npm ci && npm run build
+pi install ./packages/pi-code-map
+```
+
+## Configuration
+
+This extension reads [@criogaid/pi-hashline-edit](../pi-hashline-edit/README.md) settings without a separate file. Use `~/.pi/agent/extensions/pi-hashline-edit/config.json`. If set, `PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Only trusted projects can replace the entire user configuration with `<project>/.pi/extensions/pi-hashline-edit/config.json`. Set `{"hashLen":4}` at the root (2–8, default 4). Reload Pi after changes. Code Map can still read `hashlineEdit` in legacy `settings.json` files. Hashline handles migration.
 
 ## Tools
 
@@ -10,36 +31,36 @@ Repo-scale structural symbol locator, Tree-sitter WASM + Markdown outline, and m
 | `outline` | Batch symbol/heading outlines with exact line spans for files. A directory gives one row of top-level symbols per supported direct source file. Uses cached Tree-sitter WASM and Markdown parsing with a shared output budget. |
 | `read_slice` | Read disjoint `symbols[]` and/or `ranges[]` from one file (`path`) or up to 12 files (`files[]`; omit `symbols`/`ranges` in a batch item to read the whole file). Add `bundle: "local"` to a TypeScript or JavaScript symbol read to include directly referenced same-file declarations. Pass `anchors: true` for exact `LINE#HASH§` edit anchors. |
 
-`locate` 跳过超过 2 MiB 的文件。任何查询请求的定义或引用为空时，输出会提示这个上限，每次调用只提示一次。`path` 直接指定超限文件时，结果会报告文件名和字节数。
+`locate` skips files over 2 MiB. If any requested definition or reference search returns no hits, the output mentions this limit once per call. A direct `path` to an oversized file reports its name and byte size.
 
-`glob` 只接受 `/` 作为路径分隔符。含 `\` 的条目会报错。用 `[[]` 匹配字面左方括号，例如 `[[]id[]].ts` 匹配 `[id].ts`。
+Use only `/` as the path separator in `glob`. Entries containing `\` are rejected. Use `[[]` for a literal opening bracket, as in `[[]id[]].ts` to match `[id].ts`.
 
-`readDefs: true` 先为索引留出预算，再用剩余空间显示定义正文及省略提示。`details.omittedBodies` 统计完全没有显示源码的定义正文。部分显示的正文会标出恢复位置。
+`readDefs: true` reserves space for the index and uses the remainder for bodies and omission notices. `details.omittedBodies` counts bodies with no source shown. Partial bodies include a resume position.
 
 ```ts
 outline({ paths: ["src/auth"] })
 read_slice({ path: "src/auth/login.ts", symbols: ["handleLogin"], bundle: "local", anchors: true })
 ```
 
-目录大纲按文件名排序，只扫描直接子文件。默认每个文件显示最多六个顶层符号，一次最多扫描每个目录的 60 个受支持文件。`filter` 按符号名筛选，`maxDepth` 可以展开成员。
+Directory outlines sort direct children by filename. Defaults show up to six top-level symbols per file and scan up to 60 supported files per directory per call. Use `filter` for symbol names and `maxDepth` to expand members.
 
-`bundle: "local"` 把依赖放在显式请求的切片后面，共用声明只显示一次。它按当前文件快照解析名称，取一层同文件依赖，包括引用的私有方法和字段。重载、声明合并和同名的值与类型会一并带上。请求的名称命中多个符号时，每个符号的依赖都会带上。批量调用时，将 `bundle` 写在需要随读依赖的 `files[]` 条目上。
+`bundle: "local"` puts dependencies after requested slices and shows shared declarations once. It resolves one level of same-file references against the current snapshot, including private methods and fields, overloads, merged declarations, and types and values sharing a name. Multiple matches include dependencies for every match. In batches set `bundle` on each relevant `files[]` entry.
 
-`read_slice` 预览超长行时，会在预算容得下完整锚点和预览文本时显示带锚点的预览。空间不足时会给出截断提示。
+Long-line previews in `read_slice` include anchors when the full anchor and preview fit. Otherwise the output reports truncation.
 
-在 Pi 卡片里，`read_slice` 和 `locate` 的定义正文会显示对齐的行号，并按文件类型高亮。每个文件块的共同缩进用 `›` 表示，锚点哈希留在工具返回文本里。展开卡片可查看完整结果。
+Pi cards show aligned line numbers and syntax highlighting for `read_slice` and `locate` bodies. A `›` marks common indentation per file block. Hashes stay in the tool text. Expand the card for full results.
 
 ## Codemode
 
-直接调用保留文本正文。通过 `tools.*` 调用时，成功结果是带 `text` 的对象，`text` 与直接调用的正文相同。原来调用 `text(result)` 来展示正文的脚本改用 `text(result.text)`。
+Direct calls return text. Successful `tools.*` calls return an object with the same body in `text`. Replace `text(result)` with `text(result.text)` in display scripts.
 
-| 工具 | `text` 以外的字段 |
+| Tool | Fields besides `text` |
 | --- | --- |
-| `locate` | `totalDefs`、`totalRefs`、`omittedBodies`、`candidateFiles`、`truncated`。计数来自本次扫描，也包含受显示预算限制而省略的命中。 |
-| `outline` | `files`（请求的路径数）、`succeeded`（成功生成大纲的路径数）。 |
-| `read_slice` | `files`、`slices`（解析出的切片数）、`truncated`。`files` 按请求顺序排列，单文件调用也返回一个元素。 |
+| `locate` | `totalDefs`, `totalRefs`, `omittedBodies`, `candidateFiles`, `truncated`. Counts cover the scan, including hits omitted for space. |
+| `outline` | `files` (paths requested), `succeeded` (paths outlined). |
+| `read_slice` | `files`, `slices` (resolved slices), `truncated`. Files follow request order, with one entry for a single file. |
 
-`read_slice` 的成功文件条目包含 `ok: true`、`path`、`totalLines`、`shownRanges`、`missingSymbols` 和 `truncated`。`shownRanges` 按输出顺序给出正文实际包含的起止行，两端都计入，超长行预览也计入。批量调用中失败的文件条目含 `ok: false`、`path` 和 `error`。整个调用失败时，脚本会收到包含原有错误文本的异常。
+Successful `read_slice` entries contain `ok: true`, `path`, `totalLines`, `shownRanges`, `missingSymbols` and `truncated`. Ranges are inclusive, in display order, and include long-line previews. Failed batch entries contain `ok: false`, `path` and `error`. A whole-call failure throws with the original error text.
 
 ```js
 const result = await tools.read_slice({
@@ -54,7 +75,7 @@ text(result.files.flatMap((file) => file.ok ? file.shownRanges : []));
 - **Fingerprint-validated AST cache**: caches parsed outlines by `(ino, size, mtimeNs, ctimeNs)` verified before and after read so repeated `locate`, `outline`, and `read_slice(symbols)` calls avoid redundant WASM parsing without serving stale entries.
 - **Declaration coverage**: `outline` lists functions, methods (qualified by class, Go receiver type, or Rust `impl` base type), classes/structs/interfaces/traits/enums, namespaces/modules (including C# file-scoped namespaces), type aliases/`typedef`s, top-level constants (TS/JS `const`/exports including destructuring & multi-declarators, Go `const`, Rust `const`/`static`, C/C++ `const`/`constexpr` & `#define`), and includes attached decorators/attributes in symbol spans.
 - **Water-filling batch budgets**: small files keep 100% of their natural size while unused budget flows to larger files, avoiding artificial mid-batch truncation.
-- **Strict Hashline compatibility**: snapshots effective `hashlineEdit.hashLen` per workspace on `session_start` (with zero startup subprocess overhead), rejects invalid UTF-8 and NUL bytes, and matches Hashline's FNV-1a Crockford base32 anchors byte-for-byte.
+- **Strict Hashline compatibility**: snapshots effective `hashLen` per workspace on `session_start` (with zero startup subprocess overhead), rejects invalid UTF-8 and NUL bytes, and matches Hashline's FNV-1a Crockford base32 anchors byte-for-byte.
 
 ## Measured `o200k_base` BPE Savings (Historical 6-File Baseline, `hashLen=2`)
 
@@ -70,13 +91,9 @@ The table below records the original `d84110a` 6-file benchmark measured with `h
 | `token-efficiency-proposals.md` (MD) | 147 | 0.4ms | 7,079 tok | 6,382 (-9.8%) | 578 (-91.8%) | 2,828 (-60.1%) |
 | **Total** | **7,955** | **90.5ms** | **110,835 tok** | **69,421 (-37.4%)** | **7,414 (-93.3%)** | **12,465 (-88.8%)** |
 
-## Try it
-
-```bash
-pi -e E:\Github\pi-token-diet\packages\pi-code-map
-```
-
 ## Verification
+
+Run in the package directory.
 
 ```bash
 npm run build

@@ -1,8 +1,25 @@
 # @criogaid/pi-shell-distill
 
-Deterministic `tool_result` output distiller and contract-safe `codemode` envelope unwrapper for [Pi](https://github.com/earendil-works/pi-coding-agent) (`>= 1.5.0`).
+English · [简体中文](README.zh-CN.md)
 
-## What it does
+Deterministic `tool_result` output distiller and contract-safe `codemode` envelope unwrapper for [Pi](https://github.com/earendil-works/pi) (`>= 1.5.0`).
+
+## Installation
+
+Once published on npm, install with the following command. Until then, use the local installation below.
+
+```sh
+pi install npm:@criogaid/pi-shell-distill
+```
+
+For local development, run these commands from the [Criogaid/pi-extensions](https://github.com/Criogaid/pi-extensions) repository root.
+
+```sh
+npm ci && npm run build
+pi install ./packages/pi-shell-distill
+```
+
+## Usage
 
 1. **Direct `bash` / `powershell` & Action Fusion `then_run` distillation** (zero command rewriting, Windows/PowerShell-safe):
    - Strips ANSI escape sequences and collapses `\r` progress overwrites (preserving error-bearing CR segments and spilling a raw backup whenever `\r` overwrites discard lines).
@@ -15,7 +32,7 @@ Deterministic `tool_result` output distiller and contract-safe `codemode` envelo
    - Preserves original raw output in a temp file (`os.tmpdir()/pi-shell-distill/`, mode `0700`/`0600` on POSIX; Windows inherits `%TEMP%` ACLs) with automatic retention pruning (7 days / 200 files / 50 MiB) and one shared spill file per `codemode` call before committing any lossy transform, while keeping `structuredContent` untouched.
 2. **Nested `codemode` safety (at any call depth)**:
    - Leaves nested `bash`/`powershell` calls inside `codemode` (including `codemode → edit(then_run) → bash`) untouched so QuickJS scripts receive exact raw `res.output` for `JSON.parse`/regex parsing. When a nested command reads or searches files, the enclosing result unwraps embedded shell output without folding it.
-3. **Strict contract-only top-level `codemode` unwrapping & spill recovery** (enabled by default; set `shellDistill.unwrapCodemode: false` to disable):
+3. **Strict contract-only top-level `codemode` unwrapping & spill recovery** (enabled by default; set `unwrapCodemode: false` to disable):
    - Strictly unwraps ONLY known Pi / Hashline / `Promise.allSettled` contracts (`{status:"fulfilled", value}`, Hashline `read`/`grep` `{text, ...}`, Pi shell `{output, exit_code, ...}`, simple labeled wrappers, plain multiline strings, and homogeneous arrays of those) into clean raw text, eliminating JSON `\n`/`\"`/`\t` escape bloat.
    - Leaves arbitrary custom JSON objects, mixed arrays, duplicate-key objects, payloads containing numeric literals whose value changes during JSON parse/render (such as unsafe >53-bit integers, precision-loss decimals, overflow/underflow exponents, or signed `-0`), and ambiguous bare wrappers 100% verbatim JSON.
    - Preserves the original JSON for arrays when a value contains `---` followed by a rendered item header such as `[path=...]`, `[1]`, or `[1 rejected]`. Plain `---` lines can still unwrap.
@@ -24,32 +41,29 @@ Deterministic `tool_result` output distiller and contract-safe `codemode` envelo
 4. **Live telemetry**:
    - Run `/distill-stats` in Pi to inspect session savings by tool.
 
-## Optional Configuration (`.pi/settings.json` or `~/.pi/agent/settings.json`)
+## Optional configuration
 
-Project `<cwd>/.pi/settings.json` overrides global `<PI_CODING_AGENT_DIR || ~/.pi/agent>/settings.json` as a whole (matching `@criogaid/pi-code-map` and `@criogaid/pi-hashline-edit`; set `"shellDistill": null` in project settings to reset to defaults).
+Use `~/.pi/agent/extensions/pi-shell-distill/config.json` for user settings. If set, `PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Only trusted projects can use `<project>/.pi/extensions/pi-shell-distill/config.json`. Put the settings directly in the root JSON object.
+
+Upgrades automatically migrate the `shellDistill` key in user or project `settings.json`. A valid new configuration takes precedence in the same scope. Automatic cleanup of the old settings happens only after verification.
+
+The project file replaces the entire user configuration. Use `{}` to restore defaults.
 
 ```json
 {
-  "shellDistill": {
-    "enabled": true,
-    "unwrapCodemode": true,
-    "maxDiffChars": 8192,
-    "maxGrepChars": 10240,
-    "maxLineChars": 2000,
-    "maxCodemodeChars": 38000
-  }
+  "enabled": true,
+  "unwrapCodemode": true,
+  "maxDiffChars": 8192,
+  "maxGrepChars": 10240,
+  "maxLineChars": 2000,
+  "maxCodemodeChars": 38000
 }
-```
-
-## Try it
-
-```bash
-pi -e E:\Github\pi-token-diet\packages\pi-shell-distill
 ```
 
 ## Verification
 
 ```bash
+# Run in the package directory
 npm run build
 npm test
 npm run bench:replay
