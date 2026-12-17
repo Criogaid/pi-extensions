@@ -2015,6 +2015,7 @@ test("sparse, dense and all-line requests → keep empty rows, standalone CR, an
         ["lines"],
       );
       assert.equal(grepCounts(result).matches, 3);
+      assert.match(reportOf(result, "grep")?.next ?? "", /␍ may be CR/);
       const rows = text(result)
         .split("\n")
         .map(parseHashline)

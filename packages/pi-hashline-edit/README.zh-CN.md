@@ -179,9 +179,11 @@ Hashline 接管 Pi 的 `read`、`grep`、`edit` 和 `write`，另加 `replace`�
 | `steps[].action` | string | 是 | `replace`、`delete`、`insert_before`、`insert_after`、`prepend` 或 `append`。 |
 | `steps[].anchor` | string | 除 `prepend` 和 `append` 外必填 | 从带锚点的结果或已核实的诊断信息中复制 `LINE#HASH`。 |
 | `steps[].end` | string | 否 | `replace` 或 `delete` 的结束锚点，包含这一行。只改一行时省略。 |
-| `steps[].lines` | string[] | 除 `delete` 外必填 | 至少一行新内容，每项不能含 CR 或 LF。空行写成 `[""]`。 |
+| `steps[].lines` | string[] | 除 `delete` 外必填 | 至少一行。每项可以包含独立的 CR，包括行尾的 CR。不能包含 LF 或 CRLF。空行写成 `[""]`。 |
 
 用不到的字段可以省略或设为 `null`。修改范围不能重叠。插入时保留锚点所在行。在第 N 行后插入和在第 N+1 行前插入指向同一个位置，同一位置的所有新行要合成一步。如果插入位置恰好是替换或删除范围的起点，新行排在该范围之前。
+
+请从原始 `[anchor, content]` 行生成编辑内容。直调读取、搜索和锚点诊断把 CR 显示为 `␍` 时会给出提示，文件中也可能有字面字符 `␍`。自行拆分原始文件文本时，用 `/\r?\n/` 匹配换行，并单独处理文件末尾的换行符。仅按 `"\n"` 拆分 Windows 文本会在写回时多出 CR。
 
 ### `replace`
 

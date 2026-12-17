@@ -973,11 +973,11 @@ test("text tools reject malformed UTF-8 and NUL bytes without rewriting source b
     );
   }));
 
-test("edit rejects embedded line terminators at its schema boundary", async () =>
+test("edit rejects LF and CRLF at its schema boundary", async () =>
   withDir(async (dir) => {
     const target = join(dir, "body.txt");
     await writeFile(target, "a\n");
-    for (const line of ["x\ny", "x\ry"]) {
+    for (const line of ["x\ny", "x\r\ny", "x\n", "\n"]) {
       await assert.rejects(
         call(makeEditOverride(dir, DEFAULT_CONFIG), {
           path: "body.txt",
@@ -989,6 +989,51 @@ test("edit rejects embedded line terminators at its schema boundary", async () =
     }
   }));
 
+test("all edit bodies preserve CR within a line and beside a separator or EOF", async () =>
+  withDir(async (dir) => {
+    const path = "body.txt";
+    const target = join(dir, path);
+    const edit = makeEditOverride(dir, DEFAULT_CONFIG);
+    for (const ending of ["\n", "\r\n", ""]) {
+      const original = "base" + ending;
+      for (const action of [
+        "replace",
+        "insert_before",
+        "insert_after",
+        "prepend",
+        "append",
+      ] as const) {
+        await writeFile(target, original);
+        const lines = ["\ra\rb␍", "\r", "z\r\r"];
+        const step =
+          action === "append" || action === "prepend"
+            ? { action, lines }
+            : { action, lines, anchor: h(original, 1) };
+        const result = await callTool(edit, { path, steps: [step] });
+        assert.deepEqual(result.structuredContent, { publication: "PUBLISHED" });
+        const expected =
+          action === "replace"
+            ? lines
+            : action === "insert_before" || action === "prepend"
+              ? [...lines, "base"]
+              : ["base", ...lines];
+        const bytes = expected
+          .map((line, i) => {
+            const gap = i + 1 === expected.length ? ending : ending || "\n";
+            return line + (gap === "\n" && line.endsWith("\r") ? "\r\n" : gap);
+          })
+          .join("");
+        assert.equal(await readFile(target, "utf8"), bytes);
+        const reread = await callTool(makeReadOverride(dir, DEFAULT_CONFIG), {
+          path,
+          anchors: true,
+        });
+        assert.deepEqual(reread.structuredContent, {
+          lines: expected.map((line, index) => [h(bytes, index + 1), line]),
+        });
+      }
+    }
+  }));
 test("edit rejects unwritable body lines before reading a missing target", async () =>
   withDir(async (dir) => {
     const target = join(dir, "missing.txt");
@@ -1320,6 +1365,7 @@ test("shifted unique candidate → displays standalone CR without altering its a
     assert.ok(failure && "content" in failure);
     assert.equal(failure.candidate, h("a\rb\n", 1));
     assert.equal(failure.content, "a␍b");
+    assert.match(report.next ?? "", /␍.*CR/);
     assert.ok(
       Value.Check(makeEditOverride(dir, DEFAULT_CONFIG).outputSchema, result.structuredContent),
     );

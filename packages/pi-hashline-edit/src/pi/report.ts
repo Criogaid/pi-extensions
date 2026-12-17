@@ -13,6 +13,7 @@
  */
 
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import { CR_HINT } from "./anchor-format.ts";
 import { AnchorMismatchError } from "./failure-context.ts";
 import { Value } from "typebox/value";
 import {
@@ -175,6 +176,10 @@ function commandPayload(payload: Content): Content {
     : [{ type: "text", text: label }, ...payload];
 }
 
+function withCRHint(next: string | undefined, displayedCR: boolean): string | undefined {
+  return displayedCR ? (next ? next + " " + CR_HINT : CR_HINT) : next;
+}
+
 /** Suppress facts already visible in the payload or originating call. */
 export function reportResult<TDetails extends object | undefined>(
   outcome: SuccessOutcome,
@@ -184,10 +189,12 @@ export function reportResult<TDetails extends object | undefined>(
     details,
     variant,
     inlineStatus,
+    displayedCR = false,
   }: {
     readonly details?: TDetails;
     readonly variant?: OutcomeVariant;
     readonly inlineStatus?: boolean;
+    readonly displayedCR?: boolean;
   } = {},
 ): AgentToolResult<TDetails & ReportDetails<SuccessReport>> {
   const bounded = boundFacts(outcome, budget);
@@ -199,7 +206,7 @@ export function reportResult<TDetails extends object | undefined>(
     delete complete.files;
   }
   if (command) complete.then_run = { status: command.status };
-  const next = outcomeNext(complete, variant);
+  const next = withCRHint(outcomeNext(complete, variant), displayedCR);
   if (next !== undefined) complete.next = next;
   const mutation = complete.publication !== undefined;
   const receipt =
@@ -312,7 +319,10 @@ export function describeFailure(
         error: failure.errorCode,
         message: boundedText(failure.message, budget.fieldBytes),
         cause: causeOf(failure.cause, budget.fieldBytes),
-        next: failureNext(failure, facts.publication),
+        next: withCRHint(
+          failureNext(failure, facts.publication),
+          failure instanceof AnchorMismatchError && failure.displayedCR,
+        ),
       } as FailureReport,
       budget,
     );

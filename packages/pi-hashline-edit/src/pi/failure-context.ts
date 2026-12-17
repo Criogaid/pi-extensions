@@ -25,9 +25,11 @@ type RecoveryRow = [string, string];
 
 export class AnchorMismatchError extends HashlineError<"ANCHOR_MISMATCH"> {
   readonly recovery: AnchorRecovery;
-  constructor(facts: MismatchFacts, recovery: AnchorRecovery) {
+  readonly displayedCR: boolean;
+  constructor(facts: MismatchFacts, recovery: AnchorRecovery, displayedCR: boolean) {
     super("ANCHOR_MISMATCH", "Anchors did not match the current file.", { facts });
     this.recovery = recovery;
+    this.displayedCR = displayedCR;
   }
 }
 
@@ -51,6 +53,7 @@ function collectNeighborhoods<Row extends RecoveryRow | string>(
   anchors: AnchorFormatter,
   budget: OutputBudgets,
   format: (row: RecoveryRow) => Row,
+  onShown?: (content: string) => void,
 ): { candidateNeighborhoods?: { lines: string; rows: Row[] }[]; omittedNeighborhoodRows?: number } {
   if (candidateLines.size === 0) return {};
   const windows = mergeRanges(
@@ -83,6 +86,7 @@ function collectNeighborhoods<Row extends RecoveryRow | string>(
         : Number(groups.length > 0) + Buffer.byteLength(JSON.stringify({ lines: range, rows: [] }));
       const added = Buffer.byteLength(JSON.stringify(text)) + overhead;
       if (bytes + added > budget.blockBytes) continue;
+      onShown?.(content);
       if (group) {
         group.rows.push(text);
         group.lines = range;
@@ -165,6 +169,7 @@ export function describeEditFailure(
   const entries = raw.map(displayFailure);
   const visibleEntries = leadingEntriesWithin(entries, budget.blockBytes);
   const scriptEntries = leadingEntriesWithin(raw, budget.blockBytes);
+  let displayedCR = false;
   const candidateLines = new Set<number>();
   const shownLines = new Set<number>();
   const scriptShown = new Set<number>();
@@ -174,7 +179,10 @@ export function describeEditFailure(
     switch (recovery.kind) {
       case "found":
         candidateLines.add(recovery.newLine);
-        if (entry && "content" in entry) shownLines.add(recovery.newLine);
+        if (entry && "content" in entry) {
+          shownLines.add(recovery.newLine);
+          displayedCR ||= currentLines[recovery.newLine - 1].includes("\r");
+        }
         if (script && "content" in script) scriptShown.add(recovery.newLine);
         break;
       case "ambiguous":
@@ -183,7 +191,10 @@ export function describeEditFailure(
         }
         break;
       case "none":
-        if (entry && "observed" in entry) shownLines.add(cited.line);
+        if (entry && "observed" in entry) {
+          shownLines.add(cited.line);
+          displayedCR ||= currentLines[cited.line - 1].includes("\r");
+        }
         if (script && "observed" in script) scriptShown.add(cited.line);
         break;
     }
@@ -198,6 +209,9 @@ export function describeEditFailure(
         anchors,
         budget,
         displayRow,
+        (content) => {
+          displayedCR ||= content.includes("\r");
+        },
       ),
     },
     {
@@ -214,5 +228,6 @@ export function describeEditFailure(
         (row) => row,
       ),
     },
+    displayedCR,
   );
 }

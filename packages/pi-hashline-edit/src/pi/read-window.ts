@@ -19,6 +19,7 @@ export async function readWindow(
   const parts: string[] = [];
   let displayBytes = 0;
   let scriptBytes = 0;
+  let displayedCR = false;
   const stats = await scanTextLines(
     path,
     (number) =>
@@ -31,7 +32,10 @@ export async function readWindow(
       const size = byteLength + Buffer.byteLength(prefix);
       // A channel stops at the first row it cannot fit, even if later rows are shorter.
       displayBytes += size + carriageReturns * CR_EXPANSION + Number(rows.length > 0);
-      if (displayBytes <= maxBytes) rows.push(prefix + displayCarriageReturns(text));
+      if (displayBytes <= maxBytes) {
+        displayedCR ||= carriageReturns > 0;
+        rows.push(prefix + displayCarriageReturns(text));
+      }
       scriptBytes += size + (anchor ? Number(lines.length > 0) : ending.length);
       if (scriptBytes <= maxBytes) {
         if (anchor) lines.push([anchor, text]);
@@ -64,6 +68,7 @@ export async function readWindow(
     ...stats,
     page,
     rows,
+    displayedCR,
     nextOffset: next(rows.length),
     limitText: displayBytes > maxBytes ? formatByteSize(maxBytes) : undefined,
   };

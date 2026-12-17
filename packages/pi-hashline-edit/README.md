@@ -179,9 +179,11 @@ Directory searches follow ignore rules unless a positive glob matches. They skip
 | `steps[].action` | string | Yes | `replace`, `delete`, `insert_before`, `insert_after`, `prepend` or `append`. |
 | `steps[].anchor` | string | Except `prepend`/`append` | Copy `LINE#HASH` from an anchored result or a confirmed diagnostic. |
 | `steps[].end` | string | No | Inclusive last anchor for `replace` or `delete`. Omit for one line. |
-| `steps[].lines` | string[] | Except `delete` | One or more new lines without CR or LF. Use `[""]` for a blank line. |
+| `steps[].lines` | string[] | Except `delete` | One or more lines. Each item may contain a literal CR, including at the end. LF and CRLF are invalid. Use `[""]` for a blank line. |
 
 Omit unused fields or set them to `null`. Ranges cannot overlap. Insertions keep the cited line. Put all lines for a gap in one step because `insert_after` line N and `insert_before` line N+1 target the same gap. An insertion at the start of a replaced or deleted range comes first.
+
+Build edits from the original `[anchor, content]` rows. Direct reads, searches and anchor diagnostics warn when they show a CR as `␍`. The file can also contain that symbol literally. If you split raw file text yourself, use `/\r?\n/` and account for a final newline. Splitting Windows text on `"\n"` alone would insert extra CR characters on write-back.
 
 ### `replace`
 

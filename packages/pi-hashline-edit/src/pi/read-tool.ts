@@ -27,6 +27,7 @@ import { IsString, IsUnion, Type, type TSchema } from "typebox";
 import { readWindow } from "./read-window.ts";
 import {
   createAnchorFormatter,
+  CR_HINT,
   type HashlineRow,
   parseHashline,
   ROW_SEPARATOR,
@@ -106,11 +107,13 @@ function plainWindow(
   start: number,
   count: number,
   total: number,
+  displayedCR: boolean,
   nextOffset?: number,
   limitText?: string,
 ): { text: string; frame?: ReadFrame } {
   const trimmed = body.trim();
   if (
+    !displayedCR &&
     start === 1 &&
     count === total &&
     trimmed &&
@@ -124,6 +127,7 @@ function plainWindow(
   if (count && !trimmed) facts.push("whitespace only");
   if (nextOffset !== undefined) facts.push(`nextOffset=${nextOffset}`);
   if (count && limitText) facts.push(`outputLimit=${limitText}`);
+  if (displayedCR) facts.push(CR_HINT);
   const status = `[read ${facts.join(" ")}]`;
   const text = count ? status + "\n" + body : status;
   return { text, frame: { status, count, textHash: displayHash(text) } };
@@ -376,7 +380,15 @@ export function makeReadOverride(
         );
         const body = rows.join("\n");
         const display = plain
-          ? plainWindow(body, start, rows.length, stats.totalLines, nextOffset, limitText)
+          ? plainWindow(
+              body,
+              start,
+              rows.length,
+              stats.totalLines,
+              stats.displayedCR,
+              nextOffset,
+              limitText,
+            )
           : { text: header + "\n" + body };
         const result = reportResult(
           {
@@ -391,6 +403,7 @@ export function makeReadOverride(
           {
             details: plain ? { header, ...(display.frame && { frame: display.frame }) } : undefined,
             inlineStatus: plain,
+            displayedCR: stats.displayedCR,
           },
         );
         return { ...result, structuredContent: page };

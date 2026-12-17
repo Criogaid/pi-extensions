@@ -136,6 +136,7 @@ test("CodeMode returns raw text, reusable anchors and classified failure data", 
   });
   await writeFile(join(cwd, "rows.txt"), "one\ntwo\nthree\n");
   await writeFile(join(cwd, "View.xaml"), '<Grid>\r\n  <Button Content="Save" />\n</Grid>');
+  await writeFile(join(cwd, "cr.txt"), "\uFEFFa\rb␍\r\r\nlast\r");
   const code = [
     'const cut = await tools.read({ path: "rows.txt", anchors: false });',
     'const head = await tools.read({ path: "rows.txt", anchors: false, limit: 1 });',
@@ -148,6 +149,15 @@ test("CodeMode returns raw text, reusable anchors and classified failure data", 
     'const args = {path, steps:[{action:"replace", anchor, lines:[button.replace("Save","OK")]}]};',
     "const edit = await tools.edit(args);",
     "const stale = await tools.edit(args);",
+    'const cr = await tools.read({path:"cr.txt", anchors:true});',
+    'const crHit = await tools.grep({path:["cr.txt"],pattern:["a"],literal:true,anchors:true,context:0});',
+    "const [first, original] = crHit.files[0].lines[0];",
+    'const change = (anchor, line) => tools.edit({path:"cr.txt",steps:[{action:"replace",anchor,lines:[line]}]});',
+    'await change(first, original.replace("a","A"));',
+    'const outdated = await change(cr.lines[0][0], "wrong");',
+    "const [fresh, current] = outdated.failures[0].observed;",
+    'await change(fresh, current.replace("b","B"));',
+    'await change(cr.lines[1][0], cr.lines[1][1].replace("last","LAST"));',
     'const readType = await api("read");',
     'const grepType = await api("grep");',
     'const command = "exit 7";',
@@ -194,6 +204,7 @@ test("CodeMode returns raw text, reusable anchors and classified failure data", 
     (await readFile(join(cwd, "View.xaml"), "utf8")).split("\n")[1].trimEnd(),
     '  <Button Content="OK" />',
   );
+  assert.equal(await readFile(join(cwd, "cr.txt"), "utf8"), "\uFEFFA\rB␍\r\r\nLAST\r");
   assert.match(JSON.stringify(readType), /\[anchor, content\]/);
   assert.match(JSON.stringify(grepType), /[Zz]ero-based/);
   assert.match(readType, /OFFSET_PAST_END/);

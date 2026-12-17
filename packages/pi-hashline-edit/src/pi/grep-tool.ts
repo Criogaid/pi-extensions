@@ -200,7 +200,10 @@ export function makeGrepOverride({ cwd, config, budgets }: ToolEnvironment) {
           { tool: "grep", path: params.path, ...facts, payloadShowsCounts },
           payload === undefined ? [] : [{ type: "text" as const, text: payload }],
           budget,
-          { variant: next },
+          {
+            variant: next,
+            displayedCR: files.some((file) => file.lines.some(([, raw]) => raw.includes("\r"))),
+          },
         );
         const { report } = result.details;
         const structuredContent: GrepScriptOutput = { files };

@@ -81,6 +81,8 @@ export interface AnchorFormatter {
   row(line: number, content: string, displayContent?: string, separator?: RowSeparator): string;
 }
 
+export const CR_HINT = "␍ may be CR. Edit from raw anchored content, not the display.";
+
 /** Make CR visible without changing the source text used for checksums or patches. */
 export function displayCarriageReturns(text: string): string {
   return text.replace(/\r/g, "␍");

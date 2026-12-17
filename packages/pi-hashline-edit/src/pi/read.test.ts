@@ -16,7 +16,7 @@ import { DEFAULT_CONFIG } from "./tool-factories.testing.ts";
 import { formatByteSize, outputBudgetsFor } from "./budgets.ts";
 import { DEFAULT_OUTPUT_BUDGETS } from "./tool-factories.testing.ts";
 import { reportOf } from "./report.ts";
-import { createAnchorFormatter, ROW_SEPARATOR } from "./anchor-format.ts";
+import { createAnchorFormatter, CR_HINT, ROW_SEPARATOR } from "./anchor-format.ts";
 
 const DEFAULT_READ_MAX_BYTES = DEFAULT_OUTPUT_BUDGETS.readBytes;
 
@@ -58,6 +58,23 @@ test("read anchors true → preserves anchored text output", async () => {
   });
 });
 
+test("only visible source CR triggers an edit hint, even beside a literal CR symbol", async () =>
+  withDir(async (dir) => {
+    const path = "mixed.txt";
+    await writeFile(join(dir, path), "literal␍\r\nboth␍\rhere\n");
+    const tool = makeReadOverride(dir, DEFAULT_CONFIG);
+    for (const anchors of [true, false]) {
+      const first = await callTool(tool, { path, anchors, limit: 1 });
+      const last = await callTool(tool, { path, anchors, offset: 2 });
+      const display = (result: typeof first) =>
+        result.content.map((b) => (b.type === "text" ? b.text : "")).join("\n");
+      assert.doesNotMatch(display(first), /␍ may be CR/);
+      assert.match(display(last), /␍ may be CR/);
+      assert.match(display(last), /both␍␍here/);
+      assert.doesNotMatch(JSON.stringify(last.structuredContent), /may be CR/);
+    }
+  }));
+
 test("plain windows preserve source endings in scripts and mark partial displays", async () =>
   withDir(async (dir) => {
     const tool = makeReadOverride(dir, DEFAULT_CONFIG);
@@ -79,8 +96,7 @@ test("plain windows preserve source endings in scripts and mark partial displays
         const body = lines
           .slice(start - 1, limit === undefined ? undefined : start - 1 + limit)
           .join("\n");
-        const title =
-          limit === 2 ? "[read 2-3/4 nextOffset=4]\n" : limit === 3 ? "[read 2-4/4]\n" : "";
+        const title = `[read ${start}-${limit === 2 ? 3 : 4}/4${limit === 2 ? " nextOffset=4" : ""} ${CR_HINT}]\n`;
         assert.equal(result.content[0].text, title + body);
         assert.equal(result.content.length, 1);
         const text = ["first\r\n", "second\rthird\r\n", "\r\n", "12#ABCD│literal" + ending]
@@ -113,7 +129,7 @@ test("read without anchors at the same byte cap → fits more complete rows and 
     assert.equal(
       raw.content[0].text,
       [
-        `[read 1-${rowCount}/${totalLines} nextOffset=${rowCount + 1} outputLimit=${formatByteSize(budget.readBytes)}]`,
+        `[read 1-${rowCount}/${totalLines} nextOffset=${rowCount + 1} outputLimit=${formatByteSize(budget.readBytes)} ${CR_HINT}]`,
         ...Array(rowCount).fill(visibleLine),
       ].join("\n"),
     );
@@ -135,7 +151,7 @@ test("read without anchors at the same byte cap → fits more complete rows and 
     assert.equal(next.content[0].type, "text");
     assert.equal(
       next.content[0].text,
-      `[read ${rowCount + 1}-${totalLines}/${totalLines}]\n${visibleLine}\n${visibleLine}`,
+      `[read ${rowCount + 1}-${totalLines}/${totalLines} ${CR_HINT}]\n${visibleLine}\n${visibleLine}`,
     );
     assert.equal(reportOf(next, "read")?.nextOffset, undefined);
     assert.equal(reportOf(next, "read")?.outputLimit, undefined);
@@ -1006,7 +1022,7 @@ test("terminal controls in read output → display as literal escapes in the exp
         assert.equal(payload.type, "text");
         const modelText = anchors
           ? [header, ...rows.map((row, index) => formatter.row(index + 1, row))].join("\n")
-          : [rows[0], rows[1], "before␍after"].join("\n");
+          : [`[read 1-3/3 ${CR_HINT}]`, rows[0], rows[1], "before␍after"].join("\n");
         assert.equal(payload.text, modelText);
 
         // An unanchored result hook can supply a raw CR, which the file reader displays as ␍.
@@ -1033,12 +1049,22 @@ test("terminal controls in read output → display as literal escapes in the exp
           })
           .render(120)
           .map((line) => line.trimEnd());
-        assert.deepEqual(rendered, [
-          String.raw`controls\u007f.txt · 3 lines`,
-          String.raw`   1: start\u001b]0;demo\u0007\u009bend`,
-          "   2: left   right",
-          anchors ? "   3: before␍after" : String.raw`   3: before\u000dafter`,
-        ]);
+        assert.deepEqual(
+          rendered,
+          !anchors
+            ? [
+                String.raw`start\u001b]0;demo\u0007\u009bend`,
+                "left   right",
+                String.raw`before\u000dafter`,
+              ]
+            : [
+                String.raw`controls\u007f.txt · 3 lines`,
+                String.raw`   1: start\u001b]0;demo\u0007\u009bend`,
+                "   2: left   right",
+                "   3: before␍after",
+                `next: ${CR_HINT}`,
+              ],
+        );
       });
     }
   }));

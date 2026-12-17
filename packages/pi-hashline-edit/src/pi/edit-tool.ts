@@ -92,10 +92,10 @@ function buildEditSchema(hashLen: number) {
       anchor: anchorField("LINE#HASH of the target line."),
       end: anchorField("Inclusive last LINE#HASH of the range; omit for one line."),
       lines: Type.Optional(
-        Type.Array(Type.String({ pattern: "^[^\\r\\n]*$" }), {
+        Type.Array(Type.String({ pattern: "^[^\\n]*$" }), {
           minItems: 1,
           description:
-            'New lines, one per element, without CR/LF. At least one; [""] is one blank line.',
+            'One line per item. No LF. Keep literal CR from the source. [""] is a blank line.',
         }),
       ),
     },
