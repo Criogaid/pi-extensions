@@ -25,7 +25,7 @@ import type { TSchema } from "typebox";
 import {
   theme,
   Theme,
-} from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+} from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { makeEditOverride } from "./tool-factories.testing.ts";
 import { makeReplaceTool } from "./tool-factories.testing.ts";
 import { MUTATION_CARD_SHOWN, diffCardRenderers, reportLines } from "./render.ts";

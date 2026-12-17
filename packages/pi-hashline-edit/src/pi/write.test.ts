@@ -11,7 +11,7 @@ import { runAlone } from "./mutation-runner.ts";
 import { callTool } from "./tool-call.testing.ts";
 import { reportOf } from "./report.ts";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { theme } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+import { theme } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 initTheme("dark");
 
 const context = (cwd: string) => ({ cwd }) as any;

@@ -90,7 +90,7 @@ test("persistent replaces the native thinking label while a task is running", as
   assert.deepEqual(widgets.children, []);
   assert.equal(statuses.has(statusKey), false);
 
-  const duringTask: { width: number; rendered: string[]; native: string[] }[] = [];
+  const duringTask: { width: number; rendered: readonly string[]; native: readonly string[] }[] = [];
   capture = () => {
     const left = stripTerminalSequences(native.render(wide)[1]).split(/ {2,}/)[0];
     const narrow = visibleWidth(left) + 2 + visibleWidth(activeLabel);

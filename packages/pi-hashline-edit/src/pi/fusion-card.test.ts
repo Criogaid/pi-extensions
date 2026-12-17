@@ -14,7 +14,7 @@ import { commandCompletion, createFusionContext } from "./action-fusion.testing.
 import { callTool } from "./tool-call.testing.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ProcessTerminal, TuiMainScreen } from "@earendil-works/pi-tui";
-import { theme as activeTheme } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+import { theme as activeTheme } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 
 const themeKey = Symbol.for("@earendil-works/pi-coding-agent:theme");
 const originalTheme = Object.getOwnPropertyDescriptor(globalThis, themeKey);

@@ -660,6 +660,8 @@ for (const scope of ["session", "model", "backend", "unsupported model"] as cons
   });
 }
 
+// Pi 1.5 stored this display setting. It can still appear in existing profiles.
+const legacyNotices = { ...inputs.settings, showCacheMissNotices: false };
 const interfaceSettings: readonly ProviderRequestInputs["settings"][] = [
   { autocompleteMaxVisible: 12 },
   { collapseChangelog: true },
@@ -675,7 +677,7 @@ const interfaceSettings: readonly ProviderRequestInputs["settings"][] = [
   { markdown: { codeBlockIndent: "    ", mermaid: "off" } },
   { outputPad: 0 },
   { quietStartup: true },
-  { showCacheMissNotices: false },
+  legacyNotices,
   { showHardwareCursor: true },
   { terminal: { showImages: false, imageWidthCells: 40, clearOnShrink: true, showTerminalProgress: false, hyperlinks: false, images: false, trueColor: false } },
   { theme: "light" },

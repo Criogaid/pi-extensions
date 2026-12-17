@@ -8,10 +8,10 @@ import { discoverAndLoadExtensions } from "@earendil-works/pi-coding-agent";
 import { normalizeContext } from "@earendil-works/pi-ai";
 import { gateway } from "./server.mjs";
 
-test("the Pi loader runs a Git installation with only production dependencies", async (t) => {
+test("the Pi loader runs an isolated installation with only production dependencies", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pi-ws-git-"));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
-  for (const path of ["package.json", "package-lock.json", "src"])
+  for (const path of ["package.json", "src"])
     cpSync(path, join(dir, path), { recursive: true });
   execFileSync(
     process.execPath,

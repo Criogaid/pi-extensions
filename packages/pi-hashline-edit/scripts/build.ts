@@ -63,7 +63,7 @@ await mkdir("dist/licenses", { recursive: true });
 for (const [name, license] of Object.entries({
   diff: "diff/LICENSE",
   regexpp: "@eslint-community/regexpp/LICENSE",
-  "pi-schema-typebox": "@earendil-works/pi-schema/LICENSES/typebox-LICENSE",
+  "pi-schema-typebox": "@earendil-works/pi-schema/THIRD_PARTY_NOTICES/typebox-LICENSE",
 })) {
-  await copyFile(`node_modules/${license}`, `dist/licenses/${name}.txt`);
+  await copyFile(`../../node_modules/${license}`, `dist/licenses/${name}.txt`);
 }

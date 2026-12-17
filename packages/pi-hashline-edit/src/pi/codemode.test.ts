@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Type } from "typebox";
-import { createCodemodeToolDefinition } from "../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/codemode/tool.js";
+import { createCodemodeToolDefinition } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/codemode/tool.js";
 import { openTestSession, responseStream, SESSION_TIMEOUT_MS } from "../testing/session.testing.ts";
 import { createActionFusionScheduler, observeFusionToolCall } from "./action-fusion.ts";
 import { DEFAULT_CONFIG, makeReadOverride, makeWriteOverride } from "./tool-factories.testing.ts";

@@ -4,15 +4,18 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "noEmit": true,
-    "strict": true,
-    "skipLibCheck": true,
     "esModuleInterop": true,
-    "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
     "allowImportingTsExtensions": true,
     "declaration": false
   },
-  "include": ["src/**/*.ts", "bench/**/*.ts"],
-  "exclude": ["node_modules"]
+  "include": [
+    "src/**/*.ts",
+    "bench/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ],
+  "extends": "../../tsconfig.base.json"
 }

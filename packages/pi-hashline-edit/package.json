@@ -3,9 +3,9 @@
   "version": "0.16.0",
   "type": "module",
   "description": "Hash-anchored file editing for Pi: line edits cite anchors that are checked against the current file before any write.",
-  "homepage": "https://github.com/Criogaid/pi-hashline-edit#readme",
+  "homepage": "https://github.com/Criogaid/pi-extensions/tree/main/packages/pi-hashline-edit#readme",
   "bugs": {
-    "url": "https://github.com/Criogaid/pi-hashline-edit/issues"
+    "url": "https://github.com/Criogaid/pi-extensions/issues"
   },
   "keywords": [
     "pi-package",
@@ -27,7 +27,9 @@
     "README.md",
     "README.zh-CN.md",
     "LICENSE",
-    "THIRD_PARTY_NOTICES.md"
+    "THIRD_PARTY_NOTICES.md",
+    "src/generated/config.ts",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "node scripts/build.ts",
@@ -40,29 +42,27 @@
     "test:integration": "node src/testing/run-tests.ts integration",
     "test:all": "npm test && npm run test:integration",
     "test:cartesian": "node src/testing/run-tests.ts cartesian",
-    "bench": "node bench/throughput.bench.ts"
+    "bench": "node bench/throughput.bench.ts",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run test:all"
   },
   "dependencies": {
-    "@earendil-works/pi-schema": "1.5.0",
+    "@earendil-works/pi-schema": "1.10.0",
     "@eslint-community/regexpp": "4.12.2",
     "@vscode/ripgrep": "1.18.0",
     "diff": "8.0.4",
-    "jiti": "2.7.0"
+    "jiti": "2.7.0",
+    "proper-lockfile": "4.1.2"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=1.5.0",
+    "@earendil-works/pi-agent-core": "*",
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-tui": "*",
     "typebox": "*"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.14",
-    "@earendil-works/pi-agent-core": "1.5.0",
-    "@earendil-works/pi-ai": "1.5.0",
-    "@earendil-works/pi-coding-agent": "1.5.0",
-    "@earendil-works/pi-tui": "1.5.0",
     "esbuild": "0.28.2",
-    "fast-check": "4.10.3",
-    "typebox": "1.3.27",
-    "typescript": "^7.0.2"
+    "fast-check": "4.10.3"
   },
   "pi": {
     "extensions": [
@@ -71,7 +71,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Criogaid/pi-hashline-edit.git"
+    "url": "git+https://github.com/Criogaid/pi-extensions.git",
+    "directory": "packages/pi-hashline-edit"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
 }

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { stripVTControlCharacters } from "node:util";
 import { Value } from "typebox/value";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { theme } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+import { theme } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { HashlineError, PATH_ERROR_MESSAGES } from "../core/errors.ts";
 import { FileMutationError } from "./file-commit.ts";
 import { describeMutationFailure } from "./mutation-result.ts";

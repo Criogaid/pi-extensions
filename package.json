@@ -1,0 +1,37 @@
+{
+  "name": "pi-extensions",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.19.0",
+    "npm": ">=11.0.0"
+  },
+  "scripts": {
+    "prepare": "node scripts/prepare.mjs",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm test --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "check": "npm run check:root && npm run check --workspaces",
+    "check:root": "tsc --noEmit && biome check scripts shared && node --test \"scripts/*.test.mjs\" \"scripts/automation/*.test.mjs\"",
+    "changeset": "changeset",
+    "version-packages": "changeset version && npm install --package-lock-only --ignore-scripts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.14",
+    "@changesets/cli": "3.2.0",
+    "@earendil-works/pi-agent-core": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-tui": "1.10.0",
+    "@types/node": "26.1.1",
+    "@types/proper-lockfile": "4.1.4",
+    "proper-lockfile": "4.1.2",
+    "prettier": "^3.8.0",
+    "typebox": "1.3.27",
+    "semver": "7.8.6",
+    "typescript": "7.0.2"
+  }
+}

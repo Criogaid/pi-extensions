@@ -1,12 +1,11 @@
 /** Isolated installed-package layouts with only npm's locked production dependency tree. */
 import assert from "node:assert/strict";
-import { cp, mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TestContext } from "node:test";
 import manifest from "../../package.json" with { type: "json" };
-import lock from "../../package-lock.json" with { type: "json" };
 import { runTestProcess } from "./process.testing.ts";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
@@ -18,28 +17,25 @@ export async function installedExtension(t: TestContext, source: "source" | "pac
   const agentDir = join(root, "agent");
   await mkdir(packageDir, { recursive: true });
   await mkdir(agentDir);
-  for (const [path, metadata] of Object.entries(lock.packages)) {
-    if (
-      !path ||
-      ("dev" in metadata && metadata.dev) ||
-      ("devOptional" in metadata && metadata.devOptional)
-    )
-      continue;
-    const dependency = join(repository, path);
-    try {
-      await stat(dependency);
-    } catch (error) {
-      if (
-        error instanceof Error &&
-        "code" in error &&
-        error.code === "ENOENT" &&
-        "optional" in metadata &&
-        metadata.optional
-      )
-        continue;
-      throw error;
-    }
-    // Copy instead of linking: dependency resolution must not walk back into the checkout.
+  const npmCli =
+    process.env.npm_execpath ??
+    join(
+      dirname(process.execPath),
+      process.platform === "win32"
+        ? "node_modules/npm/bin/npm-cli.js"
+        : "../lib/node_modules/npm/bin/npm-cli.js",
+    );
+  const workspace = join(repository, "../..");
+  const { stdout } = await runTestProcess(
+    process.execPath,
+    [npmCli, "ls", "-w", manifest.name, "--omit=dev", "--omit=peer", "--all", "--parseable"],
+    workspace,
+    agentDir,
+  );
+  for (const dependency of stdout.trimEnd().split(/\r?\n/)) {
+    const path = relative(workspace, dependency);
+    if (!path || path === join("node_modules", manifest.name)) continue;
+    // Copy rather than symlink so resolution cannot escape into the development checkout.
     await cp(dependency, join(root, path), {
       recursive: true,
       dereference: true,
@@ -47,14 +43,6 @@ export async function installedExtension(t: TestContext, source: "source" | "pac
     });
   }
   if (source === "packed") {
-    const npmCli =
-      process.env.npm_execpath ??
-      join(
-        dirname(process.execPath),
-        process.platform === "win32"
-          ? "node_modules/npm/bin/npm-cli.js"
-          : "../lib/node_modules/npm/bin/npm-cli.js",
-      );
     await runTestProcess(
       process.execPath,
       [npmCli, "pack", "--pack-destination", root],

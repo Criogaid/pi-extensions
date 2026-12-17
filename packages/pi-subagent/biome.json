@@ -1,5 +1,6 @@
 {
-	"$schema": "https://biomejs.dev/schemas/2.5.5/schema.json",
+	"root": false,
+	"$schema": "https://biomejs.dev/schemas/2.5.14/schema.json",
 	"linter": {
 		"enabled": true,
 		"rules": {
@@ -24,6 +25,6 @@
 		"lineWidth": 120
 	},
 	"files": {
-		"includes": ["**/*.ts", "!**/node_modules", "!**/coverage", "!**/docs"]
+		"includes": ["**/*.ts", "!**/node_modules", "!**/coverage", "!**/docs", "!**/generated"]
 	}
 }

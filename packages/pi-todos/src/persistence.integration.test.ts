@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // The same contract probes can exercise an installed host without changing dependencies.
 const hostRoot =
 	process.env.PI_TODOS_TEST_HOST_ROOT ??
-	fileURLToPath(new URL("../node_modules/@earendil-works/pi-coding-agent", import.meta.url));
+	fileURLToPath(new URL("../../../node_modules/@earendil-works/pi-coding-agent", import.meta.url));
 const corePackage = findPackageJSON(
 	"@earendil-works/pi-agent-core",
 	pathToFileURL(join(resolve(hostRoot), "package.json")),
@@ -26,31 +26,29 @@ const {
 }: typeof import("@earendil-works/pi-coding-agent") = await import(hostUrl("dist/index.js"));
 const {
 	createCodemodeExtension,
-}: typeof import("../node_modules/@earendil-works/pi-coding-agent/dist/extensions/codemode/index.js") = await import(
-	hostUrl("dist/extensions/codemode/index.js")
-);
+}: typeof import("../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/codemode/index.js") =
+	await import(hostUrl("dist/extensions/codemode/index.js"));
 const aiPackage = findPackageJSON("@earendil-works/pi-ai", pathToFileURL(join(resolve(hostRoot), "package.json")));
 if (!aiPackage) throw new Error("Selected host has no pi-ai package");
 const {
 	fauxProvider,
 	fauxAssistantMessage,
 	fauxToolCall,
-}: typeof import("../node_modules/@earendil-works/pi-ai/dist/providers/faux.js") = await import(
+}: typeof import("../../../node_modules/@earendil-works/pi-ai/dist/providers/faux.js") = await import(
 	pathToFileURL(join(dirname(aiPackage), "dist/providers/faux.js")).href
 );
 const {
 	NESTED_CALL_LIMITS,
 	NestedToolCallRunner,
-}: typeof import("../node_modules/@earendil-works/pi-coding-agent/dist/core/nested-tool-calls.js") = await import(
+}: typeof import("../../../node_modules/@earendil-works/pi-coding-agent/dist/core/nested-tool-calls.js") = await import(
 	hostUrl("dist/core/nested-tool-calls.js")
 );
 const {
 	wrapToolDefinition,
-}: typeof import("../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/tool-definition-wrapper.js") =
+}: typeof import("../../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/tool-definition-wrapper.js") =
 	await import(hostUrl("dist/core/tools/tool-definition-wrapper.js"));
-const { runToolCall }: typeof import("../node_modules/@earendil-works/pi-agent-core/dist/agent-loop.js") = await import(
-	pathToFileURL(join(dirname(corePackage), "dist/agent-loop.js")).href
-);
+const { runToolCall }: typeof import("../../../node_modules/@earendil-works/pi-agent-core/dist/agent-loop.js") =
+	await import(pathToFileURL(join(dirname(corePackage), "dist/agent-loop.js")).href);
 
 import {
 	createMockCtx,

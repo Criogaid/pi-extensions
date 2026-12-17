@@ -195,7 +195,7 @@ for (const [mode, updates] of [
         process.execPath,
         [
           resolve(
-            "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
+            "../../node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
           ),
           "--mode",
           "rpc",

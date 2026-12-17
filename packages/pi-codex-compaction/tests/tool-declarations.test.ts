@@ -126,7 +126,16 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
           assert.deepEqual(compacting.input.slice(0, ordinaryPayload.input.length), ordinaryPayload.input);
         }
         assert.deepEqual(toolHistory(compacting), toolHistory(ordinaryPayload), "compaction retains actual tool calls and results");
-        if (change === "thinking") assert.deepEqual(compacting.reasoning, { effort: "high", summary: "auto" });
+        if (change === "thinking" && api === "openai-codex-responses") {
+          // Pi pins the initial Codex effort so changing it can reuse the cached request prefix.
+          assert.deepEqual(compacting.reasoning, { effort: "low", summary: "auto" });
+          assert.deepEqual(compacting.input.slice(-2), [
+            { type: "configuration_update", reasoning: { effort: "high" } },
+            { type: "compaction_trigger" },
+          ]);
+        } else if (change === "thinking") {
+          assert.deepEqual(compacting.reasoning, { effort: "high", summary: "auto" });
+        }
         if (change === "tool search") assert.ok(compacting.input.some((item) => isObject(item) && item.type === "tool_search_call"), "synthetic tool loading stays paired with its declared schemas");
         assert.deepEqual(fixture.errors, []);
       } finally {

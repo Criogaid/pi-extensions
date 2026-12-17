@@ -25,10 +25,11 @@ test("npm package includes every declared entrypoint and runtime module without 
   assert.ok(isRecord(manifest.pi) && Array.isArray(manifest.pi.extensions));
   assert.deepEqual(manifest.pi.extensions, ["src/index.ts"]);
   assert.equal(manifest.name, "@criogaid/pi-codex-compaction");
-  const lock: unknown = JSON.parse(await readFile(new URL("package-lock.json", repository), "utf8"));
-  assert.ok(isRecord(lock) && isRecord(lock.packages) && isRecord(lock.packages[""]));
-  assert.equal(lock.version, manifest.version);
-  assert.equal(lock.packages[""].version, manifest.version);
+  const lock: unknown = JSON.parse(await readFile(new URL("../../package-lock.json", repository), "utf8"));
+  assert.ok(isRecord(lock) && isRecord(lock.packages));
+  const workspace = lock.packages["packages/pi-codex-compaction"];
+  assert.ok(isRecord(workspace));
+  assert.equal(workspace.version, manifest.version);
   const notes = await readFile(new URL("CHANGELOG.md", repository), "utf8");
   assert.ok(notes.split(/\r?\n/).includes(`## ${manifest.version}`), "Record the package version in CHANGELOG.md before release");
   const license = await readFile(new URL("LICENSE", repository), "utf8");

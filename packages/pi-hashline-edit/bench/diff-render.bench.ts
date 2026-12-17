@@ -20,7 +20,7 @@ process.env.PI_CODING_AGENT_DIR = agentDir;
 try {
   const { initTheme } = await import("@earendil-works/pi-coding-agent");
   const { theme } = await import(
-    "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"
+    "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"
   );
   const base: typeof import("../src/pi/render.ts") = await import(
     pathToFileURL(resolve(baseline, "src/pi/render.ts")).href

@@ -40,7 +40,7 @@ function uiHarness() {
 		setStatus,
 		setWidget,
 		requestRender,
-		render(width = 160): string[] {
+		render(width = 160): readonly string[] {
 			assert(widget, "Expected a background widget");
 			return widget.render(width);
 		},

@@ -16,7 +16,7 @@ import { join, toNamespacedPath } from "node:path";
 import { pathToFileURL } from "node:url";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { Value } from "typebox/value";
-import { theme } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+import { theme } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { computeLineHash } from "../core/hash.ts";
 import { makeMockGrep } from "./grep-rg.testing.ts";
 import { Worker } from "node:worker_threads";
@@ -1262,7 +1262,7 @@ test("collapsed card with more rows than its preview → hides rows but still sh
     const expanded = render(true);
     assert.ok(collapsed.length < expanded.length);
     const stated = expanded.slice(
-      expanded.findLastIndex((line) => /^\s+\d+: alpha /.test(line)) + 1,
+      expanded.findLastIndex((line) => /^\s+\d+: alpha /.test(stripVTControlCharacters(line))) + 1,
     );
     assert.ok(stated.length > 0);
     assert.deepEqual(collapsed.slice(-stated.length), stated);

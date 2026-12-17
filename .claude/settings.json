@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(/**/*.test.ts)",
+      "Edit(/**/*.test.ts)",
+      "Read(/**/*.testing.ts)",
+      "Edit(/**/*.testing.ts)",
+      "Read(/packages/pi-hashline-edit/src/integration/**)",
+      "Edit(/packages/pi-hashline-edit/src/integration/**)",
+      "Read(/packages/pi-hashline-edit/src/testing/**)",
+      "Edit(/packages/pi-hashline-edit/src/testing/**)",
+      "Read(/packages/pi-hashline-edit/src/core/pict-matrix.tsv)",
+      "Edit(/packages/pi-hashline-edit/src/core/pict-matrix.tsv)"
+    ]
+  }
+}

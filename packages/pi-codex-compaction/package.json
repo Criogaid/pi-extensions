@@ -5,12 +5,13 @@
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Criogaid/pi-codex-compaction.git"
+    "url": "git+https://github.com/Criogaid/pi-extensions.git",
+    "directory": "packages/pi-codex-compaction"
   },
   "bugs": {
-    "url": "https://github.com/Criogaid/pi-codex-compaction/issues"
+    "url": "https://github.com/Criogaid/pi-extensions/issues"
   },
-  "homepage": "https://github.com/Criogaid/pi-codex-compaction#readme",
+  "homepage": "https://github.com/Criogaid/pi-extensions/tree/main/packages/pi-codex-compaction#readme",
   "author": "Anthony",
   "license": "MIT",
   "keywords": [
@@ -30,7 +31,8 @@
   "scripts": {
     "test": "tsc --project tsconfig.json && node --test \"dist/tests/*.test.js\"",
     "typecheck": "tsc --noEmit --project tsconfig.json",
-    "pack:check": "tsc --project tsconfig.json && node --test dist/tests/package.test.js"
+    "pack:check": "tsc --project tsconfig.json && node --test dist/tests/package.test.js",
+    "check": "npm run typecheck && npm test"
   },
   "publishConfig": {
     "access": "public"
@@ -44,15 +46,6 @@
   "dependencies": {
     "proper-lockfile": "4.1.2",
     "saxes": "6.0.0"
-  },
-  "devDependencies": {
-    "@earendil-works/pi-agent-core": "1.5.0",
-    "@earendil-works/pi-ai": "1.5.0",
-    "@earendil-works/pi-coding-agent": "1.5.0",
-    "@earendil-works/pi-tui": "1.5.0",
-    "@types/node": "26.1.1",
-    "@types/proper-lockfile": "4.1.4",
-    "typescript": "7.0.2"
   },
   "pi": {
     "extensions": [

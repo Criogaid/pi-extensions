@@ -3,12 +3,12 @@ import { stripVTControlCharacters } from "node:util";
 import { setKeybindings, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 // These UI modules are not package exports, so exercise the installed Pi 1.3.0 files directly.
-import { KeybindingsManager } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
-import { CustomMessageComponent } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/custom-message.js";
+import { KeybindingsManager } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
+import { CustomMessageComponent } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/custom-message.js";
 import {
 	initTheme,
 	Theme,
-} from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+} from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { RESULT_MESSAGE_TYPE } from "../../src/names.js";
 import { renderResultCard } from "../../src/render.js";
 import type { RunRecord } from "../../src/runner.js";

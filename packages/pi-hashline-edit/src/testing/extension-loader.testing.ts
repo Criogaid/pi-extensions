@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { createJiti } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/jiti-static-loader.js";
-import { VIRTUAL_MODULES } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/virtual-modules.js";
+import { createJiti } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/jiti-static-loader.js";
+import { VIRTUAL_MODULES } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/virtual-modules.js";
 
 export async function loadInstalledExtension(entry: string): Promise<ExtensionFactory> {
   const require = createRequire(entry);

@@ -10,28 +10,42 @@
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
   "files": [
-    "dist",
-    "README.md"
+    "dist/src",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "prepare": "npm run build",
     "prepack": "npm run build",
-    "test": "node --test src/**/*.test.ts",
+    "test": "node --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "bench:replay": "node dist/bench/replay-sessions.js"
+    "bench:replay": "node dist/bench/replay-sessions.js",
+    "check": "npm run typecheck && npm test && npm run build"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=1.5.0"
-  },
-  "devDependencies": {
-    "@types/node": "^22.0.0",
-    "typescript": "^5.8.0"
   },
   "pi": {
     "extensions": [
       "./dist/src/index.js"
     ]
   },
-  "license": "MIT"
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Criogaid/pi-extensions.git",
+    "directory": "packages/pi-shell-distill"
+  },
+  "homepage": "https://github.com/Criogaid/pi-extensions/tree/main/packages/pi-shell-distill#readme",
+  "bugs": {
+    "url": "https://github.com/Criogaid/pi-extensions/issues"
+  },
+  "dependencies": {
+    "proper-lockfile": "4.1.2"
+  }
 }
