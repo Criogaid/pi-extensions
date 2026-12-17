@@ -10,7 +10,8 @@ export function testEnvironment(agentDir: string): NodeJS.ProcessEnv {
     Object.entries(process.env).filter(([key]) => {
       const name = key.toUpperCase();
       return (
-        !["NODE_OPTIONS", "NODE_PATH", "PI_CODING_AGENT_DIR"].includes(name) &&
+        // Child probes are standalone processes. Inheriting the test worker flag emits binary reports.
+        !["NODE_OPTIONS", "NODE_PATH", "NODE_TEST_CONTEXT", "PI_CODING_AGENT_DIR"].includes(name) &&
         !name.startsWith("JITI_")
       );
     }),

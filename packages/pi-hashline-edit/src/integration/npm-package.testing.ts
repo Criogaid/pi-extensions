@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import type { ToolCall } from "@earendil-works/pi-ai";
 import { loadInstalledExtension } from "../testing/extension-loader.testing.ts";
 import { openTestSession, responseStream, SESSION_TIMEOUT_MS } from "../testing/session.testing.ts";
@@ -23,11 +24,14 @@ test("disabled installation skips the tool bundle until project settings enable 
     });
   });
 
-  const bundle = pathToFileURL(join(dirname(await realpath(process.argv[2])), "../dist/tools.cjs"));
+  const bundle = join(dirname(realpathSync.native(process.argv[2])), "../dist/tools.cjs");
   let loaded = false;
   const hook = registerHooks({
     load(url, context, next) {
-      if (url === bundle.href) loaded = true;
+      // Node can retain the spelling of a Windows temp path (including an 8.3 alias).
+      if (url.startsWith("file:") && url.endsWith("/tools.cjs")) {
+        if (realpathSync.native(fileURLToPath(url)) === bundle) loaded = true;
+      }
       return next(url, context);
     },
   });
