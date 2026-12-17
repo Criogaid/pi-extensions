@@ -62,7 +62,6 @@ export function readTasks(state: TaskState, input: ReadInput): ReadResult {
 		const tasks: DetailPage["tasks"][number][] = [];
 		for (const task of selected) {
 			const candidate = {
-				ok: true,
 				view: "details",
 				tasks: [...tasks, task],
 				nextIds: input.ids.slice(tasks.length + 1),
@@ -70,7 +69,7 @@ export function readTasks(state: TaskState, input: ReadInput): ReadResult {
 			if (JSON.stringify(candidate).length > LIMITS.outputChars) break;
 			tasks.push(task);
 		}
-		return { ok: true, view: "details", tasks, nextIds: input.ids.slice(tasks.length) };
+		return { view: "details", tasks, nextIds: input.ids.slice(tasks.length) };
 	}
 	return summarizeTasks(state, input);
 }
@@ -80,7 +79,6 @@ export function summarizeTasks(state: TaskState, input: Pick<ReadInput, "scope" 
 	const remaining = selected.filter((task) => input.afterId === undefined || Number(task.id) > Number(input.afterId));
 	const tasks: TaskSummary[] = [];
 	const page = (): SummaryPage => ({
-		ok: true,
 		view: "summary",
 		scope,
 		tasks,
@@ -284,7 +282,7 @@ export function applyOperations(
 	);
 	return {
 		state: final,
-		result: { ok: true, changed, outcomes, active, ...(next && { nextReady: summarizeTask(final, next) }) },
+		result: { changed, outcomes, active, ...(next && { nextReady: summarizeTask(final, next) }) },
 	};
 }
 

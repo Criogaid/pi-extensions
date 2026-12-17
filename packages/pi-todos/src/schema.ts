@@ -108,16 +108,21 @@ export type TaskOperation = WriteInput["operations"][number];
 export type ReadInput = Static<typeof ReadSchema>;
 export type TaskPatch = Extract<TaskOperation, { action: "update" }>["set"];
 
+const ErrorCodeSchema = Type.Enum(["invalid_input", "not_found", "invalid_graph", "unavailable", "storage_error"]);
 export class TaskError extends Error {
 	constructor(
-		readonly code: "invalid_input" | "not_found" | "invalid_graph" | "unavailable" | "storage_error",
+		readonly code: Static<typeof ErrorCodeSchema>,
 		readonly field: string,
 		rule: string,
 		readonly operationIndex?: number,
 		readonly id?: string,
 		options?: ErrorOptions,
 	) {
-		super(`${field}: ${rule}. Task state unchanged.`, options);
+		const recovery =
+			code === "storage_error"
+				? "In-memory task state unchanged. Disk state uncertain. Reload the session and verify before retrying creates."
+				: "Task state unchanged.";
+		super(`${field}: ${rule}. ${recovery}`, options);
 	}
 }
 
@@ -260,7 +265,6 @@ export const SummarySchema = Type.Object(
 );
 export const SummaryPageSchema = Type.Object(
 	{
-		ok: Type.Literal(true),
 		view: Type.Literal("summary"),
 		scope: Type.Union([Type.Literal("active"), Type.Literal("all")]),
 		tasks: Type.Array(SummarySchema),
@@ -272,7 +276,6 @@ export const SummaryPageSchema = Type.Object(
 );
 export const DetailPageSchema = Type.Object(
 	{
-		ok: Type.Literal(true),
 		view: Type.Literal("details"),
 		tasks: Type.Array(
 			Type.Object({ ...TaskSchema.properties, blockedBy: Type.Array(IdSchema) }, { additionalProperties: false }),
@@ -283,7 +286,6 @@ export const DetailPageSchema = Type.Object(
 );
 export const WriteResultSchema = Type.Object(
 	{
-		ok: Type.Literal(true),
 		changed: Type.Boolean(),
 		outcomes: Type.Array(
 			Type.Object(
@@ -304,17 +306,11 @@ export const WriteResultSchema = Type.Object(
 );
 export const FailureSchema = Type.Object(
 	{
-		ok: Type.Literal(false),
-		error: Type.Object(
-			{
-				code: Type.String(),
-				field: Type.String(),
-				message: Type.String(),
-				operationIndex: Type.Optional(Type.Integer()),
-				id: Type.Optional(IdSchema),
-			},
-			{ additionalProperties: false },
-		),
+		error: ErrorCodeSchema,
+		field: Type.String(),
+		message: Type.String(),
+		operationIndex: Type.Optional(Type.Integer({ minimum: 0, maximum: LIMITS.operations - 1 })),
+		id: Type.Optional(IdSchema),
 		active: Type.Optional(SummaryPageSchema),
 	},
 	{ additionalProperties: false },

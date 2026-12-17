@@ -86,7 +86,6 @@ them, including inside concurrent nested calls.
 
 ```ts
 {
-  ok: true,
   changed: boolean,
   outcomes: Array<{
     action: "create" | "update" | "delete",
@@ -128,10 +127,10 @@ Any unknown selected ID rejects the request without returning partial details.
 ```ts
 type TaskSummary = { id: string, subject: string, status: string, owner?: string, blockedBy: string[] };
 type SummaryPage = {
-  ok: true, view: "summary", scope: "active" | "all",
+  view: "summary", scope: "active" | "all",
   tasks: TaskSummary[], total: number, omitted: number, nextAfterId?: string
 };
-type DetailPage = { ok: true, view: "details", tasks: TaskDetail[], nextIds: string[] };
+type DetailPage = { view: "details", tasks: TaskDetail[], nextIds: string[] };
 ```
 
 ## Bounds
@@ -173,26 +172,36 @@ reject the entire input before execution.
 
 ## Errors and structured output
 
-The same typed outcome produces JSON text in `content`, renderer `details`, and
-`structuredContent` for codemode. Both tools declare an output schema.
-Domain and persistence failures return `isError: true` with:
+Both tools declare an `outputSchema`. One result supplies compact JSON in a single
+`content` text block, renderer `details` and the object CodeMode reads from
+`structuredContent`. Newlines in a subject stay inside the JSON string. Page
+budgets count the serialized result including continuation fields.
+
+Success and nested `active` summaries omit `ok`. In scripts, replace checks of
+`result.ok` with `"error" in result` to detect failure and read the code from
+`result.error` instead of `result.error.code`. Domain and storage failures set
+`isError: true` and resolve to this object in CodeMode.
 
 ```ts
-{
-  ok: false,
-  error: { code, field, message, operationIndex?, id? },
+type Failure = {
+  error: "invalid_input" | "not_found" | "invalid_graph" | "unavailable" | "storage_error",
+  field: string,
+  message: string,
+  operationIndex?: number,
+  id?: string,
   active?: SummaryPage
 }
 ```
 
 The operation index is zero-based. An available state includes an active summary
-for recovery, including an explicit empty summary when appropriate. Unavailable
-state does not claim an empty plan. Raw schema failures occur before execution
-and are reported by the host's failed-tool mechanism. They do not write anything.
+for recovery, even when empty. If state is unavailable, `active` is absent.
+Host validation and permission checks can reject the promise before execution.
+An invalid request rejected at that stage writes nothing.
 
-Persistence errors leave live state unchanged but may have an uncertain durable
-outcome in the host. Reload and inspect before retrying a create; there is no
-idempotency key or automatic retry mechanism.
+After `storage_error`, only the in-memory state is known to be unchanged.
+Both `active` and another `TaskRead` in the same session reflect that memory.
+The snapshot may already be on disk. Reload the session and verify the tasks
+before retrying creates. There is no idempotency key or automatic retry.
 
 ## Persistence and lifecycle
 
@@ -203,8 +212,9 @@ not skipped to recover an earlier state. A restoration failure blocks task tools
 until a new session or valid branch is selected. Other extensions' entries are
 not task snapshots.
 
-There are no legacy tools, argument repairs, snapshot converters, downgrade
-handlers, or historical result adapters. Existing session files remain untouched.
+The terminal can display earlier results with `ok` and nested errors. Existing
+session files remain untouched. There are no legacy tools, argument repairs,
+snapshot converters or downgrade handlers.
 No tasks are inferred from tool-result text or nested-call diagnostics.
 
 Completed work remains stored and reopenable. No run-start clearing, hidden-task

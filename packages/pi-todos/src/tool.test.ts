@@ -1,8 +1,10 @@
+import { describeToolOutput, renderToolOutputType } from "@earendil-works/pi-codemode/declarations";
 import type { Theme, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Value } from "typebox/value";
 import { describe, expect, it, vi } from "vitest";
 import { createMockCtx, createMockPi, makeState, makeTask, makeTheme } from "../test/helpers/index.js";
 import { formatTaskDetails } from "./format.js";
+import { isRecord } from "./model.js";
 import { decodeSnapshot, TASKS_SNAPSHOT_VERSION } from "./persistence.js";
 import { LIMITS, parseRead, parseWrite, TaskError } from "./schema.js";
 import * as store from "./store.js";
@@ -25,11 +27,31 @@ function setup() {
 		if (!definition.outputSchema) throw new Error("missing output schema");
 		expect(Value.Check(definition.outputSchema, result.structuredContent)).toBe(true);
 		expect(result.details).toEqual(result.structuredContent);
+		expect(result.content).toEqual([{ type: "text", text: JSON.stringify(result.structuredContent) }]);
+		expect(result.structuredContent).not.toHaveProperty("ok");
+		expect(result.structuredContent).not.toHaveProperty("active.ok");
 		return result;
 	}
 	return { pi, captured, tool, execute };
 }
 describe("task tool boundaries", () => {
+	it.each(["TaskRead", "TaskWrite"])("declares flat errors in the summary and rendered type for %s", (name) => {
+		const schema = setup().tool(name).outputSchema;
+		if (!isRecord(schema)) throw new Error("Missing output schema");
+		const summary = describeToolOutput(name, schema);
+		const type = renderToolOutputType(schema);
+		for (const output of [summary, type]) {
+			expect(output).toContain("error");
+			expect(output).toContain("operationIndex?");
+			expect(output).toContain("active?");
+			expect(output).toContain(name === "TaskRead" ? "nextAfterId?" : "nextReady?");
+			expect(output).not.toMatch(/\bok\b|\bcode\b/);
+		}
+		expect(type).toContain('"storage_error"');
+		for (const error of ["unknown", { code: "not_found" }]) {
+			expect(Value.Check(schema, { error, field: "id", message: "Missing" })).toBe(false);
+		}
+	});
 	it("registers only the two sequential tools and persists once before publication", async () => {
 		const { pi, captured, execute } = setup();
 		expect([...captured.tools.keys()].sort()).toEqual(["TaskRead", "TaskWrite"]);
@@ -49,8 +71,10 @@ describe("task tool boundaries", () => {
 		});
 		expect(result.isError).toBe(true);
 		expect(result.details).toMatchObject({
-			ok: false,
-			error: { code: "not_found", operationIndex: 1, id: "99" },
+			error: "not_found",
+			field: "id",
+			operationIndex: 1,
+			id: "99",
 			active: { tasks: [], total: 0 },
 		});
 		expect(pi.appendEntry).not.toHaveBeenCalled();
@@ -77,7 +101,14 @@ describe("task tool boundaries", () => {
 		});
 		const result = await execute("TaskWrite", create);
 		expect(result.isError).toBe(true);
-		expect(result.details).toMatchObject({ error: { code: "storage_error" } });
+		expect(result.details).toMatchObject({
+			error: "storage_error",
+			field: "snapshot",
+			message: expect.stringContaining(
+				"In-memory task state unchanged. Disk state uncertain. Reload the session and verify before retrying creates.",
+			),
+			active: { total: 1 },
+		});
 		expect(getTaskState("test-session")).toBe(state);
 	});
 	it("blocks reads and writes after restoration fails, without reporting an empty plan", async () => {
@@ -88,7 +119,7 @@ describe("task tool boundaries", () => {
 			["TaskRead", {}],
 		] as const) {
 			const result = await execute(name, input);
-			expect(result.details).toMatchObject({ ok: false, error: { code: "unavailable" } });
+			expect(result.details).toMatchObject({ error: "unavailable" });
 			expect(result.details).not.toHaveProperty("active");
 		}
 		expect(pi.appendEntry).not.toHaveBeenCalled();
@@ -102,6 +133,23 @@ describe("task tool boundaries", () => {
 		]);
 		expect(getTaskState("parent").tasks.map((task) => task.id)).toEqual(["1", "2"]);
 		expect(getTaskState("child").tasks.map((task) => task.id)).toEqual(["1"]);
+	});
+	it("counts the details envelope and nextIds at the exact serialized boundary", async () => {
+		const { execute } = setup();
+		const ids = ["1", "2", "3"];
+		const query = { view: "details", ids };
+		const tasks = ids.map((id) => makeTask(id, { metadata: { data: "x".repeat(11_000) } }));
+		setTaskState("test-session", makeState(tasks));
+		const initial = await execute("TaskRead", query);
+		expect(initial.details).toMatchObject({ nextIds: ["3"] });
+		const padding = LIMITS.outputChars - JSON.stringify(initial.details).length;
+		for (const extra of [0, 1]) {
+			const second = makeTask("2", { metadata: { data: "x".repeat(11_000 + padding + extra) } });
+			setTaskState("test-session", makeState([tasks[0], second, tasks[2]]));
+			const page = await execute("TaskRead", query);
+			expect(page.details).toMatchObject({ nextIds: extra ? ["2", "3"] : ["3"] });
+			if (!extra) expect(JSON.stringify(page.details)).toHaveLength(LIMITS.outputChars);
+		}
 	});
 	it("keeps maximal write feedback within the result budget", async () => {
 		const { execute } = setup();
@@ -715,6 +763,30 @@ it.each([
 });
 
 describe("result rendering branches", () => {
+	it.each(["TaskRead", "TaskWrite"])("replays previous success and nested error details for %s", (name) => {
+		const render = setup().tool(name).renderResult;
+		if (!render) throw new Error("Missing renderer");
+		const page = { ok: true, view: "summary", scope: "active", tasks: [], total: 0, omitted: 0 };
+		const saved = { ok: true, changed: true, outcomes: [{ action: "delete", id: "1", changed: true }], active: page };
+		const failure = { ok: false, error: { code: "not_found", field: "id", message: "Missing" }, active: page };
+		for (const details of [name === "TaskRead" ? page : saved, failure]) {
+			const text = JSON.stringify(details);
+			const heading = name === "TaskRead" ? "0 tasks returned" : "Saved: 1 operations";
+			for (const expanded of [true, false]) {
+				// The renderer only consumes the error flag from Pi's rendering context.
+				const context = { isError: false } as Parameters<typeof render>[3];
+				const lines = render(
+					{ details, content: [{ type: "text", text }] },
+					{ expanded, isPartial: false },
+					makeTheme() as Theme,
+					context,
+				)
+					.render(1000)
+					.map((line) => line.trimEnd());
+				expect(lines).toEqual(details.ok ? (expanded ? [heading, text] : [heading]) : [text]);
+			}
+		}
+	});
 	it("renders saved, unchanged and read summaries with optional text", async () => {
 		const { execute, tool } = setup();
 		const saved = await execute("TaskWrite", create);

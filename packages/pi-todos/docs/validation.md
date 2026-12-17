@@ -61,6 +61,9 @@ Node 22.19.0 itself, the lower bound, was not run locally; the CI matrix targets
 
 ## Live-provider spot check: batch refs
 
+These samples used the earlier result format. Current scripts check for
+[`error` on the result](tool-schema.md#errors-and-structured-output).
+
 On 2026-11-12, `pi -p --no-session --no-extensions -e ./src/index.ts --tools TaskWrite,TaskRead`
 with `openai/gpt-6.1-sol` (thinking low) was asked to record a three-task plan whose
 last task depends on the other two. It made one `TaskWrite` call, gave the first

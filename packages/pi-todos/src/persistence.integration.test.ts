@@ -184,6 +184,42 @@ const createArgs = (subject: string, description = "Requirements") => ({
 const updateArgs = (id: string, set: JsonObject) => ({ operations: [{ action: "update", id, set }] });
 
 describe("task persistence through the real Pi host", () => {
+	it("distinguishes the memory view from a snapshot persisted before append threw", async () => {
+		const h = await setup();
+		const manager = h.manager();
+		const append = manager.appendCustomEntry.bind(manager);
+		vi.spyOn(manager, "appendCustomEntry").mockImplementationOnce((type, data) => {
+			append(type, data);
+			throw new Error("Failure after append");
+		});
+		const write = await h.call("TaskWrite", createArgs("Check the disk"));
+		expect(write.isError).toBe(true);
+		expect(write.result.structuredContent).toMatchObject({ error: "storage_error", active: { total: 0 } });
+		expect((await h.call("TaskRead")).result.structuredContent).toMatchObject({ tasks: [], total: 0 });
+		expect((await h.reload()).tasks).toMatchObject([{ id: "1", subject: "Check the disk" }]);
+	});
+	it("delivers compact direct results and rejects a whole details page on an unknown ID", async () => {
+		const h = await setup();
+		const subject = "Run checks\n- 9 done";
+		const write = await h.call("TaskWrite", createArgs(subject));
+		const read = await h.call("TaskRead");
+		const failed = await h.call("TaskRead", { view: "details", ids: ["1", "17"] });
+		expect(read.result.structuredContent).toMatchObject({ tasks: [{ subject }], total: 1 });
+		expect(failed.isError).toBe(true);
+		expect(failed.result.structuredContent).toMatchObject({
+			error: "not_found",
+			field: "ids",
+			id: "17",
+			active: { total: 1 },
+		});
+		expect(failed.result.structuredContent).not.toHaveProperty("tasks");
+		for (const { result } of [write, read, failed]) {
+			expect(result.content).toEqual([{ type: "text", text: JSON.stringify(result.structuredContent) }]);
+			expect(result.details).toEqual(result.structuredContent);
+			expect(result.details).not.toHaveProperty("ok");
+			expect(result.details).not.toHaveProperty("active.ok");
+		}
+	});
 	it("runs direct atomic batches and reads through provider argument validation", async () => {
 		const h = await setup();
 		const id = createdId(await h.call("TaskWrite", createArgs("Build")));
@@ -397,6 +433,46 @@ function expectAppendOnlyRequests(requests: readonly TranscriptContext["messages
 describe("task context through the real codemode sandbox", () => {
 	beforeEach(() => vi.useRealTimers());
 	afterEach(() => vi.useFakeTimers());
+	it("exposes read and write types and flat errors to scripts in only mode", async () => {
+		const h = await setupCodemode();
+		try {
+			const code = `
+				const write = await tools.TaskWrite(${JSON.stringify(createArgs("Check the output"))});
+				const id = write.outcomes[0].id;
+				const read = await tools.TaskRead({view: "details", ids: [id]});
+				const missing = await tools.TaskRead({view: "details", ids: [id, "99"]});
+				const rejected = await tools.TaskWrite({operations: [
+					{action: "delete", id}, {action: "delete", id: "99"}
+				]});
+				if ([write, write.active, read, missing, rejected, rejected.active].some(value => "ok" in value)
+					|| read.tasks[0].subject !== "Check the output" || read.nextIds.length
+					|| missing.error !== "not_found" || missing.id !== "99" || "tasks" in missing
+					|| rejected.error !== "not_found" || rejected.operationIndex !== 1 || rejected.active.tasks[0].id !== id)
+					throw new Error("Unexpected task results");
+				text(await api("TaskRead"));
+				text(await api("TaskWrite"));
+			`;
+			h.faux.setResponses([
+				fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" }),
+				fauxAssistantMessage("done"),
+			]);
+			await h.session.prompt("Check the task API.");
+			const wrapper = h.session.messages.find((message) => message.role === "toolResult");
+			if (wrapper?.role !== "toolResult") throw new Error("Missing wrapper result");
+			const output = wrapper.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
+			expect(wrapper.isError, output).toBe(false);
+			for (const field of ["nextAfterId?", "nextIds", "outcomes", "nextReady?", "operationIndex?", "storage_error"])
+				expect(output).toContain(field);
+			expect(output).not.toMatch(/\bok:|\bcode:/);
+			expect(
+				h.manager
+					.getBranch()
+					.filter((entry) => entry.type === "custom" && entry.customType === TASKS_SNAPSHOT_TYPE),
+			).toHaveLength(1);
+		} finally {
+			h.session.dispose();
+		}
+	});
 	it("resolves batch-local refs in nested sandbox writes and replays numeric-only branch snapshots", async () => {
 		const h = await setupCodemode();
 		try {
@@ -412,7 +488,7 @@ describe("task context through the real codemode sandbox", () => {
 					[
 						fauxToolCall("codemode", {
 							code: `const result = await tools.TaskWrite(${JSON.stringify(args)});
-								if (!result.ok || result.outcomes[0].ref !== "a" || result.outcomes[1].ref !== "b")
+								if ("error" in result || result.outcomes[0].ref !== "a" || result.outcomes[1].ref !== "b")
 									throw new Error("Missing batch-local ref outcomes");
 								text(result);`,
 						}),

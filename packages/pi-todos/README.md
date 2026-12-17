@@ -61,6 +61,8 @@ Pi can recover earlier work even if the original tool calls have left the conver
 
 ## Tool reference
 
+Both tools return compact JSON directly and the same object in CodeMode. In scripts, check `"error" in result` and read `result.error` for the code. Success and `active` summaries omit `ok`. After `storage_error`, the summary and further reads show only memory. Reload the session and verify the saved tasks before retrying creates.
+
 ### `TaskWrite`
 
 | Parameter | Type | Required | Description |

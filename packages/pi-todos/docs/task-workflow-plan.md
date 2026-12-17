@@ -161,8 +161,8 @@ and active-task hints from the final state. Do not echo unchanged descriptions o
 return an intermediate next-task suggestion that the same batch has already
 started. Text and `structuredContent` are representations of one typed outcome.
 
-Use one error shape containing code, operation index when applicable, field,
-requested ID when applicable, and a message stating what remained unchanged.
+Report failures with top-level `error`, `field` and `message`, plus `operationIndex`
+and `id` when applicable. After `storage_error`, only memory is known to be unchanged.
 Unknown-ID failures include an explicit empty-plan result or a bounded active-task
 summary and a route to further details. Never guess the intended task ID.
 
@@ -264,8 +264,9 @@ an empty plan. These format checks do not require an old-format decoder.
 
 Preserve existing session files without rewriting or deleting them. Start using
 the replacement with a new session and configuration conforming to the new schema.
-Restoring old task state, importing old tasks, downgrade support, and rendering
-old tool results through new compatibility handlers are outside the contract.
+Restoring old task state, importing old tasks and downgrade support are outside
+the contract. The terminal still displays prior TaskRead and TaskWrite results
+with `ok` and nested errors without using them to restore state.
 IDs and their allocation high-water mark remain durable within new-format branch
 history. Test new-format restoration, branching, and wrapped writes.
 

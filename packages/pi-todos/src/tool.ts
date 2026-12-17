@@ -8,6 +8,7 @@ import { formatCommandLine, formatCountsHeader, formatTaskDetails } from "./form
 import { sessionIdOf } from "./host.js";
 import {
 	applyOperations,
+	isRecord,
 	openBlockers,
 	type ReadResult,
 	readTasks,
@@ -66,20 +67,17 @@ function resultOf(output: ToolResult) {
 		content: [{ type: "text" as const, text: JSON.stringify(output) }],
 		details: output,
 		structuredContent: output as JsonValue,
-		isError: !output.ok,
+		isError: "error" in output,
 	};
 }
 function failure(error: unknown, state?: TaskState): ReturnType<typeof resultOf> {
 	if (!(error instanceof TaskError)) throw error;
 	return resultOf({
-		ok: false,
-		error: {
-			code: error.code,
-			field: error.field,
-			message: error.message,
-			...(error.operationIndex !== undefined && { operationIndex: error.operationIndex }),
-			...(error.id !== undefined && { id: error.id }),
-		},
+		error: error.code,
+		field: error.field,
+		message: error.message,
+		...(error.operationIndex !== undefined && { operationIndex: error.operationIndex }),
+		...(error.id !== undefined && { id: error.id }),
 		...(state && { active: summarizeTasks(state) }),
 	});
 }
@@ -106,14 +104,9 @@ export function registerTaskTools(pi: ExtensionAPI, guidance: Guidance = {}): vo
 					try {
 						pi.appendEntry(TASKS_SNAPSHOT_TYPE, snapshotOf(candidate.state, toolCallId));
 					} catch (error) {
-						throw new TaskError(
-							"storage_error",
-							"snapshot",
-							"persistence failed; durable outcome may be uncertain, reload before retrying creates",
-							undefined,
-							undefined,
-							{ cause: error },
-						);
+						throw new TaskError("storage_error", "snapshot", "persistence failed", undefined, undefined, {
+							cause: error,
+						});
 					}
 					setTaskState(sessionId, candidate.state);
 				}
@@ -147,7 +140,7 @@ export function registerTaskTools(pi: ExtensionAPI, guidance: Guidance = {}): vo
 	});
 }
 function renderResult(
-	result: { content: readonly { type: string; text?: string }[]; details?: ToolResult },
+	result: { content: readonly { type: string; text?: string }[]; details?: unknown },
 	expanded: boolean,
 	isError: boolean,
 	theme: Theme,
@@ -157,11 +150,15 @@ function renderResult(
 		.filter((part) => part.type === "text")
 		.map((part) => part.text ?? "")
 		.join("\n");
-	if (isError || !output || !output.ok) return new Text(theme.fg("error", sanitizeTerminalText(text)), 0, 0);
-	const heading =
-		"outcomes" in output
-			? `${output.changed ? "Saved" : "Unchanged"}: ${output.outcomes.length} operations`
-			: `${output.tasks.length} tasks returned`;
+	// Replayed results may carry the previous ok flag and nested error, or lack details entirely.
+	if (isError || !isRecord(output) || "error" in output || ("ok" in output && output.ok !== true))
+		return new Text(theme.fg("error", sanitizeTerminalText(text)), 0, 0);
+	let heading: string;
+	if (Array.isArray(output.outcomes) && typeof output.changed === "boolean")
+		heading = `${output.changed ? "Saved" : "Unchanged"}: ${output.outcomes.length} operations`;
+	else if (Array.isArray(output.tasks) && (output.view === "summary" || output.view === "details"))
+		heading = `${output.tasks.length} tasks returned`;
+	else return new Text(sanitizeTerminalText(text), 0, 0);
 	return new Text(theme.fg("success", heading) + (expanded ? `\n${sanitizeTerminalText(text)}` : ""), 0, 0);
 }
 export function registerTasksCommand(pi: ExtensionAPI): void {

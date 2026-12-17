@@ -61,7 +61,6 @@ TaskWrite({
 
 ```ts
 {
-  ok: true,
   changed: boolean,
   outcomes: Array<{
     action: "create" | "update" | "delete",
@@ -97,10 +96,10 @@ TaskRead({ view: "details", ids: ["1", "2"] })
 ```ts
 type TaskSummary = { id: string, subject: string, status: string, owner?: string, blockedBy: string[] };
 type SummaryPage = {
-  ok: true, view: "summary", scope: "active" | "all",
+  view: "summary", scope: "active" | "all",
   tasks: TaskSummary[], total: number, omitted: number, nextAfterId?: string
 };
-type DetailPage = { ok: true, view: "details", tasks: TaskDetail[], nextIds: string[] };
+type DetailPage = { view: "details", tasks: TaskDetail[], nextIds: string[] };
 ```
 
 ## 限制
@@ -134,21 +133,25 @@ ID 必须是十进制正整数字符串，不能包含 `#`、空格或前导零�
 
 ## 错误与结构化输出
 
-同一份类型明确的结果会生成 `content` 中的 JSON 文本、渲染器使用的 `details` 和供 codemode 使用的 `structuredContent`。
-两个工具都声明了输出模式。业务错误和持久化失败时返回 `isError: true`，结果结构如下。
+两个工具都声明了 `outputSchema`。同一份结果生成 `content` 中单个文本块里的紧凑 JSON、渲染器使用的 `details` 和 CodeMode 从 `structuredContent` 读取的对象。标题中的换行保留在 JSON 字符串里。分页预算按实际序列化长度计算，包含续读字段。
+
+成功结果和嵌套的 `active` 摘要都省略 `ok`。旧脚本请改用 `"error" in result` 判断失败，错误码从 `result.error.code` 移到了 `result.error`。业务错误和存储失败会标记 `isError: true`，CodeMode 脚本仍能拿到下面的对象。
 
 ```ts
-{
-  ok: false,
-  error: { code, field, message, operationIndex?, id? },
+type Failure = {
+  error: "invalid_input" | "not_found" | "invalid_graph" | "unavailable" | "storage_error",
+  field: string,
+  message: string,
+  operationIndex?: number,
+  id?: string,
   active?: SummaryPage
 }
 ```
 
 操作索引从零开始。状态可用时，结果包含便于恢复的活跃任务摘要，即使没有活跃任务也会明确返回空摘要。
-状态不可用时不会声称计划为空。原始参数的模式校验失败发生在执行前，由宿主的工具失败机制报告，不会写入任何内容。
+状态不可用时省略 `active`。宿主校验或权限检查可能在执行前让 Promise 被拒绝。这个阶段被拒绝的请求不会写入任何内容。
 
-持久化错误不会改变实时状态，但宿主是否已将数据持久保存可能无法确定。重试创建前请重新加载并检查状态。系统没有幂等键或自动重试机制。
+发生 `storage_error` 后，只能确认内存状态未变。`active` 和同一会话中再次调用 `TaskRead` 的结果都只反映内存状态，快照可能已经写入磁盘。重试创建前请重新加载会话并核对任务。系统没有幂等键或自动重试机制。
 
 ## 持久化与生命周期
 
@@ -156,7 +159,7 @@ ID 必须是十进制正整数字符串，不能包含 `#`、空格或前导零�
 只读写这一种格式。所选分支上的每份任务快照都必须受支持且有效。系统不会跳过无效数据去恢复更早的状态。
 恢复失败后，任务工具会被阻止使用，直到选择新会话或有效分支。其他扩展的条目不属于任务快照。
 
-系统不提供旧版工具、参数修复、快照转换器、降级处理或历史结果适配器。已有会话文件原样保留。
+终端仍可显示带 `ok` 和嵌套错误的历史结果。已有会话文件原样保留。系统不提供旧版工具、参数修复、快照转换器或降级处理。
 不会从工具结果文本或嵌套调用诊断信息中推断任务。
 
 已完成任务仍会保存，可重新打开。每轮运行开始时不会清空任务，也没有隐藏任务策略、提醒定时器或恢复确认机制。

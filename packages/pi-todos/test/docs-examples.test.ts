@@ -7,6 +7,7 @@ it("keeps documented JSON TaskWrite examples valid", () => {
 	const root = new URL("../", import.meta.url);
 	const files = [
 		"README.md",
+		"README.zh-CN.md",
 		...readdirSync(new URL("docs/", root))
 			.filter((name) => name.endsWith(".md"))
 			.map((name) => `docs/${name}`),
@@ -34,7 +35,7 @@ it("keeps documented JSON TaskWrite examples valid", () => {
 			examples++;
 			expect(() => parseWrite(value), label).not.toThrow();
 			const { operations } = parseWrite(value);
-			expect(applyOperations(state, operations).result.ok, label).toBe(true);
+			expect(applyOperations(state, operations).result.outcomes, label).toHaveLength(operations.length);
 		}
 	}
 	expect(examples).toBeGreaterThanOrEqual(3);

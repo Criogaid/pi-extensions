@@ -42,6 +42,8 @@
 
 ## 线上提供方抽查：批内引用
 
+以下样本使用当时的旧格式。当前脚本请检查[结果顶层的 `error`](tool-schema.zh-CN.md#错误与结构化输出)。
+
 2026-11-12，使用 `pi -p --no-session --no-extensions -e ./src/index.ts --tools TaskWrite,TaskRead` 和 `openai/gpt-6.1-sol`（思考强度 low），要求模型记录一份包含三个任务的计划，最后一项依赖前两项。
 模型只调用了一次 `TaskWrite`，为前两项创建操作指定了 `ref` 名称，并将这两个引用列在第三项任务的 `dependsOn` 中。
 写入返回 `ok: true`、ID 1–3 和原引用。这仅是一个样本，不能据此计算指令遵从率，也没有测量计费令牌或其他模型的表现。
