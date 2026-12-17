@@ -230,7 +230,7 @@ function harness(mode: ExtensionContext["mode"] = "tui") {
 			if (!handler) throw new Error(`Missing handler: ${event.type}`);
 			return handler(event, ctx);
 		},
-		execute(
+		async execute(
 			name: string,
 			params: unknown,
 			signal?: AbortSignal,
@@ -239,7 +239,10 @@ function harness(mode: ExtensionContext["mode"] = "tui") {
 		) {
 			const tool = tools.get(name);
 			if (!tool) throw new Error(`Missing tool: ${name}`);
-			return tool.execute("call-id", params, signal, onUpdate, context);
+			expect(tool.outputSchema).toBeDefined();
+			const result = await tool.execute("call-id", params, signal, onUpdate, context);
+			if (tool.outputSchema) expect(Check(tool.outputSchema, result.structuredContent)).toBe(true);
+			return result;
 		},
 	};
 }
@@ -264,7 +267,14 @@ describe("extension tools", () => {
 		const start = vi.spyOn(SubagentRegistry.prototype, "start");
 		const persisted = h.appendEntry.mock.calls.length;
 		const opened = sdk.createAgentSession.mock.calls.length;
-		await expect(h.execute(SUBAGENT_TOOL, { runs })).rejects.toThrow(message);
+		const result = await h.execute(SUBAGENT_TOOL, { runs });
+		expect(result.isError).toBe(true);
+		expect(result.content).toEqual([{ type: "text", text: expect.stringContaining(message) }]);
+		expect(result.details).toEqual({ runs: [] });
+		expect(result.structuredContent).toMatchObject({
+			error: expect.any(String),
+			message: expect.stringContaining(message),
+		});
 		expect(create).not.toHaveBeenCalled();
 		expect(start).not.toHaveBeenCalled();
 		expect(sdk.createAgentSession).toHaveBeenCalledTimes(opened);
@@ -511,10 +521,18 @@ describe("extension tools", () => {
 	});
 
 	it.each(["+read", "-read"])("rejects tools modifier %s before starting a sibling", async (modifier) => {
-		const pending = h.execute(SUBAGENT_TOOL, {
+		const result = await h.execute(SUBAGENT_TOOL, {
 			runs: [{ task: "valid" }, { task: "invalid tools", tools: [modifier] }],
 		});
-		await expect(pending).rejects.toThrow(/tools.*modifier.*names or "\*" patterns/);
+		expect(result).toMatchObject({
+			isError: true,
+			content: [{ type: "text", text: expect.stringMatching(/tools.*modifier.*names or "\*" patterns/) }],
+			details: { runs: [] },
+			structuredContent: {
+				error: "INVALID_ARGUMENTS",
+				message: expect.stringMatching(/tools.*modifier.*names or "\*" patterns/),
+			},
+		});
 		expect(sdk.createAgentSession).not.toHaveBeenCalled();
 	});
 
@@ -525,10 +543,24 @@ describe("extension tools", () => {
 			const saved = spec({ file });
 			h.branch.push(entry("saved", SESSION_ENTRY_TYPE, saved));
 			await h.emit({ type: "session_start", reason: "startup" });
-			const pending = h.execute(SUBAGENT_TOOL, {
+			const result = await h.execute(SUBAGENT_TOOL, {
 				runs: [{ task: "valid" }, { task: "continue", session: saved.id }],
 			});
-			await expect(pending).rejects.toThrow(`its session file ${file} is missing or belongs to another session`);
+			expect(result).toMatchObject({
+				isError: true,
+				content: [
+					{
+						type: "text",
+						text: expect.stringContaining(`its session file ${file} is missing or belongs to another session`),
+					},
+				],
+				details: { runs: [] },
+				structuredContent: {
+					error: "SESSION_UNAVAILABLE",
+					session: saved.id,
+					message: expect.stringContaining(`its session file ${file} is missing or belongs to another session`),
+				},
+			});
 			expect(sdk.createAgentSession).not.toHaveBeenCalled();
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
@@ -735,7 +767,11 @@ describe("extension tools", () => {
 		expect(start.mock.calls[0][0].parent.tools).toBe(h.ctx.tools);
 		expect(check.mock.calls[0][0].parent.tools).toBe(current.tools);
 		expect(start.mock.calls[1][0].parent.tools).toBe(current.tools);
-		expect(start.mock.calls[1].slice(1)).toEqual([id, "second"]);
+		const firstDispatchId = first.details.runs[0].dispatchId;
+		const continuedDispatchId = continued.details.runs[0].dispatchId;
+		expect(continuedDispatchId).toBeTruthy();
+		expect(continuedDispatchId).not.toBe(firstDispatchId);
+		expect(start.mock.calls[1].slice(1)).toEqual([id, "second", continuedDispatchId]);
 		expect(sessions[0].prompt).toHaveBeenLastCalledWith("second", {
 			expandPromptTemplates: false,
 			source: "extension",
@@ -944,13 +980,27 @@ describe("extension tools", () => {
 		sessions[0].finish(assistant({ stopReason: "length", content: [{ type: "text", text: output }] }));
 
 		const result = await waiting;
+		const [{ session, dispatchId }] = launched.details.runs;
 		expect(result.details.runs).toMatchObject([{ status: "failed", output }]);
 		expect(result.content).toEqual([
 			{
 				type: "text",
-				text: expect.stringContaining(`Last text before it stopped (not a final result):\n${output}`),
+				text: expect.stringContaining(`[output ${session} ${dispatchId} — partial, not final]\n${output}`),
 			},
 		]);
+		expect(result.structuredContent).toEqual({
+			runs: [
+				{
+					dispatchId,
+					session,
+					name: "Inspect the changes",
+					status: "failed",
+					error: "OUTPUT_TOKEN_LIMIT",
+					message: "The output token limit cut the reply short.",
+					partialOutput: output,
+				},
+			],
+		});
 	});
 
 	it.each([
@@ -1047,14 +1097,18 @@ describe("extension tools", () => {
 		expect(receipt.details.runs).toHaveLength(2);
 		const [alpha, beta] = receipt.details.runs;
 		expect(alpha.session).not.toBe(beta.session);
+		expect(alpha.dispatchId).toBeTruthy();
+		expect(alpha.dispatchId).toBe(beta.dispatchId);
 		expect(receipt.content).toEqual([
 			{
 				type: "text",
-				text: expect.stringContaining(
-					`Started 2 background run(s):\n- alpha: session ${alpha.session}\n- beta: session ${beta.session}\n`,
-				),
+				text: `Started 2 background runs (dispatchId ${alpha.dispatchId})\n- alpha: session ${alpha.session}\n- beta: session ${beta.session}\n\nUnclaimed results arrive together when you end your turn. Use subagent_control to wait early.`,
 			},
 		]);
+		expect(receipt.structuredContent).toEqual({
+			dispatchId: alpha.dispatchId,
+			sessions: [alpha.session, beta.session],
+		});
 		expect(receipt.usage).toBeUndefined();
 		for (const run of [alpha, beta]) {
 			expect(run.output).toBe("");
@@ -1133,9 +1187,7 @@ describe("extension tools", () => {
 			await input;
 			return "queued";
 		});
-		const steering = expect(
-			h.execute(CONTROL_TOOL, { action: "steer", sessions: [id], message: "late input" }),
-		).rejects.toThrow(`Not running: ${id}. Continue a finished session with subagent.`);
+		const steering = h.execute(CONTROL_TOOL, { action: "steer", sessions: [id], message: "late input" });
 		try {
 			await vi.advanceTimersByTimeAsync(0);
 			expect(sessions[0].steer).toHaveBeenCalledTimes(1);
@@ -1145,14 +1197,23 @@ describe("extension tools", () => {
 			expect(duringCleanup.details.runs).toMatchObject([{ session: id, status: "done" }]);
 			await vi.advanceTimersByTimeAsync(5000);
 			const result = await waiting;
-			expect(result.content).toMatchObject([{ type: "text", text: expect.stringMatching(/^Waited 5s; 1 run/) }]);
+			expect(result.content).toMatchObject([
+				{ type: "text", text: expect.stringContaining("wait (timeout: Waited 5s; 1 run") },
+			]);
 			expect(result.details.runs).toEqual([]);
 			expect(result.usage).toEqual(usage(0));
 			expect(h.sendMessage).not.toHaveBeenCalled();
 		} finally {
 			release();
 		}
-		await steering;
+		expect(await steering).toMatchObject({
+			isError: true,
+			content: [{ type: "text", text: `Not running: ${id}. Continue a finished session with subagent.` }],
+			structuredContent: {
+				error: "NO_RUNNING_SUBAGENTS",
+				skipped: [id],
+			},
+		});
 		await vi.advanceTimersByTimeAsync(0);
 		expect(h.sendMessage).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({ details: { runs: [expect.objectContaining({ session: id, status: "done" })] } }),
@@ -1173,7 +1234,7 @@ describe("extension tools", () => {
 			{
 				customType: RESULT_MESSAGE_TYPE,
 				display: true,
-				content: `Background subagent finished.\n\n### worker (session ${launched.details.runs[0].session}): done\n\nTask complete`,
+				content: `Background subagent finished.\n\n### worker (session ${launched.details.runs[0].session}, dispatchId ${launched.details.runs[0].dispatchId}): done\n\nTask complete`,
 				details: {
 					runs: [
 						expect.objectContaining({
@@ -1314,13 +1375,14 @@ describe("extension tools", () => {
 		sessions[1].finish(assistant({ content: [{ type: "text", text: "B result" }] }));
 		await expectFinished(ids);
 		expect(h.sendMessage).not.toHaveBeenCalled();
+		const dispatchId = launched.details.runs[0].dispatchId;
 		expect(await h.emit(beforeSettle())).toEqual({
 			entries: [
 				{
 					type: "custom_message",
 					customType: RESULT_MESSAGE_TYPE,
 					display: true,
-					content: `Background subagents finished.\n\n### alpha (session ${ids[0]}): done\n\nA result\n\n---\n\n### beta (session ${ids[1]}): done\n\nB result`,
+					content: `Background subagents finished.\n\n### alpha (session ${ids[0]}, dispatchId ${dispatchId}): done\n\nA result\n\n---\n\n### beta (session ${ids[1]}, dispatchId ${dispatchId}): done\n\nB result`,
 					details: {
 						runs: [
 							expect.objectContaining({ session: ids[0], output: "A result" }),
@@ -1481,12 +1543,19 @@ describe("extension tools", () => {
 			expect(result.content).toEqual([{ type: "text", text: expect.stringContaining("First result") }]);
 			expect(result.usage).toEqual(usage());
 			if (interrupted) {
-				expect(result.content).toEqual([
-					{
-						type: "text",
-						text: expect.stringContaining("Stopped waiting; 1 run(s) continue in the background."),
-					},
-				]);
+				expect(result.content[0]).toMatchObject({
+					type: "text",
+					text: expect.stringContaining(
+						"wait (interrupted: Stopped waiting; 1 run(s) continue in the background)",
+					),
+				});
+				expect(result.structuredContent).toMatchObject({
+					reason: "interrupted",
+					runs: [
+						{ session: ids[0], status: "done", output: "First result" },
+						{ session: ids[1], status: "running" },
+					],
+				});
 				expect(sessions[1].abort).not.toHaveBeenCalled();
 				expect((await h.execute(CONTROL_TOOL, { action: "peek", sessions: [ids[1]] })).details.runs).toMatchObject([
 					{ session: ids[1], status: "running" },
@@ -1582,6 +1651,7 @@ describe("extension tools", () => {
 		await vi.advanceTimersByTimeAsync(0);
 		expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2);
 		const ids = launched.details.runs.map((run) => run.session);
+		const dispatchId = launched.details.runs[0].dispatchId;
 		const returned = vi.fn();
 		const waiting = h.execute(CONTROL_TOOL, { action: "wait", sessions: ids, timeout: 5 }).then(returned);
 		await vi.advanceTimersByTimeAsync(4999);
@@ -1594,11 +1664,18 @@ describe("extension tools", () => {
 					{
 						type: "text",
 						text: expect.stringContaining(
-							`Waited 5s; 2 run(s) are still running in the background:\n- work (session ${ids[0]}): running, for 5s\n- review (session ${ids[1]}): running, for 5s`,
+							`wait (timeout: Waited 5s; 2 run(s) are still running in the background)\n- work (session ${ids[0]}, dispatchId ${dispatchId}) running, for 5s\n- review (session ${ids[1]}, dispatchId ${dispatchId}) running, for 5s`,
 						),
 					},
 				],
 				details: { runs: [] },
+				structuredContent: {
+					reason: "timeout",
+					runs: [
+						{ dispatchId, session: ids[0], name: "work", status: "running" },
+						{ dispatchId, session: ids[1], name: "review", status: "running" },
+					],
+				},
 				usage: usage(0),
 			}),
 		);
@@ -1621,6 +1698,7 @@ describe("extension tools", () => {
 		await vi.advanceTimersByTimeAsync(0);
 		expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2);
 		const ids = launched.details.runs.map((run) => run.session);
+		const dispatchId = launched.details.runs[0].dispatchId;
 		sessions[0].finish(assistant({ content: [{ type: "text", text: "A result" }] }));
 		await vi.advanceTimersByTimeAsync(0);
 		await expectFinished([ids[0]]);
@@ -1630,9 +1708,15 @@ describe("extension tools", () => {
 		expect(result.content).toEqual([
 			{
 				type: "text",
-				text: expect.stringContaining(
-					`### finished (session ${ids[0]}): done\n\nA result\n\n---\n\nWaited 5s; 1 run(s) are still running in the background:\n- running (session ${ids[1]}): running, for 5s`,
-				),
+				text: [
+					"wait (timeout: Waited 5s; 1 run(s) are still running in the background)",
+					`- finished (session ${ids[0]}, dispatchId ${dispatchId}) done`,
+					`- running (session ${ids[1]}, dispatchId ${dispatchId}) running, for 5s`,
+					"Continue independent work or end your turn for automatic delivery of the remaining results.",
+					"",
+					`[output ${ids[0]} ${dispatchId}]`,
+					"A result",
+				].join("\n"),
 			},
 		]);
 		expect(result.details.runs).toMatchObject([{ session: ids[0], status: "done", output: "A result" }]);
@@ -1696,6 +1780,7 @@ describe("extension tools", () => {
 		});
 		await vi.waitFor(() => expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(3));
 		const [fastId, slowId, reviewId] = launched.details.runs.map((run) => run.session);
+		const dispatchId = launched.details.runs[0].dispatchId;
 
 		sessions[1].emit({
 			type: "message_end",
@@ -1714,11 +1799,12 @@ describe("extension tools", () => {
 		expect(result.details.runs).toMatchObject([{ session: fastId, status: "done", output: "Scout findings" }]);
 		expect(result.usage).toEqual(usage());
 		const text = result.content[0].type === "text" ? result.content[0].text : "";
-		expect(text).toContain(`### scout (session ${fastId}): done\n\nScout findings`);
-		expect(text).toContain("2 run(s) are still running in the background:");
-		expect(text).toContain(`- worker (session ${slowId}): running`);
-		expect(text).toContain(`- reviewer (session ${reviewId}): running`);
+		expect(text).toContain("wait (any)");
+		expect(text).toContain(`- scout (session ${fastId}, dispatchId ${dispatchId}) done`);
+		expect(text).toContain(`- worker (session ${slowId}, dispatchId ${dispatchId}) running`);
+		expect(text).toContain(`- reviewer (session ${reviewId}, dispatchId ${dispatchId}) running`);
 		expect(text).toContain('bash {"command":"npm test"} (running for');
+		expect(text).toContain(`[output ${fastId} ${dispatchId}]\nScout findings`);
 		expect(sessions[1].abort).not.toHaveBeenCalled();
 
 		// The unfinished run is still delivered later via follow-up or a subsequent wait.
@@ -1797,7 +1883,9 @@ describe("extension tools", () => {
 			{ session: fastId, status: "done", output: "Fast finished while busy" },
 		]);
 		expect(first.usage).toEqual(usage());
-		expect(first.content[0].type === "text" ? first.content[0].text : "").toContain(`- slow (session ${slowId}):`);
+		expect(first.content[0].type === "text" ? first.content[0].text : "").toContain(
+			`- slow (session ${slowId}, dispatchId ${launched.details.runs[1].dispatchId}) `,
+		);
 
 		// When slow also finishes while busy, default wait() drains it instead of reporting "No running subagents."
 		sessions[1].finish(assistant({ content: [{ type: "text", text: "Slow finished while busy" }], usage: usage(2) }));
@@ -1833,7 +1921,8 @@ describe("extension tools", () => {
 	it.each([undefined, 5])(
 		"releases claims when waiting is interrupted without aborting background work, timeout=%s",
 		async (timeout) => {
-			await h.execute(SUBAGENT_TOOL, { runs: [{ task: "work" }] });
+			const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "work" }] });
+			const [{ session, dispatchId }] = launched.details.runs;
 			await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
 			vi.useFakeTimers();
 			const controller = new AbortController();
@@ -1842,7 +1931,12 @@ describe("extension tools", () => {
 			const result = await waiting;
 			expect(result.details.runs).toEqual([]);
 			expect(result.content).toEqual([
-				{ type: "text", text: "Stopped waiting; 1 run(s) continue in the background." },
+				{
+					type: "text",
+					text: expect.stringContaining(
+						`wait (interrupted: Stopped waiting; 1 run(s) continue in the background)\n- work (session ${session}, dispatchId ${dispatchId}) running`,
+					),
+				},
 			]);
 			expect(sessions[0].abort).not.toHaveBeenCalled();
 			expect(vi.getTimerCount()).toBe(0);
@@ -1920,20 +2014,37 @@ describe("extension tools", () => {
 		});
 		const [first, second, third] = launched.details.runs.map((run) => run.session);
 		await vi.waitFor(() => expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(3));
-		sessions[1].finish();
+		sessions[1].finish(assistant());
 		await expectFinished([second]);
 		const waiting = h.execute(CONTROL_TOOL, {
 			action: "wait",
 			sessions: [third, "missing", second, third, first, "missing"],
 		});
-		sessions[0].finish();
+		sessions[0].finish(assistant());
 		await expectFinished([first]);
-		sessions[2].finish();
+		sessions[2].finish(assistant());
 		const result = await waiting;
 		expect(result.details.runs.map((run) => run.session)).toEqual([third, second, first]);
-		expect(result.content).toMatchObject([
-			{ type: "text", text: expect.stringMatching(/\n\nNo such session: missing\.$/) },
-		]);
+		const dispatchId = launched.details.runs[0].dispatchId;
+		const text = result.content[0].type === "text" ? result.content[0].text : "";
+		expect(text.split("\n\n")[0]).toBe(
+			[
+				"wait",
+				`- third (session ${third}, dispatchId ${dispatchId}) done`,
+				"- session missing: no such session",
+				`- second (session ${second}, dispatchId ${dispatchId}) done`,
+				`- first (session ${first}, dispatchId ${dispatchId}) done`,
+			].join("\n"),
+		);
+		expect(text.match(/session missing: no such session/g)).toHaveLength(1);
+		expect(result.structuredContent).toEqual({
+			runs: [
+				{ dispatchId, session: third, name: "third", status: "done", output: "Task complete" },
+				{ session: "missing", error: "UNKNOWN_SESSION", message: 'Unknown subagent session "missing".' },
+				{ dispatchId, session: second, name: "second", status: "done", output: "Task complete" },
+				{ dispatchId, session: first, name: "first", status: "done", output: "Task complete" },
+			],
+		});
 		expect(await h.emit(beforeSettle())).toBeUndefined();
 		await h.emit({ type: "agent_settled", aborted: false });
 		expect(h.sendMessage).not.toHaveBeenCalled();
@@ -1987,11 +2098,13 @@ describe("extension tools", () => {
 		expect(h.sendMessage).not.toHaveBeenCalled();
 		controller.abort();
 		const interrupted = await waiting;
+		const dispatchId = launched.details.runs[0].dispatchId;
 		const text = interrupted.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n");
-		expect(text).toContain(`### finished-A (session ${ids[0]}): done`);
-		expect(text).toContain("A result");
-		expect(text).toContain("Stopped waiting; 1 run(s) continue in the background.");
-		expect(text).not.toContain(ids[1]);
+		expect(text).toContain("wait (interrupted: Stopped waiting; 1 run(s) continue in the background)");
+		expect(text).toContain(`- finished-A (session ${ids[0]}, dispatchId ${dispatchId}) done`);
+		expect(text).toContain(`- pending-B (session ${ids[1]}, dispatchId ${dispatchId}) running`);
+		expect(text).toContain(`[output ${ids[0]} ${dispatchId}]\nA result`);
+		expect(text).not.toContain(`[output ${ids[1]}`);
 		expect(interrupted.details.runs).toMatchObject([{ session: ids[0], status: "done", output: "A result" }]);
 		expect(interrupted.usage).toEqual(usage());
 		expect((await h.execute(CONTROL_TOOL, { action: "wait", sessions: [ids[0]] })).usage).toEqual(usage(0));
@@ -2051,58 +2164,109 @@ describe("extension tools", () => {
 		}
 	});
 
-	it.each([{ ids: undefined }, { ids: [] }, { ids: ["missing"] }])(
-		"returns an empty list for sessions=$ids",
-		async ({ ids }) => {
-			if (ids !== undefined) {
-				h.branch.push(entry("saved", SESSION_ENTRY_TYPE, spec()));
-				await h.emit({ type: "session_start", reason: "startup" });
-			}
-			const result = await h.execute(CONTROL_TOOL, { action: "list", sessions: ids });
-			expect(result.content).toEqual([{ type: "text", text: "No subagent sessions." }]);
-			expect(result.details.runs).toEqual([]);
-			expect(result.usage).toBeUndefined();
-			expect(h.sendMessage).not.toHaveBeenCalled();
-		},
-	);
+	it.each([{ ids: undefined }, { ids: [] }])("returns an empty list for sessions=$ids", async ({ ids }) => {
+		if (ids !== undefined) {
+			h.branch.push(entry("saved", SESSION_ENTRY_TYPE, spec()));
+			await h.emit({ type: "session_start", reason: "startup" });
+		}
+		const result = await h.execute(CONTROL_TOOL, { action: "list", sessions: ids });
+		expect(result.isError).toBeUndefined();
+		expect(result.content).toEqual([{ type: "text", text: "No subagent sessions." }]);
+		expect(result.details.runs).toEqual([]);
+		expect(result.structuredContent).toEqual({ sessions: [] });
+		expect(result.usage).toBeUndefined();
+		expect(h.sendMessage).not.toHaveBeenCalled();
+	});
+
+	it("reports UNKNOWN_SESSION when every explicitly listed session id is unknown", async () => {
+		h.branch.push(entry("saved", SESSION_ENTRY_TYPE, spec()));
+		await h.emit({ type: "session_start", reason: "startup" });
+		const result = await h.execute(CONTROL_TOOL, { action: "list", sessions: ["missing"] });
+		expect(result).toEqual({
+			isError: true,
+			content: [{ type: "text", text: "- session missing: no such session" }],
+			details: { runs: [] },
+			structuredContent: {
+				error: "UNKNOWN_SESSION",
+				message: 'Unknown subagent session "missing".',
+				sessions: [
+					{ session: "missing", error: "UNKNOWN_SESSION", message: 'Unknown subagent session "missing".' },
+				],
+			},
+		});
+		expect(h.sendMessage).not.toHaveBeenCalled();
+	});
 
 	it.each([
-		{ ids: ["missing"], note: "No such session: missing." },
-		{ ids: ["missing-a", "missing-b", "missing-a"], note: "No such session: missing-a, missing-b." },
-	])("appends one unknown-session note after a finished wait for $ids", async ({ ids, note }) => {
+		{ ids: ["missing"], unknown: ["missing"] },
+		{ ids: ["missing-a", "missing-b", "missing-a"], unknown: ["missing-a", "missing-b"] },
+	])("reports no-run and unknown sessions in place for wait with $ids", async ({ ids, unknown }) => {
 		const saved = spec({ id: "never-ran" });
 		h.branch.push(entry("saved", SESSION_ENTRY_TYPE, saved));
 		await h.emit({ type: "session_start", reason: "startup" });
 		await h.emit({ type: "agent_start" });
 		const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "finish", name: "worker" }] });
-		const [{ session: id }] = launched.details.runs;
+		const [{ session: id, dispatchId }] = launched.details.runs;
 		await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
 		sessions[0].finish(assistant());
 		await expectFinished([id]);
 
 		const result = await h.execute(CONTROL_TOOL, { action: "wait", sessions: [id, saved.id, ...ids] });
+		expect(result.isError).toBeUndefined();
 		expect(result.content).toEqual([
-			{ type: "text", text: `### worker (session ${id}): done\n\nTask complete\n\n${note}` },
+			{
+				type: "text",
+				text: [
+					"wait",
+					`- worker (session ${id}, dispatchId ${dispatchId}) done`,
+					`- scout (session never-ran): no run — Subagent session "never-ran" has no run. Start one with subagent.`,
+					...unknown.map((missing) => `- session ${missing}: no such session`),
+					"",
+					`[output ${id} ${dispatchId}]`,
+					"Task complete",
+				].join("\n"),
+			},
 		]);
 		expect(result.details.runs).toMatchObject([{ session: id, status: "done" }]);
 		expect(result.details.runs).toHaveLength(1);
+		expect(result.structuredContent).toEqual({
+			runs: [
+				{ dispatchId, session: id, name: "worker", status: "done", output: "Task complete" },
+				{
+					session: "never-ran",
+					error: "NO_RUN",
+					message: 'Subagent session "never-ran" has no run. Start one with subagent.',
+				},
+				...unknown.map((missing) => ({
+					session: missing,
+					error: "UNKNOWN_SESSION",
+					message: `Unknown subagent session "${missing}".`,
+				})),
+			],
+		});
 		expect(sdk.createAgentSession).toHaveBeenCalledTimes(1);
 	});
 
-	it("stops a running session and appends the unknown-session note", async () => {
+	it("stops a running session and includes the unknown-session entry once", async () => {
 		const launched = await h.execute(SUBAGENT_TOOL, {
 			runs: [{ task: "work", name: "worker" }],
 		});
 		await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-		const id = launched.details.runs[0].session;
+		const [{ session: id, dispatchId }] = launched.details.runs;
 
-		const result = await h.execute(CONTROL_TOOL, { action: "stop", sessions: [id, "missing"] });
+		const result = await h.execute(CONTROL_TOOL, { action: "stop", sessions: [id, "missing", "missing"] });
 		const text = result.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n");
-		expect(text).toContain(`### worker (session ${id}): aborted`);
-		expect(text.endsWith("\n\nNo such session: missing.")).toBe(true);
-		expect(text.match(/No such session:/g)).toHaveLength(1);
+		expect(text).toBe(
+			`stop\n- worker (session ${id}, dispatchId ${dispatchId}) aborted (no output)\n- session missing: no such session`,
+		);
 		expect(result.details.runs).toMatchObject([{ session: id, status: "aborted" }]);
 		expect(result.details.runs).toHaveLength(1);
+		expect(result.structuredContent).toEqual({
+			runs: [
+				{ dispatchId, session: id, name: "worker", status: "aborted" },
+				{ session: "missing", error: "UNKNOWN_SESSION", message: 'Unknown subagent session "missing".' },
+			],
+		});
 		expect(sessions[0].abort).toHaveBeenCalledTimes(1);
 	});
 
@@ -2176,6 +2340,7 @@ describe("extension tools", () => {
 			await vi.advanceTimersByTimeAsync(0);
 			expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2);
 			const ids = launched.details.runs.map((run) => run.session);
+			const dispatchId = launched.details.runs[0].dispatchId;
 			sessions[0].finish(assistant());
 			await vi.advanceTimersByTimeAsync(0);
 			await expectFinished([ids[0]]);
@@ -2186,11 +2351,16 @@ describe("extension tools", () => {
 			});
 			await vi.advanceTimersByTimeAsync(5000);
 			const result = await waiting;
-			const report = includeFinished ? `### finished (session ${ids[0]}): done\n\nTask complete\n\n---\n\n` : "";
-			const progress = `Waited 5s; 1 run(s) are still running in the background:\n- running (session ${ids[1]}): running, for 5s`;
+			const expectedLines = [
+				"wait (timeout: Waited 5s; 1 run(s) are still running in the background)",
+				...(includeFinished ? [`- finished (session ${ids[0]}, dispatchId ${dispatchId}) done`] : []),
+				`- running (session ${ids[1]}, dispatchId ${dispatchId}) running, for 5s`,
+				"- session missing: no such session",
+				"Continue independent work or end your turn for automatic delivery of the remaining results.",
+				...(includeFinished ? ["", `[output ${ids[0]} ${dispatchId}]`, "Task complete"] : []),
+			];
 			const text = result.content[0].type === "text" ? result.content[0].text : "";
-			expect(text.slice(0, (report + progress).length)).toBe(report + progress);
-			expect(text.split("\n\n").at(-1)).toBe("No such session: missing.");
+			expect(text).toBe(expectedLines.join("\n"));
 			expect(result.details.runs).toMatchObject(includeFinished ? [{ session: ids[0], status: "done" }] : []);
 			expect(result.details.runs).toHaveLength(includeFinished ? 1 : 0);
 			expect((await h.execute(CONTROL_TOOL, { action: "peek", sessions: [ids[1]] })).details.runs).toMatchObject([
@@ -2201,34 +2371,112 @@ describe("extension tools", () => {
 	);
 
 	it.each([
-		{ action: "wait", sessions: undefined, message: "No running subagents." },
-		{ action: "stop", sessions: undefined, message: "No running subagents." },
-		{ action: "wait", sessions: ["never-ran"], message: "No matching subagent sessions." },
-		{ action: "stop", sessions: ["never-ran"], message: "No matching subagent sessions." },
 		{
-			action: "wait",
+			action: "wait" as const,
+			sessions: undefined,
+			isError: undefined,
+			text: "No running subagents.",
+			structured: { runs: [] },
+		},
+		{
+			action: "stop" as const,
+			sessions: undefined,
+			isError: undefined,
+			text: "No running subagents.",
+			structured: { runs: [] },
+		},
+		{
+			action: "wait" as const,
+			sessions: ["never-ran"],
+			isError: true,
+			text: 'wait\n- scout (session never-ran): no run — Subagent session "never-ran" has no run. Start one with subagent.',
+			structured: {
+				error: "NO_RUN",
+				message: 'Subagent session "never-ran" has no run. Start one with subagent.',
+				runs: [
+					{
+						session: "never-ran",
+						error: "NO_RUN",
+						message: 'Subagent session "never-ran" has no run. Start one with subagent.',
+					},
+				],
+			},
+		},
+		{
+			action: "stop" as const,
+			sessions: ["never-ran"],
+			isError: true,
+			text: 'stop\n- scout (session never-ran): no run — Subagent session "never-ran" has no run. Start one with subagent.',
+			structured: {
+				error: "NO_RUN",
+				message: 'Subagent session "never-ran" has no run. Start one with subagent.',
+				runs: [
+					{
+						session: "never-ran",
+						error: "NO_RUN",
+						message: 'Subagent session "never-ran" has no run. Start one with subagent.',
+					},
+				],
+			},
+		},
+		{
+			action: "wait" as const,
 			sessions: ["never-ran", "missing-a", "missing-b"],
-			message: "No matching subagent sessions.\n\nNo such session: missing-a, missing-b.",
+			isError: true,
+			text: [
+				"wait",
+				'- scout (session never-ran): no run — Subagent session "never-ran" has no run. Start one with subagent.',
+				"- session missing-a: no such session",
+				"- session missing-b: no such session",
+			].join("\n"),
+			structured: {
+				error: "BATCH_FAILED",
+				message:
+					'Subagent session "never-ran" has no run. Start one with subagent. Unknown subagent session "missing-a". Unknown subagent session "missing-b".',
+				runs: [
+					{
+						session: "never-ran",
+						error: "NO_RUN",
+						message: 'Subagent session "never-ran" has no run. Start one with subagent.',
+					},
+					{ session: "missing-a", error: "UNKNOWN_SESSION", message: 'Unknown subagent session "missing-a".' },
+					{ session: "missing-b", error: "UNKNOWN_SESSION", message: 'Unknown subagent session "missing-b".' },
+				],
+			},
 		},
 		{
-			action: "stop",
+			action: "stop" as const,
 			sessions: ["missing-a", "missing-b"],
-			message: "No matching subagent sessions.\n\nNo such session: missing-a, missing-b.",
+			isError: true,
+			text: "stop\n- session missing-a: no such session\n- session missing-b: no such session",
+			structured: {
+				error: "BATCH_FAILED",
+				message: 'Unknown subagent session "missing-a". Unknown subagent session "missing-b".',
+				runs: [
+					{ session: "missing-a", error: "UNKNOWN_SESSION", message: 'Unknown subagent session "missing-a".' },
+					{ session: "missing-b", error: "UNKNOWN_SESSION", message: 'Unknown subagent session "missing-b".' },
+				],
+			},
 		},
-	])("returns '$message' for $action with sessions=$sessions", async ({ action, sessions: ids, message }) => {
-		h.branch.push(entry("saved", SESSION_ENTRY_TYPE, spec({ id: "never-ran" })));
-		await h.emit({ type: "session_start", reason: "startup" });
-		const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "already finished" }] });
-		const waiting = waitForRuns(launched);
-		await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-		sessions[0].finish(assistant());
-		await waiting;
-		const result = await h.execute(CONTROL_TOOL, { action, sessions: ids });
-		expect(result.content).toEqual([{ type: "text", text: message }]);
-		expect(result.details.runs).toEqual([]);
-		expect(result.usage).toBeUndefined();
-		expect(h.sendMessage).not.toHaveBeenCalled();
-	});
+	])(
+		"handles empty or unmatched targets for $action with sessions=$sessions",
+		async ({ action, sessions: ids, isError, text, structured }) => {
+			h.branch.push(entry("saved", SESSION_ENTRY_TYPE, spec({ id: "never-ran" })));
+			await h.emit({ type: "session_start", reason: "startup" });
+			const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "already finished" }] });
+			const waiting = waitForRuns(launched);
+			await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+			sessions[0].finish(assistant());
+			await waiting;
+			const result = await h.execute(CONTROL_TOOL, { action, sessions: ids });
+			expect(result.isError).toBe(isError);
+			expect(result.content).toEqual([{ type: "text", text }]);
+			expect(result.details.runs).toEqual([]);
+			expect(result.structuredContent).toEqual(structured);
+			expect(result.usage).toBeUndefined();
+			expect(h.sendMessage).not.toHaveBeenCalled();
+		},
+	);
 
 	describe("peek control tool", () => {
 		const startedAtMs = 1_700_000_000_000;
@@ -2261,6 +2509,7 @@ describe("extension tools", () => {
 			});
 			await vi.waitFor(() => expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(3));
 			const ids = launched.details.runs.map((run) => run.session);
+			const dispatchId = launched.details.runs[0].dispatchId;
 			sessions[2].finish(assistant());
 			await expectFinished([ids[2]]);
 
@@ -2268,7 +2517,7 @@ describe("extension tools", () => {
 			expect(result.content).toEqual([
 				{
 					type: "text",
-					text: `### alpha (session ${ids[0]}): running, for 0s\n\nTask: inspect\n\n---\n\n### beta (session ${ids[1]}): running, for 0s\n\nTask: review`,
+					text: `### alpha (session ${ids[0]}, dispatchId ${dispatchId}): running, for 0s\n\nTask: inspect\n\n---\n\n### beta (session ${ids[1]}, dispatchId ${dispatchId}): running, for 0s\n\nTask: review`,
 				},
 			]);
 			expect(result.details.runs).toMatchObject([
@@ -2282,8 +2531,8 @@ describe("extension tools", () => {
 				{
 					type: "text",
 					text: [
-						`### beta (session ${ids[1]}): running, for 0s\n\nTask: review`,
-						`### finished (session ${ids[2]}): done\n\nFinished. Its result arrives as a follow-up message, or subagent_control wait returns it.`,
+						`### beta (session ${ids[1]}, dispatchId ${dispatchId}): running, for 0s\n\nTask: review`,
+						`### finished (session ${ids[2]}, dispatchId ${dispatchId}): done\n\nFinished. Its result arrives as a follow-up message, or subagent_control wait returns it.`,
 						"### session missing: no such session",
 					].join("\n\n---\n\n"),
 				},
@@ -2302,6 +2551,7 @@ describe("extension tools", () => {
 				expect(await h.execute(CONTROL_TOOL, { action: "peek", sessions: ids })).toEqual({
 					content: [{ type: "text", text: "No running subagents." }],
 					details: { runs: [] },
+					structuredContent: { runs: [] },
 				});
 			},
 		);
@@ -2311,12 +2561,12 @@ describe("extension tools", () => {
 				runs: Array.from({ length: 5 }, (_, index) => ({ task: `task-${index}`, name: `worker-${index}` })),
 			});
 			await vi.waitFor(() => expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(4));
-			const id = launched.details.runs[4].session;
+			const { session: id, dispatchId } = launched.details.runs[4];
 			const result = await h.execute(CONTROL_TOOL, { action: "peek", sessions: [id] });
 			expect(result.content).toEqual([
 				{
 					type: "text",
-					text: `### worker-4 (session ${id}): queued\n\nTask: task-4\n\nWaiting for a free slot; at most 4 runs work at once.`,
+					text: `### worker-4 (session ${id}, dispatchId ${dispatchId}): queued\n\nTask: task-4\n\nWaiting for a free slot; at most 4 runs work at once.`,
 				},
 			]);
 			expect(result.details.runs).toMatchObject([{ session: id, status: "queued", items: [] }]);
@@ -2329,6 +2579,7 @@ describe("extension tools", () => {
 				runs: [{ task: `  ${"t".repeat(301)}\n tail`, name: "worker" }],
 			});
 			await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+			const [{ session, dispatchId }] = launched.details.runs;
 			const args = { command: "c".repeat(301) };
 			sessions[0].emit({
 				type: "message_end",
@@ -2344,7 +2595,7 @@ describe("extension tools", () => {
 				{
 					type: "text",
 					text: [
-						`### worker (session ${launched.details.runs[0].session}): running, for 0s, 1 turn`,
+						`### worker (session ${session}, dispatchId ${dispatchId}): running, for 0s, 1 turn`,
 						"",
 						`Task: ${"t".repeat(300)}...`,
 						"",
@@ -2397,12 +2648,14 @@ describe("extension tools", () => {
 
 		describe("running reports", () => {
 			let id: string;
+			let dispatchId: string | undefined;
 
 			beforeEach(async () => {
 				const launched = await h.execute(SUBAGENT_TOOL, {
 					runs: [{ task: "Inspect progress", name: "worker" }],
 				});
 				id = launched.details.runs[0].session;
+				dispatchId = launched.details.runs[0].dispatchId;
 				await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
 			});
 
@@ -2420,7 +2673,10 @@ describe("extension tools", () => {
 				sessions[0].emit({ type: "agent_start" });
 				const result = await h.execute(CONTROL_TOOL, { action: "peek" });
 				expect(result.content).toEqual([
-					{ type: "text", text: `### worker (session ${id}): running, for ${duration}\n\nTask: Inspect progress` },
+					{
+						type: "text",
+						text: `### worker (session ${id}, dispatchId ${dispatchId}): running, for ${duration}\n\nTask: Inspect progress`,
+					},
 				]);
 			});
 
@@ -2435,7 +2691,7 @@ describe("extension tools", () => {
 					expect(result.content).toEqual([
 						{
 							type: "text",
-							text: `### worker (session ${id}): running, for 15s${quiet}\n\nTask: Inspect progress`,
+							text: `### worker (session ${id}, dispatchId ${dispatchId}): running, for 15s${quiet}\n\nTask: Inspect progress`,
 						},
 					]);
 					expect(result.details.runs).toMatchObject([
@@ -2519,7 +2775,7 @@ describe("extension tools", () => {
 					{
 						type: "text",
 						text: [
-							`### worker (session ${id}): running, for 6s, 1 turn, context 100 tokens`,
+							`### worker (session ${id}, dispatchId ${dispatchId}): running, for 6s, 1 turn, context 100 tokens`,
 							"",
 							"Task: Inspect progress",
 							"",
@@ -2574,7 +2830,7 @@ describe("extension tools", () => {
 						{
 							type: "text",
 							text: [
-								`### worker (session ${id}): running, for 0s, 1 turn, context 100 tokens`,
+								`### worker (session ${id}, dispatchId ${dispatchId}): running, for 0s, 1 turn, context 100 tokens`,
 								"",
 								"Task: Inspect progress",
 								"",
@@ -2664,6 +2920,7 @@ describe("extension tools", () => {
 					},
 				],
 				details: { runs: [] },
+				structuredContent: { steered: [runs[0].session, runs[1].session] },
 			});
 		});
 
@@ -2695,13 +2952,21 @@ describe("extension tools", () => {
 		});
 
 		it("rejects all steering targets when any session is unknown", async () => {
-			await expect(
-				h.execute(CONTROL_TOOL, {
-					action: "steer",
-					sessions: [runs[0].session, runs[2].session, "missing-id"],
-					message: "Check the API",
-				}),
-			).rejects.toThrow('Unknown subagent session "missing-id".');
+			const result = await h.execute(CONTROL_TOOL, {
+				action: "steer",
+				sessions: [runs[0].session, runs[2].session, "missing-id"],
+				message: "Check the API",
+			});
+			expect(result).toEqual({
+				isError: true,
+				content: [{ type: "text", text: 'Unknown subagent session "missing-id".' }],
+				details: { runs: [] },
+				structuredContent: {
+					error: "UNKNOWN_SESSION",
+					session: "missing-id",
+					message: 'Unknown subagent session "missing-id".',
+				},
+			});
 			for (const session of sessions) expect(session.steer).not.toHaveBeenCalled();
 		});
 
@@ -2722,10 +2987,72 @@ describe("extension tools", () => {
 			expect(steered).not.toContain(finished);
 			expect(missed).toContain(`finished (session ${finished})`);
 			expect(missed).not.toContain(running);
+			expect(result.structuredContent).toEqual({
+				steered: [running],
+				skipped: [finished],
+			});
+		});
+
+		it("isolates an input hook failure in failures without losing steered or skipped siblings", async () => {
+			sessions[1].steer.mockRejectedValueOnce(new Error("Hook rejected input"));
+			const partial = await h.execute(CONTROL_TOOL, {
+				action: "steer",
+				sessions: [runs[0].session, runs[1].session, runs[2].session, runs[0].session],
+				message: "Check everything",
+			});
+			expect(partial.isError).toBeUndefined();
+			expect(partial.structuredContent).toEqual({
+				steered: [runs[0].session],
+				skipped: [runs[2].session],
+				failures: [
+					{
+						session: runs[1].session,
+						error: "STEER_FAILED",
+						message: "Hook rejected input",
+					},
+				],
+			});
+			const partialText = partial.content[0].type === "text" ? partial.content[0].text : "";
+			expect(partialText).toContain(`Steered alpha (session ${runs[0].session}).`);
+			expect(partialText).toContain(
+				`Did not get the message (already finished or stopping): finished (session ${runs[2].session})`,
+			);
+			expect(partialText).toContain(
+				`Delivery could not be confirmed: beta (session ${runs[1].session}): Hook rejected input.`,
+			);
+
+			sessions[1].steer.mockRejectedValueOnce(new Error("Hook rejected again"));
+			const allFailed = await h.execute(CONTROL_TOOL, {
+				action: "steer",
+				sessions: [runs[1].session, runs[2].session],
+				message: "Retry failed target",
+			});
+			expect(allFailed.isError).toBe(true);
+			expect(allFailed.structuredContent).toEqual({
+				error: "STEER_FAILED",
+				message: expect.stringContaining("Steering delivery failed and could not be confirmed"),
+				skipped: [runs[2].session],
+				failures: [
+					{
+						session: runs[1].session,
+						error: "STEER_FAILED",
+						message: "Hook rejected again",
+					},
+				],
+			});
 		});
 
 		it.each([undefined, "", " \t\r\n "])("rejects an empty steering message %j", async (message) => {
-			await expect(h.execute(CONTROL_TOOL, { action: "steer", message })).rejects.toThrow("steer needs a message.");
+			const result = await h.execute(CONTROL_TOOL, { action: "steer", message });
+			expect(result).toEqual({
+				isError: true,
+				content: [{ type: "text", text: "steer needs a message." }],
+				details: { runs: [] },
+				structuredContent: {
+					error: "INVALID_ARGUMENTS",
+					message: "steer needs a message.",
+				},
+			});
 			for (const session of sessions) expect(session.steer).not.toHaveBeenCalled();
 		});
 
@@ -2733,9 +3060,16 @@ describe("extension tools", () => {
 			"rejects steering without targets, sessions=$sessions",
 			async ({ sessions: ids }) => {
 				if (ids === undefined) await h.execute(CONTROL_TOOL, { action: "stop" });
-				await expect(
-					h.execute(CONTROL_TOOL, { action: "steer", sessions: ids, message: "Check the API" }),
-				).rejects.toThrow("No running subagents.");
+				const result = await h.execute(CONTROL_TOOL, { action: "steer", sessions: ids, message: "Check the API" });
+				expect(result).toEqual({
+					isError: true,
+					content: [{ type: "text", text: "No running subagents." }],
+					details: { runs: [] },
+					structuredContent: {
+						error: "NO_RUNNING_SUBAGENTS",
+						message: "No running subagents.",
+					},
+				});
 				for (const session of sessions) expect(session.steer).not.toHaveBeenCalled();
 			},
 		);
@@ -3013,9 +3347,22 @@ describe("extension tools", () => {
 		expect(status).toBe("failed");
 		expect(sessions.flatMap(({ prompt }) => prompt.mock.calls)).toHaveLength(0);
 		const changed = stub<ExtensionToolContext>({ ...h.ctx, isProjectTrusted: () => false });
-		await expect(
-			h.execute(SUBAGENT_TOOL, { runs: [{ session: id, task: "runtime drift" }] }, undefined, undefined, changed),
-		).rejects.toThrow(/settings that have changed/);
+		const drifted = await h.execute(
+			SUBAGENT_TOOL,
+			{ runs: [{ session: id, task: "runtime drift" }] },
+			undefined,
+			undefined,
+			changed,
+		);
+		expect(drifted).toMatchObject({
+			isError: true,
+			content: [{ type: "text", text: expect.stringMatching(/settings that have changed/) }],
+			structuredContent: {
+				error: "SESSION_UNAVAILABLE",
+				session: id,
+				message: expect.stringMatching(/settings that have changed/),
+			},
+		});
 
 		const retryTask = "retry session";
 		const retried = await h.execute(SUBAGENT_TOOL, { runs: [{ session: id, task: retryTask }] });
@@ -3046,16 +3393,30 @@ describe("extension tools", () => {
 		const waiting = waitForRuns(launched);
 		await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
 		sessions[0].finish(assistant({ content: [{ type: "text", text: output }] }));
+		const [{ session, dispatchId }] = launched.details.runs;
 		const result = await waiting;
 		const text = result.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n");
-		const headerEnd = text.indexOf("\n\n");
+		const heading = `\n\n[output ${session} ${dispatchId}]\n`;
+		const bodyStart = text.indexOf(heading);
 		const noticeStart = text.indexOf("\n\n[Output truncated:");
-		expect(headerEnd).toBeGreaterThan(0);
-		expect(noticeStart).toBeGreaterThan(headerEnd);
-		const payload = text.slice(headerEnd + 2, noticeStart);
+		expect(bodyStart).toBeGreaterThan(0);
+		expect(noticeStart).toBeGreaterThan(bodyStart);
+		const payload = text.slice(bodyStart + heading.length, noticeStart);
 		expect(payload.isWellFormed()).toBe(true);
 		expect(payload).toBe(`x${"😀".repeat(Math.floor((50 * 1024 - 1) / 4))}`);
 		expect(Buffer.byteLength(payload, "utf8")).toBeLessThanOrEqual(50 * 1024);
+		expect(result.structuredContent).toEqual({
+			runs: [
+				{
+					dispatchId,
+					session,
+					name: "large output",
+					status: "done",
+					output: payload,
+					truncated: true,
+				},
+			],
+		});
 		expect(result.details.runs[0].output).toBe(output);
 	});
 
@@ -3137,9 +3498,15 @@ describe("extension tools", () => {
 		try {
 			await vi.waitFor(() => expect(child.extensionRunner.emit).toHaveBeenCalledWith(shutdown));
 			expect(child.dispose).not.toHaveBeenCalled();
-			await expect
-				.soft(h.execute(SUBAGENT_TOOL, { runs: [{ task: "run during shutdown" }] }))
-				.rejects.toThrow(/^Subagent sessions were shut down\.$/);
+			expect.soft(await h.execute(SUBAGENT_TOOL, { runs: [{ task: "run during shutdown" }] })).toEqual({
+				isError: true,
+				content: [{ type: "text", text: "Subagent sessions were shut down." }],
+				details: { runs: [] },
+				structuredContent: {
+					error: "SESSIONS_SHUT_DOWN",
+					message: "Subagent sessions were shut down.",
+				},
+			});
 		} finally {
 			releaseCleanup();
 			await closing;
@@ -3917,14 +4284,22 @@ describe("extension tools", () => {
 			const message = skipped
 				? `Unknown agent "missing". Agent files skipped as invalid, one of which may be it:\n${problems.join("\n")}\nsubagent_control agents lists them.`
 				: 'Unknown agent "missing". subagent_control agents lists them.';
-			await expect(
-				h.execute(SUBAGENT_TOOL, {
-					runs: [
-						{ agent: "valid", task: "valid" },
-						{ agent: "missing", task: "invalid" },
-					],
-				}),
-			).rejects.toThrowError(expect.objectContaining({ message }));
+			const rejected = await h.execute(SUBAGENT_TOOL, {
+				runs: [
+					{ agent: "valid", task: "valid" },
+					{ agent: "missing", task: "invalid" },
+				],
+			});
+			expect(rejected).toEqual({
+				isError: true,
+				content: [{ type: "text", text: message }],
+				details: { runs: [] },
+				structuredContent: {
+					error: "UNKNOWN_AGENT",
+					agent: "missing",
+					message,
+				},
+			});
 			expect(discover).toHaveBeenCalledExactlyOnceWith(cwd, true, problems);
 			expect(sdk.createAgentSession).not.toHaveBeenCalled();
 			expect(h.appendEntry).not.toHaveBeenCalled();
@@ -3986,6 +4361,52 @@ describe("extension tools", () => {
 			expect(lines).toContain("- empty (user): empty work [default tools]");
 			expect(lines).toContain("- worker (user): worker work [openai/unique; high; tools: read]");
 			expect(result.details).toEqual({ runs: [] });
+			expect(result.structuredContent).toMatchObject({
+				agents: expect.arrayContaining([
+					{
+						name: "shared",
+						description: trusted ? "Project definition" : "shared work",
+						scope: trusted ? "project" : "user",
+					},
+					{ name: "empty", description: "empty work", scope: "user" },
+					{
+						name: "worker",
+						description: "worker work",
+						scope: "user",
+						model: "openai/unique",
+						thinking: "high",
+						tools: ["read"],
+					},
+				]),
+			});
+		});
+
+		it("distinguishes omitted default tools from an explicit empty tools array and omits role bodies", async () => {
+			defineAgent("default-tools", { role: "Secret role prompt" });
+			defineAgent("no-tools", { tools: [], role: "No tools role" });
+			const problems = defineInvalidAgents();
+			const result = await h.execute(CONTROL_TOOL, { action: "agents" });
+			const structured = result.structuredContent as {
+				agents: Array<Record<string, unknown>>;
+				diagnostics?: string[];
+			};
+			const defaultEntry = structured.agents.find((agent) => agent.name === "default-tools");
+			const emptyEntry = structured.agents.find((agent) => agent.name === "no-tools");
+			expect(defaultEntry).toEqual({
+				name: "default-tools",
+				description: "default-tools work",
+				scope: "user",
+			});
+			expect(defaultEntry).not.toHaveProperty("tools");
+			expect(defaultEntry).not.toHaveProperty("role");
+			expect(emptyEntry).toEqual({
+				name: "no-tools",
+				description: "no-tools work",
+				scope: "user",
+				tools: [],
+			});
+			expect(emptyEntry).not.toHaveProperty("role");
+			expect(structured.diagnostics).toEqual(problems);
 		});
 
 		it("explains where agent files are loaded when none exist", async () => {

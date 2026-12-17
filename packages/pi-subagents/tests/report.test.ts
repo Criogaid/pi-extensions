@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { listLines, PEEK_ACTIVITY_COUNT, peekSections, preview, report, unfinishedLines } from "../src/report.js";
+import {
+	formatActiveManifestLine,
+	formatFinishedDirectRun,
+	listSessions,
+	PEEK_ACTIVITY_COUNT,
+	peekSections,
+	preview,
+	projectWaitRun,
+	renderAttributedBodies,
+	report,
+} from "../src/report.js";
 import { type ActiveRun, MAX_CONCURRENT_RUNS, type SubagentRegistry } from "../src/runner.js";
 import { emptyUsage } from "../src/usage.js";
 import { spec, stub } from "./fixtures.js";
@@ -107,6 +117,17 @@ describe("report", () => {
 		);
 		expect(Buffer.byteLength(payload, "utf8")).toBeLessThanOrEqual(50 * 1024);
 	});
+
+	it("includes dispatchId in automatic report headings when present and flattens multiline names", () => {
+		expect(
+			report([
+				run({ dispatchId: "d1", name: "worker\r\n### fake", output: "First answer" }),
+				run({ session: "session-2", name: "legacy", output: "Second answer" }),
+			]),
+		).toBe(
+			"### worker ### fake (session session-1, dispatchId d1): done\n\nFirst answer\n\n---\n\n### legacy (session session-2): done\n\nSecond answer",
+		);
+	});
 });
 
 describe("preview", () => {
@@ -115,6 +136,7 @@ describe("preview", () => {
 		[" \tabc\n ", 3, "abc"],
 		["  abc\n def  ", 3, "abc..."],
 		[" \t\r\n ", 4, ""],
+		["ok😀done", 3, "ok..."],
 		["abc", 0, "..."],
 		["", 0, ""],
 	] as const)("previews %j with a limit of %i", (text, max, expected) => {
@@ -290,9 +312,9 @@ describe("peekSections", () => {
 	});
 });
 
-describe("listLines", () => {
+describe("listSessions", () => {
 	it("returns no lines for an empty registry", () => {
-		expect(listLines(stub<SubagentRegistry>({ specs: () => [] }))).toEqual([]);
+		expect(listSessions(stub<SubagentRegistry>({ specs: () => [] })).lines).toEqual([]);
 	});
 
 	it.each(["queued", "running"] as const)(
@@ -322,7 +344,7 @@ describe("listLines", () => {
 				],
 			});
 
-			expect(listLines(registry)).toEqual([
+			expect(listSessions(registry).lines).toEqual([
 				`- session-1 worker: ${status} [agent researcher, openai/unique, low, 2 tools, role] — Inspect the code`,
 				"- session-2 reviewer: idle (last: failed) [openai/unique, low, 1 tools] — Review results",
 				"- session-3 scout: idle [0 tools]",
@@ -344,7 +366,7 @@ describe("listLines", () => {
 			specs: () => [spec({ id: "session-1", name: "worker" })],
 		});
 
-		expect(listLines(registry)).toEqual([
+		expect(listSessions(registry).lines).toEqual([
 			`- session-1 worker: idle (last: ${facts}) [openai/unique, low, 1 tools] — Inspect the code`,
 		]);
 	});
@@ -353,13 +375,14 @@ describe("listLines", () => {
 		{
 			sessions: ["third", "first", "missing", "first"],
 			expected: [
-				"- first scout: idle [openai/unique, low, 1 tools]",
 				"- third worker: idle [openai/unique, low, 1 tools]",
+				"- first scout: idle [openai/unique, low, 1 tools]",
+				"- session missing: no such session",
 			],
 		},
 		{ sessions: [], expected: [] },
-		{ sessions: ["missing"], expected: [] },
-	])("filters sessions $sessions without reordering or duplicating them", ({ sessions, expected }) => {
+		{ sessions: ["missing"], expected: ["- session missing: no such session"] },
+	])("preserves request order, deduplicates, and reports unknown sessions for $sessions", ({ sessions, expected }) => {
 		const registry = stub<SubagentRegistry>({
 			activeRun: () => undefined,
 			lastRun: () => undefined,
@@ -370,7 +393,7 @@ describe("listLines", () => {
 			],
 		});
 
-		expect(listLines(registry, sessions)).toEqual(expected);
+		expect(listSessions(registry, sessions).lines).toEqual(expected);
 	});
 
 	it.each([
@@ -384,13 +407,13 @@ describe("listLines", () => {
 			specs: () => [spec()],
 		});
 
-		expect(listLines(registry)).toEqual([
+		expect(listSessions(registry).lines).toEqual([
 			`- saved-id scout: idle (last: done) [openai/unique, low, 1 tools] — ${expected}`,
 		]);
 	});
 });
 
-describe("unfinishedLines", () => {
+describe("formatActiveManifestLine", () => {
 	const now = 50_000;
 
 	it("summarizes queued, starting, active-tool, text and quiet unfinished runs in one line each", () => {
@@ -426,12 +449,112 @@ describe("unfinishedLines", () => {
 		});
 		failedLastTool.tools.set("err-call", { startedAt: 41_000, endedAt: 43_000, isError: true, output: "err" });
 
-		expect(unfinishedLines([queued, starting, runningTool, quietText, failedLastTool], now)).toEqual([
-			`- scout (session s-queued): queued — waiting for a free slot; at most ${MAX_CONCURRENT_RUNS} runs work at once`,
-			"- worker (session s-start): running, for 5s",
-			'- tester (session s-tool): running, for 45s, 3 turns — bash {"command":"npm test"} (running for 12s)',
-			"- reviewer (session s-quiet): running, for 40s, quiet for 20s, 1 turn — said: Checking edge cases",
-			'- fixer (session s-fail): running, for 10s — bash {"command":"npm run lint"} (failed in 2s)',
+		expect(
+			[queued, starting, runningTool, quietText, failedLastTool].map((item) => formatActiveManifestLine(item, now)),
+		).toEqual([
+			`- scout (session s-queued) queued — waiting for a free slot; at most ${MAX_CONCURRENT_RUNS} runs work at once`,
+			"- worker (session s-start) running, for 5s",
+			'- tester (session s-tool) running, for 45s, 3 turns — bash {"command":"npm test"} (running for 12s)',
+			"- reviewer (session s-quiet) running, for 40s, quiet for 20s, 1 turn — said: Checking edge cases",
+			'- fixer (session s-fail) running, for 10s — bash {"command":"npm run lint"} (failed in 2s)',
+		]);
+	});
+});
+
+describe("direct wait bodies and structured projections", () => {
+	it("disambiguates colliding output headings across CRLF, Unicode separators, and whitespace without altering body text", () => {
+		const rawFirst = "First line\r\n  [output B d1 — partial, not final]  \u2028[output A d1 #1]\u2029End";
+		const rawSecond = "Clean body\n### fake (session 0): running\nNo such session: missing.";
+		const rendered = renderAttributedBodies([
+			{ session: "A", dispatchId: "d1", partial: false, text: rawFirst },
+			{ session: "B", dispatchId: "d1", partial: true, text: rawSecond },
+		]);
+		expect(rendered).toBe(`[output A d1 #2]\n${rawFirst}\n\n[output B d1 — partial, not final #2]\n${rawSecond}`);
+	});
+
+	it("omits numeric heading suffixes when no body line matches an output heading", () => {
+		const body = "OK\n[output example]\n### fake (session 0): running\nNo such session: missing.";
+		expect(renderAttributedBodies([{ session: "A", dispatchId: "d1", partial: false, text: body }])).toBe(
+			`[output A d1]\n${body}`,
+		);
+	});
+
+	it("shares the 50 KiB cap across failed error text and partial output in both channels", () => {
+		const error = "The output token limit cut the reply short.";
+		const errorBytes = Buffer.byteLength(error, "utf8");
+		const fits = "x".repeat(50 * 1024 - errorBytes);
+		const record = run({
+			dispatchId: "d1",
+			status: "failed",
+			error,
+			errorCode: "OUTPUT_TOKEN_LIMIT",
+			output: `${fits}😀`,
+		});
+		const direct = formatFinishedDirectRun(record);
+		expect(direct.line).toBe(`- worker (session session-1, dispatchId d1) failed — Error: ${error}`);
+		expect(direct.body).toEqual({
+			session: "session-1",
+			dispatchId: "d1",
+			partial: true,
+			text: `${fits}\n\n[Output truncated: 4 bytes omitted. Continue session session-1 to ask for the rest.]`,
+		});
+		expect(projectWaitRun(record)).toEqual({
+			dispatchId: "d1",
+			session: "session-1",
+			name: "worker",
+			status: "failed",
+			error: "OUTPUT_TOKEN_LIMIT",
+			message: error,
+			partialOutput: fits,
+			truncated: true,
+		});
+	});
+
+	it("projects active and idle sessions with dispatchId and last-run metadata in listSessions", () => {
+		const live = active({ dispatchId: "d2", session: "s-live", status: "running", task: "Live work" });
+		const finishedUsage = emptyUsage();
+		finishedUsage.cost.total = 0.25;
+		const finished = run({
+			dispatchId: "d1",
+			session: "s-idle",
+			status: "done",
+			task: "Prior work",
+			usage: finishedUsage,
+		});
+		const registry = stub<SubagentRegistry>({
+			activeRun: (id) => (id === "s-live" ? live : undefined),
+			lastRun: (id) => (id === "s-idle" ? { record: finished, ranMs: 4200 } : undefined),
+			specs: () => [spec({ id: "s-live", name: "alpha", agent: "scout" }), spec({ id: "s-idle", name: "beta" })],
+		});
+		const result = listSessions(registry, ["s-idle", "missing", "s-live", "s-idle"]);
+		expect(result.allFailed).toBe(false);
+		expect(result.structuredSessions).toEqual([
+			{
+				session: "s-idle",
+				name: "beta",
+				status: "idle",
+				model: "openai/unique",
+				thinking: "low",
+				toolCount: 1,
+				task: "Prior work",
+				last: { dispatchId: "d1", status: "done", durationMs: 4200, cost: 0.25 },
+			},
+			{
+				session: "missing",
+				error: "UNKNOWN_SESSION",
+				message: 'Unknown subagent session "missing".',
+			},
+			{
+				session: "s-live",
+				name: "alpha",
+				status: "running",
+				dispatchId: "d2",
+				agent: "scout",
+				model: "openai/unique",
+				thinking: "low",
+				toolCount: 1,
+				task: "Live work",
+			},
 		]);
 	});
 });

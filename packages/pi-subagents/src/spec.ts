@@ -6,6 +6,7 @@ import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 import { Check, Errors } from "typebox/value";
 import type { AgentDefinition } from "./agents.js";
+import { SubagentError } from "./errors.js";
 import { isMcpTool } from "./mcp.js";
 import { readModelChoices } from "./models.js";
 import { CONTROL_TOOL, OWN_TOOLS, THINKING_LEVELS } from "./names.js";
@@ -123,7 +124,8 @@ export function resolveSpec(
 ): Omit<SessionSpec, "id" | "file" | "runtime"> {
 	const modifier = tools.find((name) => name.startsWith("+") || name.startsWith("-"));
 	if (modifier !== undefined) {
-		throw new Error(
+		throw new SubagentError(
+			"INVALID_ARGUMENTS",
 			`tools does not accept the modifier ${JSON.stringify(modifier)}; use tool names or "*" patterns.`,
 		);
 	}

@@ -344,14 +344,22 @@ describe("subagent retirement through the SDK parent", () => {
 			runner.createToolContext("list", undefined),
 		);
 		expect.soft(listed.content).toEqual([{ type: "text", text: "No subagent sessions." }]);
-		await expect(
-			launch.execute(
+		expect(
+			await launch.execute(
 				"launch",
 				{ runs: [{ task: "run after shutdown" }] },
 				undefined,
 				undefined,
 				runner.createToolContext("launch", undefined),
 			),
-		).rejects.toThrow(/^Subagent sessions were shut down\.$/);
+		).toEqual({
+			isError: true,
+			content: [{ type: "text", text: "Subagent sessions were shut down." }],
+			details: { runs: [] },
+			structuredContent: {
+				error: "SESSIONS_SHUT_DOWN",
+				message: "Subagent sessions were shut down.",
+			},
+		});
 	});
 });

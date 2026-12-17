@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { projectConfigDirs } from "./agents.js";
+import { SubagentError } from "./errors.js";
 import { pluginConfigPath, readPluginConfig } from "./generated/config.js";
 import { SUBAGENT_TOOL, THINKING_LEVELS } from "./names.js";
 
@@ -29,33 +30,47 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 /** A config's model list. A file that is not a valid config throws an error naming the field. */
 function parseModelChoices(config: unknown, file: string): ModelChoice[] {
-	if (!isObject(config)) throw new Error(`${file} must hold a JSON object.`);
+	if (!isObject(config)) throw new SubagentError("INVALID_CONFIG", `${file} must hold a JSON object.`);
 	if (config.models === undefined) return [];
-	if (!isObject(config.models)) throw new Error(`${file}: models must be an object keyed by "provider/id".`);
+	if (!isObject(config.models)) {
+		throw new SubagentError("INVALID_CONFIG", `${file}: models must be an object keyed by "provider/id".`);
+	}
 	return Object.entries(config.models).map(([ref, entry]) => {
 		const field = `${file}: models["${ref}"]`;
-		if (!/^[^/\s]+\/\S+$/.test(ref)) throw new Error(`${field}: the key must be a model as "provider/id".`);
-		if (!isObject(entry)) throw new Error(`${field} must be an object.`);
+		if (!/^[^/\s]+\/\S+$/.test(ref)) {
+			throw new SubagentError("INVALID_CONFIG", `${field}: the key must be a model as "provider/id".`);
+		}
+		if (!isObject(entry)) throw new SubagentError("INVALID_CONFIG", `${field} must be an object.`);
 		const { description, thinking } = entry;
 		if (typeof description !== "string" || !description.trim()) {
-			throw new Error(`${field}.description must say what the model is good for.`);
+			throw new SubagentError("INVALID_CONFIG", `${field}.description must say what the model is good for.`);
 		}
 		if (thinking !== undefined && !THINKING_LEVELS.includes(thinking as ThinkingLevel)) {
-			throw new Error(`${field}.thinking "${thinking}" is not one of ${THINKING_LEVELS.join(", ")}.`);
+			throw new SubagentError(
+				"INVALID_CONFIG",
+				`${field}.thinking "${thinking}" is not one of ${THINKING_LEVELS.join(", ")}.`,
+			);
 		}
 		return { ref, description: description.trim(), thinking: thinking as ThinkingLevel | undefined };
 	});
 }
 
 function readChoices(baseDir: string): ModelChoice[] {
-	return (
-		readPluginConfig({
-			baseDir,
-			plugin: PLUGIN,
-			legacyFile: resolve(baseDir, LEGACY_FILE),
-			parse: parseModelChoices,
-		}) ?? []
-	);
+	try {
+		return (
+			readPluginConfig({
+				baseDir,
+				plugin: PLUGIN,
+				legacyFile: resolve(baseDir, LEGACY_FILE),
+				parse: parseModelChoices,
+			}) ?? []
+		);
+	} catch (error) {
+		if (error instanceof Error && !(error instanceof SubagentError)) {
+			throw new SubagentError("INVALID_CONFIG", error.message, undefined, { cause: error });
+		}
+		throw error;
+	}
 }
 
 /** Resolve the nearest project before choosing between the current and legacy file at that level. */

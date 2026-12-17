@@ -9,6 +9,7 @@ import type {
 	ToolDefinition,
 	ToolInfo,
 } from "@earendil-works/pi-coding-agent";
+import { SubagentError } from "./errors.js";
 import { SUBAGENT_TOOL } from "./names.js";
 import type { SessionSpec } from "./spec.js";
 import { emptyUsage } from "./usage.js";
@@ -141,7 +142,8 @@ export function checkMcpTools(session: AgentSession, id: string): void {
 		.filter((tool) => isMcpTool(tool.name) && tool.sourceInfo.path !== PARENT_TOOLS_PATH);
 	if (foreign.length === 0) return;
 	const list = foreign.map((tool) => `${tool.name} (${tool.sourceInfo.path})`).join(", ");
-	throw new Error(
+	throw new SubagentError(
+		"FOREIGN_MCP_TOOLS",
 		`Subagent session ${id} cannot run: its extensions register MCP tools that would bypass the parent: ${list}.`,
 	);
 }

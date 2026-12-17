@@ -6,6 +6,7 @@ import type { Usage } from "@earendil-works/pi-ai";
 import { type ResourceDiagnostic, SettingsManager, type Skill, type ToolInfo } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SubagentError } from "../src/errors.js";
 import { WORKFLOW_SKILL } from "../src/names.js";
 import { type ActiveRun, type Host, type RunRecord, resolveModel, SubagentRegistry } from "../src/runner.js";
 import type { SessionSpec } from "../src/spec.js";
@@ -247,7 +248,9 @@ describe("SubagentRegistry", () => {
 		session.finish();
 		await awaitFinished(active);
 		await expect(registry.steer([id], "Too late")).rejects.toEqual(
-			new Error(`Not running: ${id}. Continue a finished session with subagent.`),
+			new SubagentError("NO_RUNNING_SUBAGENTS", `Not running: ${id}. Continue a finished session with subagent.`, {
+				skipped: [id],
+			}),
 		);
 	});
 
@@ -270,6 +273,7 @@ describe("SubagentRegistry", () => {
 			const delivery = expect(registry.steer([id, otherId], "Review the result")).resolves.toEqual({
 				steered: [other.run],
 				skipped: [expect.objectContaining({ id })],
+				failures: [],
 			});
 			try {
 				await vi.waitFor(() => expect(sessions[0].steer).toHaveBeenCalledTimes(1));
@@ -367,11 +371,13 @@ describe("SubagentRegistry", () => {
 
 	it("rejects steering unknown and idle sessions", async () => {
 		await expect(registry.steer(["missing"], "instruction")).rejects.toEqual(
-			new Error('Unknown subagent session "missing".'),
+			new SubagentError("UNKNOWN_SESSION", 'Unknown subagent session "missing".', { session: "missing" }),
 		);
 		const id = registry.create(spec());
 		await expect(registry.steer([id], "instruction")).rejects.toEqual(
-			new Error(`Not running: ${id}. Continue a finished session with subagent.`),
+			new SubagentError("NO_RUNNING_SUBAGENTS", `Not running: ${id}. Continue a finished session with subagent.`, {
+				skipped: [id],
+			}),
 		);
 		expect(sdk.createAgentSession).not.toHaveBeenCalled();
 	});
@@ -384,7 +390,13 @@ describe("SubagentRegistry", () => {
 			await gate.promise;
 			throw new Error("Steering refused");
 		});
-		const rejected = expect(registry.steer([active.run.session], "instruction")).rejects.toThrow("Steering refused");
+		const rejected = expect(registry.steer([active.run.session], "instruction")).resolves.toEqual({
+			steered: [],
+			skipped: [],
+			failures: [
+				{ session: active.run.session, name: active.run.name, error: "STEER_FAILED", message: "Steering refused" },
+			],
+		});
 		try {
 			sessions[0].finish();
 			await vi.waitFor(() => expect(active.run.status).toBe("done"));

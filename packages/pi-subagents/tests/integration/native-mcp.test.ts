@@ -432,7 +432,8 @@ describe("native MCP through the parent session", () => {
 							"codemode",
 							{
 								code: `const receipt = await tools.subagent({ runs: [{ task: "use costed tool", tools: ["mcp__cost__ping"] }] });
-const session = receipt.match(/^- .*: session (\\S+)$/m)?.[1];
+if (typeof receipt?.dispatchId !== "string" || !receipt.dispatchId) throw new Error("Missing dispatchId in launch receipt");
+const session = receipt.sessions?.[0];
 if (!session) throw new Error("No session in launch receipt");
 return await tools.subagent_control({ action: "wait", sessions: [session] });`,
 							},

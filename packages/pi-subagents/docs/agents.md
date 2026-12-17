@@ -30,7 +30,7 @@ The Markdown body sets the role. The frontmatter supplies the defaults.
 | `model` | Optional model reference. |
 | `thinking` | Optional [thinking level](../README.md). |
 
-Try `{"action":"agents"}` with `subagent_control` to check what Pi found. The extension loads [bundled definitions](../agents/), then user definitions in `~/.pi/agent/agents/`, then the nearest `.pi/agents/` directory at or above the working directory in a trusted project. Later definitions win by name. `PI_CODING_AGENT_DIR` changes the user directory base.
+Try `{"action":"agents"}` with `subagent_control` to check what Pi found. In CodeMode it resolves to `{ agents, diagnostics? }`, where omitting `tools` leaves `tools` absent (default tools), an explicit empty list appears as `tools: []`, and the Markdown role body is omitted. The extension loads [bundled definitions](../agents/), then user definitions in `~/.pi/agent/agents/`, then the nearest `.pi/agents/` directory at or above the working directory in a trusted project. Later definitions win by name. `PI_CODING_AGENT_DIR` changes the user directory base.
 
 An invalid field, such as a missing or non-string description or an unknown thinking level, only excludes that file. The listing explains skipped files. Dispatching an unknown name also reports files that may define it.
 

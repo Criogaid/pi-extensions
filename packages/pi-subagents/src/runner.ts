@@ -27,6 +27,7 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import type { Delivery } from "./delivery.js";
+import { type RunErrorCode, SubagentError } from "./errors.js";
 import { Limiter } from "./limiter.js";
 import { checkMcpTools, type ParentCall, ParentTools } from "./mcp.js";
 import { OWN_TOOLS, SUBAGENT_TOOL, WORKFLOW_SKILL } from "./names.js";
@@ -56,6 +57,7 @@ const PROGRESS_OUTPUT_CHARS = 2000;
 
 /** One task sent to one subagent session. Plain data: it travels in tool details and custom messages. */
 export interface RunRecord {
+	dispatchId?: string;
 	session: string;
 	name: string;
 	task: string;
@@ -74,6 +76,7 @@ export interface RunRecord {
 	items: DisplayItem[];
 	output: string;
 	error?: string;
+	errorCode?: RunErrorCode;
 	usage: UsageStats;
 }
 
@@ -141,13 +144,30 @@ export function resolveModel(registry: ModelRegistry, ref: string): Model<Api> {
 	const matches = available.filter((m) => m.id === ref);
 	if (matches.length === 1) return matches[0];
 	if (matches.length > 1) {
-		throw new Error(`Model "${ref}" is ambiguous: ${matches.map(modelRef).join(", ")}. Use provider/id.`);
+		throw new SubagentError(
+			"AMBIGUOUS_MODEL",
+			`Model "${ref}" is ambiguous: ${matches.map(modelRef).join(", ")}. Use provider/id.`,
+			{ model: ref },
+		);
 	}
-	throw new Error(`Unknown or unavailable model "${ref}".`);
+	throw new SubagentError("UNKNOWN_MODEL", `Unknown or unavailable model "${ref}".`, { model: ref });
 }
 
 export function modelRef(model: Model<Api>): string {
 	return `${model.provider}/${model.id}`;
+}
+
+export interface SteerFailure {
+	session: string;
+	name: string;
+	error: "STEER_FAILED";
+	message: string;
+}
+
+export interface SteerBatchResult {
+	steered: RunRecord[];
+	skipped: SessionSpec[];
+	failures: SteerFailure[];
 }
 
 export class SubagentRegistry {
@@ -225,7 +245,9 @@ export class SubagentRegistry {
 	 */
 	checkContinuable(host: Host, id: string): void {
 		const slot = this.require(id);
-		if (slot.execution) throw new Error(`Subagent session ${id} is already running.`);
+		if (slot.execution) {
+			throw new SubagentError("SESSION_BUSY", `Subagent session ${id} is already running.`, { session: id });
+		}
 		const { spec } = slot.resource;
 		if (spec.runtime !== undefined && spec.runtime !== digest(runtimeConfig(host, spec))) {
 			throw runtimeChanged(id);
@@ -233,11 +255,14 @@ export class SubagentRegistry {
 		if (slot.resource.state === "cold") checkColdSession(spec);
 	}
 
-	start(host: Host, id: string, task: string): ActiveRun {
+	start(host: Host, id: string, task: string, dispatchId?: string): ActiveRun {
 		const slot = this.require(id);
-		if (slot.execution) throw new Error(`Subagent session ${id} is already running.`);
+		if (slot.execution) {
+			throw new SubagentError("SESSION_BUSY", `Subagent session ${id} is already running.`, { session: id });
+		}
 		const { spec } = slot.resource;
 		const run: ActiveRun["run"] = {
+			...(dispatchId !== undefined ? { dispatchId } : {}),
 			session: id,
 			name: spec.name,
 			task,
@@ -263,10 +288,10 @@ export class SubagentRegistry {
 		return active;
 	}
 
-	/** Resolve every id before any target can start an SDK input hook. */
-	async steer(ids: readonly string[], text: string): Promise<{ steered: RunRecord[]; skipped: SessionSpec[] }> {
+	/** Validate all ids first. An SDK rejection for one target must not hide the others' outcomes. */
+	async steer(ids: readonly string[], text: string): Promise<SteerBatchResult> {
 		const slots = [...new Set(ids)].map((id) => this.require(id));
-		const sent = await Promise.all(
+		const sent = await Promise.allSettled(
 			slots.map(async ({ resource, execution }) => {
 				const active = execution?.active;
 				if (!active || isFinished(active.run) || active.controller.signal.aborted) return;
@@ -283,14 +308,30 @@ export class SubagentRegistry {
 				});
 			}),
 		);
-		const steered = sent.filter((run) => run !== undefined);
-		const skipped = slots.flatMap(({ resource }, index) => (sent[index] ? [] : [resource.spec]));
-		if (steered.length === 0) {
-			throw new Error(
+		const steered: RunRecord[] = [];
+		const skipped: SessionSpec[] = [];
+		const failures: SteerFailure[] = [];
+		for (const [index, outcome] of sent.entries()) {
+			const { id, name } = slots[index].resource.spec;
+			if (outcome.status === "rejected") {
+				const cause: unknown = outcome.reason;
+				failures.push({
+					session: id,
+					name,
+					error: "STEER_FAILED",
+					message: cause instanceof Error ? cause.message : String(cause),
+				});
+			} else if (outcome.value) steered.push(outcome.value);
+			else skipped.push(slots[index].resource.spec);
+		}
+		if (steered.length === 0 && failures.length === 0) {
+			throw new SubagentError(
+				"NO_RUNNING_SUBAGENTS",
 				`Not running: ${skipped.map(({ id }) => id).join(", ")}. Continue a finished session with ${SUBAGENT_TOOL}.`,
+				{ skipped: skipped.map(({ id }) => id) },
 			);
 		}
-		return { steered, skipped };
+		return { steered, skipped, failures };
 	}
 
 	private async closeSlots(slots: readonly Slot[], runs: readonly Promise<void>[]): Promise<void> {
@@ -304,7 +345,7 @@ export class SubagentRegistry {
 
 	private require(id: string): Slot {
 		const slot = this.slots.get(id);
-		if (!slot) throw new Error(`Unknown subagent session "${id}".`);
+		if (!slot) throw new SubagentError("UNKNOWN_SESSION", `Unknown subagent session "${id}".`, { session: id });
 		return slot;
 	}
 
@@ -346,6 +387,7 @@ export class SubagentRegistry {
 		} catch (error) {
 			run.status = controller.signal.aborted ? "aborted" : "failed";
 			run.error = error instanceof Error ? error.message : String(error);
+			if (run.status === "failed") run.errorCode = error instanceof SubagentError ? error.code : "RUN_FAILED";
 		} finally {
 			release?.();
 			// Failures reach steer's caller; wait here so late input hooks cannot refill the cleared queue.
@@ -379,12 +421,14 @@ export class SubagentRegistry {
 }
 
 function sessionsShutDown(): Error {
-	return new Error("Subagent sessions were shut down.");
+	return new SubagentError("SESSIONS_SHUT_DOWN", "Subagent sessions were shut down.");
 }
 
 function runtimeChanged(id: string): Error {
-	return new Error(
+	return new SubagentError(
+		"SESSION_UNAVAILABLE",
 		`Subagent session ${id} was created under settings that have changed since (built-in extensions or project trust); start a new session.`,
+		{ session: id },
 	);
 }
 
@@ -442,7 +486,7 @@ export function lostMemoryHistoryMessage({ id, file, runtime }: SessionSpec): st
 
 function checkColdSession(spec: SessionSpec): void {
 	const historyError = lostMemoryHistoryMessage(spec);
-	if (historyError) throw new Error(historyError);
+	if (historyError) throw new SubagentError("SESSION_UNAVAILABLE", historyError, { session: spec.id });
 	const { id, file } = spec;
 	if (!file) return;
 	let contents = "";
@@ -454,8 +498,10 @@ function checkColdSession(spec: SessionSpec): void {
 	}
 	const header = parseSessionEntries(contents).find(Boolean);
 	if (header?.type === "session" && header.id === id) return;
-	throw new Error(
+	throw new SubagentError(
+		"SESSION_UNAVAILABLE",
 		`Subagent session ${id} cannot continue: its session file ${file} is missing or belongs to another session.`,
+		{ session: id },
 	);
 }
 
@@ -597,9 +643,11 @@ async function runTurn(session: AgentSession, active: ActiveRun, onChange: () =>
 		run.status = "aborted";
 	} else if (last?.stopReason === "error") {
 		run.status = "failed";
+		run.errorCode = "PROVIDER_ERROR";
 		run.error = last.errorMessage?.trim() || "Provider error with no output.";
 	} else if (last?.stopReason === "length") {
 		run.status = "failed";
+		run.errorCode = "OUTPUT_TOKEN_LIMIT";
 		run.error = "The output token limit cut the reply short.";
 	} else {
 		run.status = "done";

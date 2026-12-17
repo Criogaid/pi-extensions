@@ -5,9 +5,41 @@
  */
 
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { JsonObject } from "@earendil-works/pi-ai";
 import type { Delivery, WaitMode } from "./delivery.js";
-import { report, reportWithNote, type SubagentDetails, snapshot, unfinishedLines } from "./report.js";
-import type { ActiveRun, RunRecord, SubagentRegistry } from "./runner.js";
+import { SUBAGENT_TOOL } from "./names.js";
+import {
+	type DirectBodyBlock,
+	formatActiveManifestLine,
+	formatFinishedDirectRun,
+	oneLine,
+	projectWaitRun,
+	renderAttributedBodies,
+	type SubagentDetails,
+	snapshot,
+} from "./report.js";
+import { type ActiveRun, lostMemoryHistoryMessage, type RunRecord, type SubagentRegistry } from "./runner.js";
+import type { SessionSpec } from "./spec.js";
+
+type RequestedSlot =
+	| { readonly kind: "target"; readonly target: ActiveRun | RunRecord }
+	| { readonly kind: "no_run"; readonly session: string; readonly spec: SessionSpec; readonly message: string }
+	| { readonly kind: "unknown"; readonly session: string; readonly message: string };
+
+function formatWaitHeader(
+	action: "wait" | "stop",
+	reason: "complete" | "any" | "timeout" | "interrupted",
+	timeout: number | undefined,
+	pendingCount: number,
+): string {
+	if (reason === "complete") return action;
+	if (reason === "any") return `${action} (any)`;
+	if (reason === "timeout") {
+		const waited = timeout === undefined ? "" : `Waited ${timeout}s; `;
+		return `${action} (timeout: ${waited}${pendingCount} run(s) are still running in the background)`;
+	}
+	return `${action} (interrupted: Stopped waiting; ${pendingCount} run(s) continue in the background)`;
+}
 
 export async function waitOrStop(
 	registry: SubagentRegistry,
@@ -18,27 +50,51 @@ export async function waitOrStop(
 	until: WaitMode | undefined,
 	signal: AbortSignal | undefined,
 ): Promise<AgentToolResult<SubagentDetails>> {
-	let unknown: string[] = [];
-	let targets: (ActiveRun | RunRecord)[];
+	let slots: RequestedSlot[];
 	if (sessions === undefined) {
-		targets = action === "wait" ? [...delivery.pendingRuns(), ...registry.activeRuns()] : registry.activeRuns();
+		const targets = action === "wait" ? [...delivery.pendingRuns(), ...registry.activeRuns()] : registry.activeRuns();
+		if (targets.length === 0) {
+			return {
+				content: [{ type: "text", text: "No running subagents." }],
+				details: { runs: [] },
+				structuredContent: { runs: [] },
+			};
+		}
+		slots = targets.map((target) => ({ kind: "target", target }));
 	} else {
-		const ids = new Set(sessions);
-		// A mistyped id is reported, not dropped, so the caller does not think it was waited for or stopped.
-		const known = new Set(registry.specs().map((spec) => spec.id));
-		unknown = [...ids].filter((id) => !known.has(id));
-		targets = [...ids].flatMap((id) => {
+		const uniqueIds = [...new Set(sessions)];
+		if (uniqueIds.length === 0) {
+			return {
+				content: [{ type: "text", text: "No matching subagent sessions." }],
+				details: { runs: [] },
+				structuredContent: { runs: [] },
+			};
+		}
+		const specsById = new Map(registry.specs().map((spec) => [spec.id, spec]));
+		slots = uniqueIds.map((id): RequestedSlot => {
 			const target = registry.activeRun(id) ?? registry.lastRun(id)?.record;
-			return target ? [target] : [];
+			if (target) return { kind: "target", target };
+			const spec = specsById.get(id);
+			if (spec) {
+				const message =
+					lostMemoryHistoryMessage(spec) ??
+					`Subagent session "${id}" has no run. Start one with ${SUBAGENT_TOOL}.`;
+				return { kind: "no_run", session: id, spec, message };
+			}
+			return { kind: "unknown", session: id, message: `Unknown subagent session "${id}".` };
 		});
 	}
-	const diagnostic = unknown.length ? `No such session: ${unknown.join(", ")}.` : undefined;
-	const unknownNote = diagnostic ? `\n\n${diagnostic}` : "";
-	if (targets.length === 0) {
-		const text = sessions ? `No matching subagent sessions.${unknownNote}` : "No running subagents.";
-		return { content: [{ type: "text", text }], details: { runs: [] } };
-	}
 
+	const unknownIds = slots.flatMap((slot) => (slot.kind === "unknown" ? [oneLine(slot.session)] : []));
+	const noRunDiagnostics = slots.flatMap((slot) =>
+		slot.kind === "no_run" ? [`session ${oneLine(slot.session)}: no run`] : [],
+	);
+	const diagnostics = [
+		...(unknownIds.length > 0 ? [`No such session: ${unknownIds.join(", ")}.`] : []),
+		...noRunDiagnostics,
+	];
+
+	const targets = slots.flatMap((slot) => (slot.kind === "target" ? [slot.target] : []));
 	const mode: WaitMode = action === "wait" ? (until ?? "all") : "all";
 	const waiting = delivery.awaitRuns(targets, timeout, signal, mode);
 	if (action === "stop") {
@@ -46,22 +102,67 @@ export async function waitOrStop(
 	}
 	const outcome = await waiting;
 	const { finished, unfinished } = outcome;
-	const pending = unfinished.length;
-	let note = "";
-	if (outcome.reason === "timeout" || outcome.reason === "any") {
-		const lines = unfinishedLines(unfinished, Date.now()).join("\n");
-		const waited = outcome.reason === "timeout" ? `Waited ${timeout}s; ` : "";
-		note = `${waited}${pending} run(s) are still running in the background:\n${lines}\n\nContinue independent work or end your turn for automatic delivery of the remaining results.`;
-	} else if (outcome.reason === "interrupted") {
-		note = `Stopped waiting; ${pending} run(s) continue in the background.`;
+	const finishedSet = new Set<RunRecord>(finished);
+	const unfinishedSet = new Set<ActiveRun>(unfinished);
+	const now = Date.now();
+
+	const manifestLines: string[] = [formatWaitHeader(action, outcome.reason, timeout, unfinished.length)];
+	const bodies: DirectBodyBlock[] = [];
+	const structuredRuns: JsonObject[] = [];
+
+	for (const slot of slots) {
+		if (slot.kind === "unknown") {
+			manifestLines.push(`- session ${oneLine(slot.session)}: no such session`);
+			structuredRuns.push({ session: slot.session, error: "UNKNOWN_SESSION", message: slot.message });
+			continue;
+		}
+		if (slot.kind === "no_run") {
+			manifestLines.push(
+				`- ${oneLine(slot.spec.name)} (session ${oneLine(slot.session)}): no run — ${oneLine(slot.message)}`,
+			);
+			structuredRuns.push({ session: slot.session, error: "NO_RUN", message: slot.message });
+			continue;
+		}
+		const { target } = slot;
+		const record = "run" in target ? target.run : target;
+		if (finishedSet.has(record)) {
+			const formatted = formatFinishedDirectRun(record);
+			manifestLines.push(formatted.line);
+			if (formatted.body) bodies.push(formatted.body);
+			structuredRuns.push(projectWaitRun(record));
+		} else if ("run" in target && unfinishedSet.has(target)) {
+			manifestLines.push(formatActiveManifestLine(target, now));
+			structuredRuns.push({
+				...(target.run.dispatchId ? { dispatchId: target.run.dispatchId } : {}),
+				session: target.run.session,
+				name: target.run.name,
+				status: target.run.status === "queued" ? "queued" : "running",
+			});
+		}
+		// Targets in neither set were previously delivered and intentionally skipped by `until: "any"`.
 	}
-	const text =
-		outcome.reason === "complete"
-			? `${report(finished)}${unknownNote}`
-			: reportWithNote(finished, `${note}${unknownNote}`);
+
+	if (outcome.reason === "any" || outcome.reason === "timeout") {
+		manifestLines.push("Continue independent work or end your turn for automatic delivery of the remaining results.");
+	}
+
+	const bodySection = renderAttributedBodies(bodies);
+	const text = bodySection ? `${manifestLines.join("\n")}\n\n${bodySection}` : manifestLines.join("\n");
+	const structuredContent: JsonObject = {
+		...(outcome.reason !== "complete" ? { reason: outcome.reason } : {}),
+		runs: structuredRuns,
+	};
+
+	if (targets.length === 0) {
+		const [only] = slots;
+		const single = slots.length === 1 && only.kind !== "target" ? only : undefined;
+		structuredContent.error = !single ? "BATCH_FAILED" : single.kind === "unknown" ? "UNKNOWN_SESSION" : "NO_RUN";
+		structuredContent.message = slots.flatMap((slot) => (slot.kind === "target" ? [] : [slot.message])).join(" ");
+	}
 	return {
 		content: [{ type: "text", text }],
-		details: snapshot(finished, diagnostic ? [diagnostic] : undefined),
-		usage: outcome.usage,
+		details: snapshot(finished, diagnostics),
+		structuredContent,
+		...(targets.length ? { usage: outcome.usage } : { isError: true }),
 	};
 }

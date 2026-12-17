@@ -4,7 +4,7 @@
  * Forked from Pi's official examples/extensions/subagent and rebuilt on the SDK:
  * - every subagent is an `AgentSession` persisted by Pi's `SessionManager`; later runs continue it by id;
  * - model, thinking level, tools, role and cwd are chosen when a session is created, and fixed for it;
- * - dispatch returns session ids immediately while the runs execute in parallel;
+ * - dispatch returns a batch `dispatchId` and session ids immediately while the runs execute in parallel;
  * - subagents never receive the subagent tools, so they cannot nest.
  *
  * The tool schemas carry the guidance. The package's subagent-workflows skill, which subagents do not get,
@@ -12,20 +12,25 @@
  * the user set up for subagents, when there are any, are listed in a section of that prompt.
  */
 
+import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { JsonObject } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext, Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, Container, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { type AgentDefinition, discoverAgents, userAgentsDir } from "./agents.js";
 import { Delivery } from "./delivery.js";
+import { errorToolResult, SubagentError } from "./errors.js";
 import { excludedExtensions, installParentForwarding, mcpReach } from "./mcp.js";
 import { modelsPrompt, readModelChoices } from "./models.js";
 import { CONTROL_TOOL, MODELS_SECTION, RESULT_MESSAGE_TYPE, SESSION_ENTRY_TYPE, SUBAGENT_TOOL } from "./names.js";
+import { ControlOutputSchema, SubagentOutputSchema } from "./output.js";
 import { renderResultCard, renderRuns } from "./render.js";
 import {
-	listLines,
+	listSessions,
+	oneLine,
 	PEEK_ACTIVITY_COUNT,
 	peekSections,
 	preview,
@@ -101,11 +106,11 @@ const ControlParams = Type.Object({
 	),
 });
 
-function isDirectory(path: string): boolean {
+function checkDirectory(path: string): "ok" | "missing" | "not_directory" {
 	try {
-		return statSync(path).isDirectory();
+		return statSync(path).isDirectory() ? "ok" : "not_directory";
 	} catch {
-		return false;
+		return "missing";
 	}
 }
 
@@ -115,7 +120,9 @@ function findAgent(agents: AgentDefinition[], name: string, problems: string[]):
 	const skipped = problems.length
 		? ` Agent files skipped as invalid, one of which may be it:\n${problems.join("\n")}\n`
 		: " ";
-	throw new Error(`Unknown agent "${name}".${skipped}${CONTROL_TOOL} agents lists them.`);
+	throw new SubagentError("UNKNOWN_AGENT", `Unknown agent "${name}".${skipped}${CONTROL_TOOL} agents lists them.`, {
+		agent: name,
+	});
 }
 
 function describeAgent(agent: AgentDefinition): string {
@@ -127,7 +134,30 @@ function describeAgent(agent: AgentDefinition): string {
 	return `- ${agent.name} (${agent.scope}): ${agent.description} [${facts.join("; ")}]`;
 }
 
-/** A tool result without runs: its text, as both tools show it. */
+/** Keep per-session diagnostics in request order, including when every requested id is unknown. */
+function sessionResult(
+	text: string,
+	details: SubagentDetails,
+	structuredContent: JsonObject,
+	unknownIds: readonly string[],
+): AgentToolResult<SubagentDetails> {
+	if (unknownIds.length === 0) return { content: [{ type: "text", text }], details, structuredContent };
+	const single = unknownIds.length === 1;
+	return {
+		isError: true,
+		content: [{ type: "text", text }],
+		details,
+		structuredContent: {
+			...structuredContent,
+			error: single ? "UNKNOWN_SESSION" : "BATCH_FAILED",
+			message: single
+				? `Unknown subagent session "${unknownIds[0]}".`
+				: `Unknown subagent sessions: ${unknownIds.join(", ")}.`,
+		},
+	};
+}
+
+/** Render the single text block when there is no run card. */
 function textResult(content: AgentToolResult<SubagentDetails>["content"], theme: Theme): Component {
 	const first = content[0];
 	return new Text(theme.fg("toolOutput", first?.type === "text" && first.text ? first.text : "(no output)"), 0, 0);
@@ -304,8 +334,9 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: SUBAGENT_TOOL,
 		label: "Subagent",
-		description: `Start isolated subagent sessions or continue them by id. Returns session ids immediately. Continue independent work. When only the results remain, end your turn with a progress update. Pi automatically collects outstanding results and resumes you once.`,
+		description: `Start isolated subagent sessions or continue them by id. Returns a batch dispatchId and session ids immediately. Continue independent work. When only the results remain, end your turn with a progress update. Pi automatically collects outstanding results and resumes you once.`,
 		parameters: SubagentParams,
+		outputSchema: SubagentOutputSchema,
 		reachesTools(input) {
 			// Pi can execute arguments mutated by a tool_call handler without revalidating them.
 			if (!Check(SubagentParams, input)) return "all";
@@ -314,61 +345,94 @@ export default function (pi: ExtensionAPI) {
 
 		async execute(toolCallId, params, signal, _onUpdate, ctx): Promise<AgentToolResult<SubagentDetails>> {
 			signal?.throwIfAborted();
-			const host = hostOf(ctx, toolCallId);
-			// Every run is checked before any starts, so a bad entry starts nothing.
-			const continued = new Set<string>();
-			let found: AgentDefinition[] | undefined;
-			const problems: string[] = [];
-			const agents = () => {
-				found ??= discoverAgents(ctx.cwd, ctx.isProjectTrusted(), problems);
-				return found;
-			};
-			const opens = params.runs.map((item, index): (() => string) => {
-				if (!item.task.trim()) throw new Error(`Run ${index + 1} has a blank task; say what it should do.`);
-				const target = runTarget(item);
-				if (target.kind === "continue") {
-					const { id } = target;
-					registry.checkContinuable(host, id);
-					if (continued.has(id)) throw new Error(`Subagent session ${id} is listed more than once.`);
-					const fixed = SESSION_SETTINGS.filter((key) => item[key] !== undefined);
-					if (fixed.length > 0) {
-						throw new Error(
-							`Subagent session ${id} keeps its own ${fixed.join(", ")}; continue it with only a task, or start a new session.`,
+			try {
+				const host = hostOf(ctx, toolCallId);
+				// Every run is checked before any starts, so a bad entry starts nothing.
+				const continued = new Set<string>();
+				let found: AgentDefinition[] | undefined;
+				const problems: string[] = [];
+				const agents = () => {
+					found ??= discoverAgents(ctx.cwd, ctx.isProjectTrusted(), problems);
+					return found;
+				};
+				const opens = params.runs.map((item, index): (() => string) => {
+					if (!item.task.trim()) {
+						throw new SubagentError(
+							"INVALID_ARGUMENTS",
+							`Run ${index + 1} has a blank task; say what it should do.`,
 						);
 					}
-					continued.add(id);
-					return () => id;
-				}
-				const agent = target.agent ? findAgent(agents(), target.agent, problems) : undefined;
-				const tools = resolveTools(target, agent, pi.getActiveTools());
-				const spec = resolveSpec(
-					item,
-					{ agent, tools },
-					{
-						cwd: ctx.cwd,
-						trusted: ctx.isProjectTrusted(),
-						model: ctx.model,
-						models: ctx.modelRegistry,
-						thinking: pi.getThinkingLevel(),
-					},
+					const target = runTarget(item);
+					if (target.kind === "continue") {
+						const { id } = target;
+						registry.checkContinuable(host, id);
+						if (continued.has(id)) {
+							throw new SubagentError("INVALID_ARGUMENTS", `Subagent session ${id} is listed more than once.`, {
+								session: id,
+							});
+						}
+						const fixed = SESSION_SETTINGS.filter((key) => item[key] !== undefined);
+						if (fixed.length > 0) {
+							throw new SubagentError(
+								"INVALID_ARGUMENTS",
+								`Subagent session ${id} keeps its own ${fixed.join(", ")}; continue it with only a task, or start a new session.`,
+								{ session: id },
+							);
+						}
+						continued.add(id);
+						return () => id;
+					}
+					const agent = target.agent ? findAgent(agents(), target.agent, problems) : undefined;
+					const tools = resolveTools(target, agent, pi.getActiveTools());
+					const spec = resolveSpec(
+						item,
+						{ agent, tools },
+						{
+							cwd: ctx.cwd,
+							trusted: ctx.isProjectTrusted(),
+							model: ctx.model,
+							models: ctx.modelRegistry,
+							thinking: pi.getThinkingLevel(),
+						},
+					);
+					// A directory that is not there would otherwise cost a model call and end as a finished run.
+					if (item.cwd) {
+						const cwdState = checkDirectory(spec.cwd);
+						if (cwdState !== "ok") {
+							throw new SubagentError(
+								cwdState === "missing" ? "PATH_NOT_FOUND" : "INVALID_ARGUMENTS",
+								`Run ${index + 1}: cwd ${spec.cwd} is not a directory.`,
+								{ cwd: spec.cwd },
+							);
+						}
+					}
+					return () => registry.create(spec);
+				});
+				const dispatchId = randomUUID().slice(0, 8);
+				const sessionIds = opens.map((open) => open());
+				const runs = params.runs.map(
+					(item, index) => registry.start(host, sessionIds[index], item.task, dispatchId).run,
 				);
-				// A directory that is not there would otherwise cost a model call and end as a finished run.
-				if (item.cwd && !isDirectory(spec.cwd)) {
-					throw new Error(`Run ${index + 1}: cwd ${spec.cwd} is not a directory.`);
-				}
-				return () => registry.create(spec);
-			});
-			const runs = params.runs.map((item, index) => registry.start(host, opens[index](), item.task).run);
-			const list = runs.map((run) => `- ${run.name}: session ${run.session}`).join("\n");
-			return {
-				content: [
-					{
-						type: "text",
-						text: `Started ${runs.length} background run(s):\n${list}\n\nUnclaimed results arrive together when you end your turn. Use ${CONTROL_TOOL} to wait for selected results early, steer or stop runs.`,
+				const list = runs.map((run) => `- ${oneLine(run.name)}: session ${run.session}`).join("\n");
+				const noun = runs.length === 1 ? "run" : "runs";
+				return {
+					content: [
+						{
+							type: "text",
+							text: `Started ${runs.length} background ${noun} (dispatchId ${dispatchId})\n${list}\n\nUnclaimed results arrive together when you end your turn. Use ${CONTROL_TOOL} to wait early.`,
+						},
+					],
+					details: snapshot(runs),
+					structuredContent: {
+						dispatchId,
+						sessions: runs.map((run) => run.session),
 					},
-				],
-				details: snapshot(runs),
-			};
+				};
+			} catch (error) {
+				if (!(error instanceof SubagentError)) throw error;
+				const { code, message, facts } = error;
+				return errorToolResult(code, message, { runs: [] }, facts);
+			}
 		},
 
 		renderCall(args, theme) {
@@ -404,36 +468,81 @@ export default function (pi: ExtensionAPI) {
 		label: "Subagent control",
 		description: `List subagent sessions or agents, peek at what running ones are doing, wait for them, stop them, or steer them with more instructions. Pairs with ${SUBAGENT_TOOL}.`,
 		parameters: ControlParams,
+		outputSchema: ControlOutputSchema,
 
 		async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<AgentToolResult<SubagentDetails>> {
 			if (params.action === "peek") {
 				const ids = params.sessions ?? registry.activeRuns().map((active) => active.run.session);
-				if (ids.length === 0)
-					return { content: [{ type: "text", text: "No running subagents." }], details: { runs: [] } };
-				const { sections, runs, diagnostics } = peekSections(
+				if (ids.length === 0) {
+					return {
+						content: [{ type: "text", text: "No running subagents." }],
+						details: { runs: [] },
+						structuredContent: { runs: [] },
+					};
+				}
+				const { sections, runs, diagnostics, structuredRuns, uniqueIds, allFailed } = peekSections(
 					registry,
 					ids,
 					params.limit ?? PEEK_ACTIVITY_COUNT,
 					Date.now(),
 				);
-				return {
-					content: [{ type: "text", text: sections.join("\n\n---\n\n") }],
-					details: snapshot(runs, diagnostics),
-				};
+				return sessionResult(
+					sections.join("\n\n---\n\n"),
+					snapshot(runs, diagnostics),
+					{ runs: structuredRuns },
+					allFailed ? uniqueIds : [],
+				);
 			}
+
 			if (params.action === "steer") {
-				const ids = params.sessions ?? registry.activeRuns().map((active) => active.run.session);
-				if (!params.message?.trim()) throw new Error("steer needs a message.");
-				if (ids.length === 0) throw new Error("No running subagents.");
-				const { steered, skipped } = await registry.steer(ids, params.message);
-				const names = steered.map((run) => `${run.name} (session ${run.session})`);
-				const missed = skipped.map(({ name, id }) => `${name} (session ${id})`);
-				let text = `Steered ${names.join(", ")}. Each gets the message after its current tool calls, before its next model request.`;
-				if (missed.length > 0) {
-					text += `\n\nDid not get the message (already finished or stopping): ${missed.join(", ")}. Continue them with ${SUBAGENT_TOOL} using their session ids to give further instructions.`;
+				if (!params.message?.trim()) {
+					return errorToolResult("INVALID_ARGUMENTS", "steer needs a message.", { runs: [] });
 				}
-				return { content: [{ type: "text", text }], details: { runs: [] } };
+				const ids = params.sessions ?? registry.activeRuns().map((active) => active.run.session);
+				if (ids.length === 0) {
+					return errorToolResult("NO_RUNNING_SUBAGENTS", "No running subagents.", { runs: [] });
+				}
+				try {
+					const { steered, skipped, failures } = await registry.steer(ids, params.message);
+					const facts: JsonObject = {};
+					let skippedText = "";
+					if (skipped.length > 0) {
+						facts.skipped = skipped.map(({ id }) => id);
+						const missed = skipped.map(({ name, id }) => `${oneLine(name)} (session ${oneLine(id)})`);
+						skippedText = `\n\nDid not get the message (already finished or stopping): ${missed.join(", ")}. Continue them with ${SUBAGENT_TOOL} using their session ids to give further instructions.`;
+					}
+					if (failures.length > 0) {
+						facts.failures = failures.map(({ session, error, message }) => ({ session, error, message }));
+					}
+					const unconfirmed = failures
+						.map(
+							({ name, session, message }) =>
+								`${oneLine(name)} (session ${oneLine(session)}): ${oneLine(message)}`,
+						)
+						.join("; ");
+					if (steered.length === 0) {
+						return errorToolResult(
+							"STEER_FAILED",
+							`Steering delivery failed and could not be confirmed: ${unconfirmed}.${skippedText}`,
+							{ runs: [] },
+							facts,
+						);
+					}
+					const names = steered.map((run) => `${oneLine(run.name)} (session ${oneLine(run.session)})`);
+					let text = `Steered ${names.join(", ")}. Each gets the message after its current tool calls, before its next model request.${skippedText}`;
+					if (unconfirmed) text += `\n\nDelivery could not be confirmed: ${unconfirmed}.`;
+					return {
+						content: [{ type: "text", text }],
+						details: { runs: [] },
+						structuredContent: { steered: steered.map((run) => run.session), ...facts },
+					};
+				} catch (error) {
+					if (!(error instanceof SubagentError)) throw error;
+					const { code, message, facts } = error;
+					return errorToolResult(code, message, { runs: [] }, facts);
+				}
 			}
+
 			if (params.action === "agents") {
 				const problems: string[] = [];
 				const found = discoverAgents(ctx.cwd, ctx.isProjectTrusted(), problems);
@@ -443,14 +552,26 @@ export default function (pi: ExtensionAPI) {
 				const text = problems.length
 					? `${listed}\n\nSkipped as invalid, tell the user:\n${problems.join("\n")}`
 					: listed;
-				return { content: [{ type: "text", text }], details: { runs: [] } };
+				const structuredAgents: JsonObject[] = found.map((agent) => {
+					const entry: JsonObject = {
+						name: agent.name,
+						description: agent.description,
+						scope: agent.scope,
+					};
+					if (agent.model !== undefined) entry.model = agent.model;
+					if (agent.thinking !== undefined) entry.thinking = agent.thinking;
+					if (agent.tools !== undefined) entry.tools = [...agent.tools];
+					return entry;
+				});
+				const structuredContent: JsonObject = { agents: structuredAgents };
+				if (problems.length > 0) structuredContent.diagnostics = [...problems];
+				return { content: [{ type: "text", text }], details: { runs: [] }, structuredContent };
 			}
+
 			if (params.action === "list") {
-				const lines = listLines(registry, params.sessions);
-				return {
-					content: [{ type: "text", text: lines.length ? lines.join("\n") : "No subagent sessions." }],
-					details: { runs: [] },
-				};
+				const { lines, structuredSessions, uniqueIds, allFailed } = listSessions(registry, params.sessions);
+				const text = lines.length ? lines.join("\n") : "No subagent sessions.";
+				return sessionResult(text, { runs: [] }, { sessions: structuredSessions }, allFailed ? uniqueIds : []);
 			}
 
 			return waitOrStop(registry, delivery, params.action, params.sessions, params.timeout, params.until, signal);

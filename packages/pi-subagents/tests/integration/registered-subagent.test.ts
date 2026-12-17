@@ -285,18 +285,35 @@ it("retains hot no-session history and rejects the restored ID before opening a 
 
 	const missingHistory = new RegExp(`Subagent session ${id}.*history lived only in memory`, "i");
 	faux.setResponses([fauxAssistantMessage("A new child has no history")]);
-	await expect.soft(dispatch("Continue on the restored branch", id)).rejects.toThrow(missingHistory);
+	const refusedSingle = await dispatch("Continue on the restored branch", id);
+	expect.soft(refusedSingle).toMatchObject({
+		isError: true,
+		content: [{ type: "text", text: expect.stringMatching(missingHistory) }],
+		structuredContent: {
+			error: "SESSION_UNAVAILABLE",
+			session: id,
+			message: expect.stringMatching(missingHistory),
+		},
+	});
 	expect(injected.children, "restored no-file ID must not open another child").toHaveLength(1);
 
 	const siblingResponse = vi.fn(() => fauxAssistantMessage("A valid sibling ran"));
 	faux.setResponses([siblingResponse]);
-	const batch = call(SUBAGENT_TOOL, {
+	const refusedBatch = await call(SUBAGENT_TOOL, {
 		runs: [
 			{ task: "Start a valid sibling", tools: ["read"] },
 			{ session: id, task: "Continue the restored session" },
 		],
 	});
-	await expect.soft(batch).rejects.toThrow(missingHistory);
+	expect.soft(refusedBatch).toMatchObject({
+		isError: true,
+		content: [{ type: "text", text: expect.stringMatching(missingHistory) }],
+		structuredContent: {
+			error: "SESSION_UNAVAILABLE",
+			session: id,
+			message: expect.stringMatching(missingHistory),
+		},
+	});
 	expect(siblingResponse, "a valid sibling must not spend a model call").not.toHaveBeenCalled();
 });
 
@@ -338,23 +355,36 @@ it("returns first completion with compact live progress of unfinished runs for w
 			{ name: "fast", task: "Run the fast reply", tools: ["read"] },
 		],
 	});
-	const runs = (launched.details as { runs: { session: string; name: string }[] }).runs;
+	const runs = (launched.details as { runs: { session: string; name: string; dispatchId?: string }[] }).runs;
 	const slowId = runs.find((run) => run.name === "slow")?.session;
 	const fastId = runs.find((run) => run.name === "fast")?.session;
+	const dispatchId = runs[0]?.dispatchId;
 	expect(slowId).toBeTruthy();
 	expect(fastId).toBeTruthy();
+	expect(dispatchId).toBeTruthy();
 
 	try {
 		await entered.promise;
 		const first = await call(CONTROL_TOOL, { action: "wait", sessions: [slowId, fastId], until: "any" });
 		const text = contentText(first.content);
-		expect(text).toContain(`### fast (session ${fastId}): done\n\nFast result`);
-		expect(text).toContain("1 run(s) are still running in the background:");
-		expect(text).toMatch(new RegExp(`- slow \\(session ${slowId}\\): running.*read .*\\(running for`));
+		expect(text).toContain("wait (any)");
+		expect(text).toContain(`- fast (session ${fastId}, dispatchId ${dispatchId}) done`);
+		expect(text).toMatch(
+			new RegExp(`- slow \\(session ${slowId}, dispatchId ${dispatchId}\\) running.*read .*\\(running for`),
+		);
+		expect(text).toContain(`[output ${fastId} ${dispatchId}]\nFast result`);
+		expect(first.structuredContent).toEqual({
+			reason: "any",
+			runs: [
+				{ dispatchId, session: slowId, name: "slow", status: "running" },
+				{ dispatchId, session: fastId, name: "fast", status: "done", output: "Fast result" },
+			],
+		});
 	} finally {
 		release.resolve();
 	}
 
 	const second = await call(CONTROL_TOOL, { action: "wait", sessions: [slowId] });
-	expect(contentText(second.content)).toContain(`### slow (session ${slowId}): done\n\nSlow result`);
+	expect(contentText(second.content)).toContain(`- slow (session ${slowId}, dispatchId ${dispatchId}) done`);
+	expect(contentText(second.content)).toContain(`[output ${slowId} ${dispatchId}]\nSlow result`);
 });

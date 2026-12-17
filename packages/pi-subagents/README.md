@@ -97,7 +97,7 @@ To follow up, ask Pi to continue a specific session, for example “Continue sco
 | `runs[].thinking` | string | No | `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Pi records the nearest supported level. |
 | `runs[].tools` | string[] | No | Replace the preset with tool names or `*` patterns. Defaults to the parent's active non-MCP tools if no preset specifies tools. `[]` grants none. |
 
-Pi checks the entire batch before starting it. A blank task, invalid directory or duplicate continuation prevents every run from starting. Success returns names and session IDs immediately. For example, mix a new run and a continuation by substituting an available model and an existing ID below. `name` is just a label. Use `agent` to load a preset.
+Pi checks the entire batch before starting it. A blank task, invalid directory or duplicate continuation prevents every run from starting and returns an `isError` result with a stable `error` code and `message` (host validation and pre-aborted calls still reject). Success generates one opaque `dispatchId` shared by every run started in that call—continued sessions keep their `session` ID and receive the new batch's `dispatchId`—and returns session IDs immediately in input `runs` order (`{ dispatchId, sessions }` in CodeMode). For example, mix a new run and a continuation by substituting an available model and an existing ID below. `name` is just a label. Use `agent` to load a preset.
 
 ```json
 {
@@ -109,7 +109,15 @@ Pi checks the entire batch before starting it. A blank task, invalid directory o
 }
 ```
 
-Each result gives the name, session ID, status (`done`, `failed` or `aborted`), any error and the last text the subagent wrote. Hitting the model's output token limit counts as failure. Incomplete output is marked partial. Text over 50 KiB (51,200 bytes) is cut at a character boundary with the session ID to continue.
+```text
+Started 2 background runs (dispatchId d1a2b3c4)
+- scout: session 8f3e19a0
+- researcher: session 4d6d45bf
+
+Unclaimed results arrive together when you end your turn. Use subagent_control to wait early.
+```
+
+Each run is identified by `(dispatchId, session)`. Direct `wait` and `stop` list every target's status, early-exit reason and target diagnostics first, followed by `[output <session> <dispatchId>]` bodies (`partial, not final` when `failed` or `aborted` produced intermediate text). In CodeMode, only `done` carries `output`; `failed` carries `error` and `message`, and `failed` or `aborted` carry `partialOutput` only when intermediate text exists. Hitting the model's output token limit counts as failure (`OUTPUT_TOKEN_LIMIT`). Text over 50 KiB (51,200 bytes) per run is cut on a whole UTF-8 character boundary (`truncated: true` in CodeMode, with the session ID to continue in direct text).
 
 ### `subagent_control`
 
@@ -124,12 +132,12 @@ Each result gives the name, session ID, status (`done`, `failed` or `aborted`), 
 
 | Action | Default selection and result |
 | --- | --- |
-| `list` | All sessions on this branch, with scope and status. Idle sessions include the last outcome, duration and cost when available. |
-| `agents` | Available presets and diagnostics for invalid files. |
-| `peek` | Active runs, with recent text, calls, timing and output. Leaves results available for delivery. |
-| `steer` | Running and queued tasks. Reports which accepted the message and which finished or started stopping. |
-| `wait` | Active runs and undelivered results. An early return includes finished results and a progress summary for the rest. |
-| `stop` | Abort active runs and return their results. |
+| `list` | All sessions on this branch (`{ sessions }` in CodeMode), with scope, current `status` (`queued`, `running` or `idle`) and active `dispatchId`. Idle sessions include `last` (`dispatchId`, `status`, `durationMs`, `cost`) when available. |
+| `agents` | Available presets and diagnostics for invalid files (`{ agents, diagnostics? }`), without role bodies. |
+| `peek` | Active runs (`{ runs }`), with chronological `activity` (`text` and `tool` items), timing, quiet duration and output tails. Finished sessions report identity and status only. Leaves results available for delivery. |
+| `steer` | Running and queued tasks. `steered` lists accepted instructions, `skipped` lists finished or stopping sessions, and `failures` lists unconfirmed deliveries. An unknown ID cancels the whole request before sending. |
+| `wait` | Active runs and undelivered results (`{ reason?, runs }`). An early return (`reason`: `any`, `timeout` or `interrupted`) includes finished results alongside still-running targets. |
+| `stop` | Abort active runs and return their final `{ reason?, runs }` statuses. |
 
 For example, send a correction to one session, then wait up to 30 seconds for the first available result across sessions.
 
@@ -141,7 +149,7 @@ For example, send a correction to one session, then wait up to 30 seconds for th
 { "action": "wait", "until": "any", "timeout": 30 }
 ```
 
-Call `wait` directly outside codemode. Omit `timeout` to wait without polling. Neither `wait` nor `stop` causes the returned results to be pushed again. Both flag unknown IDs with `No such session: ...`. See [Session lifecycle and tools](docs/runtime.md) for delivery, interruptions and MCP forwarding.
+Call `wait` directly outside codemode. Omit `timeout` to wait without polling. Explicit `sessions` on `list`, `peek`, `wait` and `stop` deduplicate by first appearance and keep request order, reporting `UNKNOWN_SESSION` (`no such session`) or `NO_RUN` (`no run` on `wait` and `stop`) in place (`BATCH_FAILED` when multiple explicit targets all fail). A run that ends as `failed` or `aborted` is a valid run status, not a control failure. Neither `wait` nor `stop` causes returned results to be pushed again. See [Session lifecycle and tools](docs/runtime.md) for delivery, multi-run attribution, interruptions and MCP forwarding.
 
 ## Configuration
 

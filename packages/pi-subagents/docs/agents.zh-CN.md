@@ -30,7 +30,7 @@ Markdown 正文定义角色，文件头部的元数据提供默认设置。
 | `model` | 可选的模型标识。 |
 | `thinking` | 可选的[思考等级](../README.zh-CN.md)。 |
 
-给 `subagent_control` 传入 `{"action":"agents"}`，就能查看 Pi 找到了哪些代理。扩展先加载[内置定义](../agents/)，再加载 `~/.pi/agent/agents/` 的用户定义。项目受信任时，最后加载从工作目录往上找到的最近一个 `.pi/agents/` 目录。同名时后加载的定义优先。`PI_CODING_AGENT_DIR` 可以更改用户目录的根路径。
+给 `subagent_control` 传入 `{"action":"agents"}`，就能查看 Pi 找到了哪些代理。在 CodeMode 中该调用返回 `{ agents, diagnostics? }`：未设置 `tools` 时省略该字段（表示使用默认工具），显式置空时返回 `tools: []`，列表不包含 Markdown 角色正文。扩展先加载[内置定义](../agents/)，再加载 `~/.pi/agent/agents/` 的用户定义。项目受信任时，最后加载从工作目录往上找到的最近一个 `.pi/agents/` 目录。同名时后加载的定义优先。`PI_CODING_AGENT_DIR` 可以更改用户目录的根路径。
 
 缺少描述、描述不是字符串或思考等级无效时，只跳过出错的文件。代理列表会给出原因。派发时指定了找不到的名称，也会列出可能定义该代理的文件。
 

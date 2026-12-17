@@ -97,7 +97,7 @@ pi install ./packages/pi-subagents
 | `runs[].thinking` | string | 否 | `off`、`minimal`、`low`、`medium`、`high`、`xhigh` 或 `max`。Pi 选择并记录模型支持的最接近等级。 |
 | `runs[].tools` | string[] | 否 | 用工具名或 `*` 模式替换预设列表。预设也没指定时，沿用父会话除 MCP 外的活动工具。`[]` 表示不给任何工具。 |
 
-Pi 先校验整批任务。任务说明为空白、目录无效或重复指定同一会话续跑，都会让整批任务无法启动。成功后立即返回名称和会话 ID。下面的示例同时新建和继续会话，使用时请换成可用的模型和已有会话 ID。`name` 只设置显示名称，加载预设要用 `agent`。
+Pi 先校验整批任务。任务说明为空白、目录无效或重复指定同一会话续跑，都会让整批任务无法启动，并返回带稳定 `error` 错误码与 `message` 的 `isError` 结果（宿主参数校验或预先取消的调用仍按异常拒绝）。校验通过后会为当次派发生成一个不透明的 `dispatchId`，同批启动的任务共用它——继续已有会话时保留原 `session` ID 并使用新批次的 `dispatchId`——同时按输入 `runs` 的顺序立即返回会话 ID（CodeMode 中为 `{ dispatchId, sessions }`）。下面的示例同时新建和继续会话，使用时请换成可用的模型和已有会话 ID。`name` 只设置显示名称，加载预设要用 `agent`。
 
 ```json
 {
@@ -109,7 +109,15 @@ Pi 先校验整批任务。任务说明为空白、目录无效或重复指定�
 }
 ```
 
-每项结果列出名称、会话 ID、状态（`done`、`failed` 或 `aborted`）、可能的错误和子代理最后写出的文本。达到模型输出 token 上限算失败。未完成的输出会标为部分结果。超过 50 KiB（51,200 字节）时按字符边界截断，并提示继续哪个会话获取其余内容。
+```text
+Started 2 background runs (dispatchId d1a2b3c4)
+- scout: session 8f3e19a0
+- researcher: session 4d6d45bf
+
+Unclaimed results arrive together when you end your turn. Use subagent_control to wait early.
+```
+
+每次运行由 `(dispatchId, session)` 唯一标识。直调 `wait` 和 `stop` 先列出所有目标的状态、提前结束原因和目标诊断，再用 `[output <session> <dispatchId>]` 分隔正文（`failed` 或 `aborted` 有中间文本时标为 `partial, not final`）。在 CodeMode 中，仅 `done` 使用 `output`；`failed` 返回 `error` 和 `message`，`failed` 或 `aborted` 只有在产生中间文本时才附带 `partialOutput`。达到模型输出 token 上限算失败（`OUTPUT_TOKEN_LIMIT`）。单次运行文本超过 50 KiB（51,200 字节）时按完整 UTF-8 字符边界截断（CodeMode 标记 `truncated: true`，直调文本提示继续哪个会话获取其余内容）。
 
 ### `subagent_control`
 
@@ -124,12 +132,12 @@ Pi 先校验整批任务。任务说明为空白、目录无效或重复指定�
 
 | 操作 | 默认范围和返回内容 |
 | --- | --- |
-| `list` | 当前分支所有会话的设置和状态。空闲会话有上次运行记录时，还显示结果状态、耗时和费用。 |
-| `agents` | 可选的代理预设和无效文件的诊断信息。 |
-| `peek` | 活动任务最近的文本、工具调用、耗时和输出。查看后仍可正常领取结果。 |
-| `steer` | 运行中和排队中的任务。列出哪些接收了指令，哪些已经结束或正在停止。 |
-| `wait` | 活动任务和未送达的结果。提前返回时附上已完成的结果和其余任务的进度摘要。 |
-| `stop` | 中止活动任务并返回结果。 |
+| `list` | 当前分支所有会话的设置、当前 `status`（`queued`、`running` 或 `idle`）和活动 `dispatchId`（CodeMode 中为 `{ sessions }`）。空闲会话有上次运行记录时附 `last`（`dispatchId`、`status`、`durationMs`、`cost`）。 |
+| `agents` | 可选的代理预设和无效文件的诊断信息（`{ agents, diagnostics? }`），不包含角色正文。 |
+| `peek` | 活动任务（`{ runs }`）按时间顺序排列的 `activity`（`text` 与 `tool` 项）、耗时、静默时长和输出末尾。已结束会话只返回运行身份与状态。查看后仍可正常领取结果。 |
+| `steer` | 给运行中和排队中的任务追加指令。`steered` 列出已接受指令的会话，`skipped` 列出已结束或正在停止的会话，`failures` 列出无法确认送达的会话。发现未知 ID 时整批不发送。 |
+| `wait` | 活动任务和未送达的结果（`{ reason?, runs }`）。提前返回（`reason` 为 `any`、`timeout` 或 `interrupted`）时同时包含已完成结果和仍在运行的目标状态。 |
+| `stop` | 中止活动任务并返回最终 `{ reason?, runs }` 状态。 |
 
 例如，先给一个会话补充指令，再从所有会话中取回最早可用的结果，最多等 30 秒。
 
@@ -141,7 +149,7 @@ Pi 先校验整批任务。任务说明为空白、目录无效或重复指定�
 { "action": "wait", "until": "any", "timeout": 30 }
 ```
 
-在 codemode 外直接调用 `wait`，省略 `timeout` 即可持续等待，无需轮询。`wait` 和 `stop` 已经返回的结果不会重复推送。两者都用 `No such session: ...` 标出未知 ID。结果如何送达、等待如何中断以及 MCP 如何转发，见[会话生命周期与工具](docs/runtime.zh-CN.md)。
+在 codemode 外直接调用 `wait`，省略 `timeout` 即可持续等待，无需轮询。给 `list`、`peek`、`wait` 和 `stop` 显式传入 `sessions` 时按首次出现去重并保留请求顺序，未知或无运行记录的目标在原位置报告 `UNKNOWN_SESSION`（`no such session`）或 `NO_RUN`（`wait` 与 `stop` 上的 `no run`；多项全部失败时顶层为 `BATCH_FAILED`）。子代理运行本身以 `failed` 或 `aborted` 结束属于正常状态观察，不算控制请求失败。`wait` 和 `stop` 已经返回的结果不会重复推送。结果如何送达、同会话多次运行如何区分、等待如何中断以及 MCP 如何转发，见[会话生命周期与工具](docs/runtime.zh-CN.md)。
 
 ## 配置
 
