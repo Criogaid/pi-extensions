@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join, toNamespacedPath } from "node:path";
 import { pathToFileURL } from "node:url";
 import { initTheme } from "@earendil-works/pi-coding-agent";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { Value } from "typebox/value";
 import { theme } from "../../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { computeLineHash } from "../../core/hash.ts";
@@ -108,7 +109,35 @@ test("regex patterns → call rendering shows the pattern without trailing flags
   )
     .render(120)
     .join("\n");
-  assert.match(stripVTControlCharacters(rendered), /\/needle \| other\/(?:\s|$)/);
+  assert.match(stripVTControlCharacters(rendered), /\/needle\/, \/other\/(?:\s|$)/);
+});
+
+test("literal grep patterns → call rendering quotes and escapes each pattern", () => {
+  initTheme("dark");
+  const tool = makeMockGrep(process.cwd(), DEFAULT_CONFIG, fakeBackend().backend);
+  const rendered = tool
+    .renderCall({ pattern: ['a"b\u0007', "other"], literal: true, anchors: true }, theme)
+    .render(120);
+  assert.equal(
+    stripVTControlCharacters(rendered.join("\n")).trimEnd(),
+    String.raw`grep "a\"b\u0007", "other" in .`,
+  );
+});
+
+test("grep patterns streaming before literal → call rendering uses no delimiters", () => {
+  initTheme("dark");
+  const tool = makeMockGrep(process.cwd(), DEFAULT_CONFIG, fakeBackend().backend);
+  for (const literal of [null, undefined]) {
+    const args: unknown = { pattern: ["needle", "other"], literal, anchors: true };
+    // Streaming arguments reach the renderer before Pi validates them.
+    const rendered = tool
+      .renderCall(args as Parameters<typeof tool.renderCall>[0], theme)
+      .render(120);
+    assert.equal(
+      stripVTControlCharacters(rendered.join("\n")).trimEnd(),
+      "grep needle, other in .",
+    );
+  }
 });
 
 test("streamed grep strings and null fields → render the pattern and default path without a limit", () => {
@@ -122,7 +151,8 @@ test("streamed grep strings and null fields → render the pattern and default p
       .renderCall(args as Parameters<typeof tool.renderCall>[0], theme)
       .render(120)
       .join("\n");
-    assert.ok(rendered.includes(`/${pattern ?? ""}/`));
+    const title = pattern === null ? "" : JSON.stringify(pattern);
+    assert.equal(stripVTControlCharacters(rendered).trimEnd(), `grep ${title} in .`);
     assert.ok(rendered.includes("in ."));
     assert.doesNotMatch(rendered, /limit/);
   }
@@ -1327,10 +1357,9 @@ test("aligns TUI line numbers across files to the widest result", () => {
     { isPartial: false, expanded: true },
     theme as any,
     {} as any,
-  )
-    .render(80)
-    .map((line: string) => line.trimEnd());
-  const rows = rendered.filter((line: string) => /^\s+\d+:/.test(line));
+  ).render(80);
+  assert.ok(rendered.every((line) => visibleWidth(line) === 80));
+  const rows = rendered.map((line) => line.trimEnd()).filter((line) => /^\s+\d+:/.test(line));
   assert.deepEqual(
     rows.map((line: string) => line.indexOf(":")),
     [6, 6, 6],
@@ -1373,7 +1402,10 @@ test("grep card groups only verified or legacy payloads and escapes bidi overrid
           keyHint: (_key, description) => description,
         })
         .render(120)
-        .map((line) => line.trimEnd());
+        .map((line) => {
+          assert.equal(visibleWidth(line), 120);
+          return line.trimEnd();
+        });
     const groupedHeader = `${escapedPath} · 2 matches`;
     const groupedRows = [groupedHeader, "   1: › needle one", "   2: ›   needle two"];
     for (const [label, output] of [
