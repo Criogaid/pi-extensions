@@ -27,7 +27,7 @@ export const EMPTY_STATE: TaskState = { tasks: [], highWaterMark: 0 };
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-export function findTask(state: TaskState, id: string): Task | undefined {
+function findTask(state: TaskState, id: string): Task | undefined {
   return state.tasks.find((task) => task.id === id);
 }
 export function activeTasks(state: TaskState): Task[] {
@@ -40,7 +40,7 @@ export function openBlockers(state: TaskState, task: Task): string[] {
   return task.dependsOn.filter((id) => findTask(state, id)?.status !== "completed");
 }
 export type TaskSummary = Readonly<Static<typeof SummarySchema>>;
-export function summarizeTask(state: TaskState, task: Task): TaskSummary {
+function summarizeTask(state: TaskState, task: Task): TaskSummary {
   return {
     id: task.id,
     subject: task.subject,

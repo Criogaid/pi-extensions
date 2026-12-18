@@ -32,7 +32,7 @@ import {
 } from "../schema.ts";
 import { getTaskState, setTaskState } from "../store.ts";
 
-export const DEFAULT_GUIDANCE: Record<TaskToolName, Required<GuidanceFields>> = {
+const DEFAULT_GUIDANCE: Record<TaskToolName, Required<GuidanceFields>> = {
   [TASK_READ]: {
     description:
       "Read session tasks. Summary defaults to unfinished work; details requires ids and forbids scope/afterId. Follow returned continuation fields for omitted tasks.",

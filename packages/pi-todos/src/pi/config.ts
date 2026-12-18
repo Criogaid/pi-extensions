@@ -25,9 +25,9 @@ const GuidanceSchema = Type.Object(
 );
 export type Guidance = Static<typeof GuidanceSchema>;
 
-export const DEFAULT_MAX_WIDGET_LINES = 12;
-export const MIN_WIDGET_LINES = 3;
-export const DEFAULT_COLLAPSE_KEY = "ctrl+shift+t";
+const DEFAULT_MAX_WIDGET_LINES = 12;
+const MIN_WIDGET_LINES = 3;
+const DEFAULT_COLLAPSE_KEY = "ctrl+shift+t";
 /** Sentinel `collapseKey` value that registers no shortcut. */
 export const COLLAPSE_KEY_OFF = "off";
 

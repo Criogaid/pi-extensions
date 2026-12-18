@@ -27,8 +27,8 @@ export const LIMITS = {
 } as const;
 export const TASK_STATUSES = ["pending", "in_progress", "completed"] as const;
 export const DEFAULT_TASK_STATUS = TASK_STATUSES[0];
-export const StatusSchema = stringEnum(TASK_STATUSES);
-export const IdSchema = Type.String({
+const StatusSchema = stringEnum(TASK_STATUSES);
+const IdSchema = Type.String({
   pattern: "^[1-9][0-9]*$",
   maxLength: String(Number.MAX_SAFE_INTEGER).length,
 });

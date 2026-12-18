@@ -6,7 +6,7 @@ import { formatCommandLine, formatCountsHeader, formatTaskDetails } from "../ren
 import { LIMITS, TaskError } from "../schema.ts";
 import { getForegroundState, getTaskState } from "../store.ts";
 
-export const COMMAND_NAME = "tasks";
+const COMMAND_NAME = "tasks";
 
 export function registerTasksCommand(pi: ExtensionAPI): void {
   pi.registerCommand(COMMAND_NAME, {

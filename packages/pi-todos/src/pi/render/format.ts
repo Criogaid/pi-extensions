@@ -8,13 +8,13 @@ function idList(ids: readonly string[]): string {
 
 // Terminal text. Task fields are model-controlled, so every field is sanitized.
 
-export const STATUS_GLYPH: Record<TaskStatus, string> = {
+const STATUS_GLYPH: Record<TaskStatus, string> = {
   pending: "○",
   in_progress: "◐",
   completed: "✓",
 };
 
-export const STATUS_COLOR: Record<TaskStatus, "dim" | "warning" | "success"> = {
+const STATUS_COLOR: Record<TaskStatus, "dim" | "warning" | "success"> = {
   pending: "dim",
   in_progress: "warning",
   completed: "success",
