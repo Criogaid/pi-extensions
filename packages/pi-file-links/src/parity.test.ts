@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Markdown, setCapabilityOverrides } from "@earendil-works/pi-tui";
-import { rewriteFileLinks, toFileUrl } from "../src/links.ts";
+import { rewriteFileLinks, toFileUrl } from "./links.ts";
 
 // Render through Pi's own Markdown component, before and after the rewrite. The visible text must not
 // change, and every link Pi renders must end up with its local path resolved and everything else intact.

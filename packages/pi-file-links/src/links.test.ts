@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { rewriteFileLinks, toFileUrl } from "../src/links.ts";
+import { rewriteFileLinks, toFileUrl } from "./links.ts";
 
 const cwd = "/work/project";
 const home = "/home/me";

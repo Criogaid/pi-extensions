@@ -6,6 +6,6 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["extensions", "src", "test"],
+  "include": ["extensions", "src"],
   "extends": "../../tsconfig.base.json"
 }

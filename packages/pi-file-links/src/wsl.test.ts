@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { codeFileTarget, type FileContext, rewriteFileLinks, toFileUrl } from "../src/links.ts";
-import { driveMounts } from "../src/wsl.ts";
+import { codeFileTarget, type FileContext, rewriteFileLinks, toFileUrl } from "./links.ts";
+import { driveMounts } from "./wsl.ts";
 
 const mounts = driveMounts(String.raw`C:\134 /mnt/c 9p rw 0 0
 E:\134 /work\040tree drvfs rw 0 0
