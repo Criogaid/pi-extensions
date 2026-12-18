@@ -134,7 +134,7 @@ try {
 
 Hashline 接管 Pi 的 `read`、`grep`、`edit` 和 `write`，另加 `replace`。路径支持相对路径、绝对路径、`~`、`@` 前缀和 `file://` URL。Windows 还支持 `/c/...` 形式的盘符路径。`anchors` 和 `literal` 只接受 JSON 布尔值。
 
-直调时，模型看到的是 `content` 中的文本或图片。失败时带有 `isError: true` 标记。`next` 只给模型提供操作提示。CodeMode 脚本拿到结构化数据，不会再附一份展示文本。只有脚本通过 `return` 或 `text()` 发回的内容才会交给模型。
+直调时，模型看到的是 `content` 中的文本或图片。所有结果的结构都一样：先是正文，例如文件行或匹配行；报告中有正文没体现的信息时，再接一行 JSON 报告。写入工具把报告放在最前面，失败时只有报告。失败时带有 `isError: true` 标记。`next` 只给模型提供操作提示，终端卡片会把它显示成暗色的 `model next:`。CodeMode 脚本拿到结构化数据，不会再附一份展示文本。只有脚本通过 `return` 或 `text()` 发回的内容才会交给模型。
 
 ### `read`
 
