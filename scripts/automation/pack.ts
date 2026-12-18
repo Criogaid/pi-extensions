@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Manifest, manifestFor, releaseInfo } from "./release.ts";
@@ -43,10 +43,10 @@ export function verifyPack(pkg: Manifest, tarball: string, packed: readonly Pack
 /** Dry-run pack one workspace and verify its contents, as CI does for every plugin. */
 export function checkPack(plugin: string): void {
   const pkg = manifestFor(plugin);
-  const output = execFileSync(
-    "npm",
-    ["pack", "--workspace", `packages/${plugin}`, "--dry-run", "--ignore-scripts", "--json"],
-    { encoding: "utf8", shell: process.platform === "win32" },
+  // manifestFor accepts only known plugin names, so the command string needs no quoting.
+  const output = execSync(
+    `npm pack --workspace packages/${plugin} --dry-run --ignore-scripts --json`,
+    { encoding: "utf8" },
   );
   verifyPack(pkg, `criogaid-${plugin}-${pkg.version}.tgz`, JSON.parse(output));
 }
