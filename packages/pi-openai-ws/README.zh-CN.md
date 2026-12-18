@@ -96,17 +96,13 @@ Pi 管理模型、API 密钥和 `models.json`，由内置的 OpenAI Responses �
 
 Pi 直接加载 [src/index.ts](src/index.ts)，使用宿主提供的 `pi-ai`，运行时依赖只有 `ws`。验证环境为 Pi 1.10.0 和 Node.js 26。
 
-在仓库根目录运行。按需用 `format` 格式化源码和测试。`check` 包含格式检查、类型检查、测试和安装验证。
+在仓库根目录运行。`check` 依次运行 Biome、类型检查和全部测试，其中包括安装验证。格式化用 `npx biome format --write packages/pi-openai-ws`。
 
 ```sh
-npm run format -w packages/pi-openai-ws
-npm run typecheck -w packages/pi-openai-ws
-npm test -w packages/pi-openai-ws
-npm run test:package -w packages/pi-openai-ws
 npm run check -w packages/pi-openai-ws
 ```
 
-测试使用本地模拟网关。同级目录存在 [pi-codex-compaction](https://github.com/Criogaid/pi-extensions/blob/main/packages/pi-codex-compaction/README.zh-CN.md) 时还会运行联合测试。安装测试在临时副本中执行 `npm install --omit=dev --omit=peer`，再用 Pi 加载扩展并发送 WS 请求。
+测试与源码放在一起（`src/*.test.ts`），使用本地模拟网关。同级目录存在 [pi-codex-compaction](https://github.com/Criogaid/pi-extensions/blob/main/packages/pi-codex-compaction/README.zh-CN.md) 时还会运行联合测试。安装测试在临时副本中执行 `npm install --omit=dev --omit=peer`，再用 Pi 加载扩展并发送 WS 请求。
 
 [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/Criogaid/pi-extensions/issues)
 

@@ -96,17 +96,13 @@ The [transport and recovery guide](docs/transport.md) covers handshake headers, 
 
 Pi loads [src/index.ts](src/index.ts) directly and supplies `pi-ai`. The only runtime dependency is `ws`. Verified with Pi 1.10.0 and Node.js 26.
 
-Run from the repository root. Use `format` as needed to format source and tests. The `check` script includes formatting checks, type checking, tests and installation verification.
+Run from the repository root. The `check` script runs Biome, type checking and all tests, including installation verification. Format with `npx biome format --write packages/pi-openai-ws`.
 
 ```sh
-npm run format -w packages/pi-openai-ws
-npm run typecheck -w packages/pi-openai-ws
-npm test -w packages/pi-openai-ws
-npm run test:package -w packages/pi-openai-ws
 npm run check -w packages/pi-openai-ws
 ```
 
-Tests use a local mock gateway. The compaction integration test runs when a sibling [pi-codex-compaction](https://github.com/Criogaid/pi-extensions/blob/main/packages/pi-codex-compaction/README.md) package is present. The package test runs `npm install --omit=dev --omit=peer` in a temporary copy, then loads it through Pi and sends a WS request.
+Tests sit next to the source as `src/*.test.ts` and use a local mock gateway. The compaction integration test runs when a sibling [pi-codex-compaction](https://github.com/Criogaid/pi-extensions/blob/main/packages/pi-codex-compaction/README.md) package is present. The package test runs `npm install --omit=dev --omit=peer` in a temporary copy, then loads it through Pi and sends a WS request.
 
 [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/Criogaid/pi-extensions/issues)
 
