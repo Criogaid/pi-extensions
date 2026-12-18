@@ -17,8 +17,8 @@ import {
   SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { deferred } from "./deferred.ts";
-import { waitForState } from "./wait-for-state.ts";
+import { deferred } from "./deferred.testing.ts";
+import { waitForState } from "./wait-for-state.testing.ts";
 
 let directory: string;
 let previousAgentDir: string | undefined;
@@ -156,7 +156,7 @@ async function loadSession() {
     cwd: directory,
     agentDir: directory,
     settingsManager,
-    additionalExtensionPaths: [join(import.meta.dirname, "../src/index.ts")],
+    additionalExtensionPaths: [join(import.meta.dirname, "./index.ts")],
     noSkills: true,
     noPromptTemplates: true,
     noThemes: true,
@@ -295,7 +295,7 @@ syncBuiltinESMExports();
       "--no-session",
       "--no-extensions",
       "--extension",
-      join(import.meta.dirname, "../src/index.ts"),
+      join(import.meta.dirname, "./index.ts"),
       "--no-mcp",
       "--no-skills",
       "--no-prompt-templates",

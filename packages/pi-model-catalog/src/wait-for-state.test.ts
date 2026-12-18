@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { waitForState } from "./wait-for-state.ts";
+import { waitForState } from "./wait-for-state.testing.ts";
 
 test("waitForState times out when an awaited check never settles", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
