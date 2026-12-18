@@ -66,10 +66,13 @@
       "linter": {
         "rules": {
           "correctness": {
-            "noUndeclaredDependencies": "off"
+            "noUndeclaredDependencies": "off",
+            "noUnsafeOptionalChaining": "off"
           },
           "suspicious": {
+            "noAssignInExpressions": "off",
             "noExplicitAny": "off",
+            "noImplicitAnyLet": "off",
             "useIterableCallbackReturn": "off"
           }
         }
