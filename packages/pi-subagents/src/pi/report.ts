@@ -71,7 +71,7 @@ function sessionTag(session: string, dispatchId?: string): string {
 }
 
 /** Automatic follow-up summary of finished runs. */
-export function report(runs: RunRecord[]): string {
+export function report(runs: readonly RunRecord[]): string {
   return runs
     .map((run) => {
       // A stopped or failed run's output is what it last said before it stopped, not a result.
@@ -381,7 +381,7 @@ function projectLivePeek(active: ActiveRun, limit: number, now: number): JsonObj
 /** One section per unique requested session in request order, with structured items and result-card runs. */
 export function peekSections(
   registry: SubagentRegistry,
-  ids: string[],
+  ids: readonly string[],
   limit: number,
   now: number,
 ) {
@@ -503,7 +503,7 @@ function formatSessionListEntry(
 }
 
 /** Session list lines and structured session records, preserving explicit request order and reporting unknown IDs. */
-export function listSessions(registry: SubagentRegistry, sessions?: string[]) {
+export function listSessions(registry: SubagentRegistry, sessions?: readonly string[]) {
   const allSpecs = registry.specs();
   const uniqueIds = sessions ? [...new Set(sessions)] : allSpecs.map((spec) => spec.id);
   const specsById = new Map(allSpecs.map((spec) => [spec.id, spec]));

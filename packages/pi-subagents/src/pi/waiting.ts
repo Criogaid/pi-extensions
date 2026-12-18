@@ -55,7 +55,7 @@ export async function waitOrStop(
   registry: SubagentRegistry,
   delivery: Delivery,
   action: "wait" | "stop",
-  sessions: string[] | undefined,
+  sessions: readonly string[] | undefined,
   timeout: number | undefined,
   until: WaitMode | undefined,
   signal: AbortSignal | undefined,

@@ -105,7 +105,10 @@ export function readModelChoices(cwd: string, projectTrusted: boolean): ModelCho
 }
 
 /** The main agent's system prompt section listing the models; a model it cannot use now is marked so. */
-export function modelsPrompt(choices: ModelChoice[], available: ReadonlySet<string>): string {
+export function modelsPrompt(
+  choices: readonly ModelChoice[],
+  available: ReadonlySet<string>,
+): string {
   const lines = choices.map((choice) => {
     const facts = [
       choice.thinking && `thinking ${choice.thinking}`,
