@@ -62,11 +62,12 @@
       }
     },
     {
-      "includes": ["**/*.test.ts", "**/*.testing.ts", "**/tests/**", "**/test/**"],
+      "includes": ["**/*.test.ts", "**/*.testing.ts", "**/*.test.mjs", "**/tests/**", "**/test/**"],
       "linter": {
         "rules": {
           "suspicious": {
-            "noExplicitAny": "off"
+            "noExplicitAny": "off",
+            "useIterableCallbackReturn": "off"
           }
         }
       }
