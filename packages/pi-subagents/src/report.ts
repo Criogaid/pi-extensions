@@ -1,15 +1,16 @@
 /** Model-facing text and structured projections: finished-run reports, session lists, and live-run progress. */
 
 import type { JsonObject } from "@earendil-works/pi-ai";
-import { CONTROL_TOOL, SUBAGENT_TOOL } from "./names.js";
-import { formatTokens } from "./render.js";
+import { CONTROL_TOOL, SUBAGENT_TOOL } from "./names.ts";
+import { saveFullOutput } from "./full-output.ts";
+import { formatTokens } from "./render.ts";
 import {
   type ActiveRun,
   lostMemoryHistoryMessage,
   MAX_CONCURRENT_RUNS,
   type RunRecord,
   type SubagentRegistry,
-} from "./runner.js";
+} from "./runner.ts";
 
 const PER_RUN_OUTPUT_CAP = 50 * 1024;
 export const PEEK_ACTIVITY_COUNT = 10;
@@ -51,13 +52,16 @@ function sliceUtf8(text: string, maxBytes: number): { text: string; omittedBytes
   return { text: text.slice(0, end), omittedBytes: total - size };
 }
 
-function truncationNotice(omittedBytes: number, session: string): string {
-  return `[Output truncated: ${omittedBytes} bytes omitted. Continue session ${oneLine(session)} to ask for the rest.]`;
+function truncationNotice(omittedBytes: number, session: string, fullPath?: string): string {
+  const full = fullPath ? ` Full output: ${fullPath}.` : "";
+  return `[Output truncated: ${omittedBytes} bytes omitted.${full} Continue session ${oneLine(session)} to ask about it.]`;
 }
 
+/** Keep the opening of the output, which carries the answer, and save the whole text to a file. */
 function truncateOutput(output: string, session: string, maxBytes = PER_RUN_OUTPUT_CAP): string {
   const { text, omittedBytes } = sliceUtf8(output, maxBytes);
-  return omittedBytes > 0 ? `${text}\n\n${truncationNotice(omittedBytes, session)}` : text;
+  if (omittedBytes === 0) return text;
+  return `${text}\n\n${truncationNotice(omittedBytes, session, saveFullOutput(session, output))}`;
 }
 
 function sessionTag(session: string, dispatchId?: string): string {
@@ -244,10 +248,15 @@ export function projectWaitRun(run: RunRecord): JsonObject {
     name: run.name,
     status: run.status,
   };
+  const markTruncated = (full: string) => {
+    item.truncated = true;
+    const path = saveFullOutput(run.session, full);
+    if (path) item.fullOutputPath = path;
+  };
   if (run.status === "done") {
     const { text, omittedBytes } = sliceUtf8(run.output, PER_RUN_OUTPUT_CAP);
     item.output = text;
-    if (omittedBytes > 0) item.truncated = true;
+    if (omittedBytes > 0) markTruncated(run.output);
     return item;
   }
   if (run.status === "failed") {
@@ -265,13 +274,14 @@ export function projectWaitRun(run: RunRecord): JsonObject {
       item.partialOutput = partialSlice.text;
       if (partialSlice.omittedBytes > 0) truncated = true;
     }
-    if (truncated) item.truncated = true;
+    if (truncated)
+      markTruncated(run.output ? `Error: ${rawMessage}\n\n${run.output}` : `Error: ${rawMessage}`);
     return item;
   }
   if (run.status === "aborted" && run.output) {
     const { text, omittedBytes } = sliceUtf8(run.output, PER_RUN_OUTPUT_CAP);
     item.partialOutput = text;
-    if (omittedBytes > 0) item.truncated = true;
+    if (omittedBytes > 0) markTruncated(run.output);
   }
   return item;
 }

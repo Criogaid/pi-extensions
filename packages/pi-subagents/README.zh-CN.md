@@ -117,7 +117,7 @@ Started 2 background runs (dispatchId d1a2b3c4)
 Unclaimed results arrive together when you end your turn. Use subagent_control to wait early.
 ```
 
-每次运行由 `(dispatchId, session)` 唯一标识。直调 `wait` 和 `stop` 先列出所有目标的状态、提前结束原因和目标诊断，再用 `[output <session> <dispatchId>]` 分隔正文（`failed` 或 `aborted` 有中间文本时标为 `partial, not final`）。在 CodeMode 中，仅 `done` 使用 `output`；`failed` 返回 `error` 和 `message`，`failed` 或 `aborted` 只有在产生中间文本时才附带 `partialOutput`。达到模型输出 token 上限算失败（`OUTPUT_TOKEN_LIMIT`）。单次运行文本超过 50 KiB（51,200 字节）时按完整 UTF-8 字符边界截断（CodeMode 标记 `truncated: true`，直调文本提示继续哪个会话获取其余内容）。
+每次运行由 `(dispatchId, session)` 唯一标识。直调 `wait` 和 `stop` 先列出所有目标的状态、提前结束原因和目标诊断，再用 `[output <session> <dispatchId>]` 分隔正文（`failed` 或 `aborted` 有中间文本时标为 `partial, not final`）。在 CodeMode 中，仅 `done` 使用 `output`；`failed` 返回 `error` 和 `message`，`failed` 或 `aborted` 只有在产生中间文本时才附带 `partialOutput`。达到模型输出 token 上限算失败（`OUTPUT_TOKEN_LIMIT`）。单次运行文本超过 50 KiB（51,200 字节）时保留开头部分，按完整 UTF-8 字符边界截断。完整文本保存到临时文件，直调文本写出其路径，CodeMode 在 `truncated: true` 旁返回 `fullOutputPath`；也可以继续该会话询问。
 
 ### `subagent_control`
 

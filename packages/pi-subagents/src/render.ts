@@ -8,7 +8,7 @@ import * as os from "node:os";
 import {
   formatReadLineRange,
   getMarkdownTheme,
-  keyHint,
+  type KeybindingHints,
   type Theme,
 } from "@earendil-works/pi-coding-agent";
 import {
@@ -20,8 +20,14 @@ import {
   Spacer,
   Text,
 } from "@earendil-works/pi-tui";
-import { type DisplayItem, isFinished, type RunRecord, type RunStatus } from "./runner.js";
-import { addUsage, emptyUsage, type UsageStats } from "./usage.js";
+import { escapeControls, sanitizeInline } from "./generated/terminal-text.ts";
+import { type DisplayItem, isFinished, type RunRecord, type RunStatus } from "./runner.ts";
+import { addUsage, emptyUsage, type UsageStats } from "./usage.ts";
+
+/** One-line terminal text: a run of tabs and line breaks reads as one space, as in the status widget. */
+export function inlineText(text: string): string {
+  return sanitizeInline(text.replace(/[\t\r\n\u2028\u2029]+/g, " "));
+}
 
 const COLLAPSED_ITEM_COUNT = 10;
 const COLLAPSED_ITEMS_PER_RUN = 5;
@@ -69,12 +75,12 @@ function shortenPath(p: string): string {
 
 export function formatToolCall(toolName: string, args: Record<string, unknown>, fg: Fg): string {
   const pathArg = (fallback: string) =>
-    shortenPath(String(args.file_path || args.path || fallback));
+    inlineText(shortenPath(String(args.file_path || args.path || fallback)));
 
   switch (toolName) {
     case "bash":
     case "powershell": {
-      const command = String(args.command || "...");
+      const command = inlineText(String(args.command || "..."));
       const preview = command.length > 60 ? `${command.slice(0, 60)}...` : command;
       return fg("muted", "$ ") + fg("toolOutput", preview);
     }
@@ -101,19 +107,19 @@ export function formatToolCall(toolName: string, args: Record<string, unknown>, 
     case "find":
       return (
         fg("muted", "find ") +
-        fg("accent", String(args.pattern || "*")) +
+        fg("accent", inlineText(String(args.pattern || "*"))) +
         fg("dim", ` in ${pathArg(".")}`)
       );
     case "grep":
       return (
         fg("muted", "grep ") +
-        fg("accent", `/${String(args.pattern || "")}/`) +
+        fg("accent", `/${inlineText(String(args.pattern || ""))}/`) +
         fg("dim", ` in ${pathArg(".")}`)
       );
     default: {
-      const argsStr = JSON.stringify(args);
+      const argsStr = inlineText(JSON.stringify(args) ?? "");
       const preview = argsStr.length > 50 ? `${argsStr.slice(0, 50)}...` : argsStr;
-      return fg("accent", toolName) + fg("dim", ` ${preview}`);
+      return fg("accent", inlineText(toolName)) + fg("dim", ` ${preview}`);
     }
   }
 }
@@ -134,8 +140,8 @@ export function statusIcon(status: RunStatus, theme: Theme): string {
 }
 
 function runHeader(run: RunRecord, theme: Theme): string {
-  let text = `${statusIcon(run.status, theme)} ${theme.fg("toolTitle", theme.bold(run.name))}`;
-  text += theme.fg("muted", ` · ${run.session}`);
+  let text = `${statusIcon(run.status, theme)} ${theme.fg("toolTitle", theme.bold(inlineText(run.name)))}`;
+  text += theme.fg("muted", ` · ${inlineText(run.session)}`);
   if (run.status === "failed" || run.status === "aborted")
     text += ` ${theme.fg("error", `[${run.status}]`)}`;
   return text;
@@ -148,7 +154,7 @@ function renderItems(items: DisplayItem[], theme: Theme, limit: number): string 
   let text = skipped > 0 ? theme.fg("muted", `... ${skipped} earlier items\n`) : "";
   for (const item of toShow) {
     if (item.type === "text") {
-      const preview = item.text.split("\n").slice(0, 3).join("\n");
+      const preview = escapeControls(item.text.split("\n").slice(0, 3).join("\n"));
       text += `${theme.fg("toolOutput", preview)}\n`;
     } else {
       text += `${theme.fg("muted", "→ ") + formatToolCall(item.name, item.args, theme.fg.bind(theme))}\n`;
@@ -165,10 +171,15 @@ function idleNote(run: RunRecord): string {
 
 function addExpandedRun(container: Container, run: RunRecord, theme: Theme): void {
   container.addChild(new Text(runHeader(run, theme), 0, 0));
-  if (run.error) container.addChild(new Text(theme.fg("error", `Error: ${run.error}`), 0, 0));
-  container.addChild(new Text(theme.fg("muted", "Task: ") + theme.fg("dim", run.task), 0, 0));
+  if (run.error)
+    container.addChild(new Text(theme.fg("error", `Error: ${escapeControls(run.error)}`), 0, 0));
+  container.addChild(
+    new Text(theme.fg("muted", "Task: ") + theme.fg("dim", escapeControls(run.task)), 0, 0),
+  );
   const field = (label: string, value: string) =>
-    container.addChild(new Text(theme.fg("muted", `${label}: `) + theme.fg("dim", value), 0, 0));
+    container.addChild(
+      new Text(theme.fg("muted", `${label}: `) + theme.fg("dim", inlineText(value)), 0, 0),
+    );
   if (run.agent) field("Agent", run.agent);
   if (run.model) field("Model", run.thinking ? `${run.model} (${run.thinking})` : run.model);
   if (run.cwd !== undefined) field("Cwd", shortenPath(run.cwd));
@@ -187,7 +198,7 @@ function addExpandedRun(container: Container, run: RunRecord, theme: Theme): voi
   }
   if (run.output) {
     container.addChild(new Spacer(1));
-    container.addChild(new Markdown(run.output.trim(), 0, 0, getMarkdownTheme()));
+    container.addChild(new Markdown(escapeControls(run.output.trim()), 0, 0, getMarkdownTheme()));
   } else if (run.items.length === 0) {
     container.addChild(new Text(theme.fg("muted", idleNote(run)), 0, 0));
   }
@@ -197,7 +208,7 @@ function addExpandedRun(container: Container, run: RunRecord, theme: Theme): voi
 
 function collapsedRun(run: RunRecord, theme: Theme, limit: number): string {
   let text = runHeader(run, theme);
-  if (run.error) text += `\n${theme.fg("error", `Error: ${run.error}`)}`;
+  if (run.error) text += `\n${theme.fg("error", `Error: ${escapeControls(run.error)}`)}`;
   if (run.items.length === 0) text += `\n${theme.fg("muted", idleNote(run))}`;
   else text += `\n${renderItems(run.items, theme, limit)}`;
   return text;
@@ -219,6 +230,7 @@ export function renderResultCard(
   expanded: boolean,
   outputPad: number,
   theme: Theme,
+  hints: KeybindingHints,
 ): Component {
   const background = runs.every((run) => run.status === "done")
     ? "toolSuccessBg"
@@ -229,7 +241,7 @@ export function renderResultCard(
   const show = (open: boolean) => {
     card.clear();
     card.addChild(
-      new MouseRegion(renderRuns(runs, open, theme), (event) => {
+      new MouseRegion(renderRuns(runs, open, theme, hints), (event) => {
         if (event.type !== "click" || event.button !== "left") return undefined;
         clicked.set(runs, { open: !open, under: expanded });
         show(!open);
@@ -243,12 +255,17 @@ export function renderResultCard(
   return card;
 }
 
-function expandHint(theme: Theme): string {
-  return `${theme.fg("muted", "(")}${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
+function expandHint(theme: Theme, hints: KeybindingHints): string {
+  return `${theme.fg("muted", "(")}${hints.keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
 }
 
 /** One run renders like the official single mode; several like its parallel mode. */
-export function renderRuns(runs: RunRecord[], expanded: boolean, theme: Theme): Component {
+export function renderRuns(
+  runs: RunRecord[],
+  expanded: boolean,
+  theme: Theme,
+  hints: KeybindingHints,
+): Component {
   if (runs.length === 1) {
     const run = runs[0];
     if (expanded) {
@@ -257,7 +274,7 @@ export function renderRuns(runs: RunRecord[], expanded: boolean, theme: Theme): 
       return container;
     }
     let text = collapsedRun(run, theme, COLLAPSED_ITEM_COUNT);
-    if (run.items.length > COLLAPSED_ITEM_COUNT) text += `\n${expandHint(theme)}`;
+    if (run.items.length > COLLAPSED_ITEM_COUNT) text += `\n${expandHint(theme, hints)}`;
     const usage = formatUsageStats(run.usage, run.model, run.thinking);
     if (usage) text += `\n${theme.fg("dim", usage)}`;
     return new Text(text, 0, 0);
@@ -308,6 +325,6 @@ export function renderRuns(runs: RunRecord[], expanded: boolean, theme: Theme): 
   let text = header;
   for (const run of runs) text += `\n\n${collapsedRun(run, theme, COLLAPSED_ITEMS_PER_RUN)}`;
   if (!pending && totalText) text += `\n\n${theme.fg("dim", `Total: ${totalText}`)}`;
-  text += `\n${expandHint(theme)}`;
+  text += `\n${expandHint(theme, hints)}`;
   return new Text(text, 0, 0);
 }

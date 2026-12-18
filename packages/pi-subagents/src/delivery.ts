@@ -7,8 +7,8 @@
  */
 
 import type { Usage } from "@earendil-works/pi-ai";
-import type { ActiveRun, RunRecord } from "./runner.js";
-import { addUsage, emptyUsage } from "./usage.js";
+import type { ActiveRun, RunRecord } from "./runner.ts";
+import { addUsage, emptyUsage } from "./usage.ts";
 
 export type WaitMode = "all" | "any";
 
@@ -32,7 +32,11 @@ export class Delivery {
   private readonly reported = new WeakSet<RunRecord>();
 
   /** `send` puts the runs in one message, which starts a turn when `triggerTurn` is set. */
-  constructor(private readonly send: (runs: RunRecord[], triggerTurn: boolean) => void) {}
+  private readonly send: (runs: RunRecord[], triggerTurn: boolean) => void;
+
+  constructor(send: (runs: RunRecord[], triggerTurn: boolean) => void) {
+    this.send = send;
+  }
 
   get hasPending(): boolean {
     return this.pending.length > 0;

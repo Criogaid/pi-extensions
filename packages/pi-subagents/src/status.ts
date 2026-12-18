@@ -2,10 +2,10 @@
 
 import type { ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
 import { type TUI, truncateToWidth } from "@earendil-works/pi-tui";
-import { UI_KEY } from "./names.js";
-import { formatRunGlance, formatToolCall, statusIcon } from "./render.js";
-import { preview } from "./report.js";
-import type { SubagentRegistry } from "./runner.js";
+import { UI_KEY } from "./names.ts";
+import { formatRunGlance, formatToolCall, inlineText, statusIcon } from "./render.ts";
+import { preview } from "./report.ts";
+import type { SubagentRegistry } from "./runner.ts";
 
 /**
  * A widget string is drawn as exactly one row; a line break in it (a multi-line command) would draw
@@ -19,7 +19,11 @@ export class StatusDisplay {
   private ui: ExtensionUIContext | undefined;
   private widgetTui: TUI | undefined;
 
-  constructor(private readonly registry: SubagentRegistry) {}
+  private readonly registry: SubagentRegistry;
+
+  constructor(registry: SubagentRegistry) {
+    this.registry = registry;
+  }
 
   /** Starts drawing into this UI; the previous widget belongs to the old one. */
   attach(ui: ExtensionUIContext | undefined): void {
@@ -83,9 +87,9 @@ export class StatusDisplay {
         ? theme.fg("muted", run.status === "queued" ? "queued" : "starting")
         : last.type === "toolCall"
           ? formatToolCall(last.name, last.args, theme.fg.bind(theme))
-          : theme.fg("toolOutput", preview(last.text, width));
-      const glance = formatRunGlance(run.usage, run.model, run.thinking);
-      const header = `${statusIcon(run.status, theme)} ${theme.fg("accent", run.name)}${theme.fg("muted", ` · ${run.session}`)}${glance ? theme.fg("dim", ` · ${glance}`) : ""}`;
+          : theme.fg("toolOutput", inlineText(preview(last.text, width)));
+      const glance = inlineText(formatRunGlance(run.usage, run.model, run.thinking));
+      const header = `${statusIcon(run.status, theme)} ${theme.fg("accent", inlineText(run.name))}${theme.fg("muted", ` · ${inlineText(run.session)}`)}${glance ? theme.fg("dim", ` · ${glance}`) : ""}`;
       return [widgetLine(header, width), widgetLine(`  ${activity}`, width)];
     });
   }

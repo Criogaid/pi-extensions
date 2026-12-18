@@ -26,13 +26,13 @@ import {
   SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import type { Delivery } from "./delivery.js";
-import { type RunErrorCode, SubagentError } from "./errors.js";
-import { Limiter } from "./limiter.js";
-import { checkMcpTools, type ParentCall, ParentTools } from "./mcp.js";
-import { OWN_TOOLS, SUBAGENT_TOOL, WORKFLOW_SKILL } from "./names.js";
-import type { SessionSpec } from "./spec.js";
-import { addUsage, emptyUsage, type UsageStats } from "./usage.js";
+import type { Delivery } from "./delivery.ts";
+import { type RunErrorCode, SubagentError } from "./errors.ts";
+import { Limiter } from "./limiter.ts";
+import { checkMcpTools, type ParentCall, ParentTools } from "./mcp.ts";
+import { OWN_TOOLS, SUBAGENT_TOOL, WORKFLOW_SKILL } from "./names.ts";
+import type { SessionSpec } from "./spec.ts";
+import { addUsage, emptyUsage, type UsageStats } from "./usage.ts";
 
 /** Runs allowed to talk to a model at once across dispatches. */
 export const MAX_CONCURRENT_RUNS = 4;
@@ -179,11 +179,19 @@ export class SubagentRegistry {
   private cleanup = Promise.resolve();
   private shutDown = false;
 
+  private readonly onChange: () => void;
+  private readonly persist: (spec: BoundSpec) => void;
+  private readonly results: Pick<Delivery, "finish" | "reset">;
+
   constructor(
-    private readonly onChange: () => void,
-    private readonly persist: (spec: BoundSpec) => void,
-    private readonly results: Pick<Delivery, "finish" | "reset">,
-  ) {}
+    onChange: () => void,
+    persist: (spec: BoundSpec) => void,
+    results: Pick<Delivery, "finish" | "reset">,
+  ) {
+    this.onChange = onChange;
+    this.persist = persist;
+    this.results = results;
+  }
 
   /** Retire the current branch's sessions. Shutdown permanently closes the registry. */
   async replaceBranch(specs?: Iterable<SessionSpec>): Promise<void> {

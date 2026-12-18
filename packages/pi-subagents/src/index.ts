@@ -25,20 +25,22 @@ import type {
 import { type Component, Container, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { type AgentDefinition, discoverAgents, userAgentsDir } from "./agents.js";
-import { Delivery } from "./delivery.js";
-import { errorToolResult, SubagentError } from "./errors.js";
-import { excludedExtensions, installParentForwarding, mcpReach } from "./mcp.js";
-import { modelsPrompt, readModelChoices } from "./models.js";
+import { type AgentDefinition, discoverAgents, userAgentsDir } from "./agents.ts";
+import { Delivery } from "./delivery.ts";
+import { errorToolResult, SubagentError } from "./errors.ts";
+import { excludedExtensions, installParentForwarding, mcpReach } from "./mcp.ts";
+import { modelsPrompt, readModelChoices } from "./models.ts";
 import {
   CONTROL_TOOL,
   MODELS_SECTION,
   RESULT_MESSAGE_TYPE,
   SESSION_ENTRY_TYPE,
   SUBAGENT_TOOL,
-} from "./names.js";
-import { ControlOutputSchema, SubagentOutputSchema } from "./output.js";
-import { renderResultCard, renderRuns } from "./render.js";
+} from "./names.ts";
+import { ControlOutputSchema, SubagentOutputSchema } from "./output.ts";
+import { errorPayload } from "./generated/errors.ts";
+import { escapeControls } from "./generated/terminal-text.ts";
+import { inlineText, renderResultCard, renderRuns } from "./render.ts";
 import {
   listSessions,
   oneLine,
@@ -48,14 +50,14 @@ import {
   report,
   type SubagentDetails,
   snapshot,
-} from "./report.js";
+} from "./report.ts";
 import {
   type Host,
   MAX_CONCURRENT_RUNS,
   modelRef,
   type RunRecord,
   SubagentRegistry,
-} from "./runner.js";
+} from "./runner.ts";
 import {
   type NewRun,
   parseSessionSpec,
@@ -65,9 +67,9 @@ import {
   runTarget,
   type SessionSpec,
   stringEnum,
-} from "./spec.js";
-import { StatusDisplay } from "./status.js";
-import { waitOrStop } from "./waiting.js";
+} from "./spec.ts";
+import { StatusDisplay } from "./status.ts";
+import { waitOrStop } from "./waiting.ts";
 
 const MAX_RUNS_PER_CALL = 8;
 /** Run fields fixed when a session is created; a continued run takes only its task. */
@@ -169,13 +171,13 @@ function sessionResult(
     isError: true,
     content: [{ type: "text", text }],
     details,
-    structuredContent: {
-      ...structuredContent,
-      error: single ? "UNKNOWN_SESSION" : "BATCH_FAILED",
-      message: single
+    structuredContent: errorPayload(
+      single ? "UNKNOWN_SESSION" : "BATCH_FAILED",
+      single
         ? `Unknown subagent session "${unknownIds[0]}".`
         : `Unknown subagent sessions: ${unknownIds.join(", ")}.`,
-    },
+      structuredContent,
+    ) as JsonObject,
   };
 }
 
@@ -183,7 +185,10 @@ function sessionResult(
 function textResult(content: AgentToolResult<SubagentDetails>["content"], theme: Theme): Component {
   const first = content[0];
   return new Text(
-    theme.fg("toolOutput", first?.type === "text" && first.text ? first.text : "(no output)"),
+    theme.fg(
+      "toolOutput",
+      first?.type === "text" && first.text ? escapeControls(first.text) : "(no output)",
+    ),
     0,
     0,
   );
@@ -359,12 +364,10 @@ export default function (pi: ExtensionAPI) {
     }
   });
 
-  pi.registerMessageRenderer<SubagentDetails>(
-    RESULT_MESSAGE_TYPE,
-    (message, { expanded, outputPad }, theme) =>
-      message.details?.runs
-        ? renderResultCard(message.details.runs, expanded, outputPad, theme)
-        : undefined,
+  pi.registerMessageRenderer<SubagentDetails>(RESULT_MESSAGE_TYPE, (message, options, theme) =>
+    message.details?.runs
+      ? renderResultCard(message.details.runs, options.expanded, options.outputPad, theme, options)
+      : undefined,
   );
 
   // ---- subagent: dispatch new or continued sessions ----
@@ -373,8 +376,11 @@ export default function (pi: ExtensionAPI) {
     name: SUBAGENT_TOOL,
     label: "Subagent",
     description: `Start isolated subagent sessions or continue them by id. Returns a batch dispatchId and session ids immediately. Continue independent work. When only the results remain, end your turn with a progress update. Pi automatically collects outstanding results and resumes you once.`,
+    promptSnippet: "Start or continue isolated subagent sessions that run in the background",
     parameters: SubagentParams,
     outputSchema: SubagentOutputSchema,
+    // Runs other models; each tool call a subagent makes passes the host's own checks.
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     reachesTools(input) {
       // Pi can execute arguments mutated by a tool_call handler without revalidating them.
       if (!Check(SubagentParams, input)) return "all";
@@ -495,17 +501,19 @@ export default function (pi: ExtensionAPI) {
           run.tools && `${run.tools.length} tools`,
           run.role && "role",
         ].filter(Boolean);
-        text += `\n  ${theme.fg("accent", label)}${theme.fg("dim", ` ${preview(run.task ?? "...", 60)}`)}`;
-        if (scope.length > 0) text += theme.fg("muted", ` (${scope.join(", ")})`);
+        text += `\n  ${theme.fg("accent", inlineText(label))}${theme.fg("dim", ` ${inlineText(preview(run.task ?? "...", 60))}`)}`;
+        if (scope.length > 0) text += theme.fg("muted", ` (${inlineText(scope.join(", "))})`);
       }
       if (runs.length > 3) text += `\n  ${theme.fg("muted", `... +${runs.length - 3} more`)}`;
       return new Text(text, 0, 0);
     },
 
-    renderResult(result, { expanded }, theme) {
+    renderResult(result, { expanded }, theme, context) {
       // Pi gives a failed call (invalid arguments, blocked, thrown) empty details.
       const runs = result.details?.runs;
-      return runs?.length ? renderRuns(runs, expanded, theme) : textResult(result.content, theme);
+      return runs?.length
+        ? renderRuns(runs, expanded, theme, context)
+        : textResult(result.content, theme);
     },
   });
 
@@ -515,8 +523,10 @@ export default function (pi: ExtensionAPI) {
     name: CONTROL_TOOL,
     label: "Subagent control",
     description: `List subagent sessions or agents, peek at what running ones are doing, wait for them, stop them, or steer them with more instructions. Pairs with ${SUBAGENT_TOOL}.`,
+    promptSnippet: "List, inspect, wait for, stop or steer subagent sessions",
     parameters: ControlParams,
     outputSchema: ControlOutputSchema,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
 
     async execute(
       _toolCallId,
@@ -659,19 +669,22 @@ export default function (pi: ExtensionAPI) {
       let text =
         theme.fg("toolTitle", theme.bold("subagent ")) + theme.fg("accent", args.action ?? "...");
       if (args.action === "wait" && args.until) text += theme.fg("muted", ` [${args.until}]`);
-      if (args.sessions?.length) text += theme.fg("muted", ` ${args.sessions.join(", ")}`);
-      if (args.message) text += `\n  ${theme.fg("dim", preview(args.message, 120))}`;
+      if (args.sessions?.length)
+        text += theme.fg("muted", ` ${inlineText(args.sessions.join(", "))}`);
+      if (args.message) text += `\n  ${theme.fg("dim", inlineText(preview(args.message, 120)))}`;
       return new Text(text, 0, 0);
     },
 
-    renderResult(result, { expanded }, theme): Component {
+    renderResult(result, { expanded }, theme, context): Component {
       const { runs, diagnostics } = result.details ?? {};
       if (!runs?.length) return textResult(result.content, theme);
-      const card = renderRuns(runs, expanded, theme);
+      const card = renderRuns(runs, expanded, theme, context);
       if (!diagnostics?.length) return card;
       const container = new Container();
       container.addChild(card);
-      container.addChild(new Text(theme.fg("warning", diagnostics.join("\n")), 0, 0));
+      container.addChild(
+        new Text(theme.fg("warning", escapeControls(diagnostics.join("\n"))), 0, 0),
+      );
       return container;
     },
   });

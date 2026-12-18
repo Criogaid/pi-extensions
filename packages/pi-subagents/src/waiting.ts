@@ -6,8 +6,8 @@
 
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { JsonObject } from "@earendil-works/pi-ai";
-import type { Delivery, WaitMode } from "./delivery.js";
-import { SUBAGENT_TOOL } from "./names.js";
+import type { Delivery, WaitMode } from "./delivery.ts";
+import { SUBAGENT_TOOL } from "./names.ts";
 import {
   type DirectBodyBlock,
   formatActiveManifestLine,
@@ -17,14 +17,14 @@ import {
   renderAttributedBodies,
   type SubagentDetails,
   snapshot,
-} from "./report.js";
+} from "./report.ts";
 import {
   type ActiveRun,
   lostMemoryHistoryMessage,
   type RunRecord,
   type SubagentRegistry,
-} from "./runner.js";
-import type { SessionSpec } from "./spec.js";
+} from "./runner.ts";
+import type { SessionSpec } from "./spec.ts";
 
 type RequestedSlot =
   | { readonly kind: "target"; readonly target: ActiveRun | RunRecord }

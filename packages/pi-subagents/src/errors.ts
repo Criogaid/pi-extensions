@@ -1,6 +1,7 @@
 /** Stable failure codes and recovery fields for plugin-handled errors. */
 
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import { errorPayload } from "./generated/errors.ts";
 import type { JsonObject } from "@earendil-works/pi-ai";
 
 export type SubagentErrorCode =
@@ -47,10 +48,6 @@ export function errorToolResult<TDetails>(
     isError: true,
     content: [{ type: "text", text: message }],
     details,
-    structuredContent: {
-      ...facts,
-      error: code,
-      message,
-    },
+    structuredContent: errorPayload(code, message, facts) as JsonObject,
   };
 }

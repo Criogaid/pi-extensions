@@ -7,10 +7,10 @@ import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { projectConfigDirs } from "./agents.js";
-import { SubagentError } from "./errors.js";
-import { pluginConfigPath, readPluginConfig } from "./generated/config.js";
-import { SUBAGENT_TOOL, THINKING_LEVELS } from "./names.js";
+import { projectConfigDirs } from "./agents.ts";
+import { SubagentError } from "./errors.ts";
+import { pluginConfigPath, readPluginConfig } from "./generated/config.ts";
+import { SUBAGENT_TOOL, THINKING_LEVELS } from "./names.ts";
 
 const PLUGIN = "pi-subagents";
 const LEGACY_FILE = "subagent.json";

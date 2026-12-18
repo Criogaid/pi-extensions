@@ -26,7 +26,7 @@
 
 - 每次运行由 `(dispatchId, session)` 标识，控制工具仍按会话选择目标。如果会话 `A` 的第一批 `d1` 在主代理忙碌时完成且尚未领取，第二批 `d2` 又继续会话 `A`，未指定会话的 `wait` 配合 `until: "any"` 会同时返回 `(d1, A)`（`done`）和 `(d2, A)`（`running`）。重放和自动送达沿用原批次 `dispatchId`。
 - 直调 `wait` 和 `stop` 使用单个文本块：先列出所有目标的状态、提前结束原因和目标诊断（将名称和错误摘要压成单行），再用 `[output <session> <dispatchId>]` 标出各份正文（`failed` 或 `aborted` 有中间输出时标为 `— partial, not final`）。若正文某行与 `[output ...]` 标题重名，当次所有标题会加上未在正文中出现的最小 `#N` 数字后缀，原始正文保持不变。
-- 在 CodeMode 中，`wait` 和 `stop` 返回 `{ reason?, runs }`（`"complete"` 时省略 `reason`）。仅 `done` 附带 `output`；`failed` 返回 `error` 和 `message`，`failed` 或 `aborted` 有中间输出时才附 `partialOutput`（达到 50 KiB UTF-8 字符上限时标记 `truncated: true`）。未知 ID 与无运行记录的空闲会话在对应位置返回 `UNKNOWN_SESSION` 和 `NO_RUN`（多项显式目标全部失败时顶层返回 `BATCH_FAILED`）。
+- 在 CodeMode 中，`wait` 和 `stop` 返回 `{ reason?, runs }`（`"complete"` 时省略 `reason`）。仅 `done` 附带 `output`；`failed` 返回 `error` 和 `message`，`failed` 或 `aborted` 有中间输出时才附 `partialOutput`（达到 50 KiB UTF-8 字符上限时标记 `truncated: true` 并返回 `fullOutputPath`）。未知 ID 与无运行记录的空闲会话在对应位置返回 `UNKNOWN_SESSION` 和 `NO_RUN`（多项显式目标全部失败时顶层返回 `BATCH_FAILED`）。
 - `wait` 传入 `until: "any"` 后，任一目标完成或已有未领取的结果就会返回。只要还有目标未完成或未送达，已经送达的结果就不会触发返回，也不会再次列出。
 - `until: "all"` 等待全部目标完成。`timeout` 只限制这次显式等待。到期后返回已完成的结果和其余任务的实时状态，其余任务继续运行，完成后仍会自动送达。
 - Esc 结束父会话的等待。在主代理下次启动前，已有和后来完成的结果只记入对话。Pi 会向扩展发送输入事件，但没有消息入队事件。先加载异步处理输入的扩展，可以让等待中的父会话及时收到插话。

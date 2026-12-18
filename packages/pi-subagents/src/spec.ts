@@ -5,13 +5,13 @@ import { type Api, clampThinkingLevel, type Model, StringEnum } from "@earendil-
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 import { Check, Errors } from "typebox/value";
-import type { AgentDefinition } from "./agents.js";
-import { SubagentError } from "./errors.js";
-import { isMcpTool } from "./mcp.js";
-import { readModelChoices } from "./models.js";
-import { CONTROL_TOOL, OWN_TOOLS, THINKING_LEVELS } from "./names.js";
-import { preview } from "./report.js";
-import { modelRef, resolveModel } from "./runner.js";
+import type { AgentDefinition } from "./agents.ts";
+import { SubagentError } from "./errors.ts";
+import { isMcpTool } from "./mcp.ts";
+import { readModelChoices } from "./models.ts";
+import { CONTROL_TOOL, OWN_TOOLS, THINKING_LEVELS } from "./names.ts";
+import { preview } from "./report.ts";
+import { modelRef, resolveModel } from "./runner.ts";
 
 /** Pi's string enum (a plain `enum` schema, which every provider accepts), typed the same in every Pi version. */
 export function stringEnum<const T extends readonly string[]>(
@@ -83,7 +83,7 @@ const sessionSpecSchema = Type.Object({
   agent: Type.Optional(Type.String()),
   role: Type.Optional(Type.String()),
   model: Type.Optional(Type.String()),
-  thinking: Type.Optional(Type.Enum(THINKING_LEVELS)),
+  thinking: Type.Optional(stringEnum(THINKING_LEVELS)),
 });
 
 /** Everything needed to (re)build a subagent session. Persisted as a custom entry in the parent session. */

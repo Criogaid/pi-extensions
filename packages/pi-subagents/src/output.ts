@@ -7,9 +7,9 @@
  */
 
 import { Type } from "typebox";
-import { THINKING_LEVELS } from "./names.js";
+import { THINKING_LEVELS } from "./names.ts";
 
-import { stringEnum as literalEnum } from "./spec.js";
+import { stringEnum as literalEnum } from "./spec.ts";
 
 const ThinkingLevelSchema = literalEnum(THINKING_LEVELS);
 const AgentScopeSchema = literalEnum(["bundled", "user", "project"] as const);
@@ -68,6 +68,11 @@ const WaitRunItemSchema = Type.Union([
         description: "Final reply text, capped at 50 KiB UTF-8 on whole code points.",
       }),
       truncated: Type.Optional(Type.Boolean()),
+      fullOutputPath: Type.Optional(
+        Type.String({
+          description: "Temporary file holding the untruncated text, when it was saved.",
+        }),
+      ),
     },
     { title: "SubagentDoneRun", additionalProperties: false },
   ),
@@ -85,6 +90,11 @@ const WaitRunItemSchema = Type.Union([
         }),
       ),
       truncated: Type.Optional(Type.Boolean()),
+      fullOutputPath: Type.Optional(
+        Type.String({
+          description: "Temporary file holding the untruncated text, when it was saved.",
+        }),
+      ),
     },
     { title: "SubagentFailedRun", additionalProperties: false },
   ),
@@ -100,6 +110,11 @@ const WaitRunItemSchema = Type.Union([
         }),
       ),
       truncated: Type.Optional(Type.Boolean()),
+      fullOutputPath: Type.Optional(
+        Type.String({
+          description: "Temporary file holding the untruncated text, when it was saved.",
+        }),
+      ),
     },
     { title: "SubagentAbortedRun", additionalProperties: false },
   ),

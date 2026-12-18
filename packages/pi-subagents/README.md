@@ -117,7 +117,7 @@ Started 2 background runs (dispatchId d1a2b3c4)
 Unclaimed results arrive together when you end your turn. Use subagent_control to wait early.
 ```
 
-Each run is identified by `(dispatchId, session)`. Direct `wait` and `stop` list every target's status, early-exit reason and target diagnostics first, followed by `[output <session> <dispatchId>]` bodies (`partial, not final` when `failed` or `aborted` produced intermediate text). In CodeMode, only `done` carries `output`; `failed` carries `error` and `message`, and `failed` or `aborted` carry `partialOutput` only when intermediate text exists. Hitting the model's output token limit counts as failure (`OUTPUT_TOKEN_LIMIT`). Text over 50 KiB (51,200 bytes) per run is cut on a whole UTF-8 character boundary (`truncated: true` in CodeMode, with the session ID to continue in direct text).
+Each run is identified by `(dispatchId, session)`. Direct `wait` and `stop` list every target's status, early-exit reason and target diagnostics first, followed by `[output <session> <dispatchId>]` bodies (`partial, not final` when `failed` or `aborted` produced intermediate text). In CodeMode, only `done` carries `output`; `failed` carries `error` and `message`, and `failed` or `aborted` carry `partialOutput` only when intermediate text exists. Hitting the model's output token limit counts as failure (`OUTPUT_TOKEN_LIMIT`). Text over 50 KiB (51,200 bytes) per run keeps its opening, cut on a whole UTF-8 character boundary. The full text is saved to a temporary file whose path the direct text names and CodeMode returns as `fullOutputPath` beside `truncated: true`; the session can also be continued.
 
 ### `subagent_control`
 

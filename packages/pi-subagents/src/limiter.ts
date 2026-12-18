@@ -7,7 +7,11 @@ export class Limiter {
   private running = 0;
   private readonly waiting: Array<() => void> = [];
 
-  constructor(private readonly max: number) {}
+  private readonly max: number;
+
+  constructor(max: number) {
+    this.max = max;
+  }
 
   acquire(signal: AbortSignal): Promise<() => void> {
     return new Promise((resolve, reject) => {

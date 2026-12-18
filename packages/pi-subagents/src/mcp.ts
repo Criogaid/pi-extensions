@@ -9,10 +9,10 @@ import type {
   ToolDefinition,
   ToolInfo,
 } from "@earendil-works/pi-coding-agent";
-import { SubagentError } from "./errors.js";
-import { SUBAGENT_TOOL } from "./names.js";
-import type { SessionSpec } from "./spec.js";
-import { emptyUsage } from "./usage.js";
+import { SubagentError } from "./errors.ts";
+import { SUBAGENT_TOOL } from "./names.ts";
+import type { SessionSpec } from "./spec.ts";
+import { emptyUsage } from "./usage.ts";
 
 export type ParentCall = Pick<ExtensionToolContext, "tools" | "executeTool">;
 

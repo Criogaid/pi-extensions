@@ -7,7 +7,7 @@ const SHARED_MODULES: Readonly<Record<string, readonly string[]>> = {
   "pi-hashline-edit": ["config.ts"],
   "pi-model-catalog": ["config.ts"],
   "pi-shell-distill": ["config.ts"],
-  "pi-subagents": ["config.ts"],
+  "pi-subagents": ["budgets.ts", "config.ts", "errors.ts", "terminal-text.ts"],
   "pi-todos": ["budgets.ts", "config.ts", "errors.ts", "terminal-text.ts"],
 };
 
