@@ -62,7 +62,7 @@
       }
     },
     {
-      "includes": ["**/*.test.ts", "**/*.testing.ts", "**/*.test.mjs", "**/tests/**", "**/test/**"],
+      "includes": ["**/*.test.ts", "**/*.testing.ts", "**/*.test.mjs", "**/tests/**", "**/test/**", "**/bench/**"],
       "linter": {
         "rules": {
           "correctness": {
@@ -73,6 +73,7 @@
             "noAssignInExpressions": "off",
             "noExplicitAny": "off",
             "noImplicitAnyLet": "off",
+            "noTemplateCurlyInString": "off",
             "useIterableCallbackReturn": "off"
           }
         }
