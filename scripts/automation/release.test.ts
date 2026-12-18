@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { verifyPack } from "./pack.mjs";
-import { plugins } from "./plugins.mjs";
-import { manifestFor, releaseInfo, releaseNotes } from "./release.mjs";
+import { type PackedTarball, verifyPack } from "./pack.ts";
+import { plugins } from "./plugins.ts";
+import { type Manifest, manifestFor, releaseInfo, releaseNotes } from "./release.ts";
 
 const plugin = "pi-file-links";
-const pkg = {
+const pkg: Manifest = {
   ...manifestFor(plugin),
   version: "1.2.3",
   pi: { extensions: ["./src/index.ts"] },
@@ -30,18 +30,27 @@ test("release rejects package mismatches, invalid versions and unsafe tags", () 
     { private: true },
     { repository: { ...pkg.repository, directory: "packages/pi-todos" } },
     { publishConfig: { access: "public", registry: "https://example.org" } },
-    { version: null },
     { version: "01.1.0" },
     { version: "v1.0.0" },
     { version: "1.2.3-beta.1" },
   ]) {
     assert.throws(() => releaseInfo(plugin, "latest", { ...pkg, ...change }));
   }
+  assert.throws(() =>
+    // @ts-expect-error Exercise validation of a malformed JSON manifest.
+    releaseInfo(plugin, "latest", { ...pkg, version: null }),
+  );
   for (const tag of ["", "v1", "1.x", "--help", "next\nother=val", "foo/bar"]) {
     assert.throws(() => releaseInfo(plugin, tag, pkg));
   }
   const beta = releaseInfo(plugin, "beta", { ...pkg, version: "1.2.3-beta.1" });
   assert.equal(beta.tag, "pi-file-links@1.2.3-beta.1");
+});
+
+test("release rejects a missing npm distribution tag", () => {
+  assert.throws(() => releaseInfo(plugin, undefined, pkg), {
+    message: "Missing npm distribution tag",
+  });
 });
 
 test("release notes include only the selected version and support existing dated entries", () => {
@@ -57,7 +66,7 @@ test("only one matching archive with its entrypoint and no test files may ship",
   const files = ["package.json", "README.md", "LICENSE", "CHANGELOG.md", "src/index.ts"].map(
     (path) => ({ path }),
   );
-  const entry = { filename: tarball, name: pkg.name, version: pkg.version, files };
+  const entry: PackedTarball = { filename: tarball, name: pkg.name, version: pkg.version, files };
   verifyPack(pkg, tarball, [entry]);
   for (const packed of [
     [entry, entry],
@@ -67,5 +76,11 @@ test("only one matching archive with its entrypoint and no test files may ship",
     [{ ...entry, files: [...files, { path: ".env" }] }],
   ]) {
     assert.throws(() => verifyPack(pkg, tarball, packed));
+  }
+  verifyPack(pkg, tarball, [{ ...entry, files: [...files, { path: "docs/guide.md" }] }]);
+  for (const path of ["src/testing/helper.ts", "src/integration/flow.ts", "src/x.testing.ts"]) {
+    assert.throws(() => verifyPack(pkg, tarball, [{ ...entry, files: [...files, { path }] }]), {
+      message: `Unexpected packed file: ${path}`,
+    });
   }
 });

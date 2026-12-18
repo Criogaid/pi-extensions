@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { issueLabels, pullRequestLabels } from "./labels.mjs";
-import { plugins } from "./plugins.mjs";
+import { issueLabels, pullRequestLabels } from "./labels.ts";
+import { plugins } from "./plugins.ts";
 
 test("renamed files label both sides, shared files and duplicates add nothing", () => {
   assert.deepEqual(
@@ -39,7 +39,9 @@ test("both issue forms and manual publication offer all supported plugins", () =
       plugins,
     );
     if (file.startsWith("ISSUE_TEMPLATE")) {
-      const heading = yaml.match(/label: (.+)/)[1];
+      const match = yaml.match(/label: (.+)/);
+      assert(match);
+      const heading = match[1];
       assert.equal(issueLabels(`### ${heading}\n\n${plugins.join(", ")}`).length, plugins.length);
     }
   }

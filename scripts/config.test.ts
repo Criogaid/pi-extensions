@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import lockfile from "proper-lockfile";
 import { pluginConfigPath, readPluginConfig } from "../shared/config.ts";
 
-function fixture(t) {
+function fixture(t: TestContext) {
   const baseDir = mkdtempSync(join(tmpdir(), "pi-config-"));
   t.after(() => rmSync(baseDir, { recursive: true, force: true }));
   const plugin = "pi-todos";
@@ -16,7 +16,8 @@ function fixture(t) {
     baseDir,
     plugin,
     legacyFile,
-    parse(value) {
+    parse(value: unknown) {
+      assert(value !== null && typeof value === "object" && "enabled" in value);
       assert.equal(typeof value.enabled, "boolean");
       return value.enabled;
     },

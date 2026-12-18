@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import test from "node:test";
-import { affected, checks } from "./ci.mjs";
-import { plugins } from "./plugins.mjs";
+import { affected, checks } from "./ci.ts";
+import { plugins } from "./plugins.ts";
 
 test("automation covers all plugin directories", () => {
   const folders = readdirSync(new URL("../../packages/", import.meta.url));
@@ -29,7 +29,7 @@ test("documentation skips checks, shipped Markdown and both sides of moves count
 test("shared inputs run everything and Hashline changes include Code Map", () => {
   assert.deepEqual(affected(["package-lock.json"]), { selected: plugins, grep: true });
   const selected = ["pi-code-map", "pi-hashline-edit"];
-  const hashline = (path) => affected([`packages/pi-hashline-edit/src/${path}`]);
+  const hashline = (path: string) => affected([`packages/pi-hashline-edit/src/${path}`]);
   assert.deepEqual(hashline("pi/edit-tool.ts"), { selected, grep: false });
   for (const path of [
     "core/search.test.ts",
@@ -45,7 +45,7 @@ test("shared inputs run everything and Hashline changes include Code Map", () =>
 });
 
 test("CI retains the original platform and Node coverage", () => {
-  const runs = (plugin) =>
+  const runs = (plugin: string) =>
     checks([plugin])
       .map(({ os, node }) => `${os}/${node}`)
       .sort();
