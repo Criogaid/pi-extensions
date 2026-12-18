@@ -27,7 +27,6 @@ This plugin is not yet on npm. Install from source with Node.js 24 and npm 11.
 git clone https://github.com/Criogaid/pi-extensions.git
 cd pi-extensions
 npm ci
-npm run build
 pi install ./packages/pi-shell-distill
 ```
 
@@ -106,7 +105,7 @@ The extension processes `tool_result` after execution. Commands and `structuredC
 
 ## Development
 
-Run the checks and build from the repository root. The optional second command replays tool output from local Pi session logs.
+Run the checks from the repository root. The optional second command replays tool output from local Pi session logs.
 
 ```sh
 npm run check -w packages/pi-shell-distill

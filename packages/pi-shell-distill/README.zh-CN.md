@@ -27,7 +27,6 @@
 git clone https://github.com/Criogaid/pi-extensions.git
 cd pi-extensions
 npm ci
-npm run build
 pi install ./packages/pi-shell-distill
 ```
 
@@ -106,7 +105,7 @@ Done
 
 ## 开发
 
-在仓库根目录运行检查和构建。第二条命令可选，会读取本机 Pi 会话记录来回放工具输出。
+在仓库根目录运行检查。第二条命令可选，会读取本机 Pi 会话记录来回放工具输出。
 
 ```sh
 npm run check -w packages/pi-shell-distill

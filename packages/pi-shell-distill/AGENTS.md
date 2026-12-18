@@ -7,4 +7,4 @@
 
 Put command semantics in `core/command` and recognizers in `core/stages`. Separate recognition, safe head/tail slicing and spill publication. Preserve retained lines exactly. For recognizer changes, compare 90 days of shell and codemode output when available, inspect changed cases and check `npm run bench:replay`. Refactors must leave output unchanged.
 
-Run type checks and tests against source before building. Pi loads `dist`, so rebuild and verify the original case there before finishing. Run benchmarks after building.
+Pi loads the TypeScript source directly; reproduce the original case with `/reload` before finishing.

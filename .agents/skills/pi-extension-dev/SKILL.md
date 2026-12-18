@@ -9,7 +9,7 @@ Apply these conventions to every package in this repository. Pi's guides in `nod
 
 ## Language and packaging
 
-- Write TypeScript, including repository scripts. Pi loads extensions through jiti, so a package ships its `.ts` sources and points `pi.extensions` at them. Deviation: pi-hashline-edit also ships bundled workers and precompiled tools under `dist/`, because worker threads and native tools need standalone files.
+- Write TypeScript, including repository scripts. Pi loads extensions through jiti, so a package ships its `.ts` sources and points `pi.extensions` at them. Deviation: pi-hashline-edit also ships bundled workers and precompiled tools under `dist/`, because worker threads and native tools need standalone files. Loading from source costs little: with Pi already loaded, pi-shell-distill took 18 ms from source against 9 ms compiled, and pi-code-map 52 ms against 25 ms; the first load after an install adds a few hundred milliseconds once while jiti fills its cache.
 - Use only erasable TypeScript syntax (no parameter properties, enums or namespaces) and set `erasableSyntaxOnly`, so Node runs tests and scripts without a loader.
 - Write relative imports with explicit `.ts` extensions, `node:` built-ins and `import type` for types. Explicit extensions spare jiti its file probing; pi-codex-compaction measured module import falling from 284 ms to 48 ms.
 - Declare every host package the runtime imports (`@earendil-works/pi-ai`, `pi-agent-core`, `pi-coding-agent`, `pi-tui`, `typebox`) in `peerDependencies` with `"*"`, and keep host packages out of `dependencies`. Set `engines.node` to `>=22.19.0`, Pi's own requirement.
