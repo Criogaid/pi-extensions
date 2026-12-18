@@ -6,33 +6,21 @@ export default function openAIWS(pi: ExtensionAPI) {
   pi.registerProvider("openai", {
     api: "openai-responses",
     streamSimple(model, context, options) {
-      if (model.api !== "openai-responses")
-        throw new Error("Expected openai-responses");
+      if (model.api !== "openai-responses") throw new Error("Expected openai-responses");
       return stream(model, context, options);
     },
   });
-  pi.on("agent_start", (_event, ctx) =>
-    startTurn(ctx.sessionManager.getSessionId()),
-  );
-  pi.on("agent_settled", (_event, ctx) =>
-    endTurn(ctx.sessionManager.getSessionId()),
-  );
-  pi.on("model_select", (_event, ctx) =>
-    startTurn(ctx.sessionManager.getSessionId()),
-  );
-  pi.on("session_shutdown", (_event, ctx) =>
-    clearSession(ctx.sessionManager.getSessionId()),
-  );
+  pi.on("agent_start", (_event, ctx) => startTurn(ctx.sessionManager.getSessionId()));
+  pi.on("agent_settled", (_event, ctx) => endTurn(ctx.sessionManager.getSessionId()));
+  pi.on("model_select", (_event, ctx) => startTurn(ctx.sessionManager.getSessionId()));
+  pi.on("session_shutdown", (_event, ctx) => clearSession(ctx.sessionManager.getSessionId()));
   pi.registerCommand("ws", {
     description:
       "Show OpenAI WebSocket connections, incremental requests, and fallbacks for this session",
     async handler(_args, ctx) {
       const report = sessionStats(ctx.sessionManager.getSessionId());
       if (!report) {
-        ctx.ui.notify(
-          "No OpenAI WebSocket statistics available for this session yet.",
-          "info",
-        );
+        ctx.ui.notify("No OpenAI WebSocket statistics available for this session yet.", "info");
         return;
       }
       const { stats, seconds } = report;

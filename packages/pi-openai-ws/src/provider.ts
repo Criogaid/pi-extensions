@@ -19,23 +19,13 @@ const SDK_TIMEOUT_MS = 2_147_483_647;
 function connectTimeout(ms: number | undefined) {
   if (ms === undefined) return;
   if (!Number.isFinite(ms) || ms < 0)
-    throw new Error(
-      "websocketConnectTimeoutMs must be a non-negative number of milliseconds",
-    );
+    throw new Error("websocketConnectTimeoutMs must be a non-negative number of milliseconds");
   return Math.floor(ms);
 }
 
-export const stream: StreamFunction<Api, SimpleStreamOptions> = (
-  model,
-  context,
-  options = {},
-) => {
+export const stream: StreamFunction<Api, SimpleStreamOptions> = (model, context, options = {}) => {
   if (!options.transport || options.transport === "sse")
-    return responses.streamSimple(
-      model,
-      context,
-      withTurnState(model, options),
-    );
+    return responses.streamSimple(model, context, withTurnState(model, options));
   return lazyStream(model, async () => forward(), undefined, options.signal);
 
   async function* forward() {
@@ -43,9 +33,7 @@ export const stream: StreamFunction<Api, SimpleStreamOptions> = (
     const sse = new ResponsesSse();
     const stopSocket = new AbortController();
     const { timeoutMs } = options;
-    const websocketConnectTimeoutMs = connectTimeout(
-      options.websocketConnectTimeoutMs,
-    );
+    const websocketConnectTimeoutMs = connectTimeout(options.websocketConnectTimeoutMs);
     let recovery: Recovery | undefined;
     let frames: ReturnType<Recovery["frames"]> | undefined;
     let failure: { error: unknown } | undefined;
@@ -56,8 +44,7 @@ export const stream: StreamFunction<Api, SimpleStreamOptions> = (
       await options.onProviderStreamEvent?.(sse.original(event), model);
       if (
         record(event) &&
-        (event.type === "response.completed" ||
-          event.type === "response.incomplete") &&
+        (event.type === "response.completed" || event.type === "response.incomplete") &&
         record(event.response) &&
         typeof event.response.end_turn === "boolean"
       )
@@ -69,8 +56,7 @@ export const stream: StreamFunction<Api, SimpleStreamOptions> = (
       // Recovery owns WS retries. Keep SDK validation of invalid timeouts.
       maxRetries: 0,
       timeoutMs:
-        timeoutMs === undefined ||
-        (Number.isInteger(timeoutMs) && timeoutMs >= 0)
+        timeoutMs === undefined || (Number.isInteger(timeoutMs) && timeoutMs >= 0)
           ? SDK_TIMEOUT_MS
           : timeoutMs,
       signal: session.signal
@@ -83,11 +69,9 @@ export const stream: StreamFunction<Api, SimpleStreamOptions> = (
       },
       async fetch(url, init) {
         try {
-          if (typeof init?.body !== "string")
-            throw new Error("Expected a JSON Responses request");
+          if (typeof init?.body !== "string") throw new Error("Expected a JSON Responses request");
           const body: unknown = JSON.parse(init.body);
-          if (!record(body))
-            throw new Error("Expected a Responses request object");
+          if (!record(body)) throw new Error("Expected a Responses request object");
           recovery = new Recovery(
             model,
             { ...options, websocketConnectTimeoutMs },
@@ -122,8 +106,7 @@ export const stream: StreamFunction<Api, SimpleStreamOptions> = (
         const http = responses.streamSimple(model, context, {
           ...options,
           signal: session.signal,
-          maxRetries:
-            options.maxRetries === undefined ? undefined : remaining - 1,
+          maxRetries: options.maxRetries === undefined ? undefined : remaining - 1,
           onPayload: () => fallback,
           onProviderStreamEvent: observe,
           async fetch(url, init = {}) {
@@ -137,8 +120,7 @@ export const stream: StreamFunction<Api, SimpleStreamOptions> = (
         // Keep the original start time and let Pi's outer stream measure
         // the whole request, including the time spent on WS.
         for await (const next of http) {
-          if (next.type === "start")
-            next.partial.timestamp = event.error.timestamp;
+          if (next.type === "start") next.partial.timestamp = event.error.timestamp;
           if (next.type === "done" || next.type === "error") {
             const message = next.type === "done" ? next.message : next.error;
             message.timestamp = event.error.timestamp;

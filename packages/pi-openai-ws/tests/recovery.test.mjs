@@ -1,8 +1,5 @@
 import test from "node:test";
-import {
-  getCacheWarmingRequestOptions,
-  isRetryableAssistantError,
-} from "@earendil-works/pi-ai";
+import { getCacheWarmingRequestOptions, isRetryableAssistantError } from "@earendil-works/pi-ai";
 import assert from "node:assert/strict";
 import { events, connectionLimit } from "./server.mjs";
 import { setup, user } from "./setup.mjs";
@@ -61,8 +58,7 @@ for (const [name, event] of [
     lifecycle("agent_start");
     messages.push(await call(), user("next"));
     const seen = [];
-    g.onFrame = (socket) =>
-      g.frames.length === 2 && send(socket, ...empty, event);
+    g.onFrame = (socket) => g.frames.length === 2 && send(socket, ...empty, event);
     const source = stream({
       onResponse: (r) => {
         seen.push(r.status);
@@ -77,13 +73,7 @@ for (const [name, event] of [
     assert.equal(result.responseId, "resp_3");
     assert.equal(result.diagnostics, undefined);
     assert.deepEqual(seen, [101, ...events(3).map((e) => e.type)]);
-    assert.deepEqual(emitted, [
-      "start",
-      "text_start",
-      "text_delta",
-      "text_end",
-      "done",
-    ]);
+    assert.deepEqual(emitted, ["start", "text_start", "text_delta", "text_end", "done"]);
     assert.equal(g.frames[1].previous_response_id, "resp_1");
     assert.equal(g.frames[2].previous_response_id, undefined);
     assert.equal(g.frames[2].input.length, 3);
@@ -330,13 +320,11 @@ test("only three consecutive post-commit closes pause WS", async (t) => {
   const { g, request, call, stats } = await setup(t);
   const advance = clock(t);
   g.interrupt = true;
-  for (let i = 0; i < 2; i++)
-    assert.equal((await request()).stopReason, "error");
+  for (let i = 0; i < 2; i++) assert.equal((await request()).stopReason, "error");
   g.interrupt = false;
   await call();
   g.interrupt = true;
-  for (let i = 0; i < 3; i++)
-    assert.equal((await request()).stopReason, "error");
+  for (let i = 0; i < 3; i++) assert.equal((await request()).stopReason, "error");
   assert.equal(g.posts.length, 0);
   assert.match(await stats(), /paused.*Retry in 30s/);
   await call();
@@ -417,10 +405,7 @@ test("warmers follow only the matching channel's pause without changing it", asy
   const warm = getCacheWarmingRequestOptions({}, t.signal);
   assert.equal((await call(warm)).responseId, "resp_99");
   assert.equal(g.requests.length, 1);
-  assert.equal(
-    (await call({ ...warm, apiKey: "sk-other" })).responseId,
-    "resp_1",
-  );
+  assert.equal((await call({ ...warm, apiKey: "sk-other" })).responseId, "resp_1");
   assert.equal(await stats(), before);
   assert.equal((await call()).responseId, "resp_99");
   assert.equal(g.posts.length, 3);

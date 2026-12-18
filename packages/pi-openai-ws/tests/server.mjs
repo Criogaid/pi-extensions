@@ -101,12 +101,8 @@ export async function gateway(t) {
     if (log.onPost?.(res)) return;
     res.writeHead(200, { "content-type": "text/event-stream" });
     const response =
-      log.posts.at(-1).body.input.at(-1)?.type === "compaction_trigger"
-        ? compact
-        : events(99);
-    res.end(
-      response.map((e) => "data: " + JSON.stringify(e) + "\n\n").join(""),
-    );
+      log.posts.at(-1).body.input.at(-1)?.type === "compaction_trigger" ? compact : events(99);
+    res.end(response.map((e) => "data: " + JSON.stringify(e) + "\n\n").join(""));
   });
   const sockets = new WebSocketServer({
     noServer: true,
@@ -142,8 +138,7 @@ export async function gateway(t) {
               headers: { "X-Codex-Turn-State": log.metadata },
             }),
           );
-        log.written =
-          req.socket.bytesRead - (log.previousBytes ?? req.socket.bytesRead);
+        log.written = req.socket.bytesRead - (log.previousBytes ?? req.socket.bytesRead);
         log.previousBytes = req.socket.bytesRead;
         log.compression = ws.extensions;
         const frame = JSON.parse(buf);
@@ -175,8 +170,7 @@ export async function gateway(t) {
           return;
         }
         if (log.interrupt) {
-          for (const event of events(log.frames.length).slice(0, 4))
-            ws.send(JSON.stringify(event));
+          for (const event of events(log.frames.length).slice(0, 4)) ws.send(JSON.stringify(event));
           ws.close(1011, "stream interrupted");
           return;
         }
@@ -184,11 +178,7 @@ export async function gateway(t) {
         const response =
           log.frames.at(-1).input.at(-1)?.type === "compaction_trigger"
             ? compact
-            : events(
-                log.frames.length,
-                tool,
-                tool ? log.toolInputTokens : undefined,
-              );
+            : events(log.frames.length, tool, tool ? log.toolInputTokens : undefined);
         for (const event of response) ws.send(JSON.stringify(event));
       }),
     );

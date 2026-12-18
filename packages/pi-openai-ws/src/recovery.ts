@@ -13,13 +13,7 @@ import {
   type Route,
 } from "./request.ts";
 import { currentTurn, observeTurn, type transportSession } from "./session.ts";
-import {
-  connect,
-  exchange,
-  TransportFailure,
-  type WireEvent,
-  type Connection,
-} from "./socket.ts";
+import { connect, exchange, TransportFailure, type WireEvent, type Connection } from "./socket.ts";
 
 const MAX_REBUILDS = 2;
 const LIMIT_CODE = "websocket_connection_limit_reached";
@@ -32,16 +26,11 @@ function nonempty(value: unknown) {
 function visible(event: WireEvent) {
   const { type, item, part } = event;
   if (type.startsWith("response.output_item.") && record(item)) {
-    if (
-      item.type === "message" ||
-      (typeof item.type === "string" && item.type.endsWith("_call"))
-    )
+    if (item.type === "message" || (typeof item.type === "string" && item.type.endsWith("_call")))
       return true;
     if (item.type === "reasoning") {
       return [item.summary, item.content].some(
-        (parts) =>
-          Array.isArray(parts) &&
-          parts.some((p) => record(p) && nonempty(p.text)),
+        (parts) => Array.isArray(parts) && parts.some((p) => record(p) && nonempty(p.text)),
       );
     }
   }
@@ -66,8 +55,7 @@ function apiError(event: WireEvent) {
   const source = record(event.response) ? event.response : event;
   const error = record(source.error) ? source.error : source;
   const code = typeof event.code === "string" ? event.code : error.code;
-  const message =
-    typeof event.message === "string" ? event.message : error.message;
+  const message = typeof event.message === "string" ? event.message : error.message;
   const limit =
     code === LIMIT_CODE ||
     (!code &&
@@ -102,15 +90,11 @@ export class Recovery {
     this.route = route;
     this.state = session.channelFor(route.key);
     this.turn = currentTurn(model, options, route.headers);
-    this.remaining =
-      options.maxRetries === undefined ? Infinity : 1 + options.maxRetries;
+    this.remaining = options.maxRetries === undefined ? Infinity : 1 + options.maxRetries;
   }
 
   // The first yield commits the response. Returning without yielding hands it to HTTP.
-  async *frames(
-    body: Record<string, unknown>,
-    bytes: number,
-  ): AsyncGenerator<WireEvent, void> {
+  async *frames(body: Record<string, unknown>, bytes: number): AsyncGenerator<WireEvent, void> {
     const { channel, signal, stats, pooled } = this.state;
     if (Date.now() >= channel.pausedUntil) {
       if (pooled && !channel.busy) {
@@ -118,7 +102,7 @@ export class Recovery {
         this.conn = channel.take();
       }
       for (;;) {
-        let action;
+        let action: "done" | "retry" | "fallback";
         try {
           action = yield* this.attempt(body);
         } catch (error) {
@@ -140,17 +124,14 @@ export class Recovery {
     const { channel, stats } = this.state;
     const unsupported = error.policy === "unsupported";
     const canRetry = !this.committed && this.remaining > 0;
-    const reconnect =
-      canRetry && !this.reconnected && error.policy === "reconnect";
+    const reconnect = canRetry && !this.reconnected && error.policy === "reconnect";
     const fallback = canRetry && !reconnect;
     this.diagnostics.push(
       createAssistantMessageDiagnostic("provider_transport_failure", error, {
         configuredTransport: this.options.transport ?? "auto",
         ...(fallback ? { fallbackTransport: "sse" } : {}),
         eventsEmitted: this.committed,
-        phase: this.committed
-          ? "after_message_stream_start"
-          : "before_message_stream_start",
+        phase: this.committed ? "after_message_stream_start" : "before_message_stream_start",
         requestBytes: bytes,
       }),
     );
@@ -172,22 +153,15 @@ export class Recovery {
   ): AsyncGenerator<WireEvent, "done" | "retry" | "fallback"> {
     const { channel, signal, stats } = this.state;
     const { options, route, turn } = this;
-    const state = hasTurnOverride(options)
-      ? route.supplied
-      : (route.supplied ?? turn?.value);
+    const state = hasTurnOverride(options) ? route.supplied : (route.supplied ?? turn?.value);
     if (!this.conn) {
-      this.conn = await connect(
-        route,
-        signal,
-        options.websocketConnectTimeoutMs,
-      );
+      this.conn = await connect(route, signal, options.websocketConnectTimeoutMs);
       if (stats) stats.created++;
       const headers = this.conn.handshake;
       observeTurn(turn, headers);
       await options.onResponse?.({ status: 101, headers }, this.model);
     } else if (stats) stats.reused++;
-    const incremental =
-      this.owner && options.transport !== "websocket" && isBody(body);
+    const incremental = this.owner && options.transport !== "websocket" && isBody(body);
     const request = incremental ? continuationBody(body, this.conn.last) : body;
     const frame: Record<string, unknown> = {
       ...request,
@@ -221,8 +195,7 @@ export class Recovery {
       options.timeoutMs,
     )) {
       if (event.type === "response.metadata") observeTurn(turn, event.headers);
-      if (incremental && event.type === "response.output_item.done")
-        completed.push(event);
+      if (incremental && event.type === "response.output_item.done") completed.push(event);
       const error = apiError(event);
       if (error && !this.committed && this.remaining > 0) {
         if (error.limit) {

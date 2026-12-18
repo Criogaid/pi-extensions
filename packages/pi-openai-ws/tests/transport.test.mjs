@@ -50,10 +50,7 @@ for (const source of ["handshake", "metadata"])
     lifecycle("agent_settled");
     lifecycle("agent_start");
     await call(options);
-    assert.equal(
-      g.frames[2].client_metadata?.["x-codex-turn-state"],
-      undefined,
-    );
+    assert.equal(g.frames[2].client_metadata?.["x-codex-turn-state"], undefined);
     assert.equal(g.frames[2].previous_response_id, "resp_2");
     assert.equal(responses.length, 1);
     assert.equal(responses[0].status, 101);
@@ -80,10 +77,7 @@ test("upload counters match the receiving socket and UTF-8 sizes", async (t) => 
 test("explicit turn state travels on frames without reconnecting", async (t) => {
   const { g, call, messages } = await setup(t);
   for (const token of ["a", "b"])
-    messages.push(
-      await call({ headers: { "X-Codex-Turn-State": token } }),
-      user("next"),
-    );
+    messages.push(await call({ headers: { "X-Codex-Turn-State": token } }), user("next"));
   assert.equal(g.handshakeTurnState, undefined);
   assert.equal(g.requests.length, 1);
   assert.equal(g.frames[1].previous_response_id, "resp_1");
@@ -300,10 +294,7 @@ test("a failed handshake leaves the initial HTTP attempt available with zero ret
   const { g, call, stats } = await setup(t);
   g.reject = true;
   for (let i = 0; i < 2; i++)
-    assert.equal(
-      (await call({ transport: "auto", maxRetries: 0 })).responseId,
-      "resp_99",
-    );
+    assert.equal((await call({ transport: "auto", maxRetries: 0 })).responseId, "resp_99");
   assert.equal(g.frames.length, 0);
   assert.equal(g.requests.length, 1);
   assert.equal(g.posts.length, 2);

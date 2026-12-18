@@ -11,34 +11,19 @@ import { gateway } from "./server.mjs";
 test("the Pi loader runs an isolated installation with only production dependencies", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pi-ws-git-"));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
-  for (const path of ["package.json", "src"])
-    cpSync(path, join(dir, path), { recursive: true });
+  for (const path of ["package.json", "src"]) cpSync(path, join(dir, path), { recursive: true });
   execFileSync(
     process.execPath,
-    [
-      process.env.npm_execpath,
-      "install",
-      "--omit=dev",
-      "--omit=peer",
-      "--no-audit",
-      "--no-fund",
-    ],
+    [process.env.npm_execpath, "install", "--omit=dev", "--omit=peer", "--no-audit", "--no-fund"],
     { cwd: dir, timeout: 90000 },
   );
-  for (const name of [
-    "@earendil-works/pi-ai",
-    "openai",
-    "typescript",
-    "esbuild",
-  ])
+  for (const name of ["@earendil-works/pi-ai", "openai", "typescript", "esbuild"])
     assert.equal(existsSync(join(dir, "node_modules", name)), false, name);
   const loaded = await discoverAndLoadExtensions([dir], dir, dir);
   assert.deepEqual(loaded.errors, []);
   assert.equal(loaded.extensions.length, 1);
   assert.ok(loaded.extensions[0].commands.has("ws"));
-  const provider = loaded.runtime.pendingProviderRegistrations.find(
-    (p) => p.name === "openai",
-  );
+  const provider = loaded.runtime.pendingProviderRegistrations.find((p) => p.name === "openai");
   const g = await gateway(t);
   const result = await provider.config
     .streamSimple(

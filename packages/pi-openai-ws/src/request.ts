@@ -19,9 +19,7 @@ export function digest(parts: readonly unknown[]) {
 }
 
 export function hasTurnOverride(options: SimpleStreamOptions) {
-  return Object.keys(options.headers ?? {}).some(
-    (k) => k.toLowerCase() === TURN_STATE,
-  );
+  return Object.keys(options.headers ?? {}).some((k) => k.toLowerCase() === TURN_STATE);
 }
 
 // A reused connection spans multiple request IDs and traces.
@@ -53,9 +51,7 @@ export function websocketRoute(input: RequestInfo | URL, init: RequestInit) {
   // Match its HTTPS fallback to HTTP_PROXY; Node's Agent handles NO_PROXY.
   const http = process.env.http_proxy ?? process.env.HTTP_PROXY;
   const proxy =
-    url.protocol === "wss:"
-      ? (process.env.https_proxy ?? process.env.HTTPS_PROXY) || http
-      : http;
+    url.protocol === "wss:" ? (process.env.https_proxy ?? process.env.HTTPS_PROXY) || http : http;
   const proxyEnv = proxy
     ? {
         HTTP_PROXY: proxy,

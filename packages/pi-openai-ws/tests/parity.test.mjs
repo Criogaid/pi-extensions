@@ -7,10 +7,7 @@ import { setup } from "./setup.mjs";
 const denied = { code: "unsupported", message: "request denied" };
 
 for (const [name, failure, retryable = false] of [
-  [
-    "response.failed",
-    { type: "response.failed", response: { status: "failed", error: denied } },
-  ],
+  ["response.failed", { type: "response.failed", response: { status: "failed", error: denied } }],
   [
     "failure details",
     {
@@ -24,10 +21,7 @@ for (const [name, failure, retryable = false] of [
   ["flat error", { type: "error", ...denied }],
   ["nested error", { type: "error", error: denied }],
   ["nested code only", { type: "error", error: { code: "unsupported" } }],
-  [
-    "nested non-string message",
-    { type: "error", error: { message: { detail: "unavailable" } } },
-  ],
+  ["nested non-string message", { type: "error", error: { message: { detail: "unavailable" } } }],
   ["flat limit", { type: "error", message: connectionLimit.message }, true],
   ["nested limit", { type: "error", error: connectionLimit }, true],
   [
@@ -51,9 +45,7 @@ for (const [name, failure, retryable = false] of [
     };
     g.onPost = (res) => {
       res.writeHead(200, { "content-type": "text/event-stream" });
-      res.end(
-        frames.map((e) => "data: " + JSON.stringify(e) + "\n\n").join(""),
-      );
+      res.end(frames.map((e) => "data: " + JSON.stringify(e) + "\n\n").join(""));
       return true;
     };
     const direct = await request({ transport: "sse" });
@@ -207,16 +199,9 @@ test("two WS sends and an HTTP retry produce one public stream and one payload",
   const emitted = [];
   for await (const event of source) {
     emitted.push(event.type);
-    if (event.type === "start")
-      assert.ok(event.partial.timestamp <= preparedAt);
+    if (event.type === "start") assert.ok(event.partial.timestamp <= preparedAt);
   }
-  assert.deepEqual(emitted, [
-    "start",
-    "text_start",
-    "text_delta",
-    "text_end",
-    "done",
-  ]);
+  assert.deepEqual(emitted, ["start", "text_start", "text_delta", "text_end", "done"]);
   assert.equal(calls, 1);
   assert.deepEqual(statuses, [101, 101, 429, 200]);
   assert.equal(controller.signal.aborted, false);

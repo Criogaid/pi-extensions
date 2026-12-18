@@ -7,9 +7,7 @@ export class ResponsesSse {
   private done?: WireEvent;
 
   original(event: unknown) {
-    return this.done && record(event) && event.type === "response.completed"
-      ? this.done
-      : event;
+    return this.done && record(event) && event.type === "response.completed" ? this.done : event;
   }
 
   private encode(event: WireEvent) {
@@ -77,8 +75,7 @@ export class ResponsesSse {
         transform(chunk, controller) {
           const frames = (pending + chunk).split(/\r\n\r\n|\n\n|\r\r/);
           pending = frames.pop() ?? "";
-          for (const frame of frames)
-            controller.enqueue(Buffer.from(normalize(frame) + "\n\n"));
+          for (const frame of frames) controller.enqueue(Buffer.from(normalize(frame) + "\n\n"));
         },
         flush(controller) {
           if (pending) controller.enqueue(Buffer.from(normalize(pending)));

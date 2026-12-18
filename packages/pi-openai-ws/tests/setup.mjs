@@ -44,18 +44,13 @@ export async function setup(t) {
     signal: AbortSignal.timeout(8000),
   };
   const messages = [user("first")];
-  const close = (id) =>
-    shutdown({}, { sessionManager: { getSessionId: () => id } });
+  const close = (id) => shutdown({}, { sessionManager: { getSessionId: () => id } });
   t.after(() => close(t.name));
   function stream(options = {}, context = {}) {
-    return provider.streamSimple(
-      model,
-      normalizeContext({ messages, ...context }),
-      {
-        ...opts,
-        ...options,
-      },
-    );
+    return provider.streamSimple(model, normalizeContext({ messages, ...context }), {
+      ...opts,
+      ...options,
+    });
   }
   function request(options, context) {
     return stream(options, context).result();
@@ -78,9 +73,6 @@ export async function setup(t) {
     return text;
   }
   const lifecycle = (name) =>
-    hooks.get(name)?.(
-      {},
-      { sessionManager: { getSessionId: () => t.name }, model },
-    );
+    hooks.get(name)?.({}, { sessionManager: { getSessionId: () => t.name }, model });
   return { model, messages, call, request, stream, g, close, stats, lifecycle };
 }

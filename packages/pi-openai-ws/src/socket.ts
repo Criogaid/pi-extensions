@@ -14,11 +14,7 @@ const COMPRESSION_LEVEL = 4;
 
 export class TransportFailure extends Error {
   readonly policy: "reconnect" | "fallback" | "unsupported";
-  constructor(
-    message: string,
-    policy: TransportFailure["policy"] = "reconnect",
-    cause?: unknown,
-  ) {
+  constructor(message: string, policy: TransportFailure["policy"] = "reconnect", cause?: unknown) {
     super(message, { cause });
     this.policy = policy;
   }
@@ -44,14 +40,14 @@ export async function connect(
     agent: route.proxyEnv ? new Agent({ proxyEnv: route.proxyEnv }) : undefined,
     perMessageDeflate: { zlibDeflateOptions: { level: COMPRESSION_LEVEL } },
   });
-  // Idle socket errors are followed by close. Active readers handle errors via events.on/once.
-  socket.on("error", () => {});
+  socket.on("error", () => {
+    // Idle socket errors are followed by close. Active readers handle errors via events.on/once.
+  });
   let upgrade: Connection | undefined;
   socket.once("upgrade", (response) => {
     const handshake: Record<string, string> = {};
     for (const [key, value] of Object.entries(response.headers)) {
-      if (value !== undefined)
-        handshake[key] = Array.isArray(value) ? value.join(", ") : value;
+      if (value !== undefined) handshake[key] = Array.isArray(value) ? value.join(", ") : value;
     }
     upgrade = { socket, wire: response.socket, handshake, opened: Date.now() };
   });
@@ -61,10 +57,7 @@ export async function connect(
     socket.terminate();
   });
   const deadline = timeout ? AbortSignal.timeout(timeout) : undefined;
-  const opening =
-    deadline && signal
-      ? AbortSignal.any([signal, deadline])
-      : (deadline ?? signal);
+  const opening = deadline && signal ? AbortSignal.any([signal, deadline]) : (deadline ?? signal);
   try {
     await once(socket, "open", { signal: opening });
     if (!upgrade) throw new Error("Missing WebSocket upgrade");
@@ -79,16 +72,8 @@ export async function connect(
         cause,
       );
     if (deadline?.aborted)
-      throw new TransportFailure(
-        `WebSocket connect timeout after ${timeout}ms`,
-        "fallback",
-        cause,
-      );
-    throw new TransportFailure(
-      "WebSocket handshake failed",
-      "reconnect",
-      cause,
-    );
+      throw new TransportFailure(`WebSocket connect timeout after ${timeout}ms`, "fallback", cause);
+    throw new TransportFailure("WebSocket handshake failed", "reconnect", cause);
   }
 }
 
@@ -148,9 +133,7 @@ export async function* exchange(
     for (;;) {
       if (idleMs)
         timer = setTimeout(() => {
-          failure = new TransportFailure(
-            `WebSocket idle timeout after ${idleMs}ms`,
-          );
+          failure = new TransportFailure(`WebSocket idle timeout after ${idleMs}ms`);
           socket.terminate();
         }, idleMs);
       const next = await messages.next().catch((cause: unknown) => {
@@ -166,10 +149,7 @@ export async function* exchange(
       });
       clearTimeout(timer);
       signal?.throwIfAborted();
-      if (next.done)
-        throw (
-          failure ?? new TransportFailure("WebSocket closed before completion")
-        );
+      if (next.done) throw failure ?? new TransportFailure("WebSocket closed before completion");
       yield parse(next.value[0]);
     }
   } finally {

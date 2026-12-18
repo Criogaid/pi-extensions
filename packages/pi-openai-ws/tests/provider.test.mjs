@@ -9,13 +9,7 @@ const lookup = {
   parameters: { type: "object", properties: { id: { type: "integer" } } },
 };
 
-for (const scenario of [
-  "off",
-  "low",
-  "mid-session change",
-  "inline tools",
-  "replacement",
-]) {
+for (const scenario of ["off", "low", "mid-session change", "inline tools", "replacement"]) {
   test(`full WS payload matches Pi SSE for ${scenario}`, async (t) => {
     const { g, model, messages, call } = await setup(t);
     model.reasoning = true;
@@ -39,15 +33,11 @@ for (const scenario of [
     const received = [];
     const options = {
       cacheRetention: "long",
-      reasoning:
-        scenario === "off" ? undefined : scenario === "low" ? "low" : "high",
+      reasoning: scenario === "off" ? undefined : scenario === "low" ? "low" : "high",
       samplingParams: { custom_value: 42 },
       async onPayload(body, target) {
         assert.equal(target, model);
-        received.push([
-          Object.getOwnPropertySymbols(body),
-          structuredClone(body),
-        ]);
+        received.push([Object.getOwnPropertySymbols(body), structuredClone(body)]);
         if (scenario === "replacement")
           return {
             model: body.model,
@@ -181,13 +171,7 @@ test("gateway headers use Pi identity, session correlation, caller overrides and
   assert.equal(headers.authorization, "Bearer sk-test");
   assert.equal(headers["x-model"], "custom");
   assert.ok(!Object.keys(headers).some((k) => k.startsWith("x-stainless-")));
-  for (const key of [
-    "x-remove",
-    "x-codex-turn-state",
-    "content-type",
-    "content-length",
-    "accept",
-  ])
+  for (const key of ["x-remove", "x-codex-turn-state", "content-type", "content-length", "accept"])
     assert.equal(headers[key], undefined);
   assert.equal(g.frames[0].client_metadata["x-codex-turn-state"], "route");
   assert.equal(g.frames[0].tool_choice, "none");
@@ -223,9 +207,7 @@ for (const fallback of [false, true])
     g.reject = fallback;
     g.onPost = (res) => {
       res.writeHead(200, { "content-type": "text/event-stream" });
-      const data = all
-        .map((e) => `data: ${JSON.stringify(e)}\r\n\r\n`)
-        .join("");
+      const data = all.map((e) => `data: ${JSON.stringify(e)}\r\n\r\n`).join("");
       const split = data.indexOf("response.done") + 4;
       res.write(data.slice(0, split));
       setImmediate(() => res.end(data.slice(split) + "data: [DONE]\r\n\r\n"));
@@ -255,10 +237,7 @@ test("Pi shrinking max_output_tokens near the context limit keeps the delta", as
   messages.push(await call(), user("more text ".repeat(1600)));
   await call();
   const [first, next] = g.frames;
-  assert.ok(
-    next.max_output_tokens > 0 &&
-      next.max_output_tokens < first.max_output_tokens,
-  );
+  assert.ok(next.max_output_tokens > 0 && next.max_output_tokens < first.max_output_tokens);
   assert.equal(next.previous_response_id, "resp_1");
   assert.equal(next.input.length, 1);
 });
@@ -327,8 +306,7 @@ test("terminal output still supports continuation when there are no output_item.
   g.onFrame = (ws) => {
     if (g.frames.length !== 1) return false;
     for (const event of events(1))
-      if (event.type !== "response.output_item.done")
-        ws.send(JSON.stringify(event));
+      if (event.type !== "response.output_item.done") ws.send(JSON.stringify(event));
     return true;
   };
   messages.push(await call(), user("next"));
@@ -395,14 +373,7 @@ test("reasoning id, combined message text, phase and parsed tool arguments match
   );
 });
 
-for (const change of [
-  "phase",
-  "text",
-  "arguments",
-  "name",
-  "call_id",
-  "unknown",
-])
+for (const change of ["phase", "text", "arguments", "name", "call_id", "unknown"])
   test(`a changed ${change} prevents continuation`, async (t) => {
     const { g, call, messages } = await setup(t);
     const tool = ["arguments", "name", "call_id"].includes(change);
@@ -447,8 +418,7 @@ for (const hook of ["onPayload", "onProviderStreamEvent", "onResponse"])
     assert.equal(g.frames.length, hook === "onProviderStreamEvent" ? 1 : 0);
     assert.equal(g.posts.length, hook === "onResponse" ? 1 : 0);
     g.reject = false;
-    if (hook !== "onResponse")
-      assert.equal((await call()).responseId, "resp_" + g.frames.length);
+    if (hook !== "onResponse") assert.equal((await call()).responseId, "resp_" + g.frames.length);
   });
 
 test("HTTP retry-after is capped and real response headers reach the observer", async (t) => {
@@ -523,9 +493,7 @@ test("Pi rejecting an unfinished tool call discards the WS continuation", async 
   const { g, request, call } = await setup(t);
   g.onFrame = (ws) => {
     const all = events(1, true);
-    for (const event of all.filter(
-      (e) => e.type !== "response.output_item.done",
-    ))
+    for (const event of all.filter((e) => e.type !== "response.output_item.done"))
       ws.send(JSON.stringify(event));
     return true;
   };
@@ -582,10 +550,7 @@ test("a null authorization override removes the SDK bearer header on WS", async 
 
 test("invalid timeout options fail before connecting", async (t) => {
   const { g, request } = await setup(t);
-  for (const options of [
-    { timeoutMs: -1 },
-    { websocketConnectTimeoutMs: -1 },
-  ]) {
+  for (const options of [{ timeoutMs: -1 }, { websocketConnectTimeoutMs: -1 }]) {
     const result = await request(options);
     assert.equal(result.stopReason, "error");
     assert.match(result.errorMessage, /timeout/i);
@@ -667,10 +632,7 @@ test("mentioning response.done in ordinary HTTP output never changes the termina
   g.reject = true;
   g.onPost = (res) => {
     res.writeHead(200, { "content-type": "text/event-stream" });
-    res.end(
-      ": response.done\n\n" +
-        all.map((e) => "data: " + JSON.stringify(e) + "\n\n").join(""),
-    );
+    res.end(": response.done\n\n" + all.map((e) => "data: " + JSON.stringify(e) + "\n\n").join(""));
     return true;
   };
   const seen = [];

@@ -15,24 +15,16 @@ export function responseContinuation(
   response: unknown,
   completed: readonly WireEvent[],
 ): Continuation | undefined {
-  if (!record(response) || typeof response.id !== "string" || !response.id)
-    return;
+  if (!record(response) || typeof response.id !== "string" || !response.id) return;
   const { id } = response;
   if (!completed.length) {
     const { output } = response;
-    return Array.isArray(output) && output.length
-      ? { body, id, output }
-      : undefined;
+    return Array.isArray(output) && output.length ? { body, id, output } : undefined;
   }
 
   const items = new Map<number, unknown>();
   for (const { output_index: index, item } of completed) {
-    if (
-      typeof index !== "number" ||
-      !Number.isSafeInteger(index) ||
-      index < 0 ||
-      items.has(index)
-    )
+    if (typeof index !== "number" || !Number.isSafeInteger(index) || index < 0 || items.has(index))
       return;
     items.set(index, item);
   }
@@ -51,8 +43,7 @@ function sameArguments(a: unknown, b: unknown) {
 }
 
 function replayed(output: unknown, input: unknown) {
-  if (!record(output) || !record(input) || input.type !== output.type)
-    return false;
+  if (!record(output) || !record(input) || input.type !== output.type) return false;
   switch (output.type) {
     case "reasoning":
       return typeof output.id === "string" && output.id === input.id;
@@ -112,10 +103,7 @@ export function continuationBody(body: Body, last?: Continuation): Body {
   const start = prefix.length + last.output.length;
   if (
     input.length < start ||
-    !isDeepStrictEqual(
-      continuationSettings(body),
-      continuationSettings(last.body),
-    ) ||
+    !isDeepStrictEqual(continuationSettings(body), continuationSettings(last.body)) ||
     !prefix.every((item, i) => isDeepStrictEqual(item, input[i])) ||
     !last.output.every((item, i) => replayed(item, input[prefix.length + i]))
   )

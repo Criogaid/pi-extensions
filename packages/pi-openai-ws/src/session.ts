@@ -1,11 +1,5 @@
 import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
-import {
-  digest,
-  hasTurnOverride,
-  record,
-  TURN_STATE,
-  type ResponsesModel,
-} from "./request.ts";
+import { digest, hasTurnOverride, record, TURN_STATE, type ResponsesModel } from "./request.ts";
 import type { Connection } from "./socket.ts";
 
 const IDLE_MS = 5 * 60_000;
@@ -26,11 +20,7 @@ export function endTurn(id: string) {
   turns.delete(id);
 }
 
-export function currentTurn(
-  model: ResponsesModel,
-  options: SimpleStreamOptions,
-  headers: Headers,
-) {
+export function currentTurn(model: ResponsesModel, options: SimpleStreamOptions, headers: Headers) {
   const id = options.sessionId;
   if (!id || options.disableContinuation) return;
   const turn = turns.get(id);
@@ -53,11 +43,7 @@ export function withTurnState(
   model: ResponsesModel,
   options: SimpleStreamOptions,
 ): SimpleStreamOptions {
-  if (
-    !options.sessionId ||
-    !turns.has(options.sessionId) ||
-    options.disableContinuation
-  )
+  if (!options.sessionId || !turns.has(options.sessionId) || options.disableContinuation)
     return options;
   return {
     ...options,
@@ -72,11 +58,7 @@ export function withTurnState(
   };
 }
 
-export function turnHeaders(
-  headers: Headers,
-  options: SimpleStreamOptions,
-  turn?: Turn,
-) {
+export function turnHeaders(headers: Headers, options: SimpleStreamOptions, turn?: Turn) {
   if (turn?.value && !hasTurnOverride(options) && !headers.has(TURN_STATE)) {
     headers.set(TURN_STATE, turn.value);
   }
@@ -132,8 +114,7 @@ class Channel {
   }
 
   interrupted(longest: boolean) {
-    if (longest || ++this.interruptions >= FAILURE_THRESHOLD)
-      this.pause(longest);
+    if (longest || ++this.interruptions >= FAILURE_THRESHOLD) this.pause(longest);
   }
 
   succeeded() {
@@ -151,10 +132,7 @@ class Channel {
   take() {
     const conn = this.idle;
     if (!conn) return;
-    if (
-      conn.socket.readyState !== conn.socket.OPEN ||
-      Date.now() - conn.opened >= MAX_AGE_MS
-    ) {
+    if (conn.socket.readyState !== conn.socket.OPEN || Date.now() - conn.opened >= MAX_AGE_MS) {
       this.discard();
       return;
     }
@@ -182,9 +160,7 @@ const sessions = new Map<string, Session>();
 export function transportSession(options: SimpleStreamOptions) {
   const id = options.cacheRetention === "none" ? undefined : options.sessionId;
   const session =
-    id && !options.disableContinuation
-      ? (sessions.get(id) ?? new Session())
-      : undefined;
+    id && !options.disableContinuation ? (sessions.get(id) ?? new Session()) : undefined;
   if (id && session) sessions.set(id, session);
   let signal = options.signal;
   if (session) {
@@ -197,9 +173,7 @@ export function transportSession(options: SimpleStreamOptions) {
       if (!session) {
         // A warmer follows the matching cooldown without borrowing its connection.
         const channel = new Channel();
-        if (id)
-          channel.pausedUntil =
-            sessions.get(id)?.channels.get(key)?.pausedUntil ?? 0;
+        if (id) channel.pausedUntil = sessions.get(id)?.channels.get(key)?.pausedUntil ?? 0;
         return { channel, signal, pooled: false };
       }
       const channel = session.channels.get(key) ?? new Channel();
@@ -213,10 +187,7 @@ export function transportSession(options: SimpleStreamOptions) {
 export function sessionStats(id: string) {
   const session = sessions.get(id);
   if (!session) return;
-  const seconds = Math.max(
-    0,
-    Math.ceil(((session.latest?.pausedUntil ?? 0) - Date.now()) / 1000),
-  );
+  const seconds = Math.max(0, Math.ceil(((session.latest?.pausedUntil ?? 0) - Date.now()) / 1000));
   return { stats: session.stats, seconds };
 }
 
