@@ -19,7 +19,7 @@
 
 ## Installation
 
-Requires Pi 1.3 or later and Node.js 22.19 or later.
+Requires Pi 1.3 or later and Node.js 22.19 or later. On an older Pi the extension stops at load with an error stating this.
 
 This plugin is not yet on npm. Install from source with Node.js 24 and npm 11.
 
