@@ -1,21 +1,16 @@
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
 import { describeToolOutput, renderToolOutputType } from "@earendil-works/pi-codemode/declarations";
 import type { Theme, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Value } from "typebox/value";
-import { describe, expect, it, vi } from "vitest";
-import {
-  createMockCtx,
-  createMockPi,
-  makeState,
-  makeTask,
-  makeTheme,
-} from "../test/helpers/index.js";
-import { formatTaskDetails } from "./format.js";
-import { isRecord } from "./model.js";
-import { decodeSnapshot, TASKS_SNAPSHOT_VERSION } from "./persistence.js";
-import { LIMITS, parseRead, parseWrite, TaskError } from "./schema.js";
-import * as store from "./store.js";
-import { failSession, getTaskState, setForeground, setTaskState } from "./store.js";
-import { registerTasksCommand, registerTaskTools } from "./tool.js";
+import { createMockCtx, createMockPi, makeState, makeTask, makeTheme } from "./fixtures.testing.ts";
+import { formatTaskDetails } from "./format.ts";
+import { isRecord } from "./model.ts";
+import { decodeSnapshot, TASKS_SNAPSHOT_VERSION } from "./persistence.ts";
+import { LIMITS, parseRead, parseWrite, TaskError } from "./schema.ts";
+import { failSession, getTaskState, setForeground, setTaskState } from "./store.ts";
+import { registerTasksCommand, registerTaskTools } from "./tool.ts";
 
 const create = {
   operations: [
@@ -41,64 +36,92 @@ function setup() {
       createMockCtx({ sessionId }),
     );
     if (!definition.outputSchema) throw new Error("missing output schema");
-    expect(Value.Check(definition.outputSchema, result.structuredContent)).toBe(true);
-    expect(result.details).toEqual(result.structuredContent);
-    expect(result.content).toEqual([
+    assert.equal(Value.Check(definition.outputSchema, result.structuredContent), true);
+    assert.deepEqual(result.details, result.structuredContent);
+    assert.deepEqual(result.content, [
       { type: "text", text: JSON.stringify(result.structuredContent) },
     ]);
-    expect(result.structuredContent).not.toHaveProperty("ok");
-    expect(result.structuredContent).not.toHaveProperty("active.ok");
+    assert.ok(isRecord(result.structuredContent) && !("ok" in result.structuredContent));
+    if (isRecord(result.structuredContent.active))
+      assert.ok(!("ok" in result.structuredContent.active));
     return result;
   }
   return { pi, captured, tool, execute };
 }
 describe("task tool boundaries", () => {
-  it.each(["TaskRead", "TaskWrite"])(
-    "declares flat errors in the summary and rendered type for %s",
-    (name) => {
+  for (const name of ["TaskRead", "TaskWrite"]) {
+    it(`declares flat errors in the summary and rendered type for ${JSON.stringify(name)}`, () => {
       const schema = setup().tool(name).outputSchema;
       if (!isRecord(schema)) throw new Error("Missing output schema");
       const summary = describeToolOutput(name, schema);
       const type = renderToolOutputType(schema);
       for (const output of [summary, type]) {
-        expect(output).toContain("error");
-        expect(output).toContain("operationIndex?");
-        expect(output).toContain("active?");
-        expect(output).toContain(name === "TaskRead" ? "nextAfterId?" : "nextReady?");
-        expect(output).not.toMatch(/\bok\b|\bcode\b/);
+        assert.ok(output);
+        assert.ok(output.includes("error"));
+        assert.ok(output.includes("index?"));
+        assert.ok(output.includes("active?"));
+        assert.ok(output.includes(name === "TaskRead" ? "nextAfterId?" : "nextReady?"));
+        assert.doesNotMatch(output, /\bok\b|\bcode\b/);
       }
-      expect(type).toContain('"storage_error"');
+      assert.ok(type.includes('"STORAGE_ERROR"'));
       for (const error of ["unknown", { code: "not_found" }]) {
-        expect(Value.Check(schema, { error, field: "id", message: "Missing" })).toBe(false);
+        assert.equal(Value.Check(schema, { error, field: "id", message: "Missing" }), false);
       }
-    },
-  );
+    });
+  }
+  it("declares permission hints on both registered tools", () => {
+    const { tool } = setup();
+    assert.deepEqual(tool("TaskRead").annotations, {
+      readOnlyHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+    assert.deepEqual(tool("TaskWrite").annotations, {
+      readOnlyHint: false,
+      destructiveHint: false,
+      openWorldHint: false,
+    });
+  });
   it("registers only the two sequential tools and persists once before publication", async () => {
     const { pi, captured, execute } = setup();
-    expect([...captured.tools.keys()].sort()).toEqual(["TaskRead", "TaskWrite"]);
-    for (const tool of captured.tools.values()) expect(tool.executionMode).toBe("sequential");
-    vi.mocked(pi.appendEntry).mockImplementation((_type, data) => {
-      expect(getTaskState("test-session").tasks).toEqual([]);
-      expect(decodeSnapshot(data).tasks).toHaveLength(2);
+    assert.deepEqual([...captured.tools.keys()].sort(), ["TaskRead", "TaskWrite"]);
+    for (const tool of captured.tools.values()) assert.equal(tool.executionMode, "sequential");
+    pi.appendEntry.mock.mockImplementation((_type, data) => {
+      assert.deepEqual(getTaskState("test-session").tasks, []);
+      assert.equal(decodeSnapshot(data).tasks.length, 2);
     });
     await execute("TaskWrite", { operations: [...create.operations, ...create.operations] });
-    expect(pi.appendEntry).toHaveBeenCalledTimes(1);
-    expect(getTaskState("test-session").tasks.map((task) => task.id)).toEqual(["1", "2"]);
+    assert.equal(pi.appendEntry.mock.callCount(), 1);
+    assert.deepEqual(
+      getTaskState("test-session").tasks.map((task) => task.id),
+      ["1", "2"],
+    );
   });
   it("returns bounded recovery data and changes nothing on a failed batch", async () => {
     const { execute, pi } = setup();
     const result = await execute("TaskWrite", {
       operations: [...create.operations, { action: "update", id: "99", set: {} }],
     });
-    expect(result.isError).toBe(true);
-    expect(result.details).toMatchObject({
-      error: "not_found",
+    assert.equal(result.isError, true);
+    assert.partialDeepStrictEqual(result.details, {
+      error: "NOT_FOUND",
       field: "id",
-      operationIndex: 1,
+      index: 1,
       id: "99",
       active: { tasks: [], total: 0 },
     });
-    expect(pi.appendEntry).not.toHaveBeenCalled();
+    assert.equal(pi.appendEntry.mock.callCount(), 0);
+  });
+  it("identifies a duplicate ref in the second operation", async () => {
+    const { execute, pi } = setup();
+    const operation = { ...create.operations[0], ref: "duplicate" };
+    const result = await execute("TaskWrite", { operations: [operation, operation] });
+    assert.equal(result.isError, true);
+    assert.partialDeepStrictEqual(result.structuredContent, {
+      error: "INVALID_ARGUMENTS",
+      index: 1,
+    });
+    assert.equal(pi.appendEntry.mock.callCount(), 0);
   });
   it("saves nothing for reads, failures, and net no-ops", async () => {
     const { execute, pi } = setup();
@@ -109,30 +132,29 @@ describe("task tool boundaries", () => {
     const noop = await execute("TaskWrite", {
       operations: [{ action: "update", id: "1", set: {} }],
     });
-    expect(noop.details).toMatchObject({
+    assert.partialDeepStrictEqual(noop.details, {
       changed: false,
       outcomes: [{ action: "update", id: "1", changed: false }],
     });
-    expect(pi.appendEntry).toHaveBeenCalledTimes(1);
+    assert.equal(pi.appendEntry.mock.callCount(), 1);
   });
   it("leaves live state unchanged when persistence fails and reports an uncertain durable outcome", async () => {
     const { execute, pi } = setup();
     const state = makeState([makeTask()]);
     setTaskState("test-session", state);
-    vi.mocked(pi.appendEntry).mockImplementation(() => {
+    pi.appendEntry.mock.mockImplementation(() => {
       throw new Error("disk full");
     });
     const result = await execute("TaskWrite", create);
-    expect(result.isError).toBe(true);
-    expect(result.details).toMatchObject({
-      error: "storage_error",
+    assert.equal(result.isError, true);
+    assert.partialDeepStrictEqual(result.details, {
+      error: "STORAGE_ERROR",
       field: "snapshot",
-      message: expect.stringContaining(
-        "In-memory task state unchanged. Disk state uncertain. Reload the session and verify before retrying creates.",
-      ),
+      message:
+        "snapshot: persistence failed. In-memory task state unchanged. Disk state uncertain. Reload the session and verify before retrying creates.",
       active: { total: 1 },
     });
-    expect(getTaskState("test-session")).toBe(state);
+    assert.equal(getTaskState("test-session"), state);
   });
   it("blocks reads and writes after restoration fails, without reporting an empty plan", async () => {
     const { execute, pi } = setup();
@@ -142,10 +164,10 @@ describe("task tool boundaries", () => {
       ["TaskRead", {}],
     ] as const) {
       const result = await execute(name, input);
-      expect(result.details).toMatchObject({ error: "unavailable" });
-      expect(result.details).not.toHaveProperty("active");
+      assert.partialDeepStrictEqual(result.details, { error: "ABORTED" });
+      assert.ok(isRecord(result.details) && !("active" in result.details));
     }
-    expect(pi.appendEntry).not.toHaveBeenCalled();
+    assert.equal(pi.appendEntry.mock.callCount(), 0);
   });
   it("isolates simultaneous child writes and preserves every allocation", async () => {
     const { execute } = setup();
@@ -154,8 +176,14 @@ describe("task tool boundaries", () => {
       execute("TaskWrite", create, "child"),
       execute("TaskWrite", create, "parent"),
     ]);
-    expect(getTaskState("parent").tasks.map((task) => task.id)).toEqual(["1", "2"]);
-    expect(getTaskState("child").tasks.map((task) => task.id)).toEqual(["1"]);
+    assert.deepEqual(
+      getTaskState("parent").tasks.map((task) => task.id),
+      ["1", "2"],
+    );
+    assert.deepEqual(
+      getTaskState("child").tasks.map((task) => task.id),
+      ["1"],
+    );
   });
   it("counts the details envelope and nextIds at the exact serialized boundary", async () => {
     const { execute } = setup();
@@ -164,14 +192,14 @@ describe("task tool boundaries", () => {
     const tasks = ids.map((id) => makeTask(id, { metadata: { data: "x".repeat(11_000) } }));
     setTaskState("test-session", makeState(tasks));
     const initial = await execute("TaskRead", query);
-    expect(initial.details).toMatchObject({ nextIds: ["3"] });
-    const padding = LIMITS.outputChars - JSON.stringify(initial.details).length;
+    assert.partialDeepStrictEqual(initial.details, { nextIds: ["3"] });
+    const padding = LIMITS.outputBytes - Buffer.byteLength(JSON.stringify(initial.details));
     for (const extra of [0, 1]) {
       const second = makeTask("2", { metadata: { data: "x".repeat(11_000 + padding + extra) } });
       setTaskState("test-session", makeState([tasks[0], second, tasks[2]]));
       const page = await execute("TaskRead", query);
-      expect(page.details).toMatchObject({ nextIds: extra ? ["2", "3"] : ["3"] });
-      if (!extra) expect(JSON.stringify(page.details)).toHaveLength(LIMITS.outputChars);
+      assert.partialDeepStrictEqual(page.details, { nextIds: extra ? ["2", "3"] : ["3"] });
+      if (!extra) assert.equal(Buffer.byteLength(JSON.stringify(page.details)), LIMITS.outputBytes);
     }
   });
   it("keeps maximal write feedback within the result budget", async () => {
@@ -182,7 +210,7 @@ describe("task tool boundaries", () => {
         task: { subject: "x".repeat(LIMITS.subjectChars), description: "Details" },
       })),
     });
-    expect(JSON.stringify(result.structuredContent).length).toBeLessThanOrEqual(LIMITS.outputChars);
+    assert.ok(Buffer.byteLength(JSON.stringify(result.structuredContent)) <= LIMITS.outputBytes);
   });
   it("saves the allocated ID when a batch creates and deletes the same task", async () => {
     const { execute, pi } = setup();
@@ -192,16 +220,16 @@ describe("task tool boundaries", () => {
         { action: "delete", id: "temporary" },
       ],
     });
-    expect(result.details).toMatchObject({ changed: true, active: { tasks: [] } });
-    expect(pi.appendEntry).toHaveBeenCalledTimes(1);
-    const [[, snapshot]] = vi.mocked(pi.appendEntry).mock.calls;
-    expect(decodeSnapshot(snapshot)).toEqual(makeState([], 1));
+    assert.partialDeepStrictEqual(result.details, { changed: true, active: { tasks: [] } });
+    assert.equal(pi.appendEntry.mock.callCount(), 1);
+    const [, snapshot] = pi.appendEntry.mock.calls[0].arguments;
+    assert.deepEqual(decodeSnapshot(snapshot), makeState([], 1));
     const next = await execute("TaskWrite", create);
-    expect(next.details).toMatchObject({ outcomes: [{ id: "2" }] });
+    assert.partialDeepStrictEqual(next.details, { outcomes: [{ id: "2" }] });
   });
 });
 describe("write operation validation paths", () => {
-  it.each([
+  for (const { name, operation, field } of [
     {
       name: "invalid update status",
       operation: { action: "update", id: "1", set: { status: "deleted" } },
@@ -229,34 +257,34 @@ describe("write operation validation paths", () => {
       operation: { action: "create", ref: "1a", task: { subject: "Task", description: "Details" } },
       field: "ref",
     },
-  ])("reports the real field for $name at operation 1", ({ operation, field }) => {
-    expect(() => parseWrite({ operations: [...create.operations, operation] })).toThrow(
-      expect.objectContaining({
+  ]) {
+    it(`reports the real field for ${name} at operation 1`, () => {
+      assert.throws(() => parseWrite({ operations: [...create.operations, operation] }), {
         constructor: TaskError,
-        code: "invalid_input",
+        code: "INVALID_ARGUMENTS",
         field: `write/operations/1/${field}`,
-        message: expect.not.stringMatching(/required properties.*task/),
-      }),
-    );
-  });
+        message: /^(?!.*required properties.*task)/,
+      });
+    });
+  }
 
-  it.each([
+  for (const operation of [
     { action: "remove" },
     {},
     { action: 5 },
     { action: "constructor" },
     { action: "__proto__" },
-  ])("reports an invalid action at operation 1: %j", (operation) => {
-    expect(() => parseWrite({ operations: [...create.operations, operation] })).toThrow(
-      expect.objectContaining({
+  ]) {
+    it(`reports an invalid action at operation 1: ${JSON.stringify(operation)}`, () => {
+      assert.throws(() => parseWrite({ operations: [...create.operations, operation] }), {
         constructor: TaskError,
-        code: "invalid_input",
+        code: "INVALID_ARGUMENTS",
         field: "write/operations/1/action",
         message:
           "write/operations/1/action: must be one of create, update, delete. Task state unchanged.",
-      }),
-    );
-  });
+      });
+    });
+  }
 
   it("preserves valid operations from every branch", () => {
     const input = {
@@ -266,49 +294,56 @@ describe("write operation validation paths", () => {
         { action: "delete", id: "2" },
       ],
     };
-    expect(parseWrite(input)).toEqual(input);
+    assert.deepEqual(parseWrite(input), input);
   });
 
   it("reports the first invalid operation before later failures", () => {
-    expect(() =>
-      parseWrite({
-        operations: [
-          { action: "update", id: "1", set: { status: "deleted" } },
-          { action: "remove" },
-        ],
-      }),
-    ).toThrow(
-      expect.objectContaining({
+    assert.throws(
+      () =>
+        parseWrite({
+          operations: [
+            { action: "update", id: "1", set: { status: "deleted" } },
+            { action: "remove" },
+          ],
+        }),
+      {
         constructor: TaskError,
-        code: "invalid_input",
+        code: "INVALID_ARGUMENTS",
         field: "write/operations/0/set/status",
-        message: expect.not.stringMatching(/required properties.*task/),
-      }),
+        message: /^(?!.*required properties.*task)/,
+      },
     );
   });
 
-  it.each([null, "update"])("rejects a non-object operation without crashing: %j", (operation) => {
-    expect(() => parseWrite({ operations: [...create.operations, operation] })).toThrow(
-      expect.objectContaining({ constructor: TaskError, code: "invalid_input" }),
-    );
-  });
+  for (const operation of [null, "update"]) {
+    it(`rejects a non-object operation without crashing: ${JSON.stringify(operation)}`, () => {
+      assert.throws(() => parseWrite({ operations: [...create.operations, operation] }), {
+        constructor: TaskError,
+        code: "INVALID_ARGUMENTS",
+      });
+    });
+  }
 
-  it.each([
+  for (const { input, field } of [
     { input: { ...create, extra: true }, field: "write/extra" },
     { input: { operations: [] }, field: "write/operations" },
     {
       input: { operations: Array.from({ length: 51 }, () => create.operations[0]) },
       field: "write/operations",
     },
-  ])("reports the envelope field $field for %j", ({ input, field }) => {
-    expect(() => parseWrite(input)).toThrow(
-      expect.objectContaining({ constructor: TaskError, code: "invalid_input", field }),
-    );
-  });
+  ]) {
+    it(`reports the envelope field ${field} for ${JSON.stringify(input)}`, () => {
+      assert.throws(() => parseWrite(input), {
+        constructor: TaskError,
+        code: "INVALID_ARGUMENTS",
+        field,
+      });
+    });
+  }
 });
 
 describe("strict arguments without coercion", () => {
-  it.each([
+  for (const { parse, input, field } of [
     { parse: parseWrite, input: { ...create, extra: true }, field: "write/extra" },
     {
       parse: parseWrite,
@@ -332,19 +367,19 @@ describe("strict arguments without coercion", () => {
       field: "write/operations/0/set",
     },
     { parse: parseRead, input: { bogus: 1 }, field: "query/bogus" },
-  ])("reports an unknown field at $field in plain language", ({ parse, input, field }) => {
-    const run = () => parse(input);
-    expect(run).toThrow(
-      expect.objectContaining({
+  ]) {
+    it(`reports an unknown field at ${field} in plain language`, () => {
+      const run = () => parse(input);
+      assert.throws(run, {
         constructor: TaskError,
-        code: "invalid_input",
+        code: "INVALID_ARGUMENTS",
         field,
-        message: expect.stringContaining(`${field}: is not an allowed field`),
-      }),
-    );
-    expect(run).not.toThrow(/schema is false/);
-  });
-  it.each([
+        message: new RegExp(`${field}: is not an allowed field`),
+      });
+      assert.throws(run, { message: /^(?!.*schema is false)/ });
+    });
+  }
+  for (const value of [
     { task: { subject: "x", description: "y" } },
     { operations: [] },
     { operations: [{ action: "update", id: 1, set: {} }] },
@@ -356,8 +391,11 @@ describe("strict arguments without coercion", () => {
     { operations: [{ action: "update", id: "1", set: { addBlockedBy: ["2"] } }] },
     { operations: [{ action: "update", id: "1", set: { metadata: { value: NaN } } }] },
     { operations: [{ action: "update", id: "2", set: { dependsOn: ["1", "1"] } }] },
-  ])("rejects invalid write %j", (value) => expect(() => parseWrite(value)).toThrow());
-  it.each([
+  ]) {
+    it(`rejects invalid write ${JSON.stringify(value)}`, () =>
+      assert.throws(() => parseWrite(value)));
+  }
+  for (const value of [
     { view: "details" },
     { ids: ["1"] },
     { view: "details", ids: ["1"], scope: "all" },
@@ -365,32 +403,35 @@ describe("strict arguments without coercion", () => {
     { view: "details", ids: ["1", "1"] },
     { view: "summary", afterId: 2 },
     { taskId: "1" },
-  ])("rejects invalid read %j", (value) => expect(() => parseRead(value)).toThrow());
-  it.each([
+  ]) {
+    it(`rejects invalid read ${JSON.stringify(value)}`, () =>
+      assert.throws(() => parseRead(value)));
+  }
+  for (const { name, values } of [
     { name: "sparse array", values: new Array<string>(2) },
     { name: "array with extra keys", values: Object.assign(["saved"], { extra: "lost" }) },
     {
       name: "array hole balanced by an extra key",
       values: Object.assign(new Array<string>(1), { extra: "lost" }),
     },
-  ])(
-    "rejects a $name in nested metadata without saving or publishing a batch",
-    async ({ values }) => {
+  ]) {
+    it(`rejects a ${name} in nested metadata without saving or publishing a batch`, async () => {
       const { execute, pi } = setup();
       await execute("TaskWrite", create);
       const before = getTaskState("test-session");
-      await expect(
+      await assert.rejects(
         execute("TaskWrite", {
           operations: [
             ...create.operations,
             { action: "update", id: "1", set: { metadata: { nested: { values } } } },
           ],
         }),
-      ).rejects.toMatchObject({ code: "invalid_input" });
-      expect(getTaskState("test-session")).toBe(before);
-      expect(pi.appendEntry).toHaveBeenCalledTimes(1);
-    },
-  );
+        { code: "INVALID_ARGUMENTS" },
+      );
+      assert.equal(getTaskState("test-session"), before);
+      assert.equal(pi.appendEntry.mock.callCount(), 1);
+    });
+  }
   it("preserves dense metadata arrays including empty arrays and explicit nulls across JSON snapshots", async () => {
     const { execute, pi } = setup();
     const metadata = { values: [[], [null, null], ["saved", true, 3, { nested: [] }]] };
@@ -399,18 +440,20 @@ describe("strict arguments without coercion", () => {
         { action: "create", task: { subject: "Arrays", description: "Keep metadata", metadata } },
       ],
     });
-    const snapshot = vi.mocked(pi.appendEntry).mock.calls[0][1];
-    expect(decodeSnapshot(JSON.parse(JSON.stringify(snapshot)))).toEqual(
+    const snapshot = pi.appendEntry.mock.calls[0].arguments[1];
+    assert.deepEqual(
+      decodeSnapshot(JSON.parse(JSON.stringify(snapshot))),
       getTaskState("test-session"),
     );
-    expect(getTaskState("test-session").tasks[0].metadata).toEqual(metadata);
+    assert.deepEqual(getTaskState("test-session").tasks[0].metadata, metadata);
   });
   it("rejects cyclic metadata without recursion failure", () => {
     const value: { nested?: unknown } = {};
     value.nested = value;
-    expect(() =>
-      parseWrite({ operations: [{ action: "update", id: "1", set: { metadata: value } }] }),
-    ).toThrow(/JSON/);
+    assert.throws(
+      () => parseWrite({ operations: [{ action: "update", id: "1", set: { metadata: value } }] }),
+      /JSON/,
+    );
   });
 });
 it("sanitizes task result rendering without reading live state", async () => {
@@ -424,11 +467,10 @@ it("sanitizes task result rendering without reading live state", async () => {
   const text = render(result, { expanded: true, isPartial: false }, makeTheme() as Theme, context)
     .render(1000)
     .join("\n");
-  expect(text).not.toContain("\u001b");
+  assert.ok(!text.includes("\u001b"));
 });
-it.each(["", " \t\n "])(
-  "makes completed tasks discoverable through the human command with %j",
-  async (args) => {
+for (const args of ["", " \t\n "]) {
+  it(`makes completed tasks discoverable through the human command with ${JSON.stringify(args)}`, async () => {
     const { pi, captured } = createMockPi();
     registerTasksCommand(pi);
     setTaskState(
@@ -440,9 +482,13 @@ it.each(["", " \t\n "])(
     const ctx = createMockCtx({ hasUI: true });
     // The command uses only the shared ExtensionContext fields supplied by this fixture.
     await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]);
-    expect(ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining("#1"), "info");
-  },
-);
+    assert.ok(
+      ctx.ui.notify.mock.calls.some(
+        ({ arguments: [message, level] }) => message.includes("#1") && level === "info",
+      ),
+    );
+  });
+}
 
 describe("human command completions", () => {
   it("returns all foreground tasks with labels and statuses for an empty prefix", () => {
@@ -460,31 +506,34 @@ describe("human command completions", () => {
     setForeground("foreground");
     const command = captured.commands.get("tasks");
     if (!command?.getArgumentCompletions) throw new Error("missing command completions");
-    expect(command.getArgumentCompletions("")).toEqual([
+    assert.deepEqual(command.getArgumentCompletions(""), [
       { value: "1", label: "#1 Task 1", description: "pending" },
       { value: "2", label: "#2 Task 2", description: "in_progress" },
       { value: "3", label: "#3 Task 3", description: "completed" },
     ]);
   });
 
-  it.each([
+  for (const { prefix, ids } of [
     { prefix: "1", ids: ["1", "10", "11"] },
     { prefix: "#2", ids: ["2"] },
     { prefix: " \t#2\n ", ids: ["2"] },
-  ])("filters task IDs for prefix $prefix", ({ prefix, ids }) => {
-    const { pi, captured } = createMockPi();
-    registerTasksCommand(pi);
-    setTaskState(
-      "test-session",
-      makeState([makeTask("1"), makeTask("2"), makeTask("10"), makeTask("11")]),
-    );
-    setForeground("test-session");
-    const command = captured.commands.get("tasks");
-    if (!command?.getArgumentCompletions) throw new Error("missing command completions");
-    expect(command.getArgumentCompletions(prefix)).toEqual(
-      ids.map((id) => ({ value: id, label: `#${id} Task ${id}`, description: "pending" })),
-    );
-  });
+  ]) {
+    it(`filters task IDs for prefix ${prefix}`, () => {
+      const { pi, captured } = createMockPi();
+      registerTasksCommand(pi);
+      setTaskState(
+        "test-session",
+        makeState([makeTask("1"), makeTask("2"), makeTask("10"), makeTask("11")]),
+      );
+      setForeground("test-session");
+      const command = captured.commands.get("tasks");
+      if (!command?.getArgumentCompletions) throw new Error("missing command completions");
+      assert.deepEqual(
+        command.getArgumentCompletions(prefix),
+        ids.map((id) => ({ value: id, label: `#${id} Task ${id}`, description: "pending" })),
+      );
+    });
+  }
 
   it("sanitizes terminal escapes and newlines in completion labels", () => {
     const { pi, captured } = createMockPi();
@@ -496,7 +545,7 @@ describe("human command completions", () => {
     setForeground("test-session");
     const command = captured.commands.get("tasks");
     if (!command?.getArgumentCompletions) throw new Error("missing command completions");
-    expect(command.getArgumentCompletions("")).toEqual([
+    assert.deepEqual(command.getArgumentCompletions(""), [
       { value: "1", label: "#1 Build red next", description: "pending" },
     ]);
   });
@@ -511,7 +560,8 @@ describe("human command completions", () => {
     setForeground("test-session");
     const command = captured.commands.get("tasks");
     if (!command?.getArgumentCompletions) throw new Error("missing command completions");
-    expect(command.getArgumentCompletions("")).toEqual(
+    assert.deepEqual(
+      command.getArgumentCompletions(""),
       Array.from({ length: LIMITS.summaryItems }, (_, index) => ({
         value: String(index + 1),
         label: `#${index + 1} Task ${index + 1}`,
@@ -520,18 +570,20 @@ describe("human command completions", () => {
     );
   });
 
-  it.each([
+  for (const { name, tasks, prefix } of [
     { name: "no matching task", tasks: [makeTask()], prefix: "99" },
     { name: "an empty plan", tasks: [], prefix: "" },
-  ])("returns null for $name", ({ tasks, prefix }) => {
-    const { pi, captured } = createMockPi();
-    registerTasksCommand(pi);
-    setTaskState("test-session", makeState(tasks));
-    setForeground("test-session");
-    const command = captured.commands.get("tasks");
-    if (!command?.getArgumentCompletions) throw new Error("missing command completions");
-    expect(command.getArgumentCompletions(prefix)).toBeNull();
-  });
+  ]) {
+    it(`returns null for ${name}`, () => {
+      const { pi, captured } = createMockPi();
+      registerTasksCommand(pi);
+      setTaskState("test-session", makeState(tasks));
+      setForeground("test-session");
+      const command = captured.commands.get("tasks");
+      if (!command?.getArgumentCompletions) throw new Error("missing command completions");
+      assert.equal(command.getArgumentCompletions(prefix), null);
+    });
+  }
 
   it("returns null when foreground restoration failed", () => {
     const { pi, captured } = createMockPi();
@@ -540,12 +592,12 @@ describe("human command completions", () => {
     failSession("test-session", new Error("old snapshot"));
     const command = captured.commands.get("tasks");
     if (!command?.getArgumentCompletions) throw new Error("missing command completions");
-    expect(command.getArgumentCompletions("")).toBeNull();
+    assert.equal(command.getArgumentCompletions(""), null);
   });
 });
 
 it("rejects long combining sequences before they can make summary pagination stall", () => {
-  expect(() =>
+  assert.throws(() =>
     parseWrite({
       operations: [
         {
@@ -554,19 +606,27 @@ it("rejects long combining sequences before they can make summary pagination sta
         },
       ],
     }),
-  ).toThrow();
+  );
 });
 
 it("rejects explicit undefined fields instead of erasing stored requirements", () => {
-  expect(() =>
+  assert.throws(() =>
     parseWrite({ operations: [{ action: "update", id: "1", set: { description: undefined } }] }),
-  ).toThrow();
+  );
 });
 
 describe("ref argument validation", () => {
-  it.each(["", "1abc", "_abc", "-abc", "a b", "a.b", "é", "A".repeat(LIMITS.refChars + 1)])(
-    "rejects invalid ref %j in declarations, dependencies, and targets",
-    (ref) => {
+  for (const ref of [
+    "",
+    "1abc",
+    "_abc",
+    "-abc",
+    "a b",
+    "a.b",
+    "é",
+    "A".repeat(LIMITS.refChars + 1),
+  ]) {
+    it(`rejects invalid ref ${JSON.stringify(ref)} in declarations, dependencies, and targets`, () => {
       for (const operation of [
         { action: "create", ref, task: { subject: "A", description: "Details" } },
         { action: "create", task: { subject: "B", description: "Details", dependsOn: [ref] } },
@@ -574,25 +634,22 @@ describe("ref argument validation", () => {
         { action: "update", id: ref, set: {} },
         { action: "delete", id: ref },
       ]) {
-        expect(() => parseWrite({ operations: [operation] })).toThrow(
-          expect.objectContaining({ code: "invalid_input" }),
-        );
+        assert.throws(() => parseWrite({ operations: [operation] }), { code: "INVALID_ARGUMENTS" });
       }
-    },
-  );
+    });
+  }
 
-  it.each(["A".repeat(LIMITS.refChars), "Build_A-1"])(
-    "accepts ref %s as an update and delete target",
-    (ref) => {
+  for (const ref of ["A".repeat(LIMITS.refChars), "Build_A-1"]) {
+    it(`accepts ref ${JSON.stringify(ref)} as an update and delete target`, () => {
       const operations = [
         { action: "create", ref, task: { subject: "A", description: "Details" } },
         { action: "update", id: "1", set: { dependsOn: [ref] } },
         { action: "update", id: ref, set: {} },
         { action: "delete", id: ref },
       ];
-      expect(parseWrite({ operations }).operations).toEqual(operations);
-    },
-  );
+      assert.deepEqual(parseWrite({ operations }).operations, operations);
+    });
+  }
 });
 
 it("persists only numeric dependency IDs after resolving batch refs", async () => {
@@ -607,80 +664,85 @@ it("persists only numeric dependency IDs after resolving batch refs", async () =
       },
     ],
   });
-  expect(result.isError).not.toBe(true);
-  expect(pi.appendEntry).toHaveBeenCalledTimes(1);
-  const snapshot = JSON.parse(JSON.stringify(vi.mocked(pi.appendEntry).mock.calls[0][1]));
+  assert.notEqual(result.isError, true);
+  assert.equal(pi.appendEntry.mock.callCount(), 1);
+  const snapshot = JSON.parse(JSON.stringify(pi.appendEntry.mock.calls[0].arguments[1]));
   const restored = decodeSnapshot(snapshot);
-  expect(restored).toEqual(getTaskState("test-session"));
-  expect(restored.tasks.map(({ dependsOn }) => dependsOn)).toEqual([[], ["1"]]);
-  for (const task of snapshot.tasks) expect(task).not.toHaveProperty("ref");
+  assert.deepEqual(restored, getTaskState("test-session"));
+  assert.deepEqual(
+    restored.tasks.map(({ dependsOn }) => dependsOn),
+    [[], ["1"]],
+  );
+  for (const task of snapshot.tasks) assert.ok(isRecord(task) && !("ref" in task));
 });
 
 describe("human command failures", () => {
-  it.each(["", "1", "#1", "invalid"])(
-    "reports a failed session once before handling %j",
-    async (args) => {
+  for (const args of ["", "1", "#1", "invalid"]) {
+    it(`reports a failed session once before handling ${JSON.stringify(args)}`, async () => {
       const { pi, captured } = createMockPi();
       registerTasksCommand(pi);
       failSession("test-session", new Error("x"));
       const command = captured.commands.get("tasks");
       if (!command) throw new Error("missing command");
       const ctx = createMockCtx({ hasUI: true });
-      await expect(
-        command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]),
-      ).resolves.toBeUndefined();
-      expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith(
-        expect.stringContaining("restoration failed"),
-        "error",
+      assert.equal(
+        await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]),
+        undefined,
       );
-    },
-  );
-
-  it.each(["", " \t\n "])("handles an empty session with blank argument %j", async (args) => {
-    const { pi, captured } = createMockPi();
-    registerTasksCommand(pi);
-    const command = captured.commands.get("tasks");
-    if (!command) throw new Error("missing command");
-    const ctx = createMockCtx({ hasUI: true });
-    await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]);
-    expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith("No tasks yet.", "info");
-  });
-
-  it.each(["task", "unexpected"])("handles a %s error from state access", async (kind) => {
-    const { pi, captured } = createMockPi();
-    registerTasksCommand(pi);
-    const command = captured.commands.get("tasks");
-    if (!command) throw new Error("missing command");
-    const ctx = createMockCtx({ hasUI: true });
-    const error =
-      kind === "task"
-        ? new TaskError("unavailable", "session", "bad\u001b[31mstate")
-        : new Error("unexpected");
-    const spy = vi.spyOn(store, "getTaskState").mockImplementationOnce(() => {
-      throw error;
+      assert.equal(ctx.ui.notify.mock.callCount(), 1);
+      const [message, level] = ctx.ui.notify.mock.calls[0].arguments;
+      assert.match(message, /restoration failed/);
+      assert.equal(level, "error");
     });
-    try {
+  }
+
+  for (const args of ["", " \t\n "]) {
+    it(`handles an empty session with blank argument ${JSON.stringify(args)}`, async () => {
+      const { pi, captured } = createMockPi();
+      registerTasksCommand(pi);
+      const command = captured.commands.get("tasks");
+      if (!command) throw new Error("missing command");
+      const ctx = createMockCtx({ hasUI: true });
+      await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]);
+      assert.deepEqual(
+        ctx.ui.notify.mock.calls.map((call) => call.arguments),
+        [["No tasks yet.", "info"]],
+      );
+    });
+  }
+
+  for (const kind of ["task", "unexpected"]) {
+    it(`handles a ${JSON.stringify(kind)} error from state access`, async () => {
+      const { pi, captured } = createMockPi();
+      registerTasksCommand(pi);
+      const command = captured.commands.get("tasks");
+      if (!command) throw new Error("missing command");
+      const ctx = createMockCtx({ hasUI: true });
+      const error =
+        kind === "task"
+          ? new TaskError("ABORTED", "session", "bad\u001b[31mstate")
+          : new Error("unexpected");
+      ctx.sessionManager.getSessionId.mock.mockImplementation(() => {
+        throw error;
+      });
       const result = command.handler("", ctx as unknown as Parameters<typeof command.handler>[1]);
       if (kind === "task") {
-        await expect(result).resolves.toBeUndefined();
-        expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith(
-          "session: badstate. Task state unchanged.",
-          "error",
+        assert.equal(await result, undefined);
+        assert.deepEqual(
+          ctx.ui.notify.mock.calls.map((call) => call.arguments),
+          [["session: badstate. Task state unchanged.", "error"]],
         );
       } else {
-        await expect(result).rejects.toBe(error);
-        expect(ctx.ui.notify).not.toHaveBeenCalled();
+        await assert.rejects(result, (caught) => caught === error);
+        assert.equal(ctx.ui.notify.mock.callCount(), 0);
       }
-    } finally {
-      spy.mockRestore();
-    }
-  });
+    });
+  }
 });
 
 describe("human command arguments", () => {
-  it.each(["3", "#3", " \t3\n ", " \t#3\n "])(
-    "shows the selected task and only open blockers for %j",
-    async (args) => {
+  for (const args of ["3", "#3", " \t3\n ", " \t#3\n "]) {
+    it(`shows the selected task and only open blockers for ${JSON.stringify(args)}`, async () => {
       const { pi, captured } = createMockPi();
       registerTasksCommand(pi);
       const task = makeTask("3", {
@@ -698,25 +760,33 @@ describe("human command arguments", () => {
       if (!command) throw new Error("missing command");
       const ctx = createMockCtx({ hasUI: true });
       await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]);
-      expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith(formatTaskDetails(task, ["2"]), "info");
-    },
-  );
+      assert.deepEqual(
+        ctx.ui.notify.mock.calls.map((call) => call.arguments),
+        [[formatTaskDetails(task, ["2"]), "info"]],
+      );
+    });
+  }
 
-  it.each([false, true])("reports unknown IDs with an empty plan=%s", async (empty) => {
-    const { pi, captured } = createMockPi();
-    registerTasksCommand(pi);
-    setTaskState("test-session", makeState(empty ? [] : [makeTask()]));
-    const command = captured.commands.get("tasks");
-    if (!command) throw new Error("missing command");
-    const ctx = createMockCtx({ hasUI: true });
-    for (const args of ["99", " \t#99\n "]) {
-      vi.mocked(ctx.ui.notify).mockClear();
-      await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]);
-      expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith("Task #99 does not exist.", "error");
-    }
-  });
+  for (const empty of [false, true]) {
+    it(`reports unknown IDs with an empty plan=${JSON.stringify(empty)}`, async () => {
+      const { pi, captured } = createMockPi();
+      registerTasksCommand(pi);
+      setTaskState("test-session", makeState(empty ? [] : [makeTask()]));
+      const command = captured.commands.get("tasks");
+      if (!command) throw new Error("missing command");
+      const ctx = createMockCtx({ hasUI: true });
+      for (const args of ["99", " \t#99\n "]) {
+        ctx.ui.notify.mock.resetCalls();
+        await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]);
+        assert.deepEqual(
+          ctx.ui.notify.mock.calls.map((call) => call.arguments),
+          [["Task #99 does not exist.", "error"]],
+        );
+      }
+    });
+  }
 
-  it.each([
+  for (const args of [
     "0",
     "#0",
     "01",
@@ -732,22 +802,23 @@ describe("human command arguments", () => {
     "1\n2",
     "help",
     "１",
-  ])("rejects invalid argument %j before the empty-plan path", async (args) => {
-    const { pi, captured } = createMockPi();
-    registerTasksCommand(pi);
-    const command = captured.commands.get("tasks");
-    if (!command) throw new Error("missing command");
-    const ctx = createMockCtx({ hasUI: true });
-    await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]);
-    expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith(
-      "Usage: /tasks [id] — list all tasks, or show one task's details.",
-      "error",
-    );
-  });
+  ]) {
+    it(`rejects invalid argument ${JSON.stringify(args)} before the empty-plan path`, async () => {
+      const { pi, captured } = createMockPi();
+      registerTasksCommand(pi);
+      const command = captured.commands.get("tasks");
+      if (!command) throw new Error("missing command");
+      const ctx = createMockCtx({ hasUI: true });
+      await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]);
+      assert.deepEqual(
+        ctx.ui.notify.mock.calls.map((call) => call.arguments),
+        [["Usage: /tasks [id] — list all tasks, or show one task's details.", "error"]],
+      );
+    });
+  }
 
-  it.each(["", " \t ", "1", "#1", "invalid"])(
-    "requires UI before accessing failed state or handling %j",
-    async (args) => {
+  for (const args of ["", " \t ", "1", "#1", "invalid"]) {
+    it(`requires UI before accessing failed state or handling ${JSON.stringify(args)}`, async () => {
       const { pi, captured } = createMockPi();
       registerTasksCommand(pi);
       failSession("test-session", new Error("x"));
@@ -755,12 +826,12 @@ describe("human command arguments", () => {
       if (!command) throw new Error("missing command");
       const ctx = createMockCtx({ hasUI: false });
       await command.handler(args, ctx as unknown as Parameters<typeof command.handler>[1]);
-      expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith(
-        "/tasks requires interactive mode",
-        "error",
+      assert.deepEqual(
+        ctx.ui.notify.mock.calls.map((call) => call.arguments),
+        [["/tasks requires interactive mode", "error"]],
       );
-    },
-  );
+    });
+  }
 });
 
 describe("write JSON and code-point boundaries", () => {
@@ -773,30 +844,37 @@ describe("write JSON and code-point boundaries", () => {
         { action: "create", task: { subject: "Task", description: "Details", metadata: value } },
       ],
     });
-    expect(parseWrite(request(metadata))).toEqual(request(metadata));
-    expect(() => parseWrite(request({ nested: metadata }))).toThrow(
-      expect.objectContaining({ code: "invalid_input", constructor: TaskError }),
-    );
+    assert.deepEqual(parseWrite(request(metadata)), request(metadata));
+    assert.throws(() => parseWrite(request({ nested: metadata })), {
+      code: "INVALID_ARGUMENTS",
+      constructor: TaskError,
+    });
   });
 
-  it.each([new (class Metadata {})(), new Date(0), new Map(), Object.create({ inherited: true })])(
-    "rejects non-JSON metadata prototypes: %j",
-    (value) => {
-      expect(() =>
-        parseWrite({ operations: [{ action: "update", id: "1", set: { metadata: { value } } }] }),
-      ).toThrow(
-        expect.objectContaining({
+  for (const value of [
+    new (class Metadata {})(),
+    new Date(0),
+    new Map(),
+    Object.create({ inherited: true }),
+  ]) {
+    it(`rejects non-JSON metadata prototypes: ${JSON.stringify(value)}`, () => {
+      assert.throws(
+        () =>
+          parseWrite({ operations: [{ action: "update", id: "1", set: { metadata: { value } } }] }),
+        {
           constructor: TaskError,
-          message: expect.stringContaining("JSON objects and arrays"),
-        }),
+          message: /JSON objects and arrays/,
+        },
       );
-    },
-  );
+    });
+  }
 
-  it.each([{}, Object.create(null)])("accepts plain and null-prototype metadata: %j", (value) => {
-    const input = { operations: [{ action: "update", id: "1", set: { metadata: { value } } }] };
-    expect(parseWrite(input)).toEqual(input);
-  });
+  for (const value of [{}, Object.create(null)]) {
+    it(`accepts ${Object.getPrototypeOf(value) === null ? "null-prototype" : "plain"} metadata`, () => {
+      const input = { operations: [{ action: "update", id: "1", set: { metadata: { value } } }] };
+      assert.deepEqual(parseWrite(input), structuredClone(input));
+    });
+  }
   it("reads input getters once and rejects non-enumerable toJSON hooks", () => {
     let reads = 0;
     const metadata = {};
@@ -805,28 +883,29 @@ describe("write JSON and code-point boundaries", () => {
       get: () => (++reads === 1 ? "stable" : -0),
     });
     const parsed = parseWrite({ operations: [{ action: "update", id: "1", set: { metadata } }] });
-    expect(reads).toBe(1);
-    expect(parsed).toEqual({
+    assert.equal(reads, 1);
+    assert.deepEqual(parsed, {
       operations: [{ action: "update", id: "1", set: { metadata: { value: "stable" } } }],
     });
     const withToJson = {};
     Object.defineProperty(withToJson, "toJSON", { value: () => ({ value: "coerced" }) });
-    expect(() =>
-      parseWrite({ operations: [{ action: "update", id: "1", set: { metadata: withToJson } }] }),
-    ).toThrow(expect.objectContaining({ constructor: TaskError, code: "invalid_input" }));
+    assert.throws(
+      () =>
+        parseWrite({ operations: [{ action: "update", id: "1", set: { metadata: withToJson } }] }),
+      { constructor: TaskError, code: "INVALID_ARGUMENTS" },
+    );
   });
 
   // TypeBox reports update union errors at the operation path without naming the field.
-  it.each([
+  for (const { action, field, limit } of [
     { action: "create", field: "subject", limit: 240 },
     { action: "update", field: "subject", limit: 240 },
     { action: "create", field: "description", limit: 8000 },
-  ] as const)(
-    "enforces $action $field code-point boundaries at operation 1",
-    ({ action, field, limit }) => {
+  ] as const) {
+    it(`enforces ${action} ${field} code-point boundaries at operation 1`, () => {
       const text = "😀".repeat(limit);
       // Each emoji takes two UTF-16 code units, so 240 code points have a JS length of 480.
-      expect(text.length).toBe(limit * 2);
+      assert.equal(text.length, limit * 2);
       const request = (value: string) => ({
         operations: [
           { action: "delete", id: "2" },
@@ -835,70 +914,62 @@ describe("write JSON and code-point boundaries", () => {
             : { action, id: "1", set: { [field]: value } },
         ],
       });
-      expect(parseWrite(request(text))).toEqual(request(text));
-      expect(() => parseWrite(request(`${text}😀`))).toThrow(
-        expect.objectContaining({
-          constructor: TaskError,
-          code: "invalid_input",
-          field:
-            action === "update"
-              ? expect.stringContaining("operations/1")
-              : expect.stringMatching(new RegExp(`/1/(?:.*/)?${field}$`)),
-        }),
-      );
-    },
-  );
+      assert.deepEqual(parseWrite(request(text)), request(text));
+      assert.throws(() => parseWrite(request(`${text}😀`)), {
+        constructor: TaskError,
+        code: "INVALID_ARGUMENTS",
+        field: action === "update" ? /operations\/1/ : new RegExp(`/1/(?:.*/)?${field}$`),
+      });
+    });
+  }
 });
 
-it.each(["create", "update"] as const)(
-  "accepts astral subject and description limits on %s",
-  (action) => {
+for (const action of ["create", "update"] as const) {
+  it(`accepts astral subject and description limits on ${JSON.stringify(action)}`, () => {
     const patch = { subject: "😀".repeat(240), description: "😀".repeat(8000) };
-    expect(patch.subject.length).toBe(480);
+    assert.equal(patch.subject.length, 480);
     const input = {
       operations: [
         { action: "delete", id: "2" },
         action === "create" ? { action, task: patch } : { action, id: "1", set: patch },
       ],
     };
-    expect(parseWrite(input)).toEqual(input);
-  },
-);
+    assert.deepEqual(parseWrite(input), input);
+  });
+}
 
-it.each([
+for (const { action, field, limit } of [
   { action: "create", field: "subject", limit: 240 },
   { action: "update", field: "subject", limit: 240 },
   { action: "create", field: "description", limit: 8000 },
-] as const)(
-  "checks $action $field code points independently of graphemes",
-  ({ action, field, limit }) => {
+] as const) {
+  it(`checks ${action} ${field} code points independently of graphemes`, () => {
     // The combining sequence forms one grapheme. We still need a code point check after TypeBox validation.
     const patch = {
       subject: "Task",
       description: "Details",
       [field]: `x${"\u0301".repeat(limit)}`,
     };
-    expect(() =>
-      parseWrite({
-        operations: [
-          { action: "delete", id: "2" },
-          action === "create" ? { action, task: patch } : { action, id: "1", set: patch },
-        ],
-      }),
-    ).toThrow(
-      expect.objectContaining({
+    assert.throws(
+      () =>
+        parseWrite({
+          operations: [
+            { action: "delete", id: "2" },
+            action === "create" ? { action, task: patch } : { action, id: "1", set: patch },
+          ],
+        }),
+      {
         constructor: TaskError,
-        code: "invalid_input",
+        code: "INVALID_ARGUMENTS",
         field: `operations/1/${field}`,
-      }),
+      },
     );
-  },
-);
+  });
+}
 
 describe("result rendering branches", () => {
-  it.each(["TaskRead", "TaskWrite"])(
-    "replays previous success and nested error details for %s",
-    (name) => {
+  for (const name of ["TaskRead", "TaskWrite"]) {
+    it(`replays previous success and nested error details for ${JSON.stringify(name)}`, () => {
       const render = setup().tool(name).renderResult;
       if (!render) throw new Error("Missing renderer");
       const page = { ok: true, view: "summary", scope: "active", tasks: [], total: 0, omitted: 0 };
@@ -919,7 +990,7 @@ describe("result rendering branches", () => {
         for (const expanded of [true, false]) {
           // The renderer only consumes the error flag from Pi's rendering context.
           const context = { isError: false } as Parameters<typeof render>[3];
-          const lines = render(
+          const lines: string[] = render(
             { details, content: [{ type: "text", text }] },
             { expanded, isPartial: false },
             makeTheme() as Theme,
@@ -927,11 +998,11 @@ describe("result rendering branches", () => {
           )
             .render(1000)
             .map((line) => line.trimEnd());
-          expect(lines).toEqual(details.ok ? (expanded ? [heading, text] : [heading]) : [text]);
+          assert.deepEqual(lines, details.ok ? (expanded ? [heading, text] : [heading]) : [text]);
         }
       }
-    },
-  );
+    });
+  }
   it("renders saved, unchanged and read summaries with optional text", async () => {
     const { execute, tool } = setup();
     const saved = await execute("TaskWrite", create);
@@ -965,7 +1036,7 @@ describe("result rendering branches", () => {
           .render(1000)
           .map((line) => line.trimEnd())
           .join("\n");
-        expect(rendered).toBe(heading + (expanded ? "\nvisible" : ""));
+        assert.equal(rendered, heading + (expanded ? "\nvisible" : ""));
       }
     }
   });
@@ -999,16 +1070,15 @@ describe("result rendering branches", () => {
             .render(1000)
             .map((line) => line.trimEnd())
             .join("\n");
-          expect(rendered).toBe("bad result");
+          assert.equal(rendered, "bad result");
         }
       }
     }
   });
 });
 
-it.each([true, false])(
-  "groups the no-argument task list with pending present=%s",
-  async (pending) => {
+for (const pending of [true, false]) {
+  it(`groups the no-argument task list with pending present=${JSON.stringify(pending)}`, async () => {
     const { pi, captured } = createMockPi();
     registerTasksCommand(pi);
     setTaskState(
@@ -1023,31 +1093,38 @@ it.each([true, false])(
     if (!command) throw new Error("missing command");
     const ctx = createMockCtx({ hasUI: true });
     await command.handler("", ctx as unknown as Parameters<typeof command.handler>[1]);
-    expect(ctx.ui.notify).toHaveBeenCalledExactlyOnceWith(
+    assert.deepEqual(
+      ctx.ui.notify.mock.calls.map((call) => call.arguments),
       [
-        pending ? "1/3 completed · 1 in progress · 1 pending" : "1/2 completed · 1 in progress",
-        "── in_progress ──",
-        "  ◐ #3 Task 3",
-        ...(pending ? ["── pending ──", "  ○ #2 Task 2"] : []),
-        "── completed ──",
-        "  ✓ #1 Task 1",
-      ].join("\n"),
-      "info",
+        [
+          [
+            pending ? "1/3 completed · 1 in progress · 1 pending" : "1/2 completed · 1 in progress",
+            "── in_progress ──",
+            "  ◐ #3 Task 3",
+            ...(pending ? ["── pending ──", "  ○ #2 Task 2"] : []),
+            "── completed ──",
+            "  ✓ #1 Task 1",
+          ].join("\n"),
+          "info",
+        ],
+      ],
     );
-  },
-);
+  });
+}
 
 it("omits JSON Schema uniqueItems while still rejecting duplicate items at runtime", () => {
   const { captured } = setup();
   for (const definition of captured.tools.values()) {
-    expect(JSON.stringify(definition.parameters)).not.toContain('"uniqueItems"');
-    expect(JSON.stringify(definition.outputSchema)).not.toContain('"uniqueItems"');
+    assert.ok(!JSON.stringify(definition.parameters).includes('"uniqueItems"'));
+    assert.ok(!JSON.stringify(definition.outputSchema).includes('"uniqueItems"'));
   }
-  expect(() =>
-    decodeSnapshot({
-      version: TASKS_SNAPSHOT_VERSION,
-      tasks: [makeTask("1"), makeTask("2", { dependsOn: ["1", "1"] })],
-      highWaterMark: 2,
-    }),
-  ).toThrow(TaskError);
+  assert.throws(
+    () =>
+      decodeSnapshot({
+        version: TASKS_SNAPSHOT_VERSION,
+        tasks: [makeTask("1"), makeTask("2", { dependsOn: ["1", "1"] })],
+        highWaterMark: 2,
+      }),
+    TaskError,
+  );
 });

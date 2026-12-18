@@ -9,8 +9,8 @@ import type {
   ToolDefinition,
   ToolInfo,
 } from "@earendil-works/pi-coding-agent";
-import { vi } from "vitest";
-import type { MockTheme } from "./theme.js";
+import { type Mock, mock } from "node:test";
+import type { MockTheme } from "./theme.testing.ts";
 
 /** A captured `registerShortcut` registration (KeyId → handler). */
 export interface CapturedShortcut {
@@ -31,7 +31,7 @@ export interface CapturedPi {
 }
 
 export interface MockPi {
-  pi: ExtensionAPI;
+  pi: ExtensionAPI & { appendEntry: Mock<ExtensionAPI["appendEntry"]> };
   captured: CapturedPi;
 }
 
@@ -48,62 +48,64 @@ export function createMockPi(options: Partial<ExtensionAPI> = {}): MockPi {
   };
 
   const pi = {
-    registerTool: vi.fn((tool: ToolDefinition) => {
+    registerTool: mock.fn((tool: ToolDefinition) => {
       captured.tools.set(tool.name, tool);
       if (!captured.activeTools.includes(tool.name)) captured.activeTools.push(tool.name);
     }),
-    registerCommand: vi.fn((name: string, cmd: Omit<RegisteredCommand, "name" | "sourceInfo">) => {
-      captured.commands.set(name, cmd);
-    }),
-    registerShortcut: vi.fn((shortcut: string, opts: CapturedShortcut) => {
+    registerCommand: mock.fn(
+      (name: string, cmd: Omit<RegisteredCommand, "name" | "sourceInfo">) => {
+        captured.commands.set(name, cmd);
+      },
+    ),
+    registerShortcut: mock.fn((shortcut: string, opts: CapturedShortcut) => {
       captured.shortcuts.set(shortcut, opts);
     }),
-    registerFlag: vi.fn((name: string, value: unknown) => {
+    registerFlag: mock.fn((name: string, value: unknown) => {
       captured.flags.set(name, value);
     }),
-    getFlag: vi.fn((name: string) => captured.flags.get(name)),
-    on: vi.fn((event: string, handler: (...args: unknown[]) => unknown) => {
+    getFlag: mock.fn((name: string) => captured.flags.get(name)),
+    on: mock.fn((event: string, handler: (...args: unknown[]) => unknown) => {
       const list = captured.events.get(event) ?? [];
       list.push(handler);
       captured.events.set(event, list);
     }),
-    sendMessage: vi.fn(async () => {}),
-    sendUserMessage: vi.fn(() => {}),
-    appendEntry: vi.fn(() => {}),
-    exec: vi.fn(async () => ({ stdout: "", stderr: "", code: 0, killed: false })),
-    getActiveTools: vi.fn(() => [...captured.activeTools]),
-    setActiveTools: vi.fn((names: string[]) => {
+    sendMessage: mock.fn(async () => {}),
+    sendUserMessage: mock.fn(() => {}),
+    exec: mock.fn(async () => ({ stdout: "", stderr: "", code: 0, killed: false })),
+    getActiveTools: mock.fn(() => [...captured.activeTools]),
+    setActiveTools: mock.fn((names: string[]) => {
       captured.activeTools = [...names];
     }),
-    getAllTools: vi.fn(() => [...captured.allTools]),
-    getThinkingLevel: vi.fn(() => "medium"),
+    getAllTools: mock.fn(() => [...captured.allTools]),
+    getThinkingLevel: mock.fn(() => "medium"),
     events: {
-      emit: vi.fn((channel: string, data: unknown) => {
+      emit: mock.fn((channel: string, data: unknown) => {
         const list = captured.eventsEmitted.get(channel) ?? [];
         list.push(data);
         captured.eventsEmitted.set(channel, list);
       }),
-      on: vi.fn(() => () => {}),
+      on: mock.fn(() => () => {}),
     },
-    getCommands: vi.fn(() => []),
+    getCommands: mock.fn(() => []),
     ...options,
-  } as unknown as ExtensionAPI;
+    appendEntry: mock.fn<ExtensionAPI["appendEntry"]>(options.appendEntry),
+  } as unknown as MockPi["pi"];
 
   return { pi, captured };
 }
 
 export interface MockUI {
-  notify: ReturnType<typeof vi.fn>;
-  confirm: ReturnType<typeof vi.fn>;
-  input: ReturnType<typeof vi.fn>;
-  select: ReturnType<typeof vi.fn>;
-  setWidget: ReturnType<typeof vi.fn>;
-  setStatus: ReturnType<typeof vi.fn>;
-  setWorkingMessage: ReturnType<typeof vi.fn>;
-  setHiddenThinkingLabel: ReturnType<typeof vi.fn>;
-  onTerminalInput: ReturnType<typeof vi.fn>;
-  pasteToEditor: ReturnType<typeof vi.fn>;
-  setEditorComponent: ReturnType<typeof vi.fn>;
+  notify: Mock<ExtensionUIContext["notify"]>;
+  confirm: Mock<ExtensionUIContext["confirm"]>;
+  input: Mock<ExtensionUIContext["input"]>;
+  select: Mock<ExtensionUIContext["select"]>;
+  setWidget: Mock<ExtensionUIContext["setWidget"]>;
+  setStatus: Mock<ExtensionUIContext["setStatus"]>;
+  setWorkingMessage: Mock<ExtensionUIContext["setWorkingMessage"]>;
+  setHiddenThinkingLabel: Mock<ExtensionUIContext["setHiddenThinkingLabel"]>;
+  onTerminalInput: Mock<ExtensionUIContext["onTerminalInput"]>;
+  pasteToEditor: Mock<ExtensionUIContext["pasteToEditor"]>;
+  setEditorComponent: Mock<ExtensionUIContext["setEditorComponent"]>;
   /** Only present when a test passes one in; overlay renders fall back to the factory theme otherwise. */
   theme?: Theme | MockTheme;
 }
@@ -112,38 +114,38 @@ export function createMockUI(
   overrides: Partial<Omit<ExtensionUIContext, "theme">> & { theme?: Theme | MockTheme } = {},
 ): MockUI {
   return {
-    notify: vi.fn(),
-    confirm: vi.fn(async () => true),
-    input: vi.fn(async () => ""),
-    select: vi.fn(async () => undefined),
-    setWidget: vi.fn(),
-    setStatus: vi.fn(),
-    setWorkingMessage: vi.fn(),
-    setHiddenThinkingLabel: vi.fn(),
-    onTerminalInput: vi.fn(() => () => {}),
-    pasteToEditor: vi.fn(),
-    setEditorComponent: vi.fn(),
+    notify: mock.fn<ExtensionUIContext["notify"]>(),
+    confirm: mock.fn<ExtensionUIContext["confirm"]>(async () => true),
+    input: mock.fn<ExtensionUIContext["input"]>(async () => ""),
+    select: mock.fn<ExtensionUIContext["select"]>(async () => undefined),
+    setWidget: mock.fn<ExtensionUIContext["setWidget"]>(),
+    setStatus: mock.fn<ExtensionUIContext["setStatus"]>(),
+    setWorkingMessage: mock.fn<ExtensionUIContext["setWorkingMessage"]>(),
+    setHiddenThinkingLabel: mock.fn<ExtensionUIContext["setHiddenThinkingLabel"]>(),
+    onTerminalInput: mock.fn<ExtensionUIContext["onTerminalInput"]>(() => () => {}),
+    pasteToEditor: mock.fn<ExtensionUIContext["pasteToEditor"]>(),
+    setEditorComponent: mock.fn<ExtensionUIContext["setEditorComponent"]>(),
     ...overrides,
   } as unknown as MockUI;
 }
 
 export function createMockSessionManager(branch: SessionEntry[] = [], sessionId = "test-session") {
   return {
-    getBranch: vi.fn(() => branch),
-    getEntries: vi.fn(() => branch),
-    getLeafId: vi.fn(() => (branch.length ? branch[branch.length - 1].id : null)),
-    getSessionFile: vi.fn(() => "/tmp/test-session.jsonl"),
-    getSessionId: vi.fn(() => sessionId),
+    getBranch: mock.fn(() => branch),
+    getEntries: mock.fn(() => branch),
+    getLeafId: mock.fn(() => (branch.length ? branch[branch.length - 1].id : null)),
+    getSessionFile: mock.fn(() => "/tmp/test-session.jsonl"),
+    getSessionId: mock.fn(() => sessionId),
   };
 }
 
 export function createMockModelRegistry(models: Model<Api>[] = []) {
   return {
-    find: vi.fn((provider: string, id: string) =>
+    find: mock.fn((provider: string, id: string) =>
       models.find((m) => m.provider === provider && m.id === id),
     ),
-    getAvailable: vi.fn(() => [...models]),
-    getApiKeyAndHeaders: vi.fn(async () => ({ ok: true, apiKey: "test-key", headers: {} })),
+    getAvailable: mock.fn(() => [...models]),
+    getApiKeyAndHeaders: mock.fn(async () => ({ ok: true, apiKey: "test-key", headers: {} })),
   };
 }
 
@@ -160,7 +162,12 @@ export interface MockCtxOptions {
   sessionId?: string;
 }
 
-export function createMockCtx(opts: MockCtxOptions = {}): ExtensionToolContext {
+export type MockCtx = ExtensionToolContext & {
+  ui: ExtensionUIContext & MockUI;
+  sessionManager: ReturnType<typeof createMockSessionManager>;
+};
+
+export function createMockCtx(opts: MockCtxOptions = {}): MockCtx {
   return {
     hasUI: opts.hasUI ?? false,
     mode: opts.mode,
@@ -169,10 +176,10 @@ export function createMockCtx(opts: MockCtxOptions = {}): ExtensionToolContext {
     ui: createMockUI(opts.ui),
     sessionManager: createMockSessionManager(opts.branch ?? [], opts.sessionId),
     modelRegistry: createMockModelRegistry(opts.models ?? []),
-    isIdle: vi.fn(() => true),
+    isIdle: mock.fn(() => true),
     tools: [],
-    executeTool: vi.fn(async () => {
+    executeTool: mock.fn(async () => {
       throw new Error("executeTool is not available in tests");
     }),
-  } as unknown as ExtensionToolContext;
+  } as unknown as MockCtx;
 }

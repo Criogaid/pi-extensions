@@ -1,13 +1,15 @@
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
-import { describe, expect, it } from "vitest";
-import { applyOperations, EMPTY_STATE, type TaskState, validateGraph } from "./model.js";
+import { describe, it } from "node:test";
+import { applyOperations, EMPTY_STATE, type TaskState, validateGraph } from "./model.ts";
 import {
   parseWrite,
   TASK_STATUSES,
   TaskError,
   type TaskOperation,
   type TaskPatch,
-} from "./schema.js";
+} from "./schema.ts";
 
 function mulberry32(seed: number): () => number {
   return () => {
@@ -20,9 +22,8 @@ function mulberry32(seed: number): () => number {
 }
 
 describe("seeded task transition properties", () => {
-  it.each([0x12345678, 0xdeadbeef, 0xc0ffee])(
-    "preserves invariants across evolving batches (seed %i)",
-    (seed) => {
+  for (const seed of [0x12345678, 0xdeadbeef, 0xc0ffee]) {
+    it(`preserves invariants across evolving batches (seed ${seed})`, () => {
       const random = mulberry32(seed);
       const integer = (limit: number) => Math.floor(random() * limit);
       const pick = <T>(values: readonly T[]): T => values[integer(values.length)];
@@ -69,7 +70,7 @@ describe("seeded task transition properties", () => {
         try {
           operations = parseWrite({ operations: batch }).operations;
         } catch (error) {
-          expect(error, message).toBeInstanceOf(TaskError);
+          assert.ok(error instanceof TaskError, message);
           continue;
         }
         accepted++;
@@ -78,61 +79,56 @@ describe("seeded task transition properties", () => {
           try {
             return { ok: true as const, value: applyOperations(state, operations) };
           } catch (error) {
-            expect(error, message).toBeInstanceOf(TaskError);
+            assert.ok(error instanceof TaskError, message);
             return { ok: false as const, error };
           }
         };
         const first = run();
-        expect(state, message).toEqual(before);
+        assert.deepEqual(state, before, message);
         const second = run();
-        expect(state, message).toEqual(before);
-        expect(second, message).toEqual(first);
+        assert.deepEqual(state, before, message);
+        assert.deepEqual(second, first, message);
         if (!first.ok) {
           rejected++;
           continue;
         }
         succeeded++;
         const { state: next, result } = first.value;
-        expect(() => validateGraph(next), message).not.toThrow();
+        assert.doesNotThrow(() => validateGraph(next), message);
         const nextIds = next.tasks.map((task) => task.id);
-        expect(new Set(nextIds).size, message).toBe(nextIds.length);
+        assert.equal(new Set(nextIds).size, nextIds.length, message);
         for (const [index, task] of next.tasks.entries()) {
-          expect(task.id, message).toMatch(/^[1-9][0-9]*$/);
-          expect(Number(task.id), message).toBeGreaterThan(
-            index === 0 ? 0 : Number(nextIds[index - 1]),
-          );
+          assert.match(task.id, /^[1-9][0-9]*$/, message);
+          assert.ok(Number(task.id) > (index === 0 ? 0 : Number(nextIds[index - 1])), message);
           for (const dependency of task.dependsOn) {
-            expect(dependency, message).toMatch(/^[1-9][0-9]*$/);
-            expect(nextIds, message).toContain(dependency);
-            expect(dependency, message).not.toBe(task.id);
+            assert.match(dependency, /^[1-9][0-9]*$/, message);
+            assert.ok(nextIds.includes(dependency), message);
+            assert.notEqual(dependency, task.id, message);
           }
         }
-        expect(next.highWaterMark, message).toBeGreaterThanOrEqual(
-          Math.max(0, ...nextIds.map(Number)),
-        );
-        expect(next.highWaterMark, message).toBeGreaterThanOrEqual(before.highWaterMark);
-        expect(result.outcomes, message).toHaveLength(operations.length);
+        assert.ok(next.highWaterMark >= Math.max(0, ...nextIds.map(Number)), message);
+        assert.ok(next.highWaterMark >= before.highWaterMark, message);
+        assert.equal(result.outcomes.length, operations.length, message);
         for (const [index, operation] of operations.entries()) {
           if (operation.action === "create") {
-            expect(result.outcomes[index].action, message).toBe("create");
-            expect(result.outcomes[index].ref, message).toBe(operation.ref);
+            assert.equal(result.outcomes[index].action, "create", message);
+            assert.equal(result.outcomes[index].ref, operation.ref, message);
           }
         }
-        expect(result.changed, message).toBe(!isDeepStrictEqual(next, before));
+        assert.equal(result.changed, !isDeepStrictEqual(next, before), message);
         if (!result.changed) unchanged++;
         state = next;
       }
       const coverage = `seed=${seed} batches=${batchCount} accepted=${accepted} succeeded=${succeeded} rejected=${rejected} unchanged=${unchanged}`;
-      expect(accepted / batchCount, coverage).toBeGreaterThan(0.5);
-      expect(succeeded, coverage).toBeGreaterThan(50);
-      expect(rejected, coverage).toBeGreaterThan(0);
-      expect(unchanged, coverage).toBeGreaterThan(0);
-    },
-  );
+      assert.ok(accepted / batchCount > 0.5, coverage);
+      assert.ok(succeeded > 50, coverage);
+      assert.ok(rejected > 0, coverage);
+      assert.ok(unchanged > 0, coverage);
+    });
+  }
 
-  it.each([0x12345678, 0xdeadbeef, 0xc0ffee])(
-    "accepts valid batches and matches the reference model (seed %i)",
-    (seed) => {
+  for (const seed of [0x12345678, 0xdeadbeef, 0xc0ffee]) {
+    it(`accepts valid batches and matches the reference model (seed ${seed})`, () => {
       const random = mulberry32(seed);
       const integer = (limit: number) => Math.floor(random() * limit);
       const pick = <T>(values: readonly T[]): T => values[integer(values.length)];
@@ -258,28 +254,30 @@ describe("seeded task transition properties", () => {
         append({ action: "delete", id: "root" });
         const message = `seed=${seed} iteration=${iteration} batch=${JSON.stringify(operations)}`;
         const batch = parseWrite({ operations }).operations;
-        expect(() => applyOperations(state, batch), message).not.toThrow();
+        assert.doesNotThrow(() => applyOperations(state, batch), message);
         const actual = applyOperations(state, batch);
-        expect(
+        assert.deepEqual(
           actual.state.tasks.map(({ id, subject, status, dependsOn }) => ({
             id,
             subject,
             status,
             dependsOn,
           })),
+          expected,
           message,
-        ).toEqual(expected);
-        expect(actual.state.highWaterMark, message).toBe(highWaterMark);
-        expect(
+        );
+        assert.equal(actual.state.highWaterMark, highWaterMark, message);
+        assert.deepEqual(
           actual.result.outcomes.map(({ action, id, released }) => ({
             action,
             id,
             ...(released !== undefined && { released }),
           })),
+          outcomes,
           message,
-        ).toEqual(outcomes);
+        );
         state = actual.state;
       }
-    },
-  );
+    });
+  }
 });

@@ -1,28 +1,36 @@
-import { describe, expect, it } from "vitest";
-import { formatError, isStaleCtxError, sessionIdOf, unlessStale } from "./host.js";
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { formatError, isStaleCtxError, sessionIdOf, unlessStale } from "./host.ts";
 
 describe("host boundary", () => {
   it("ignores only stale-context errors and propagates other failures", () => {
     const stale = new Error("Extension context is stale after session replacement");
-    expect(isStaleCtxError(stale)).toBe(true);
-    expect(
+    assert.equal(isStaleCtxError(stale), true);
+    assert.equal(
       unlessStale(() => {
         throw stale;
       }),
-    ).toBeUndefined();
+      undefined,
+    );
     const failure = new Error("session unavailable");
-    expect(isStaleCtxError(failure)).toBe(false);
-    expect(() =>
-      unlessStale(() => {
-        throw failure;
-      }),
-    ).toThrow(failure);
-    expect(unlessStale(() => "session")).toBe("session");
+    assert.equal(isStaleCtxError(failure), false);
+    assert.throws(
+      () =>
+        unlessStale(() => {
+          throw failure;
+        }),
+      failure,
+    );
+    assert.equal(
+      unlessStale(() => "session"),
+      "session",
+    );
   });
 
   it("reads session identity and formats thrown values", () => {
-    expect(sessionIdOf({ sessionManager: { getSessionId: () => "child" } })).toBe("child");
-    expect(formatError(new Error("Failed"))).toBe("Failed");
-    expect(formatError("Cancelled")).toBe("Cancelled");
+    assert.equal(sessionIdOf({ sessionManager: { getSessionId: () => "child" } }), "child");
+    assert.equal(formatError(new Error("Failed")), "Failed");
+    assert.equal(formatError("Cancelled"), "Cancelled");
   });
 });

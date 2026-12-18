@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { makeState, makeTask } from "../test/helpers/index.js";
-import { EMPTY_STATE } from "./model.js";
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { makeState, makeTask } from "./fixtures.testing.ts";
+import { EMPTY_STATE } from "./model.ts";
 import {
   __resetState,
   clearForeground,
@@ -11,21 +13,21 @@ import {
   getTaskState,
   setForeground,
   setTaskState,
-} from "./store.js";
+} from "./store.ts";
 
 describe("session task state", () => {
   it("keeps states, counters and eviction local to the specified session", () => {
     const parent = makeState([makeTask()], 8);
     const child = makeState([makeTask("2")], 10);
-    expect(getTaskState("missing")).toBe(EMPTY_STATE);
+    assert.equal(getTaskState("missing"), EMPTY_STATE);
     setTaskState("parent", parent);
     setTaskState("child", child);
     setTaskState("parent", makeState([], parent.highWaterMark));
-    expect(getTaskState("parent")).toEqual(makeState([], 8));
-    expect(getTaskState("child")).toBe(child);
+    assert.deepEqual(getTaskState("parent"), makeState([], 8));
+    assert.equal(getTaskState("child"), child);
     evictSession("parent");
-    expect(getTaskState("parent")).toBe(EMPTY_STATE);
-    expect(getTaskState("child")).toBe(child);
+    assert.equal(getTaskState("parent"), EMPTY_STATE);
+    assert.equal(getTaskState("child"), child);
   });
 
   it("shows only the selected foreground and resets every session", () => {
@@ -33,22 +35,22 @@ describe("session task state", () => {
     const second = makeState([makeTask("2")]);
     setTaskState("first", first);
     setTaskState("second", second);
-    expect(getForegroundState()).toBe(EMPTY_STATE);
+    assert.equal(getForegroundState(), EMPTY_STATE);
     setForeground("first");
-    expect(getForegroundState()).toBe(first);
+    assert.equal(getForegroundState(), first);
     setForeground("second");
-    expect(getForegroundState()).toBe(second);
+    assert.equal(getForegroundState(), second);
     clearForeground();
-    expect(getForeground()).toBeUndefined();
-    expect(getForegroundState()).toBe(EMPTY_STATE);
-    expect(getTaskState("first")).toBe(first);
+    assert.equal(getForeground(), undefined);
+    assert.equal(getForegroundState(), EMPTY_STATE);
+    assert.equal(getTaskState("first"), first);
     setForeground("first");
     failSession("first", new Error("bad snapshot"));
-    expect(getForegroundState()).toBe(EMPTY_STATE);
-    expect(() => getTaskState("first")).toThrow();
+    assert.equal(getForegroundState(), EMPTY_STATE);
+    assert.throws(() => getTaskState("first"));
     __resetState();
-    expect(getForeground()).toBeUndefined();
-    expect(getTaskState("first")).toBe(EMPTY_STATE);
-    expect(getTaskState("second")).toBe(EMPTY_STATE);
+    assert.equal(getForeground(), undefined);
+    assert.equal(getTaskState("first"), EMPTY_STATE);
+    assert.equal(getTaskState("second"), EMPTY_STATE);
   });
 });

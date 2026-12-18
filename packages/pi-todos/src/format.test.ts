@@ -1,29 +1,34 @@
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { describe, expect, it } from "vitest";
-import { makeTask, makeTheme } from "../test/helpers/index.js";
+import { describe, it } from "node:test";
+import { makeTask, makeTheme } from "./fixtures.testing.ts";
 import {
   formatCommandLine,
   formatCountsHeader,
   formatTaskDetails,
   formatThemedLine,
-} from "./format.js";
+} from "./format.ts";
 
 describe("terminal task formatting", () => {
-  it.each([
+  for (const [status, glyph] of [
     ["pending", "○"],
     ["in_progress", "◐"],
     ["completed", "✓"],
-  ] as const)("renders %s rows with owner and blockers", (status, glyph) => {
-    const task = makeTask("3", {
-      subject: "Run tests",
-      activeForm: "Running tests",
-      owner: "agent",
-      status,
+  ] as const) {
+    it(`renders ${status} rows with owner and blockers`, () => {
+      const task = makeTask("3", {
+        subject: "Run tests",
+        activeForm: "Running tests",
+        owner: "agent",
+        status,
+      });
+      assert.equal(
+        formatCommandLine(task, ["1", "2"]),
+        `  ${glyph} #3 Run tests${status === "in_progress" ? " (Running tests)" : ""} @agent › blocked by #1, #2`,
+      );
     });
-    expect(formatCommandLine(task, ["1", "2"])).toBe(
-      `  ${glyph} #3 Run tests${status === "in_progress" ? " (Running tests)" : ""} @agent › blocked by #1, #2`,
-    );
-  });
+  }
 
   it("removes terminal controls from user-controlled fields", () => {
     const task = makeTask("1", {
@@ -32,8 +37,9 @@ describe("terminal task formatting", () => {
       owner: "Agent\tA",
       status: "in_progress",
     });
-    expect(formatCommandLine(task, [])).toBe("  ◐ #1 Run tests now (Working hard) @Agent A");
-    expect(formatThemedLine(task, [], makeTheme() as Theme)).toBe(
+    assert.equal(formatCommandLine(task, []), "  ◐ #1 Run tests now (Working hard) @Agent A");
+    assert.equal(
+      formatThemedLine(task, [], makeTheme() as Theme),
       "◐ #1 Run tests now (Working hard) @Agent A",
     );
   });
@@ -43,25 +49,32 @@ describe("terminal task formatting", () => {
       fg: (color, text) => `<${color}>${text}</${color}>`,
       strikethrough: (text) => `<strike>${text}</strike>`,
     }) as Theme;
-    expect(formatThemedLine(makeTask("1", { status: "in_progress" }), [], theme)).toContain(
-      "<accent>Task 1</accent>",
+    assert.ok(
+      formatThemedLine(makeTask("1", { status: "in_progress" }), [], theme).includes(
+        "<accent>Task 1</accent>",
+      ),
     );
-    expect(formatThemedLine(makeTask(), ["2"], theme)).toContain("<muted>Task 1</muted>");
-    expect(formatThemedLine(makeTask("1", { status: "completed" }), [], theme)).toContain(
-      "<strike><muted>Task 1</muted></strike>",
+    assert.ok(formatThemedLine(makeTask(), ["2"], theme).includes("<muted>Task 1</muted>"));
+    assert.ok(
+      formatThemedLine(makeTask("1", { status: "completed" }), [], theme).includes(
+        "<strike><muted>Task 1</muted></strike>",
+      ),
     );
-    expect(formatThemedLine(makeTask(), [], theme)).toContain("<text>Task 1</text>");
+    assert.ok(formatThemedLine(makeTask(), [], theme).includes("<text>Task 1</text>"));
   });
 
-  it.each([
+  for (const [status, glyph] of [
     ["pending", "○"],
     ["in_progress", "◐"],
     ["completed", "✓"],
-  ] as const)("renders minimal %s details without optional fields", (status, glyph) => {
-    expect(formatTaskDetails(makeTask("3", { status }), [])).toBe(
-      `${glyph} #3 Task 3 [${status}]\n  description: Details 3`,
-    );
-  });
+  ] as const) {
+    it(`renders minimal ${status} details without optional fields`, () => {
+      assert.equal(
+        formatTaskDetails(makeTask("3", { status }), []),
+        `${glyph} #3 Task 3 [${status}]\n  description: Details 3`,
+      );
+    });
+  }
 
   it("renders all detail fields and sanitizes terminal text", () => {
     const task = makeTask("3", {
@@ -74,7 +87,8 @@ describe("terminal task formatting", () => {
       dependsOn: ["1", "2"],
       metadata: { note: "saved", nested: { values: [true, null, 3] }, label: "safe\u202e" },
     });
-    expect(formatTaskDetails(task, ["2"])).toBe(
+    assert.equal(
+      formatTaskDetails(task, ["2"]),
       [
         "◐ #3 Run tests now [in_progress]",
         "  description: Keep requirements intact",
@@ -89,25 +103,25 @@ describe("terminal task formatting", () => {
   });
 
   it("shows stored active forms and empty metadata even for completed details", () => {
-    expect(
+    assert.equal(
       formatTaskDetails(
         makeTask("1", { status: "completed", activeForm: "Building", metadata: {} }),
         ["2", "3"],
       ),
-    ).toBe(
       "✓ #1 Task 1 [completed]\n  description: Details 1\n  activeForm: Building\n  blocked by: #2, #3\n  metadata: {}",
     );
   });
   it("reports counts while omitting zero parts", () => {
-    expect(
+    assert.equal(
       formatCountsHeader([
         makeTask(),
         makeTask("2", { status: "in_progress" }),
         makeTask("3", { status: "completed" }),
       ]),
-    ).toBe("1/3 completed · 1 in progress · 1 pending");
-    expect(formatCountsHeader([makeTask()])).toBe("1 pending");
-    expect(formatCountsHeader([makeTask("1", { status: "completed" })])).toBe("1/1 completed");
-    expect(formatCountsHeader([])).toBe("");
+      "1/3 completed · 1 in progress · 1 pending",
+    );
+    assert.equal(formatCountsHeader([makeTask()]), "1 pending");
+    assert.equal(formatCountsHeader([makeTask("1", { status: "completed" })]), "1/1 completed");
+    assert.equal(formatCountsHeader([]), "");
   });
 });

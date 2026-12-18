@@ -1,5 +1,10 @@
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
 import type { ContextEvent, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, it, mock } from "node:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+import { dirname } from "node:path";
 import {
   createMockCtx,
   createMockPi,
@@ -9,18 +14,18 @@ import {
   makeTask,
   makeToolResult,
   makeUserMessage,
-} from "../test/helpers/index.js";
-import * as config from "./config.js";
-import { buildTaskContext, TASK_CONTEXT_TYPE } from "./context.js";
-import registerExtension, { PREWARM_DELAY_MS } from "./index.js";
-import { isRecord, type TaskState } from "./model.js";
-import * as overlayModule from "./overlay.js";
-import { getForeground, getForegroundState, getTaskState, setTaskState } from "./store.js";
+} from "./fixtures.testing.ts";
+import { configPath } from "./config.ts";
+import { buildTaskContext, TASK_CONTEXT_TYPE } from "./context.ts";
+import registerExtension, { PREWARM_DELAY_MS } from "./index.ts";
+import { isRecord, type TaskState } from "./model.ts";
+import * as overlayModule from "./overlay.ts";
+import { getForeground, getForegroundState, getTaskState, setTaskState } from "./store.ts";
 
 const pending = () =>
   makeState([makeTask("1", { status: "in_progress", progress: "Next: run tests" })]);
 const branch = (state: TaskState) => [makeSnapshotEntry(state)];
-function setup(importer = vi.fn(async () => overlayModule)) {
+function setup(importer = mock.fn(async () => overlayModule)) {
   const { pi, captured } = createMockPi();
   registerExtension(pi, importer);
   async function emit(name: string, event: unknown, ctx: ExtensionToolContext) {
@@ -36,11 +41,12 @@ function setup(importer = vi.fn(async () => overlayModule)) {
     if (result === undefined) return [];
     if (!isRecord(result) || !Array.isArray(result.messages))
       throw new Error("invalid context result");
-    expect(
+    assert.deepEqual(
       result.messages.filter(
         (message) => !isRecord(message) || message.customType !== TASK_CONTEXT_TYPE,
       ),
-    ).toEqual(original);
+      original,
+    );
     return result.messages.filter(
       (message) => isRecord(message) && message.customType === TASK_CONTEXT_TYPE,
     );
@@ -64,10 +70,8 @@ function setup(importer = vi.fn(async () => overlayModule)) {
   }
   return { pi, captured, importer, emit, context, write };
 }
-beforeEach(() => vi.useFakeTimers());
-afterEach(() => {
-  vi.clearAllTimers();
-  vi.useRealTimers();
+beforeEach(() => {
+  mock.timers.enable({ apis: ["setTimeout"] });
 });
 describe("session lifecycle", () => {
   it("isolates foreground, child, and headless task states", async () => {
@@ -75,41 +79,41 @@ describe("session lifecycle", () => {
     const parent = createMockCtx({ sessionId: "parent", hasUI: true, branch: branch(pending()) });
     const child = createMockCtx({ sessionId: "child", branch: branch(makeState([makeTask("5")])) });
     await h.emit("session_start", {}, child);
-    expect(getForeground()).toBeUndefined();
+    assert.equal(getForeground(), undefined);
     await h.emit("session_start", {}, parent);
     await h.write(child, {
       operations: [{ action: "update", id: "5", set: { progress: "Child only" } }],
     });
-    expect(getForegroundState()).toEqual(pending());
-    expect(JSON.stringify(await h.context(parent))).not.toContain("Child only");
-    expect(child.ui.setWidget).not.toHaveBeenCalled();
+    assert.deepEqual(getForegroundState(), pending());
+    assert.ok(!JSON.stringify(await h.context(parent)).includes("Child only"));
+    assert.equal(child.ui.setWidget.mock.callCount(), 0);
     const selectedChildBranch = makeState([makeTask("6", { status: "completed" })]);
-    vi.mocked(child.sessionManager.getBranch).mockReturnValue(branch(selectedChildBranch));
+    child.sessionManager.getBranch.mock.mockImplementation(() => branch(selectedChildBranch));
     await h.emit("session_tree", {}, child);
-    expect(getTaskState("child")).toEqual(selectedChildBranch);
-    expect(getForegroundState()).toEqual(pending());
+    assert.deepEqual(getTaskState("child"), selectedChildBranch);
+    assert.deepEqual(getForegroundState(), pending());
     await h.emit("session_shutdown", {}, child);
-    expect(getForeground()).toBe("parent");
+    assert.equal(getForeground(), "parent");
     await h.emit("session_shutdown", {}, parent);
-    expect(getForeground()).toBeUndefined();
+    assert.equal(getForeground(), undefined);
   });
   it("restores on compaction and tree navigation and blocks old snapshots", async () => {
     const h = setup();
     const ctx = createMockCtx({ branch: branch(pending()) });
     await h.emit("session_start", {}, ctx);
     const next = makeState([makeTask("5")], 9);
-    vi.mocked(ctx.sessionManager.getBranch).mockReturnValue(branch(next));
+    ctx.sessionManager.getBranch.mock.mockImplementation(() => branch(next));
     await h.emit("session_compact", {}, ctx);
-    expect(getTaskState("test-session")).toEqual(next);
+    assert.deepEqual(getTaskState("test-session"), next);
     const old = { ...makeSnapshotEntry(next), data: { version: 1 } };
-    vi.mocked(ctx.sessionManager.getBranch).mockReturnValue([old]);
-    await expect(h.emit("session_tree", {}, ctx)).rejects.toThrow();
+    ctx.sessionManager.getBranch.mock.mockImplementation(() => [old]);
+    await assert.rejects(h.emit("session_tree", {}, ctx));
     const result = await h.write(ctx, { operations: [{ action: "delete", id: "5" }] });
-    expect(result.isError).toBe(true);
-    expect(h.pi.appendEntry).not.toHaveBeenCalled();
-    vi.mocked(ctx.sessionManager.getBranch).mockReturnValue(branch(next));
+    assert.equal(result.isError, true);
+    assert.equal(h.pi.appendEntry.mock.callCount(), 0);
+    ctx.sessionManager.getBranch.mock.mockImplementation(() => branch(next));
     await h.emit("session_tree", {}, ctx);
-    expect(getTaskState("test-session")).toEqual(next);
+    assert.deepEqual(getTaskState("test-session"), next);
   });
   it("retains completed work on run start and reopens it", async () => {
     const h = setup();
@@ -117,12 +121,12 @@ describe("session lifecycle", () => {
     const ctx = createMockCtx({ hasUI: true, branch: branch(done) });
     await h.emit("session_start", {}, ctx);
     await h.emit("agent_start", {}, ctx);
-    expect(getTaskState("test-session")).toEqual(done);
-    expect(ctx.ui.setWidget).not.toHaveBeenCalled();
+    assert.deepEqual(getTaskState("test-session"), done);
+    assert.equal(ctx.ui.setWidget.mock.callCount(), 0);
     await h.write(ctx, {
       operations: [{ action: "update", id: "1", set: { status: "in_progress" } }],
     });
-    expect(ctx.ui.setWidget).toHaveBeenCalled();
+    assert.ok(ctx.ui.setWidget.mock.callCount() > 0);
   });
 });
 describe("carried-over task context", () => {
@@ -149,38 +153,37 @@ describe("carried-over task context", () => {
       makeUserMessage("Continue"),
       makeToolResult({ toolName: "TaskWrite", toolCallId: "write" }),
     ];
-    expect(await h.emit("context", { messages }, ctx)).toEqual([undefined]);
+    assert.deepEqual(await h.emit("context", { messages }, ctx), [undefined]);
   });
-  it.each([false, true])(
-    "does not inject nested writes while their outer results are visible, including failures: %s",
-    async (isError) => {
+  for (const isError of [false, true]) {
+    it(`does not inject nested writes while their outer results are visible, including failures: ${isError}`, async () => {
       const h = setup();
       const first = makeSnapshotEntry(pending(), "wrapper/1");
       const ctx = createMockCtx({ branch: [first] });
       await h.emit("session_start", {}, ctx);
       const messages = [makeToolResult({ toolName: "codemode", toolCallId: "wrapper", isError })];
-      expect(await h.emit("context", { messages }, ctx)).toEqual([undefined]);
-      vi.mocked(ctx.sessionManager.getBranch).mockReturnValue([
+      assert.deepEqual(await h.emit("context", { messages }, ctx), [undefined]);
+      ctx.sessionManager.getBranch.mock.mockImplementation(() => [
         first,
         makeSnapshotEntry(makeState([makeTask("1", { progress: "Updated" })]), "next-wrapper/1/2"),
       ]);
       messages.push(makeToolResult({ toolName: "wrapper", toolCallId: "next-wrapper", isError }));
-      expect(await h.emit("context", { messages }, ctx)).toEqual([undefined]);
-    },
-  );
+      assert.deepEqual(await h.emit("context", { messages }, ctx), [undefined]);
+    });
+  }
   it("keeps the compacted baseline fixed through nested writes and restores them after another compaction", async () => {
     const h = setup();
     const hidden = makeSnapshotEntry(pending(), "old-wrapper/1");
     const ctx = createMockCtx({ branch: [hidden] });
     await h.emit("session_start", {}, ctx);
     const messages: ContextEvent["messages"] = [summary, makeUserMessage("Continue")];
-    expect(await h.emit("context", { messages }, ctx)).toEqual([
+    assert.deepEqual(await h.emit("context", { messages }, ctx), [
       { messages: [summary, view(pending()), messages[1]] },
     ]);
     const updated = makeState([
       makeTask("1", { status: "in_progress", progress: "Nested checkpoint" }),
     ]);
-    vi.mocked(ctx.sessionManager.getBranch).mockReturnValue([
+    ctx.sessionManager.getBranch.mock.mockImplementation(() => [
       hidden,
       makeSnapshotEntry(updated, "wrapper/1"),
     ]);
@@ -191,11 +194,11 @@ describe("carried-over task context", () => {
         nestedCalls: { calls: [], complete: false },
       }),
     );
-    expect(await h.emit("context", { messages }, ctx)).toEqual([
+    assert.deepEqual(await h.emit("context", { messages }, ctx), [
       { messages: [summary, view(pending()), ...messages.slice(1)] },
     ]);
     await h.emit("session_compact", {}, ctx);
-    expect(await h.context(ctx, [summary, makeUserMessage("Continue again")])).toEqual([
+    assert.deepEqual(await h.context(ctx, [summary, makeUserMessage("Continue again")]), [
       view(updated),
     ]);
   });
@@ -206,7 +209,7 @@ describe("carried-over task context", () => {
     await h.emit("session_start", {}, ctx);
     await h.emit("session_compact", {}, ctx);
     const messages: ContextEvent["messages"] = [summary, makeUserMessage("Continue")];
-    expect(await h.emit("context", { messages }, ctx)).toEqual([
+    assert.deepEqual(await h.emit("context", { messages }, ctx), [
       { messages: [summary, view(pending()), messages[1]] },
     ]);
     await h.emit("message_end", { message: makeAssistantMessage(["read"]) }, ctx);
@@ -216,10 +219,10 @@ describe("carried-over task context", () => {
       makeAssistantMessage(["read"]),
       makeToolResult({ toolName: "read" }),
     ];
-    expect(await h.emit("context", { messages: next }, ctx)).toEqual([
+    assert.deepEqual(await h.emit("context", { messages: next }, ctx), [
       { messages: [summary, view(pending()), ...next.slice(1)] },
     ]);
-    expect(h.pi.appendEntry).not.toHaveBeenCalled();
+    assert.equal(h.pi.appendEntry.mock.callCount(), 0);
   });
   it("keeps the injected prefix identical as visible assistant and TaskWrite results are appended", async () => {
     const h = setup();
@@ -236,13 +239,13 @@ describe("carried-over task context", () => {
       makeToolResult({ toolName: "TaskWrite", toolCallId: "visible" }),
     ];
     const [first] = await h.emit("context", { messages }, ctx);
-    expect(first).toEqual({ messages: [summary, view(pending()), ...messages.slice(1)] });
+    assert.deepEqual(first, { messages: [summary, view(pending()), ...messages.slice(1)] });
     messages.push(makeAssistantMessage(["TaskWrite"]));
     const [second] = await h.emit("context", { messages }, ctx);
-    expect(second).toEqual({ messages: [summary, view(pending()), ...messages.slice(1)] });
+    assert.deepEqual(second, { messages: [summary, view(pending()), ...messages.slice(1)] });
     messages.push(makeToolResult({ toolName: "TaskWrite", toolCallId: "new-visible" }));
     const [third] = await h.emit("context", { messages }, ctx);
-    expect(third).toEqual({ messages: [summary, view(pending()), ...messages.slice(1)] });
+    assert.deepEqual(third, { messages: [summary, view(pending()), ...messages.slice(1)] });
   });
   it("uses only the hidden state before the first visible snapshot even after later writes", async () => {
     const h = setup();
@@ -253,44 +256,43 @@ describe("carried-over task context", () => {
       operations: [{ action: "update", id: "1", set: { progress: "Tests passed" } }],
     });
     const updated = getTaskState("test-session");
-    vi.mocked(ctx.sessionManager.getBranch).mockReturnValue([
+    ctx.sessionManager.getBranch.mock.mockImplementation(() => [
       hidden,
       makeSnapshotEntry(updated, "write"),
     ]);
     const messages = [makeToolResult({ toolName: "TaskWrite", toolCallId: "write" })];
-    expect(await h.context(ctx, messages)).toEqual([view(pending())]);
+    assert.deepEqual(await h.context(ctx, messages), [view(pending())]);
     await h.write(ctx, {
       operations: [{ action: "update", id: "1", set: { status: "completed" } }],
     });
-    vi.mocked(ctx.sessionManager.getBranch).mockReturnValue([
+    ctx.sessionManager.getBranch.mock.mockImplementation(() => [
       hidden,
       makeSnapshotEntry(updated, "write"),
       makeSnapshotEntry(getTaskState("test-session"), "finished"),
     ]);
-    expect(await h.context(ctx, messages)).toEqual([view(pending())]);
+    assert.deepEqual(await h.context(ctx, messages), [view(pending())]);
   });
-  it.each([makeState(), makeState([makeTask("1", { status: "completed" })])])(
-    "returns undefined when the hidden snapshot has no unfinished tasks: %j",
-    async (state) => {
+  for (const state of [makeState(), makeState([makeTask("1", { status: "completed" })])]) {
+    it(`returns undefined when the hidden snapshot has no unfinished tasks: ${JSON.stringify(state)}`, async () => {
       const h = setup();
       const ctx = createMockCtx({ branch: [makeSnapshotEntry(state, "hidden")] });
       await h.emit("session_start", {}, ctx);
-      expect(
+      assert.deepEqual(
         await h.emit("context", { messages: [summary, makeUserMessage("Continue")] }, ctx),
-      ).toEqual([undefined]);
-    },
-  );
+        [undefined],
+      );
+    });
+  }
   it("returns undefined when there are no snapshots", async () => {
     const h = setup();
     const ctx = createMockCtx();
     await h.emit("session_start", {}, ctx);
-    expect(await h.emit("context", { messages: [makeUserMessage("Continue")] }, ctx)).toEqual([
+    assert.deepEqual(await h.emit("context", { messages: [makeUserMessage("Continue")] }, ctx), [
       undefined,
     ]);
   });
-  it.each([true, false])(
-    "filters a returned old view when hidden unfinished work exists: %s",
-    async (unfinished) => {
+  for (const unfinished of [true, false]) {
+    it(`filters a returned old view when hidden unfinished work exists: ${unfinished}`, async () => {
       const h = setup();
       const state = unfinished ? pending() : makeState();
       const ctx = createMockCtx({ branch: branch(state) });
@@ -301,18 +303,18 @@ describe("carried-over task context", () => {
         user,
         { ...view(pending()), role: "custom" as const, content: "old view" },
       ];
-      expect(await h.emit("context", { messages }, ctx)).toEqual([
+      assert.deepEqual(await h.emit("context", { messages }, ctx), [
         { messages: unfinished ? [summary, view(state), user] : [summary, user] },
       ]);
-    },
-  );
+    });
+  }
   it("inserts at zero without a compaction summary and uses the hidden snapshot timestamp", async () => {
     const h = setup();
     const timestamp = "2026-02-03T04:05:06.000Z";
     const ctx = createMockCtx({ branch: [{ ...makeSnapshotEntry(pending()), timestamp }] });
     await h.emit("session_start", {}, ctx);
     const user = makeUserMessage("Continue");
-    expect(await h.emit("context", { messages: [user] }, ctx)).toEqual([
+    assert.deepEqual(await h.emit("context", { messages: [user] }, ctx), [
       { messages: [view(pending(), Date.parse(timestamp)), user] },
     ]);
   });
@@ -321,20 +323,16 @@ describe("carried-over task context", () => {
     const ctx = createMockCtx({
       branch: [{ ...makeSnapshotEntry(pending()), data: { version: 1 } }],
     });
-    await expect(h.emit("session_start", {}, ctx)).rejects.toThrow();
-    await expect(
-      h.emit("context", { messages: [makeUserMessage("Continue")] }, ctx),
-    ).rejects.toThrow();
+    await assert.rejects(h.emit("session_start", {}, ctx));
+    await assert.rejects(h.emit("context", { messages: [makeUserMessage("Continue")] }, ctx));
   });
   it("returns undefined when task context is disabled", async () => {
-    vi.spyOn(config, "loadSettings").mockReturnValue({
-      ...config.loadSettings(),
-      taskContext: false,
-    });
+    mkdirSync(dirname(configPath()), { recursive: true });
+    writeFileSync(configPath(), JSON.stringify({ taskContext: false }));
     const h = setup();
     const ctx = createMockCtx({ branch: branch(pending()) });
     await h.emit("session_start", {}, ctx);
-    expect(await h.emit("context", { messages: [makeUserMessage("Continue")] }, ctx)).toEqual([
+    assert.deepEqual(await h.emit("context", { messages: [makeUserMessage("Continue")] }, ctx), [
       undefined,
     ]);
   });
@@ -342,34 +340,34 @@ describe("carried-over task context", () => {
 describe("overlay lifecycle", () => {
   it("does not start resources at factory time or for headless sessions", async () => {
     const h = setup();
-    await vi.advanceTimersByTimeAsync(PREWARM_DELAY_MS);
+    mock.timers.tick(PREWARM_DELAY_MS);
     await h.emit("session_start", {}, createMockCtx());
-    await vi.advanceTimersByTimeAsync(PREWARM_DELAY_MS);
-    expect(h.importer).not.toHaveBeenCalled();
+    mock.timers.tick(PREWARM_DELAY_MS);
+    assert.equal(h.importer.mock.callCount(), 0);
     const ctx = createMockCtx({ hasUI: true });
     await h.emit("session_start", {}, ctx);
-    await vi.advanceTimersByTimeAsync(PREWARM_DELAY_MS);
-    expect(h.importer).toHaveBeenCalledTimes(1);
-    expect(ctx.ui.setWidget).not.toHaveBeenCalled();
+    mock.timers.tick(PREWARM_DELAY_MS);
+    assert.equal(h.importer.mock.callCount(), 1);
+    assert.equal(ctx.ui.setWidget.mock.callCount(), 0);
   });
-  it("refreshes successful writes only", async () => {
+  it("refreshes successful writes only", async (t) => {
     const h = setup();
     const ctx = createMockCtx({ hasUI: true, branch: branch(pending()) });
-    const updates = vi.spyOn(overlayModule.TodoOverlay.prototype, "update");
+    const updates = t.mock.method(overlayModule.TodoOverlay.prototype, "update");
     await h.emit("session_start", {}, ctx);
     const initial = updates.mock.calls.length;
     await h.emit("tool_execution_end", { toolName: "TaskRead", isError: false }, ctx);
     await h.emit("tool_execution_end", { toolName: "TaskWrite", isError: true }, ctx);
-    expect(updates).toHaveBeenCalledTimes(initial);
+    assert.equal(updates.mock.callCount(), initial);
     await h.emit("tool_execution_end", { toolName: "TaskWrite", isError: false }, ctx);
-    expect(updates).toHaveBeenCalledTimes(initial + 1);
+    assert.equal(updates.mock.callCount(), initial + 1);
   });
   it("ignores a delayed import after its session shuts down", async () => {
     let resolve: (module: typeof overlayModule) => void = () => {
       throw new Error("not started");
     };
     const h = setup(
-      vi.fn(
+      mock.fn(
         () =>
           new Promise<typeof overlayModule>((accept) => {
             resolve = accept;
@@ -385,8 +383,8 @@ describe("overlay lifecycle", () => {
     const start = h.emit("session_start", {}, next);
     resolve(overlayModule);
     await Promise.all([refresh, start]);
-    expect(old.ui.setWidget).not.toHaveBeenCalled();
-    expect(getForeground()).toBe("next");
+    assert.equal(old.ui.setWidget.mock.callCount(), 0);
+    assert.equal(getForeground(), "next");
   });
 });
 
@@ -398,35 +396,42 @@ it("does not remove the foreground panel when a child restoration fails", async 
     sessionId: "child",
     branch: [{ ...makeSnapshotEntry(pending()), data: { version: 1 } }],
   });
-  await expect(h.emit("session_start", {}, child)).rejects.toThrow();
-  expect(parent.ui.setWidget).not.toHaveBeenCalledWith("pi-todos", undefined);
-  expect(getForegroundState()).toEqual(pending());
+  await assert.rejects(h.emit("session_start", {}, child));
+  for (const call of parent.ui.setWidget.mock.calls)
+    assert.notDeepEqual(call.arguments, ["pi-todos", undefined]);
+  assert.deepEqual(getForegroundState(), pending());
 });
-it("recovers the foreground panel after a failed startup once a valid branch is selected and isolates child events", async () => {
+it("recovers the foreground panel after a failed startup once a valid branch is selected and isolates child events", async (t) => {
   const h = setup();
   const childRunner = setup();
   const old = { ...makeSnapshotEntry(pending()), data: { version: 1 } };
   const parent = createMockCtx({ sessionId: "parent", hasUI: true, branch: [old] });
   const child = createMockCtx({ sessionId: "child", branch: branch(makeState([makeTask("5")])) });
-  await expect(h.emit("session_start", {}, parent)).rejects.toThrow();
-  expect(getForeground()).toBe("parent");
+  await assert.rejects(h.emit("session_start", {}, parent));
+  assert.equal(getForeground(), "parent");
   await childRunner.emit("session_start", {}, child);
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warn = t.mock.method(console, "warn", () => {});
   await childRunner.write(child, {
     operations: [{ action: "update", id: "5", set: { progress: "Child write" } }],
   });
-  expect(warn).not.toHaveBeenCalled();
+  assert.equal(warn.mock.callCount(), 0);
   const stale = new Proxy({} as ExtensionToolContext, {
     get() {
       throw new Error("Extension context is stale after session replacement");
     },
   });
   await childRunner.emit("session_shutdown", {}, stale);
-  expect(getForeground()).toBe("parent");
-  vi.mocked(parent.sessionManager.getBranch).mockReturnValue(branch(pending()));
+  assert.equal(getForeground(), "parent");
+  parent.sessionManager.getBranch.mock.mockImplementation(() => branch(pending()));
   await h.emit("session_tree", {}, parent);
-  expect(parent.ui.setWidget).toHaveBeenCalledWith("pi-todos", expect.any(Function), {
-    placement: "aboveEditor",
-  });
-  expect(getForegroundState()).toEqual(pending());
+  assert.ok(
+    parent.ui.setWidget.mock.calls.some(
+      ({ arguments: args }) =>
+        args.length === 3 &&
+        args[0] === "pi-todos" &&
+        typeof args[1] === "function" &&
+        isDeepStrictEqual(args[2], { placement: "aboveEditor" }),
+    ),
+  );
+  assert.deepEqual(getForegroundState(), pending());
 });

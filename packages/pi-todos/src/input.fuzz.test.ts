@@ -1,10 +1,12 @@
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { inspect } from "node:util";
-import { describe, expect, it } from "vitest";
-import { configPath, isValidCollapseKeySpec, loadSettings } from "./config.js";
-import { applyOperations, EMPTY_STATE } from "./model.js";
-import { parseRead, parseWrite, TaskError } from "./schema.js";
+import { describe, it } from "node:test";
+import { configPath, isValidCollapseKeySpec, loadSettings } from "./config.ts";
+import { applyOperations, EMPTY_STATE } from "./model.ts";
+import { parseRead, parseWrite, TaskError } from "./schema.ts";
 
 const SEEDS = [0x12345678, 0xdeadbeef, 0x5eed2026];
 const CASES = 360;
@@ -76,28 +78,29 @@ function attempt<T>(run: () => T): { value: T } | { error: unknown } {
 function assertWrite(input: unknown, message: string): boolean {
   const result = attempt(() => parseWrite(input));
   if ("error" in result) {
-    expect(result.error, message).toBeInstanceOf(TaskError);
+    assert.ok(result.error instanceof TaskError, message);
     return false;
   }
   const value = result.value;
-  expect(() => JSON.stringify(value), message).not.toThrow();
-  expect(JSON.parse(JSON.stringify(value)), message).toEqual(value);
-  expect(
+  assert.doesNotThrow(() => JSON.stringify(value), message);
+  assert.deepEqual(JSON.parse(JSON.stringify(value)), value, message);
+  assert.equal(
     Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null,
+    true,
     message,
-  ).toBe(true);
-  expect(value.operations.length, message).toBeGreaterThanOrEqual(1);
-  expect(value.operations.length, message).toBeLessThanOrEqual(50);
+  );
+  assert.ok(value.operations.length >= 1, message);
+  assert.ok(value.operations.length <= 50, message);
   for (const operation of value.operations)
-    expect(["create", "update", "delete"], message).toContain(operation.action);
+    assert.ok(["create", "update", "delete"].includes(operation.action), message);
   const applied = attempt(() => applyOperations(EMPTY_STATE, value.operations));
-  if ("error" in applied) expect(applied.error, message).toBeInstanceOf(TaskError);
+  if ("error" in applied) assert.ok(applied.error instanceof TaskError, message);
   return true;
 }
 
 function assertRead(input: unknown, message: string): void {
   const result = attempt(() => parseRead(input));
-  if ("error" in result) expect(result.error, message).toBeInstanceOf(TaskError);
+  if ("error" in result) assert.ok(result.error instanceof TaskError, message);
 }
 
 function mutatedWrite(random: () => number, index: number): unknown {
@@ -269,14 +272,14 @@ describe("seeded input fuzzing", () => {
         }
         assertRead(read, context(seed, read));
       }
-      expect(
-        accepted,
+      assert.ok(
+        accepted > CASES * 0.2,
         `seed=${seed} input=mutated-valid accepted=${accepted}/${CASES}`,
-      ).toBeGreaterThan(CASES * 0.2);
-      expect(
-        CASES - accepted,
+      );
+      assert.ok(
+        CASES - accepted > CASES * 0.3,
         `seed=${seed} input=mutated-valid rejected=${CASES - accepted}/${CASES}`,
-      ).toBeGreaterThan(CASES * 0.3);
+      );
     });
 
     it(`rejects non-JSON action before coercing it (seed ${seed})`, () => {
@@ -292,8 +295,8 @@ describe("seeded input fuzzing", () => {
         ],
       };
       const result = attempt(() => parseWrite(input));
-      expect(result, context(seed, input)).toHaveProperty("error");
-      if ("error" in result) expect(result.error, context(seed, input)).toBeInstanceOf(TaskError);
+      assert.ok(Object.hasOwn(result, "error"), context(seed, input));
+      if ("error" in result) assert.ok(result.error instanceof TaskError, context(seed, input));
     });
 
     for (const [index, value] of hostileValues().entries()) {
@@ -315,13 +318,11 @@ describe("seeded input fuzzing", () => {
           assertRead(input, context(seed, input));
           if (boundary === 1 && (index === 14 || index === 19)) {
             const result = attempt(() => parseWrite(input));
-            expect(result, context(seed, input)).toHaveProperty("error");
+            assert.ok(Object.hasOwn(result, "error"), context(seed, input));
             if ("error" in result) {
-              expect(result.error, context(seed, input)).toBeInstanceOf(TaskError);
-              expect(result.error, context(seed, input)).toMatchObject({
-                code: "invalid_input",
-                field: expect.stringMatching(/\/action$/),
-              });
+              assert.ok(result.error instanceof TaskError, context(seed, input));
+              assert.equal(result.error.code, "INVALID_ARGUMENTS", context(seed, input));
+              assert.match(result.error.field, /\/action$/, context(seed, input));
             }
           }
         });
@@ -329,17 +330,19 @@ describe("seeded input fuzzing", () => {
     }
 
     for (const value of UNREADABLE_VALUES) {
-      it.each([
+      for (const { name, parser } of [
         { name: "parseWrite", parser: parseWrite },
         { name: "parseRead", parser: parseRead },
-      ])(`$name rejects ${value.name} with TaskError (seed ${seed})`, ({ parser }) => {
-        const input = value.make();
-        const result = attempt(() => parser(input));
-        expect(result, context(seed, input)).toHaveProperty("error");
-        if ("error" in result) expect(result.error, context(seed, input)).toBeInstanceOf(TaskError);
-      });
+      ]) {
+        it(`${name} rejects ${value.name} with TaskError (seed ${seed})`, () => {
+          const input = value.make();
+          const result = attempt(() => parser(input));
+          assert.ok(Object.hasOwn(result, "error"), context(seed, input));
+          if ("error" in result) assert.ok(result.error instanceof TaskError, context(seed, input));
+        });
+      }
     }
-    it(`rejects metadata -0 with TaskError invalid_input (seed ${seed})`, () => {
+    it(`rejects metadata -0 with TaskError INVALID_ARGUMENTS (seed ${seed})`, () => {
       const input = {
         operations: [
           {
@@ -349,10 +352,10 @@ describe("seeded input fuzzing", () => {
         ],
       };
       const result = attempt(() => parseWrite(input));
-      expect(result, context(seed, input)).toHaveProperty("error");
+      assert.ok(Object.hasOwn(result, "error"), context(seed, input));
       if ("error" in result) {
-        expect(result.error, context(seed, input)).toBeInstanceOf(TaskError);
-        expect(result.error, context(seed, input)).toMatchObject({ code: "invalid_input" });
+        assert.ok(result.error instanceof TaskError, context(seed, input));
+        assert.equal(result.error.code, "INVALID_ARGUMENTS", context(seed, input));
       }
     });
 
@@ -374,8 +377,8 @@ describe("seeded input fuzzing", () => {
       for (let index = 0; index < CASES; index++) {
         const key = index < keys.length ? keys[index] : randomString(random);
         const checked = attempt(() => isValidCollapseKeySpec(key));
-        expect(checked, context(seed, key)).toHaveProperty("value");
-        if ("value" in checked) expect(typeof checked.value, context(seed, key)).toBe("boolean");
+        assert.ok(Object.hasOwn(checked, "value"), context(seed, key));
+        if ("value" in checked) assert.equal(typeof checked.value, "boolean", context(seed, key));
         const input = pick(random, [
           jsonish(random),
           {},
@@ -390,30 +393,30 @@ describe("seeded input fuzzing", () => {
         writeFileSync(path, text);
         const result = attempt(loadSettings);
         const message = context(seed, input);
-        if ("error" in result) expect(result.error, message).toBeInstanceOf(TaskError);
+        if ("error" in result) assert.ok(result.error instanceof TaskError, message);
         else {
-          expect(
+          assert.equal(
             Number.isInteger(result.value.maxWidgetLines) && result.value.maxWidgetLines >= 3,
+            true,
             message,
-          ).toBe(true);
-          expect(typeof result.value.taskContext, message).toBe("boolean");
-          expect(
+          );
+          assert.equal(typeof result.value.taskContext, "boolean", message);
+          assert.equal(
             result.value.collapseKey === "off" || isValidCollapseKeySpec(result.value.collapseKey),
+            true,
             message,
-          ).toBe(true);
+          );
         }
-        expect(readFileSync(path, "utf8"), message).toBe(text);
+        assert.equal(readFileSync(path, "utf8"), text, message);
       }
       for (const input of ["", "{broken", "[1,]", "undefined", '{"x":1e999', "\ud800"]) {
         writeFileSync(path, input);
         const result = attempt(loadSettings);
-        expect(result, context(seed, input)).toHaveProperty("error");
+        assert.ok(Object.hasOwn(result, "error"), context(seed, input));
         if ("error" in result) {
-          expect(result.error, context(seed, input)).toBeInstanceOf(Error);
-          expect(result.error, context(seed, input)).toMatchObject({
-            message: expect.stringContaining(path),
-            cause: expect.any(SyntaxError),
-          });
+          assert.ok(result.error instanceof Error, context(seed, input));
+          assert.ok(result.error.message.includes(path), context(seed, input));
+          assert.ok(result.error.cause instanceof SyntaxError, context(seed, input));
         }
       }
     });

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeEach } from "vitest";
+import { after, afterEach, beforeEach, mock } from "node:test";
 
 const testHome = mkdtempSync(join(tmpdir(), "pi-todos-test-home-"));
 const originalEnv = {
@@ -16,17 +16,22 @@ const agentDir = join(testHome, "agent");
 process.env.PI_CODING_AGENT_DIR = agentDir;
 delete process.env.XDG_CONFIG_HOME;
 
-beforeEach(async () => {
-  process.env.PI_CODING_AGENT_DIR = agentDir;
-  delete process.env.XDG_CONFIG_HOME;
-  // Import after setting the isolated home so config reads and test mocks use it.
-  const store = await import("../src/store.js");
-  store.__resetState();
-  rmSync(join(testHome, ".config", "pi-todos", "config.json"), { force: true });
-  rmSync(join(agentDir, "extensions", "pi-todos", "config.json"), { force: true });
-});
+beforeEach(
+  async () => {
+    process.env.PI_CODING_AGENT_DIR = agentDir;
+    delete process.env.XDG_CONFIG_HOME;
+    // Import after setting the isolated home so config reads and test mocks use it.
+    const store = await import("./store.ts");
+    store.__resetState();
+    rmSync(join(testHome, ".config", "pi-todos", "config.json"), { force: true });
+    rmSync(join(agentDir, "extensions", "pi-todos", "config.json"), { force: true });
+  },
+  { timeout: 30_000 },
+);
 
-afterAll(() => {
+afterEach(() => mock.reset());
+
+after(() => {
   for (const [key, value] of Object.entries(originalEnv)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;

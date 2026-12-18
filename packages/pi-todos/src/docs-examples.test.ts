@@ -1,7 +1,9 @@
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { expect, it } from "vitest";
-import { applyOperations, isRecord, type TaskState } from "../src/model.js";
-import { parseWrite } from "../src/schema.js";
+import { it } from "node:test";
+import { applyOperations, isRecord, type TaskState } from "./model.ts";
+import { parseWrite } from "./schema.ts";
 
 it("keeps documented JSON TaskWrite examples valid", () => {
   const root = new URL("../", import.meta.url);
@@ -30,17 +32,19 @@ it("keeps documented JSON TaskWrite examples valid", () => {
     ].entries()) {
       const label = `${file}: JSON block ${index + 1}`;
       let value: unknown;
-      expect(() => {
+      assert.doesNotThrow(() => {
         value = JSON.parse(match[1]);
-      }, label).not.toThrow();
+      }, label);
       if (!isRecord(value) || !Array.isArray(value.operations)) continue;
       examples++;
-      expect(() => parseWrite(value), label).not.toThrow();
+      assert.doesNotThrow(() => parseWrite(value), label);
       const { operations } = parseWrite(value);
-      expect(applyOperations(state, operations).result.outcomes, label).toHaveLength(
+      assert.equal(
+        applyOperations(state, operations).result.outcomes.length,
         operations.length,
+        label,
       );
     }
   }
-  expect(examples).toBeGreaterThanOrEqual(3);
+  assert.ok(examples >= 3);
 });

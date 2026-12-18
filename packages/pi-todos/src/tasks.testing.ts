@@ -1,7 +1,7 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import type { Task, TaskState } from "../../src/model.js";
-import { snapshotOf, TASKS_SNAPSHOT_TYPE } from "../../src/persistence.js";
+import type { Task, TaskState } from "./model.ts";
+import { snapshotOf, TASKS_SNAPSHOT_TYPE } from "./persistence.ts";
 
 export function makeTask(id = "1", overrides: Partial<Omit<Task, "id">> = {}): Task {
   return {

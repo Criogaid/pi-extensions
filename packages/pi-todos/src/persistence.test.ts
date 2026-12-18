@@ -1,12 +1,14 @@
-import { describe, expect, it } from "vitest";
-import { makeSnapshotEntry, makeState, makeTask } from "../test/helpers/index.js";
-import { EMPTY_STATE } from "./model.js";
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { makeSnapshotEntry, makeState, makeTask } from "./fixtures.testing.ts";
+import { EMPTY_STATE } from "./model.ts";
 import {
   decodeSnapshot,
   replayFromBranch,
   snapshotOf,
   TASKS_SNAPSHOT_TYPE,
-} from "./persistence.js";
+} from "./persistence.ts";
 
 const state = makeState(
   [
@@ -19,12 +21,12 @@ describe("strict branch snapshots", () => {
   it("round-trips every field and the allocation counter independently of the source", () => {
     const source = snapshotOf(state, "call");
     const decoded = decodeSnapshot(source);
-    expect(decoded).toEqual(state);
-    expect(decoded.tasks).not.toBe(source.tasks);
-    expect(decoded.tasks[0].metadata).not.toBe(source.tasks[0].metadata);
-    expect(decodeSnapshot(snapshotOf(makeState([], 9)))).toEqual(makeState([], 9));
+    assert.deepEqual(decoded, state);
+    assert.notEqual(decoded.tasks, source.tasks);
+    assert.notEqual(decoded.tasks[0].metadata, source.tasks[0].metadata);
+    assert.deepEqual(decodeSnapshot(snapshotOf(makeState([], 9))), makeState([], 9));
   });
-  it.each([
+  for (const patch of [
     { version: 1 },
     { version: 999 },
     { highWaterMark: -1 },
@@ -38,12 +40,14 @@ describe("strict branch snapshots", () => {
     { tasks: [{ ...makeTask(), blocks: [] }] },
     { tasks: [{ ...makeTask(), status: "deleted" }] },
     { unknown: true },
-  ])("rejects unsupported or inconsistent snapshots: %j", (patch) => {
-    const input = { ...snapshotOf(state), ...patch };
-    const before = structuredClone(input);
-    expect(() => decodeSnapshot(input)).toThrow();
-    expect(input).toEqual(before);
-  });
+  ]) {
+    it(`rejects unsupported or inconsistent snapshots: ${JSON.stringify(patch)}`, () => {
+      const input = { ...snapshotOf(state), ...patch };
+      const before = structuredClone(input);
+      assert.throws(() => decodeSnapshot(input));
+      assert.deepEqual(input, before);
+    });
+  }
   it("ignores unrelated branch entries without changing restored state", () => {
     const ignored = [
       null,
@@ -53,22 +57,23 @@ describe("strict branch snapshots", () => {
     ];
     const first = makeSnapshotEntry(state);
     for (const entry of ignored) {
-      expect(replayFromBranch([entry])).toBe(EMPTY_STATE);
-      expect(replayFromBranch([first, entry])).toEqual(state);
+      assert.equal(replayFromBranch([entry]), EMPTY_STATE);
+      assert.deepEqual(replayFromBranch([first, entry]), state);
     }
     const later = makeState([makeTask("10")]);
-    expect(replayFromBranch([first, ...ignored, makeSnapshotEntry(later)])).toEqual(later);
+    assert.deepEqual(replayFromBranch([first, ...ignored, makeSnapshotEntry(later)]), later);
   });
   it("restores the last snapshot on the selected branch and never falls back past invalid data", () => {
     const later = makeState([makeTask("10")]);
     const first = makeSnapshotEntry(state);
-    expect(replayFromBranch([first, makeSnapshotEntry(later)])).toEqual(later);
+    assert.deepEqual(replayFromBranch([first, makeSnapshotEntry(later)]), later);
     const invalid = { type: "custom", customType: TASKS_SNAPSHOT_TYPE, data: { version: 1 } };
-    expect(() => replayFromBranch([first, invalid])).toThrow();
-    expect(() => replayFromBranch([invalid, first])).toThrow();
-    expect(replayFromBranch([])).toBe(EMPTY_STATE);
-    expect(
+    assert.throws(() => replayFromBranch([first, invalid]));
+    assert.throws(() => replayFromBranch([invalid, first]));
+    assert.equal(replayFromBranch([]), EMPTY_STATE);
+    assert.deepEqual(
       replayFromBranch([{ type: "custom", customType: "another-extension", data: {} }, first]),
-    ).toEqual(state);
+      state,
+    );
   });
 });

@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { makeState, makeTask } from "../test/helpers/index.js";
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { makeState, makeTask } from "./fixtures.testing.ts";
 import {
   activeTasks,
   applyOperations,
@@ -9,8 +11,8 @@ import {
   readTasks,
   summarizeTasks,
   validateGraph,
-} from "./model.js";
-import { LIMITS, parseWrite, TASK_STATUSES, TaskError, type TaskOperation } from "./schema.js";
+} from "./model.ts";
+import { LIMITS, parseWrite, TASK_STATUSES, TaskError, type TaskOperation } from "./schema.ts";
 
 const create = (subject: string) => ({
   action: "create" as const,
@@ -28,58 +30,71 @@ describe("atomic task transitions", () => {
       { action: "update", id: "2", set: { status: "in_progress" } },
       create("Follow-up"),
     ]);
-    expect(original).toEqual(before);
-    expect(result.state.tasks.map((task) => task.status)).toEqual([
-      "completed",
-      "in_progress",
-      "pending",
-    ]);
-    expect(result.result.nextReady?.id).toBe("3");
-    expect(result.result.active.tasks.map((task) => task.id)).toEqual(["2", "3"]);
-    expect(result.state.tasks[0].description).toBe(original.tasks[0].description);
+    assert.deepEqual(original, before);
+    assert.deepEqual(
+      result.state.tasks.map((task) => task.status),
+      ["completed", "in_progress", "pending"],
+    );
+    assert.equal(result.result.nextReady?.id, "3");
+    assert.deepEqual(
+      result.result.active.tasks.map((task) => task.id),
+      ["2", "3"],
+    );
+    assert.equal(result.state.tasks[0].description, original.tasks[0].description);
   });
   it("rolls back earlier operations and allocated IDs on a middle failure", () => {
     const state = makeState([makeTask()]);
-    expect(() =>
-      applyOperations(state, [
-        create("New"),
-        { action: "update", id: "99", set: {} },
-        create("Later"),
-      ]),
-    ).toThrow(TaskError);
-    expect(state.tasks).toHaveLength(1);
-    expect(applyOperations(state, [create("Retry")]).result.outcomes[0].id).toBe("2");
+    assert.throws(
+      () =>
+        applyOperations(state, [
+          create("New"),
+          { action: "update", id: "99", set: {} },
+          create("Later"),
+        ]),
+      TaskError,
+    );
+    assert.equal(state.tasks.length, 1);
+    assert.equal(applyOperations(state, [create("Retry")]).result.outcomes[0].id, "2");
   });
   it("rejects references to IDs allocated in the same request and updates after deletion", () => {
-    expect(() =>
-      applyOperations(EMPTY_STATE, [create("First"), { action: "update", id: "1", set: {} }]),
-    ).toThrow(TaskError);
-    expect(() =>
-      applyOperations(EMPTY_STATE, [
-        create("First"),
-        { action: "create", task: { subject: "Next", description: "Details", dependsOn: ["1"] } },
-      ]),
-    ).toThrow(TaskError);
-    expect(() =>
-      applyOperations(makeState([makeTask()]), [
-        { action: "delete", id: "1" },
-        { action: "update", id: "1", set: {} },
-      ]),
-    ).toThrow(TaskError);
+    assert.throws(
+      () => applyOperations(EMPTY_STATE, [create("First"), { action: "update", id: "1", set: {} }]),
+      TaskError,
+    );
+    assert.throws(
+      () =>
+        applyOperations(EMPTY_STATE, [
+          create("First"),
+          { action: "create", task: { subject: "Next", description: "Details", dependsOn: ["1"] } },
+        ]),
+      TaskError,
+    );
+    assert.throws(
+      () =>
+        applyOperations(makeState([makeTask()]), [
+          { action: "delete", id: "1" },
+          { action: "update", id: "1", set: {} },
+        ]),
+      TaskError,
+    );
   });
   it("replaces dependencies, accepts final graph repairs, and rejects unresolved cycles", () => {
     const state = makeState([makeTask("1", { dependsOn: ["2"] }), makeTask("2"), makeTask("3")]);
     const ops = [{ action: "update" as const, id: "2", set: { dependsOn: ["1"] } }];
-    expect(() => applyOperations(state, ops)).toThrow(TaskError);
+    assert.throws(() => applyOperations(state, ops), TaskError);
     const final = applyOperations(state, [
       ...ops,
       { action: "update", id: "1", set: { dependsOn: ["3"] } },
     ]).state;
-    expect(final.tasks.map((task) => task.dependsOn)).toEqual([["3"], ["1"], []]);
+    assert.deepEqual(
+      final.tasks.map((task) => task.dependsOn),
+      [["3"], ["1"], []],
+    );
     for (const dependsOn of [["1"], ["99"]])
-      expect(() =>
-        applyOperations(state, [{ action: "update", id: "1", set: { dependsOn } }]),
-      ).toThrow(TaskError);
+      assert.throws(
+        () => applyOperations(state, [{ action: "update", id: "1", set: { dependsOn } }]),
+        TaskError,
+      );
   });
   it("replaces metadata and clears optional fields without erasing requirements", () => {
     const state = makeState([
@@ -92,17 +107,20 @@ describe("atomic task transitions", () => {
         set: { metadata: { value: null, _internal: true }, owner: null, progress: "New" },
       },
     ]).state;
-    expect(changed.tasks[0]).toMatchObject({
+    assert.partialDeepStrictEqual(changed.tasks[0], {
       metadata: { value: null, _internal: true },
       progress: "New",
       description: "Details 1",
     });
-    expect(changed.tasks[0]).not.toHaveProperty("owner");
-    expect(activeTasks(changed)).toHaveLength(1);
-    expect(
-      applyOperations(changed, [{ action: "update", id: "1", set: { metadata: null } }]).state
-        .tasks[0],
-    ).not.toHaveProperty("metadata");
+    assert.ok(!Object.hasOwn(changed.tasks[0], "owner"));
+    assert.equal(activeTasks(changed).length, 1);
+    assert.ok(
+      !Object.hasOwn(
+        applyOperations(changed, [{ action: "update", id: "1", set: { metadata: null } }]).state
+          .tasks[0],
+        "metadata",
+      ),
+    );
   });
   it("recognizes net no-ops including reordered metadata keys", () => {
     const state = makeState([makeTask("1", { metadata: { a: 1, b: 2 } })]);
@@ -110,17 +128,18 @@ describe("atomic task transitions", () => {
       { action: "update", id: "1", set: { status: "completed" } },
       { action: "update", id: "1", set: { status: "pending", metadata: { b: 2, a: 1 } } },
     ]);
-    expect(result.state).toBe(state);
-    expect(result.result.changed).toBe(false);
+    assert.equal(result.state, state);
+    assert.equal(result.result.changed, false);
   });
   it("deletes references without reusing IDs and rejects exhausted IDs", () => {
     const state = makeState([makeTask("1"), makeTask("2", { dependsOn: ["1"] })]);
     const final = applyOperations(state, [{ action: "delete", id: "1" }]).state;
-    expect(final.tasks[0].dependsOn).toEqual([]);
-    expect(applyOperations(final, [create("New")]).result.outcomes[0].id).toBe("3");
-    expect(() =>
-      applyOperations(makeState([], Number.MAX_SAFE_INTEGER), [create("Overflow")]),
-    ).toThrow(TaskError);
+    assert.deepEqual(final.tasks[0].dependsOn, []);
+    assert.equal(applyOperations(final, [create("New")]).result.outcomes[0].id, "3");
+    assert.throws(
+      () => applyOperations(makeState([], Number.MAX_SAFE_INTEGER), [create("Overflow")]),
+      TaskError,
+    );
   });
   it("reports released dependents in task order when deleting by ID", () => {
     const original = makeState([
@@ -130,19 +149,22 @@ describe("atomic task transitions", () => {
       makeTask("4"),
     ]);
     const { state, result } = applyOperations(original, [{ action: "delete", id: "1" }]);
-    expect(result.outcomes).toEqual([
+    assert.deepEqual(result.outcomes, [
       { action: "delete", id: "1", changed: true, released: ["3", "2"] },
     ]);
-    expect(state.tasks.map(({ id, dependsOn }) => ({ id, dependsOn }))).toEqual([
-      { id: "3", dependsOn: ["4"] },
-      { id: "2", dependsOn: [] },
-      { id: "4", dependsOn: [] },
-    ]);
+    assert.deepEqual(
+      state.tasks.map(({ id, dependsOn }) => ({ id, dependsOn })),
+      [
+        { id: "3", dependsOn: ["4"] },
+        { id: "2", dependsOn: [] },
+        { id: "4", dependsOn: [] },
+      ],
+    );
   });
   it("omits released when deleting a task with no dependents", () => {
     const { result } = applyOperations(makeState([makeTask()]), [{ action: "delete", id: "1" }]);
-    expect(result.outcomes).toEqual([{ action: "delete", id: "1", changed: true }]);
-    expect(result.outcomes[0]).not.toHaveProperty("released");
+    assert.deepEqual(result.outcomes, [{ action: "delete", id: "1", changed: true }]);
+    assert.ok(!Object.hasOwn(result.outcomes[0], "released"));
   });
   it("reports a shared dependent only on the first delete in a batch", () => {
     const original = makeState([
@@ -154,13 +176,14 @@ describe("atomic task transitions", () => {
       { action: "delete", id: "1" },
       { action: "delete", id: "2" },
     ]);
-    expect(result.outcomes).toStrictEqual([
+    assert.deepEqual(result.outcomes, [
       { action: "delete", id: "1", changed: true, released: ["3"] },
       { action: "delete", id: "2", changed: true },
     ]);
-    expect(state.tasks.map(({ id, dependsOn }) => ({ id, dependsOn }))).toEqual([
-      { id: "3", dependsOn: [] },
-    ]);
+    assert.deepEqual(
+      state.tasks.map(({ id, dependsOn }) => ({ id, dependsOn })),
+      [{ id: "3", dependsOn: [] }],
+    );
   });
   it("reports a dependent unique to the second delete in the same batch", () => {
     const original = makeState([
@@ -173,7 +196,7 @@ describe("atomic task transitions", () => {
       { action: "delete", id: "1" },
       { action: "delete", id: "2" },
     ]);
-    expect(result.outcomes).toEqual([
+    assert.deepEqual(result.outcomes, [
       { action: "delete", id: "1", changed: true, released: ["3"] },
       { action: "delete", id: "2", changed: true, released: ["4"] },
     ]);
@@ -186,10 +209,10 @@ describe("atomic task transitions", () => {
     ]);
     const first = applyOperations(original, [{ action: "delete", id: "1" }]);
     const second = applyOperations(first.state, [{ action: "delete", id: "2" }]);
-    expect(first.result.outcomes).toEqual([
+    assert.deepEqual(first.result.outcomes, [
       { action: "delete", id: "1", changed: true, released: ["3"] },
     ]);
-    expect(second.result.outcomes).toEqual([
+    assert.deepEqual(second.result.outcomes, [
       { action: "delete", id: "2", changed: true, released: ["3"] },
     ]);
   });
@@ -207,12 +230,13 @@ describe("atomic task transitions", () => {
       prerequisiteIds.map((id) => ({ action: "delete", id })),
     );
     const released = result.outcomes.flatMap((outcome) => outcome.released ?? []);
-    expect(released).toHaveLength(dependentCount);
-    expect(new Set(released)).toEqual(new Set(dependents.map((task) => task.id)));
+    assert.equal(released.length, dependentCount);
+    assert.deepEqual(new Set(released), new Set(dependents.map((task) => task.id)));
   });
-  it.each(TASK_STATUSES.flatMap((from) => TASK_STATUSES.map((to) => ({ from, to }))))(
-    "allows $from to $to",
-    ({ from, to }) => {
+  for (const { from, to } of TASK_STATUSES.flatMap((from) =>
+    TASK_STATUSES.map((to) => ({ from, to })),
+  )) {
+    it(`allows ${from} to ${to}`, () => {
       const state = makeState([
         makeTask("1", { status: from }),
         makeTask("2", { dependsOn: ["1"], status: "completed" }),
@@ -220,40 +244,38 @@ describe("atomic task transitions", () => {
       const final = applyOperations(state, [
         { action: "update", id: "1", set: { status: to } },
       ]).state;
-      expect(final.tasks[0].status).toBe(to);
-      expect(final.tasks[1].status).toBe("completed");
-      expect(openBlockers(final, final.tasks[1])).toEqual(to === "completed" ? [] : ["1"]);
-    },
-  );
+      assert.equal(final.tasks[0].status, to);
+      assert.equal(final.tasks[1].status, "completed");
+      assert.deepEqual(openBlockers(final, final.tasks[1]), to === "completed" ? [] : ["1"]);
+    });
+  }
 });
 describe("graph validation", () => {
-  it.each(["99", "1"])("rejects prerequisite %s before cycle detection", (id) => {
-    const state = makeState([makeTask("1", { dependsOn: [id] })]);
-    expect(() => validateGraph(state)).toThrow(TaskError);
-    expect(() => validateGraph(state)).toThrow(
-      expect.objectContaining({
-        code: "invalid_graph",
+  for (const id of ["99", "1"]) {
+    it(`rejects prerequisite ${id} before cycle detection`, () => {
+      const state = makeState([makeTask("1", { dependsOn: [id] })]);
+      assert.throws(() => validateGraph(state), TaskError);
+      assert.throws(() => validateGraph(state), {
+        code: "INVALID_GRAPH",
         id: "1",
         field: "dependsOn",
         message:
           "dependsOn: prerequisites must exist and differ from the task. Task state unchanged.",
-      }),
-    );
-  });
+      });
+    });
+  }
   it("rejects a genuine cycle with the cycle diagnostic", () => {
     const state = makeState([
       makeTask("1", { dependsOn: ["2"] }),
       makeTask("2", { dependsOn: ["1"] }),
     ]);
-    expect(() => validateGraph(state)).toThrow(TaskError);
-    expect(() => validateGraph(state)).toThrow(
-      expect.objectContaining({
-        code: "invalid_graph",
-        field: "dependsOn",
-        message:
-          "dependsOn: dependencies must not contain a cycle; tasks that cannot be ordered: 1, 2. Task state unchanged.",
-      }),
-    );
+    assert.throws(() => validateGraph(state), TaskError);
+    assert.throws(() => validateGraph(state), {
+      code: "INVALID_GRAPH",
+      field: "dependsOn",
+      message:
+        "dependsOn: dependencies must not contain a cycle; tasks that cannot be ordered: 1, 2. Task state unchanged.",
+    });
   });
   it("lists cycle dependents in task order and excludes unrelated acyclic tasks", () => {
     const state = makeState([
@@ -262,95 +284,134 @@ describe("graph validation", () => {
       makeTask("3", { dependsOn: ["1"] }),
       makeTask("4"),
     ]);
-    expect(() => validateGraph(state)).toThrow(TaskError);
-    expect(() => validateGraph(state)).toThrow(
-      expect.objectContaining({
-        code: "invalid_graph",
-        field: "dependsOn",
-        message:
-          "dependsOn: dependencies must not contain a cycle; tasks that cannot be ordered: 1, 2, 3. Task state unchanged.",
-      }),
-    );
+    assert.throws(() => validateGraph(state), TaskError);
+    assert.throws(() => validateGraph(state), {
+      code: "INVALID_GRAPH",
+      field: "dependsOn",
+      message:
+        "dependsOn: dependencies must not contain a cycle; tasks that cannot be ordered: 1, 2, 3. Task state unchanged.",
+    });
   });
-  it.each([10, 11, 14])("bounds the diagnostic for a %i-task ring", (count) => {
-    const state = makeState(
-      Array.from({ length: count }, (_, i) =>
-        makeTask(String(i + 1), { dependsOn: [String(((i + 1) % count) + 1)] }),
-      ),
-    );
-    expect(() => validateGraph(state)).toThrow(TaskError);
-    expect(() => validateGraph(state)).toThrow(
-      expect.objectContaining({
-        code: "invalid_graph",
+  for (const count of [10, 11, 14]) {
+    it(`bounds the diagnostic for a ${count}-task ring`, () => {
+      const state = makeState(
+        Array.from({ length: count }, (_, i) =>
+          makeTask(String(i + 1), { dependsOn: [String(((i + 1) % count) + 1)] }),
+        ),
+      );
+      assert.throws(() => validateGraph(state), TaskError);
+      assert.throws(() => validateGraph(state), {
+        code: "INVALID_GRAPH",
         field: "dependsOn",
         message:
           "dependsOn: dependencies must not contain a cycle; tasks that cannot be ordered: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10" +
           (count === 10 ? "" : count === 11 ? ", and 1 more" : ", and 4 more") +
           ". Task state unchanged.",
-      }),
-    );
-  });
+      });
+    });
+  }
 });
 
 describe("bounded shared views", () => {
-  it.each(["active", "all"] as const)(
-    "includes a continuation only when %s tasks remain",
-    (scope) => {
+  it("fits fewer CJK subjects than equal-length ASCII subjects in a summary", () => {
+    const page = (char: string) =>
+      summarizeTasks(
+        makeState(
+          Array.from({ length: LIMITS.summaryItems }, (_, i) =>
+            makeTask(String(i + 1), { subject: char.repeat(LIMITS.subjectChars) }),
+          ),
+        ),
+      );
+    const ascii = page("x");
+    const cjk = page("界");
+    assert.equal(ascii.tasks.length, LIMITS.summaryItems);
+    assert.ok(cjk.tasks.length > 0 && cjk.tasks.length < ascii.tasks.length);
+    assert.equal(cjk.nextAfterId, cjk.tasks.at(-1)?.id);
+    assert.ok(Buffer.byteLength(JSON.stringify(cjk)) <= LIMITS.summaryBytes);
+  });
+  it("paginates CJK descriptions before equal-length ASCII descriptions", () => {
+    const ids = ["1", "2", "3"];
+    const page = (char: string) =>
+      readTasks(makeState(ids.map((id) => makeTask(id, { description: char.repeat(4000) }))), {
+        view: "details",
+        ids,
+      });
+    const ascii = page("x");
+    const cjk = page("界");
+    assert.equal(ascii.tasks.length, ids.length);
+    assert.equal(cjk.view, "details");
+    assert.equal(cjk.tasks.length, 1);
+    assert.deepEqual(cjk.nextIds, ids.slice(1));
+    assert.ok(Buffer.byteLength(JSON.stringify(cjk)) <= LIMITS.outputBytes);
+  });
+  for (const scope of ["active", "all"] as const) {
+    it(`includes a continuation only when ${scope} tasks remain`, () => {
       for (const count of [0, 1, LIMITS.summaryItems, LIMITS.summaryItems + 1]) {
         const state = makeState(Array.from({ length: count }, (_, i) => makeTask(String(i + 1))));
         const page = summarizeTasks(state, { scope });
-        expect(page.tasks).toHaveLength(Math.min(count, LIMITS.summaryItems));
+        assert.equal(page.tasks.length, Math.min(count, LIMITS.summaryItems));
         if (count > LIMITS.summaryItems) {
-          expect(page).toHaveProperty("nextAfterId", String(LIMITS.summaryItems));
+          assert.ok(Object.hasOwn(page, "nextAfterId"));
+          assert.deepEqual(page.nextAfterId, String(LIMITS.summaryItems));
           const last = summarizeTasks(state, { scope, afterId: page.nextAfterId });
-          expect(last.tasks.map((task) => task.id)).toEqual([String(count)]);
-          expect(last).toMatchObject({ total: count, omitted: 0 });
-          expect(last).not.toHaveProperty("nextAfterId");
+          assert.deepEqual(
+            last.tasks.map((task) => task.id),
+            [String(count)],
+          );
+          assert.partialDeepStrictEqual(last, { total: count, omitted: 0 });
+          assert.ok(!Object.hasOwn(last, "nextAfterId"));
         } else {
-          expect(page).not.toHaveProperty("nextAfterId");
+          assert.ok(!Object.hasOwn(page, "nextAfterId"));
         }
       }
-    },
-  );
+    });
+  }
   it("includes a summary that exactly fills the serialized character budget", () => {
     const tasks = Array.from({ length: 5 }, (_, i) =>
       makeTask(String(i + 1), { subject: `x${"\0".repeat(LIMITS.subjectChars - 1)}` }),
     );
     const last = makeTask("6", { subject: "x" });
     const unpadded = readTasks(makeState([...tasks, last]), {});
-    const padding = LIMITS.summaryChars - JSON.stringify(unpadded).length;
+    const padding = LIMITS.summaryBytes - Buffer.byteLength(JSON.stringify(unpadded));
     const escapedNulLength = JSON.stringify("\0").length - 2;
     const subject =
       "x".repeat(1 + (padding % escapedNulLength)) +
       "\0".repeat(Math.floor(padding / escapedNulLength));
     const page = readTasks(makeState([...tasks, { ...last, subject }]), {});
-    expect(page.tasks.map((task) => task.id)).toEqual([...tasks, last].map((task) => task.id));
-    expect(JSON.stringify(page)).toHaveLength(LIMITS.summaryChars);
+    assert.deepEqual(
+      page.tasks.map((task) => task.id),
+      [...tasks, last].map((task) => task.id),
+    );
+    assert.equal(Buffer.byteLength(JSON.stringify(page)), LIMITS.summaryBytes);
   });
   it("preserves owner presence in read and write summaries", () => {
     const state = makeState([makeTask("1", { owner: "agent" }), makeTask("2")]);
     const page = summarizeTasks(state);
-    expect(page.tasks[0]).toHaveProperty("owner", "agent");
-    expect(page.tasks[1]).not.toHaveProperty("owner");
+    assert.ok(Object.hasOwn(page.tasks[0], "owner"));
+    assert.deepEqual(page.tasks[0].owner, "agent");
+    assert.ok(!Object.hasOwn(page.tasks[1], "owner"));
     const { result } = applyOperations(state, [
       { action: "update", id: "1", set: { progress: "Started" } },
     ]);
-    expect(result.active.tasks[0]).toHaveProperty("owner", "agent");
-    expect(result.active.tasks[1]).not.toHaveProperty("owner");
-    expect(result.nextReady).toMatchObject({ id: "2" });
-    expect(result.nextReady).not.toHaveProperty("owner");
+    assert.ok(Object.hasOwn(result.active.tasks[0], "owner"));
+    assert.deepEqual(result.active.tasks[0].owner, "agent");
+    assert.ok(!Object.hasOwn(result.active.tasks[1], "owner"));
+    assert.ok(result.nextReady);
+    assert.partialDeepStrictEqual(result.nextReady, { id: "2" });
+    assert.ok(!Object.hasOwn(result.nextReady, "owner"));
   });
   it("hides completed-only panels but retains readable and reopenable tasks", () => {
     const state = makeState([makeTask("1", { status: "completed" })]);
-    expect(panelTasks(state)).toEqual([]);
-    expect(readTasks(state, {}).tasks).toEqual([]);
-    expect(readTasks(state, { scope: "all" }).tasks).toHaveLength(1);
-    expect(
+    assert.deepEqual(panelTasks(state), []);
+    assert.deepEqual(readTasks(state, {}).tasks, []);
+    assert.equal(readTasks(state, { scope: "all" }).tasks.length, 1);
+    assert.equal(
       panelTasks(
         applyOperations(state, [{ action: "update", id: "1", set: { status: "in_progress" } }])
           .state,
-      ),
-    ).toHaveLength(1);
+      ).length,
+      1,
+    );
   });
   it("paginates by numeric creation ID without losing or duplicating tasks", () => {
     const state = makeState(
@@ -359,7 +420,8 @@ describe("bounded shared views", () => {
     const first = readTasks(state, {});
     if (first.view !== "summary") throw new Error("expected summary");
     const second = readTasks(state, { afterId: first.nextAfterId });
-    expect([...first.tasks, ...second.tasks].map((task) => task.id)).toEqual(
+    assert.deepEqual(
+      [...first.tasks, ...second.tasks].map((task) => task.id),
       state.tasks.map((task) => task.id),
     );
   });
@@ -378,13 +440,16 @@ describe("bounded shared views", () => {
     while (ids.length) {
       const page = readTasks(state, { view: "details", ids });
       if (page.view !== "details") throw new Error("expected details");
-      expect(page.tasks.length).toBeGreaterThan(0);
-      expect(JSON.stringify(page).length).toBeLessThanOrEqual(LIMITS.outputChars);
+      assert.ok(page.tasks.length > 0);
+      assert.ok(Buffer.byteLength(JSON.stringify(page)) <= LIMITS.outputBytes);
       found.push(...page.tasks);
       ids = page.nextIds;
     }
-    expect(found.map(({ blockedBy: _blockedBy, ...task }) => task)).toEqual(requested);
-    expect(() => readTasks(state, { view: "details", ids: ["99"] })).toThrow(TaskError);
+    assert.deepEqual(
+      found.map(({ blockedBy: _blockedBy, ...task }) => task),
+      requested,
+    );
+    assert.throws(() => readTasks(state, { view: "details", ids: ["99"] }), TaskError);
   });
   it("rejects a task whose encoded contents exceed the record budget", () => {
     const input = parseWrite({
@@ -392,7 +457,7 @@ describe("bounded shared views", () => {
         { action: "create", task: { subject: "Big", description: "\u0000x".repeat(3000) } },
       ],
     });
-    expect(() => applyOperations(EMPTY_STATE, input.operations)).toThrow(TaskError);
+    assert.throws(() => applyOperations(EMPTY_STATE, input.operations), TaskError);
   });
 });
 
@@ -402,7 +467,7 @@ it("does not expose mutable state through detail results", () => {
   if (page.view !== "details") throw new Error("expected details");
   page.tasks[0].dependsOn.push("99");
   if (page.tasks[0].metadata) page.tasks[0].metadata.value = false;
-  expect(state.tasks[0]).toMatchObject({ dependsOn: [], metadata: { value: true } });
+  assert.partialDeepStrictEqual(state.tasks[0], { dependsOn: [], metadata: { value: true } });
 });
 
 describe("batch-local task refs", () => {
@@ -412,8 +477,12 @@ describe("batch-local task refs", () => {
       { action: "update", id: "Build", set: { status: "in_progress", progress: "Started" } },
       create("Follow-up"),
     ]);
-    expect(state.tasks[0]).toMatchObject({ id: "1", status: "in_progress", progress: "Started" });
-    expect(result.outcomes).toEqual([
+    assert.partialDeepStrictEqual(state.tasks[0], {
+      id: "1",
+      status: "in_progress",
+      progress: "Started",
+    });
+    assert.deepEqual(result.outcomes, [
       { action: "create", id: "1", changed: true, ref: "Build" },
       { action: "update", id: "1", changed: true },
       { action: "create", id: "2", changed: true },
@@ -429,52 +498,61 @@ describe("batch-local task refs", () => {
       { action: "create", task: { subject: "Next", description: "Details", dependsOn: ["Build"] } },
       { action: "delete", id: "Build" },
     ]);
-    expect(state.tasks.map(({ id, dependsOn }) => ({ id, dependsOn }))).toEqual([
-      { id: "1", dependsOn: [] },
-      { id: "3", dependsOn: [] },
-    ]);
-    expect(result.outcomes).toEqual([
+    assert.deepEqual(
+      state.tasks.map(({ id, dependsOn }) => ({ id, dependsOn })),
+      [
+        { id: "1", dependsOn: [] },
+        { id: "3", dependsOn: [] },
+      ],
+    );
+    assert.deepEqual(result.outcomes, [
       { action: "create", id: "2", changed: true, ref: "Build" },
       { action: "update", id: "1", changed: true },
       { action: "create", id: "3", changed: true },
       { action: "delete", id: "2", changed: true, released: ["1", "3"] },
     ]);
-    expect(original).toEqual(before);
+    assert.deepEqual(original, before);
   });
 
-  it.each([
+  for (const operation of [
     { action: "update", id: "Later", set: {} },
     { action: "delete", id: "Later" },
     { action: "update", id: "Unknown", set: {} },
     { action: "delete", id: "Unknown" },
-  ] as const)("rejects unresolved $action target $id atomically", (operation) => {
-    const original = makeState([makeTask()]);
-    const before = structuredClone(original);
-    try {
-      applyOperations(original, [
-        { action: "update", id: "1", set: { progress: "Changed" } },
-        { ...create("Earlier"), ref: "Earlier" },
-        operation,
-        { ...create("Later"), ref: "Later" },
-      ]);
-      expect.fail("expected unresolved target rejection");
-    } catch (error) {
-      expect(error).toBeInstanceOf(TaskError);
-      expect(error).toMatchObject({
-        code: "not_found",
-        field: "id",
-        operationIndex: 2,
-        message: expect.stringContaining("must be created earlier"),
-      });
-      expect(error).toHaveProperty("id", undefined);
-      expect(error).toHaveProperty("message", expect.not.stringContaining("give its create a ref"));
-      expect(JSON.parse(JSON.stringify(error))).not.toHaveProperty("id");
-    }
-    expect(original).toEqual(before);
-    expect(applyOperations(original, [create("Retry")]).result.outcomes[0].id).toBe("2");
-  });
+  ] as const) {
+    it(`rejects unresolved ${operation.action} target ${operation.id} atomically`, () => {
+      const original = makeState([makeTask()]);
+      const before = structuredClone(original);
+      try {
+        applyOperations(original, [
+          { action: "update", id: "1", set: { progress: "Changed" } },
+          { ...create("Earlier"), ref: "Earlier" },
+          operation,
+          { ...create("Later"), ref: "Later" },
+        ]);
+        assert.fail("expected unresolved target rejection");
+      } catch (error) {
+        assert.ok(error instanceof TaskError);
+        assert.partialDeepStrictEqual(
+          { ...error },
+          {
+            code: "NOT_FOUND",
+            field: "id",
+            index: 2,
+          },
+        );
+        assert.ok(error.message.includes("must be created earlier"));
+        assert.ok(Object.hasOwn(error, "id"));
+        assert.deepEqual(error.id, undefined);
+        assert.ok(!error.message.includes("give its create a ref"));
+        assert.ok(!Object.hasOwn(JSON.parse(JSON.stringify(error)), "id"));
+      }
+      assert.deepEqual(original, before);
+      assert.equal(applyOperations(original, [create("Retry")]).result.outcomes[0].id, "2");
+    });
+  }
 
-  it.each<{ operation: TaskOperation; field: string }>([
+  for (const { operation, field } of [
     { operation: { action: "update", id: "a", set: { status: "completed" } }, field: "id" },
     { operation: { action: "delete", id: "a" }, field: "id" },
     {
@@ -486,9 +564,8 @@ describe("batch-local task refs", () => {
       field: "dependsOn",
     },
     { operation: { action: "update", id: "1", set: { dependsOn: ["a"] } }, field: "dependsOn" },
-  ])(
-    "rejects $operation.action referencing a ref deleted earlier in the batch atomically",
-    ({ operation, field }) => {
+  ] satisfies { operation: TaskOperation; field: string }[]) {
+    it(`rejects ${operation.action} ${field} referencing a ref deleted earlier in the batch atomically`, () => {
       const original = makeState([makeTask()]);
       const before = structuredClone(original);
       try {
@@ -498,23 +575,27 @@ describe("batch-local task refs", () => {
           operation,
           { action: "update", id: "1", set: { dependsOn: [] } },
         ]);
-        expect.fail("expected deleted ref rejection");
+        assert.fail("expected deleted ref rejection");
       } catch (error) {
-        expect(error).toBeInstanceOf(TaskError);
-        expect(error).toMatchObject({
-          code: "not_found",
-          field,
-          operationIndex: 2,
-          message: expect.stringContaining('ref "a" names a task already deleted in this request'),
-        });
-        expect(error).toHaveProperty("id", undefined);
-        expect(JSON.parse(JSON.stringify(error))).not.toHaveProperty("id");
+        assert.ok(error instanceof TaskError);
+        assert.partialDeepStrictEqual(
+          { ...error },
+          {
+            code: "NOT_FOUND",
+            field,
+            index: 2,
+          },
+        );
+        assert.ok(error.message.includes('ref "a" names a task already deleted in this request'));
+        assert.ok(Object.hasOwn(error, "id"));
+        assert.deepEqual(error.id, undefined);
+        assert.ok(!Object.hasOwn(JSON.parse(JSON.stringify(error)), "id"));
       }
-      expect(original).toEqual(before);
-    },
-  );
+      assert.deepEqual(original, before);
+    });
+  }
 
-  it.each<{ operation: TaskOperation; field: string }>([
+  for (const { operation, field } of [
     { operation: { action: "update", id: "1", set: {} }, field: "id" },
     {
       operation: {
@@ -523,55 +604,50 @@ describe("batch-local task refs", () => {
       },
       field: "dependsOn",
     },
-  ])(
-    "preserves the numeric error and ref hint when $field references an ID deleted earlier in the batch",
-    ({ operation, field }) => {
-      expect(() =>
-        applyOperations(makeState([makeTask()]), [{ action: "delete", id: "1" }, operation]),
-      ).toThrow(
-        expect.objectContaining({
-          code: "not_found",
+  ] satisfies { operation: TaskOperation; field: string }[]) {
+    it(`preserves the numeric error and ref hint when ${field} references an ID deleted earlier in the batch`, () => {
+      assert.throws(
+        () => applyOperations(makeState([makeTask()]), [{ action: "delete", id: "1" }, operation]),
+        {
+          code: "NOT_FOUND",
           field,
-          operationIndex: 1,
+          index: 1,
           id: "1",
-          message: expect.stringContaining(
-            "ID must exist before this request and not have been deleted; to target a task created in this request, give its create a ref and use that",
-          ),
-        }),
+          message:
+            /ID must exist before this request and not have been deleted; to target a task created in this request, give its create a ref and use that/,
+        },
       );
-    },
-  );
+    });
+  }
 
   it("rejects a guessed numeric update target even when its task has a ref", () => {
     const original = makeState([makeTask()]);
     const before = structuredClone(original);
-    expect(() =>
-      applyOperations(original, [
-        { ...create("Build"), ref: "Build" },
-        { action: "update", id: "2", set: { status: "completed" } },
-      ]),
-    ).toThrow(
-      expect.objectContaining({
-        code: "not_found",
+    assert.throws(
+      () =>
+        applyOperations(original, [
+          { ...create("Build"), ref: "Build" },
+          { action: "update", id: "2", set: { status: "completed" } },
+        ]),
+      {
+        code: "NOT_FOUND",
         field: "id",
-        operationIndex: 1,
+        index: 1,
         id: "2",
-        message: expect.stringContaining("give its create a ref"),
-      }),
+        message: /give its create a ref/,
+      },
     );
-    expect(original).toEqual(before);
-    expect(applyOperations(original, [create("Retry")]).result.outcomes[0].id).toBe("2");
+    assert.deepEqual(original, before);
+    assert.equal(applyOperations(original, [create("Retry")]).result.outcomes[0].id, "2");
   });
 
   it("suggests a ref when deleting a missing numeric ID", () => {
-    expect(() => applyOperations(EMPTY_STATE, [{ action: "delete", id: "99" }])).toThrow(
-      expect.objectContaining({
-        code: "not_found",
-        field: "id",
-        id: "99",
-        message: expect.stringContaining("give its create a ref"),
-      }),
-    );
+    assert.throws(() => applyOperations(EMPTY_STATE, [{ action: "delete", id: "99" }]), {
+      code: "NOT_FOUND",
+      field: "id",
+      id: "99",
+      message: /give its create a ref/,
+    });
   });
 
   it("resolves earlier refs alongside existing IDs in creates and updates", () => {
@@ -588,58 +664,70 @@ describe("batch-local task refs", () => {
       ],
     });
     const { state, result } = applyOperations(original, operations);
-    expect(state.tasks.map(({ id, dependsOn }) => ({ id, dependsOn }))).toEqual([
-      { id: "1", dependsOn: ["2"] },
-      { id: "2", dependsOn: [] },
-      { id: "3", dependsOn: ["1", "2"] },
-    ]);
-    expect(result.outcomes.map(({ id }) => id)).toEqual(["2", "3", "1"]);
-    for (const task of state.tasks) expect(task).not.toHaveProperty("ref");
+    assert.deepEqual(
+      state.tasks.map(({ id, dependsOn }) => ({ id, dependsOn })),
+      [
+        { id: "1", dependsOn: ["2"] },
+        { id: "2", dependsOn: [] },
+        { id: "3", dependsOn: ["1", "2"] },
+      ],
+    );
+    assert.deepEqual(
+      result.outcomes.map(({ id }) => id),
+      ["2", "3", "1"],
+    );
+    for (const task of state.tasks) assert.ok(!Object.hasOwn(task, "ref"));
   });
 
-  it.each(["Later", "Unknown"])("rejects unresolved ref %s atomically", (ref) => {
-    const original = makeState([makeTask()]);
-    const before = structuredClone(original);
-    expect(() =>
-      applyOperations(original, [
-        { ...create("Earlier"), ref: "Earlier" },
-        { action: "update", id: "1", set: { dependsOn: [ref] } },
-        { ...create("Later"), ref: "Later" },
-      ]),
-    ).toThrow(
-      expect.objectContaining({ code: "not_found", field: "dependsOn", operationIndex: 1 }),
-    );
-    expect(original).toEqual(before);
-    expect(applyOperations(original, [create("Retry")]).result.outcomes[0].id).toBe("2");
-  });
+  for (const ref of ["Later", "Unknown"]) {
+    it(`rejects unresolved ref ${ref} atomically`, () => {
+      const original = makeState([makeTask()]);
+      const before = structuredClone(original);
+      assert.throws(
+        () =>
+          applyOperations(original, [
+            { ...create("Earlier"), ref: "Earlier" },
+            { action: "update", id: "1", set: { dependsOn: [ref] } },
+            { ...create("Later"), ref: "Later" },
+          ]),
+        { code: "NOT_FOUND", field: "dependsOn", index: 1 },
+      );
+      assert.deepEqual(original, before);
+      assert.equal(applyOperations(original, [create("Retry")]).result.outcomes[0].id, "2");
+    });
+  }
 
   it("rejects duplicate refs atomically", () => {
     const before = structuredClone(EMPTY_STATE);
-    expect(() =>
-      applyOperations(EMPTY_STATE, [
-        { ...create("A"), ref: "same" },
-        { ...create("B"), ref: "same" },
-      ]),
-    ).toThrow(expect.objectContaining({ code: "invalid_input", field: "ref", operationIndex: 1 }));
-    expect(EMPTY_STATE).toEqual(before);
+    assert.throws(
+      () =>
+        applyOperations(EMPTY_STATE, [
+          { ...create("A"), ref: "same" },
+          { ...create("B"), ref: "same" },
+        ]),
+      { code: "INVALID_ARGUMENTS", field: "ref", index: 1 },
+    );
+    assert.deepEqual(EMPTY_STATE, before);
   });
 
-  it.each(["1", "99"])("requires numeric dependency %s to exist before the request", (id) => {
-    expect(() =>
-      applyOperations(EMPTY_STATE, [
-        { ...create("A"), ref: "A" },
-        { action: "create", task: { subject: "B", description: "Details", dependsOn: [id] } },
-      ]),
-    ).toThrow(
-      expect.objectContaining({
-        code: "not_found",
-        field: "dependsOn",
-        operationIndex: 1,
-        id,
-        message: expect.stringContaining("give its create a ref"),
-      }),
-    );
-  });
+  for (const id of ["1", "99"]) {
+    it(`requires numeric dependency ${id} to exist before the request`, () => {
+      assert.throws(
+        () =>
+          applyOperations(EMPTY_STATE, [
+            { ...create("A"), ref: "A" },
+            { action: "create", task: { subject: "B", description: "Details", dependsOn: [id] } },
+          ]),
+        {
+          code: "NOT_FOUND",
+          field: "dependsOn",
+          index: 1,
+          id,
+          message: /give its create a ref/,
+        },
+      );
+    });
+  }
 
   it("accepts a ref-only chain and rejects self and forward edges before they can form a cycle", () => {
     const a = { ...create("A"), ref: "A" };
@@ -657,22 +745,23 @@ describe("batch-local task refs", () => {
         task: { subject: "C", description: "Details", dependsOn: ["B"] },
       },
     ]).state;
-    expect(chain.tasks.map(({ dependsOn }) => dependsOn)).toEqual([[], ["1"], ["2"]]);
+    assert.deepEqual(
+      chain.tasks.map(({ dependsOn }) => dependsOn),
+      [[], ["1"], ["2"]],
+    );
     for (const ref of ["A", "B"]) {
-      expect(() =>
-        applyOperations(EMPTY_STATE, [{ ...a, task: { ...a.task, dependsOn: [ref] } }, b]),
-      ).toThrow(
-        expect.objectContaining({ code: "not_found", field: "dependsOn", operationIndex: 0 }),
+      assert.throws(
+        () => applyOperations(EMPTY_STATE, [{ ...a, task: { ...a.task, dependsOn: [ref] } }, b]),
+        { code: "NOT_FOUND", field: "dependsOn", index: 0 },
       );
     }
   });
 
   it("does not carry refs into later requests", () => {
     const { state } = applyOperations(EMPTY_STATE, [{ ...create("A"), ref: "A" }]);
-    expect(() =>
-      applyOperations(state, [{ action: "update", id: "1", set: { dependsOn: ["A"] } }]),
-    ).toThrow(
-      expect.objectContaining({ code: "not_found", field: "dependsOn", operationIndex: 0 }),
+    assert.throws(
+      () => applyOperations(state, [{ action: "update", id: "1", set: { dependsOn: ["A"] } }]),
+      { code: "NOT_FOUND", field: "dependsOn", index: 0 },
     );
   });
 });

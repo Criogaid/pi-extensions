@@ -23,7 +23,7 @@
   "scripts": {
     "check": "npm run lint && npm run typecheck && npm test",
     "lint": "biome check .",
-    "test": "vitest run",
+    "test": "node --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit"
   },
   "files": [

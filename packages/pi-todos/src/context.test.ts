@@ -1,9 +1,33 @@
-import { describe, expect, it } from "vitest";
-import { makeSnapshotEntry, makeState, makeTask } from "../test/helpers/index.js";
-import { buildTaskContext, carriedOverTasks, taskContextIndex } from "./context.js";
-import { LIMITS } from "./schema.js";
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { makeSnapshotEntry, makeState, makeTask } from "./fixtures.testing.ts";
+import { buildTaskContext, carriedOverTasks, taskContextIndex } from "./context.ts";
+import { LIMITS } from "./schema.ts";
 
 describe("bounded current-state context", () => {
+  it("shortens CJK text when equal-length ASCII fields fit the context byte budget", () => {
+    const context = (char: string) => {
+      const text = buildTaskContext(
+        makeState(
+          ["1", "2", "3"].map((id) =>
+            makeTask(id, {
+              status: "in_progress",
+              description: char.repeat(LIMITS.contextFieldChars),
+            }),
+          ),
+        ),
+      );
+      assert.ok(text);
+      assert.ok(Buffer.byteLength(text) <= LIMITS.contextBytes);
+      return text
+        .split("\n")
+        .slice(1, -1)
+        .map((row) => JSON.parse(row).truncatedFields);
+    };
+    assert.deepEqual(context("x"), [[], [], []]);
+    assert.deepEqual(context("界"), [[], [], ["description"]]);
+  });
   it("includes owners only when assigned and reports only shortened fields in JSON rows", () => {
     const state = makeState([
       makeTask("1", {
@@ -20,31 +44,32 @@ describe("bounded current-state context", () => {
       makeTask("4", { status: "in_progress", progress: "😀".repeat(LIMITS.contextFieldChars + 1) }),
     ]);
     const text = buildTaskContext(state);
-    if (!text) throw new Error("expected context");
+    assert.ok(text);
+
     const rows: Record<string, unknown>[] = text
       .split("\n")
       .slice(1, -1)
       .map((row) => JSON.parse(row));
-    expect(rows).toHaveLength(4);
+    assert.equal(rows.length, 4);
     const owned = rows.find((row) => row.id === "1");
-    expect(owned).toMatchObject({
+    assert.deepEqual(owned?.truncatedFields, []);
+    assert.partialDeepStrictEqual(owned, {
       owner: "agent",
       description: "Requirements",
       progress: "Started",
-      truncatedFields: [],
     });
     const pending = rows.find((row) => row.id === "2");
-    expect(pending).not.toHaveProperty("owner");
-    expect(pending).not.toHaveProperty("description");
-    expect(pending).toHaveProperty("truncatedFields", []);
-    expect(rows.find((row) => row.id === "3")).toMatchObject({
-      description: "😀".repeat(LIMITS.contextFieldChars),
-      truncatedFields: ["description"],
-    });
-    expect(rows.find((row) => row.id === "4")).toMatchObject({
-      progress: "😀".repeat(LIMITS.contextFieldChars),
-      truncatedFields: ["progress"],
-    });
+    assert.ok(pending);
+    assert.ok(!Object.hasOwn(pending, "owner"));
+    assert.ok(!Object.hasOwn(pending, "description"));
+    assert.ok(Object.hasOwn(pending, "truncatedFields"));
+    assert.deepEqual(pending.truncatedFields, []);
+    const descriptionRow = rows.find((row) => row.id === "3");
+    assert.equal(descriptionRow?.description, "😀".repeat(LIMITS.contextFieldChars));
+    assert.deepEqual(descriptionRow?.truncatedFields, ["description"]);
+    const progressRow = rows.find((row) => row.id === "4");
+    assert.equal(progressRow?.progress, "😀".repeat(LIMITS.contextFieldChars / 2));
+    assert.deepEqual(progressRow?.truncatedFields, ["progress"]);
   });
   it("includes active requirements and progress, prioritizes work in progress, and excludes metadata", () => {
     const state = makeState([
@@ -59,18 +84,21 @@ describe("bounded current-state context", () => {
       makeTask("3", { status: "completed" }),
     ]);
     const text = buildTaskContext(state);
-    expect(text).toContain("Must preserve data");
-    expect(text).toContain("Next check");
-    expect(text).not.toContain("not-context");
-    expect(text).not.toContain("Task 3");
-    expect(text?.indexOf('"id":"2"')).toBeLessThan(text?.indexOf('"id":"1"') ?? 0);
+    assert.ok(text);
+    assert.ok(text.includes("Must preserve data"));
+    assert.ok(text.includes("Next check"));
+    assert.ok(!text.includes("not-context"));
+    assert.ok(!text.includes("Task 3"));
+    assert.ok(text.indexOf('"id":"2"') < text.indexOf('"id":"1"'));
   });
   it("omits empty and completed-only state but never hides tasks through metadata", () => {
-    expect(buildTaskContext(makeState())).toBeUndefined();
-    expect(buildTaskContext(makeState([makeTask("1", { status: "completed" })]))).toBeUndefined();
-    expect(
-      buildTaskContext(makeState([makeTask("1", { metadata: { _internal: true } })])),
-    ).toContain("Task 1");
+    assert.equal(buildTaskContext(makeState()), undefined);
+    assert.equal(buildTaskContext(makeState([makeTask("1", { status: "completed" })])), undefined);
+    assert.ok(
+      buildTaskContext(makeState([makeTask("1", { metadata: { _internal: true } })]))?.includes(
+        "Task 1",
+      ),
+    );
   });
   it("reports shortened fields and omitted tasks while bounding escaped output", () => {
     const state = makeState(
@@ -83,52 +111,54 @@ describe("bounded current-state context", () => {
       ),
     );
     const text = buildTaskContext(state);
-    expect(text?.length).toBeLessThanOrEqual(LIMITS.contextChars);
-    expect(text).toContain("omitted");
-    expect(text).toContain("TaskRead");
-    expect(text).not.toMatch(/[\u009b\u2028]/u);
+    assert.ok(text);
+    assert.ok(Buffer.byteLength(text) <= LIMITS.contextBytes);
+    assert.ok(text.includes("omitted"));
+    assert.ok(text.includes("TaskRead"));
+    assert.doesNotMatch(text, /[\u009b\u2028]/u);
     const rows = text?.split("\n").filter((row) => row.startsWith("{")) ?? [];
-    expect(rows.length).toBeGreaterThan(0);
+    assert.ok(rows.length > 0);
     for (const row of rows)
-      expect(JSON.parse(row)).toMatchObject({ truncatedFields: ["description", "progress"] });
+      assert.deepEqual(JSON.parse(row).truncatedFields, ["description", "progress"]);
   });
 });
 
 describe("carried-over snapshot selection", () => {
   it("returns no state for an empty branch or unrelated entries", () => {
-    expect(carriedOverTasks([], new Set())).toBeUndefined();
-    expect(
+    assert.equal(carriedOverTasks([], new Set()), undefined);
+    assert.equal(
       carriedOverTasks(
         [null, { type: "message" }, { type: "custom", customType: "other" }],
         new Set(),
       ),
-    ).toBeUndefined();
+      undefined,
+    );
   });
   it("returns no state when the first snapshot is visible", () => {
-    expect(
+    assert.equal(
       carriedOverTasks([makeSnapshotEntry(makeState(), "visible")], new Set(["visible"])),
-    ).toBeUndefined();
+      undefined,
+    );
   });
-  it.each(["visible/1", "visible/257", "visible/1/2", "visible/1/2/3"])(
-    "treats snapshot %s as part of its visible outer call",
-    (toolCallId) => {
+  for (const toolCallId of ["visible/1", "visible/257", "visible/1/2", "visible/1/2/3"]) {
+    it(`treats snapshot ${toolCallId} as part of its visible outer call`, () => {
       const entry = makeSnapshotEntry(makeState([makeTask("1")]), toolCallId);
-      expect(carriedOverTasks([entry], new Set(["visible"]))).toBeUndefined();
-    },
-  );
+      assert.equal(carriedOverTasks([entry], new Set(["visible"])), undefined);
+    });
+  }
   it("matches a full outer id containing slashes", () => {
     const entry = makeSnapshotEntry(makeState([makeTask("1")]), "provider/call/1/2");
-    expect(carriedOverTasks([entry], new Set(["provider/call/1"]))).toBeUndefined();
+    assert.equal(carriedOverTasks([entry], new Set(["provider/call/1"])), undefined);
   });
-  it.each(["visible-other/1", "visible2/1", "visible/child", "visible/1-extra"])(
-    "does not match unrelated snapshot %s to a visible call",
-    (toolCallId) => {
+  for (const toolCallId of ["visible-other/1", "visible2/1", "visible/child", "visible/1-extra"]) {
+    it(`does not match unrelated snapshot ${toolCallId} to a visible call`, () => {
       const state = makeState([makeTask("1")]);
-      expect(
+      assert.deepEqual(
         carriedOverTasks([makeSnapshotEntry(state, toolCallId)], new Set(["visible"]))?.state,
-      ).toEqual(state);
-    },
-  );
+        state,
+      );
+    });
+  }
   it("keeps only the hidden baseline before a visible wrapper and restores nested writes once it is hidden", () => {
     const baseline = makeState([makeTask("1", { progress: "Before compaction" })]);
     const updated = makeState([makeTask("1", { progress: "Inside wrapper" })]);
@@ -136,8 +166,8 @@ describe("carried-over snapshot selection", () => {
       makeSnapshotEntry(baseline, "old/1"),
       makeSnapshotEntry(updated, "visible/1/2"),
     ];
-    expect(carriedOverTasks(entries, new Set(["visible"]))?.state).toEqual(baseline);
-    expect(carriedOverTasks(entries, new Set())?.state).toEqual(updated);
+    assert.deepEqual(carriedOverTasks(entries, new Set(["visible"]))?.state, baseline);
+    assert.deepEqual(carriedOverTasks(entries, new Set())?.state, updated);
   });
   it("selects the last hidden snapshot and stops decoding at the first visible snapshot", () => {
     const state = makeState([makeTask("2")]);
@@ -152,7 +182,7 @@ describe("carried-over snapshot selection", () => {
       yield visible;
       yield { ...hidden, data: null };
     }
-    expect(carriedOverTasks(branch(), new Set(["visible"]))).toEqual({
+    assert.deepEqual(carriedOverTasks(branch(), new Set(["visible"])), {
       state,
       timestamp: Date.parse(hidden.timestamp),
     });
@@ -160,37 +190,40 @@ describe("carried-over snapshot selection", () => {
   it("treats snapshots without a tool call id as hidden", () => {
     const state = makeState([makeTask("1")]);
     const entry = makeSnapshotEntry(state);
-    expect(carriedOverTasks([entry], new Set(["visible"]))).toEqual({
+    assert.deepEqual(carriedOverTasks([entry], new Set(["visible"])), {
       state,
       timestamp: Date.parse(entry.timestamp),
     });
   });
-  it.each(["invalid", undefined, 123])("uses zero for an invalid timestamp: %s", (timestamp) => {
-    const state = makeState([makeTask("1")]);
-    expect(carriedOverTasks([{ ...makeSnapshotEntry(state), timestamp }], new Set())).toEqual({
-      state,
-      timestamp: 0,
+  for (const timestamp of ["invalid", undefined, 123]) {
+    it(`uses zero for an invalid timestamp: ${timestamp}`, () => {
+      const state = makeState([makeTask("1")]);
+      assert.deepEqual(carriedOverTasks([{ ...makeSnapshotEntry(state), timestamp }], new Set()), {
+        state,
+        timestamp: 0,
+      });
     });
-  });
+  }
   it("propagates a malformed selected snapshot", () => {
     const entry = { ...makeSnapshotEntry(makeState()), data: { version: 1 } };
-    expect(() => carriedOverTasks([entry], new Set())).toThrow();
+    assert.throws(() => carriedOverTasks([entry], new Set()));
   });
 });
 
 describe("task context insertion index", () => {
   it("starts at zero without a compaction summary", () => {
-    expect(taskContextIndex([])).toBe(0);
-    expect(taskContextIndex([{ role: "user" }, { role: "toolResult" }])).toBe(0);
+    assert.equal(taskContextIndex([]), 0);
+    assert.equal(taskContextIndex([{ role: "user" }, { role: "toolResult" }]), 0);
   });
   it("inserts immediately after the last compaction summary", () => {
-    expect(
+    assert.equal(
       taskContextIndex([
         { role: "compactionSummary" },
         { role: "user" },
         { role: "compactionSummary" },
         { role: "assistant" },
       ]),
-    ).toBe(3);
+      3,
+    );
   });
 });

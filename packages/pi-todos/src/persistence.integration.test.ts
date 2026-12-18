@@ -1,10 +1,13 @@
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { findPackageJSON } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { JsonObject, TranscriptContext } from "@earendil-works/pi-ai";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, it } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 
 // The same contract probes can exercise an installed host without changing dependencies.
 const hostRoot =
@@ -59,18 +62,15 @@ import {
   makeAssistantMessage,
   makeToolResult,
   makeUserMessage,
-} from "../test/helpers/index.js";
-import { buildTaskContext } from "./context.js";
-import registerExtension from "./index.js";
-import { isRecord } from "./model.js";
-import { replayFromBranch, TASKS_SNAPSHOT_TYPE } from "./persistence.js";
-import { getTaskState } from "./store.js";
+} from "./fixtures.testing.ts";
+import { buildTaskContext } from "./context.ts";
+import registerExtension from "./index.ts";
+import { isRecord } from "./model.ts";
+import { replayFromBranch, TASKS_SNAPSHOT_TYPE } from "./persistence.ts";
+import { getTaskState } from "./store.ts";
 
 const directories: string[] = [];
-beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
-  vi.clearAllTimers();
-  vi.useRealTimers();
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });
 });
@@ -186,7 +186,7 @@ async function setup() {
   };
 }
 function createdId(outcome: Awaited<ReturnType<typeof runToolCall>>): string {
-  expect(outcome.isError).toBe(false);
+  assert.equal(outcome.isError, false);
   const output = outcome.result.structuredContent;
   if (
     !isRecord(output) ||
@@ -205,25 +205,27 @@ const updateArgs = (id: string, set: JsonObject) => ({
 });
 
 describe("task persistence through the real Pi host", () => {
-  it("distinguishes the memory view from a snapshot persisted before append threw", async () => {
+  it("distinguishes the memory view from a snapshot persisted before append threw", async (t) => {
     const h = await setup();
     const manager = h.manager();
     const append = manager.appendCustomEntry.bind(manager);
-    vi.spyOn(manager, "appendCustomEntry").mockImplementationOnce((type, data) => {
+    t.mock.method(manager, "appendCustomEntry").mock.mockImplementationOnce((type, data) => {
       append(type, data);
       throw new Error("Failure after append");
     });
     const write = await h.call("TaskWrite", createArgs("Check the disk"));
-    expect(write.isError).toBe(true);
-    expect(write.result.structuredContent).toMatchObject({
-      error: "storage_error",
+    assert.equal(write.isError, true);
+    assert.partialDeepStrictEqual(write.result.structuredContent, {
+      error: "STORAGE_ERROR",
       active: { total: 0 },
     });
-    expect((await h.call("TaskRead")).result.structuredContent).toMatchObject({
-      tasks: [],
-      total: 0,
-    });
-    expect((await h.reload()).tasks).toMatchObject([{ id: "1", subject: "Check the disk" }]);
+    const read = (await h.call("TaskRead")).result.structuredContent;
+    assert.ok(isRecord(read));
+    assert.deepEqual(read.tasks, []);
+    assert.equal(read.total, 0);
+    const restored = await h.reload();
+    assert.equal(restored.tasks.length, 1);
+    assert.partialDeepStrictEqual(restored.tasks, [{ id: "1", subject: "Check the disk" }]);
   });
   it("delivers compact direct results and rejects a whole details page on an unknown ID", async () => {
     const h = await setup();
@@ -231,22 +233,31 @@ describe("task persistence through the real Pi host", () => {
     const write = await h.call("TaskWrite", createArgs(subject));
     const read = await h.call("TaskRead");
     const failed = await h.call("TaskRead", { view: "details", ids: ["1", "17"] });
-    expect(read.result.structuredContent).toMatchObject({ tasks: [{ subject }], total: 1 });
-    expect(failed.isError).toBe(true);
-    expect(failed.result.structuredContent).toMatchObject({
-      error: "not_found",
+    assert.ok(
+      isRecord(read.result.structuredContent) && Array.isArray(read.result.structuredContent.tasks),
+    );
+    assert.equal(read.result.structuredContent.tasks.length, 1);
+    assert.partialDeepStrictEqual(read.result.structuredContent, {
+      tasks: [{ subject }],
+      total: 1,
+    });
+    assert.equal(failed.isError, true);
+    assert.partialDeepStrictEqual(failed.result.structuredContent, {
+      error: "NOT_FOUND",
       field: "ids",
       id: "17",
       active: { total: 1 },
     });
-    expect(failed.result.structuredContent).not.toHaveProperty("tasks");
+    assert.ok(
+      isRecord(failed.result.structuredContent) && !("tasks" in failed.result.structuredContent),
+    );
     for (const { result } of [write, read, failed]) {
-      expect(result.content).toEqual([
+      assert.deepEqual(result.content, [
         { type: "text", text: JSON.stringify(result.structuredContent) },
       ]);
-      expect(result.details).toEqual(result.structuredContent);
-      expect(result.details).not.toHaveProperty("ok");
-      expect(result.details).not.toHaveProperty("active.ok");
+      assert.deepEqual(result.details, result.structuredContent);
+      assert.ok(isRecord(result.details) && !("ok" in result.details));
+      if (isRecord(result.details.active)) assert.ok(!("ok" in result.details.active));
     }
   });
   it("runs direct atomic batches and reads through provider argument validation", async () => {
@@ -261,14 +272,18 @@ describe("task persistence through the real Pi host", () => {
         },
       ],
     });
-    expect(result.isError).toBe(false);
+    assert.equal(result.isError, false);
     const read = await h.call("TaskRead", { view: "details", ids: [id] });
-    expect(read.result.structuredContent).toMatchObject({
+    assert.ok(
+      isRecord(read.result.structuredContent) && Array.isArray(read.result.structuredContent.tasks),
+    );
+    assert.equal(read.result.structuredContent.tasks.length, 1);
+    assert.partialDeepStrictEqual(read.result.structuredContent, {
       tasks: [{ id, status: "completed", progress: "Verified" }],
     });
-    expect(h.snapshotCount()).toBe(2);
+    assert.equal(h.snapshotCount(), 2);
     const state = structuredClone(h.state());
-    expect(await h.reload()).toEqual(state);
+    assert.deepEqual(await h.reload(), state);
   });
   it("runs nested tools with structured results and restores snapshots when wrapper diagnostics omit arguments", async () => {
     const h = await setup();
@@ -290,9 +305,9 @@ describe("task persistence through the real Pi host", () => {
       { name: "TaskRead", args: {} },
     ]);
     createdId(outcomes[0]);
-    expect(nestedCalls?.calls[0]?.arguments).toBeUndefined();
+    assert.equal(nestedCalls?.calls[0]?.arguments, undefined);
     const before = structuredClone(h.state());
-    expect(await h.reload()).toEqual(before);
+    assert.deepEqual(await h.reload(), before);
   });
   it("preserves writes omitted from the bounded nested-call record", async () => {
     const h = await setup();
@@ -301,9 +316,12 @@ describe("task persistence through the real Pi host", () => {
       args: createArgs(`Task ${i}`),
     }));
     const { outcomes, nestedCalls } = await h.nested(calls);
-    expect(outcomes.every((outcome) => !outcome.isError)).toBe(true);
-    expect(nestedCalls?.calls.length).toBeLessThan(outcomes.length);
-    expect((await h.reload()).tasks).toHaveLength(calls.length);
+    assert.equal(
+      outcomes.every((outcome) => !outcome.isError),
+      true,
+    );
+    assert.ok(nestedCalls && nestedCalls.calls.length < outcomes.length);
+    assert.equal((await h.reload()).tasks.length, calls.length);
   });
   it("serializes concurrent nested writes and retains a write when its wrapper fails", async () => {
     const h = await setup();
@@ -312,8 +330,8 @@ describe("task persistence through the real Pi host", () => {
       true,
       true,
     );
-    expect(new Set(outcomes.map(createdId)).size).toBe(3);
-    expect((await h.reload()).tasks).toHaveLength(3);
+    assert.equal(new Set(outcomes.map(createdId)).size, 3);
+    assert.equal((await h.reload()).tasks.length, 3);
   });
   it("rejects numeric IDs, old names, unknown fields, and failed batches without snapshots", async () => {
     const h = await setup();
@@ -328,11 +346,11 @@ describe("task persistence through the real Pi host", () => {
         { operations: [...createArgs("Rolled back").operations, { action: "delete", id: "99" }] },
       ],
     ] satisfies [string, JsonObject][])
-      expect((await h.call(name, args)).isError).toBe(true);
+      assert.equal((await h.call(name, args)).isError, true);
     await h.call("TaskRead");
     await h.call("TaskWrite", updateArgs("1", {}));
-    expect(h.snapshotCount()).toBe(1);
-    expect(await h.reload()).toEqual(before);
+    assert.equal(h.snapshotCount(), 1);
+    assert.deepEqual(await h.reload(), before);
   });
   it("rejects non-JSON nested metadata arrays before saving and retains dense arrays after reopening", async () => {
     const h = await setup();
@@ -354,13 +372,13 @@ describe("task persistence through the real Pi host", () => {
           },
         },
       ]);
-      expect(outcomes[0].isError).toBe(true);
-      expect(h.state()).toEqual(before);
-      expect(h.snapshotCount()).toBe(1);
+      assert.equal(outcomes[0].isError, true);
+      assert.deepEqual(h.state(), before);
+      assert.equal(h.snapshotCount(), 1);
     }
     const metadata = { values: [[], [null, null], ["saved", { nested: [] }]] };
-    expect((await h.call("TaskWrite", updateArgs("1", { metadata }))).isError).toBe(false);
-    expect((await h.reload()).tasks[0].metadata).toEqual(metadata);
+    assert.equal((await h.call("TaskWrite", updateArgs("1", { metadata }))).isError, false);
+    assert.deepEqual((await h.reload()).tasks[0].metadata, metadata);
   });
   it("cleans deleted dependencies and retains completed work across a new run", async () => {
     const h = await setup();
@@ -375,8 +393,10 @@ describe("task persistence through the real Pi host", () => {
     });
     await h.emit("agent_start", {});
     const restored = await h.reload();
-    expect(restored.tasks).toMatchObject([{ id: "2", status: "completed", dependsOn: [] }]);
-    expect(createdId(await h.call("TaskWrite", createArgs("Third")))).toBe("3");
+    assert.equal(restored.tasks.length, 1);
+    assert.deepEqual(restored.tasks[0].dependsOn, []);
+    assert.partialDeepStrictEqual(restored.tasks, [{ id: "2", status: "completed" }]);
+    assert.equal(createdId(await h.call("TaskWrite", createArgs("Third"))), "3");
   });
   it("restores the selected branch and survives real compaction", async () => {
     const h = await setup();
@@ -386,21 +406,24 @@ describe("task persistence through the real Pi host", () => {
     await h.call("TaskWrite", createArgs("Abandoned"));
     h.manager().branch(firstLeaf);
     await h.emit("session_tree", {});
-    expect(h.state().tasks.map((task) => task.subject)).toEqual(["First"]);
+    assert.deepEqual(
+      h.state().tasks.map((task) => task.subject),
+      ["First"],
+    );
     await h.call("TaskWrite", createArgs("New branch"));
     const before = structuredClone(h.state());
     h.manager().appendCompaction("Summary", h.manager().getLeafId(), 100);
     await h.emit("session_compact", {});
-    expect(await h.reload()).toEqual(before);
+    assert.deepEqual(await h.reload(), before);
   });
   it("keeps disk snapshots isolated across sessions", async () => {
     const first = await setup();
     const second = await setup();
     await first.call("TaskWrite", createArgs("First session"));
     await second.call("TaskWrite", createArgs("Second session"));
-    expect((await first.reload()).tasks[0].subject).toBe("First session");
-    expect((await second.reload()).tasks[0].subject).toBe("Second session");
-    expect(first.state().tasks[0].subject).toBe("First session");
+    assert.equal((await first.reload()).tasks[0].subject, "First session");
+    assert.equal((await second.reload()).tasks[0].subject, "Second session");
+    assert.equal(first.state().tasks[0].subject, "First session");
   });
 });
 
@@ -412,12 +435,12 @@ it("preserves status during progress updates and clears optional fields through 
     updateArgs("1", { status: "in_progress", owner: "agent", metadata: { keep: null } }),
   );
   await h.call("TaskWrite", updateArgs("1", { progress: "Checked", owner: null }));
-  expect(h.state().tasks[0]).toMatchObject({
+  assert.partialDeepStrictEqual(h.state().tasks[0], {
     status: "in_progress",
     progress: "Checked",
     metadata: { keep: null },
   });
-  expect(h.state().tasks[0]).not.toHaveProperty("owner");
+  assert.ok(isRecord(h.state().tasks[0]) && !("owner" in h.state().tasks[0]));
 });
 
 async function setupCodemode() {
@@ -448,7 +471,7 @@ async function setupCodemode() {
     extensionFactories: [registerExtension, createCodemodeExtension({ models: false })],
   });
   await resourceLoader.reload();
-  expect(resourceLoader.getExtensions().errors).toEqual([]);
+  assert.deepEqual(resourceLoader.getExtensions().errors, []);
   const manager = SessionManager.inMemory(directory);
   const { session } = await createAgentSession({
     cwd: directory,
@@ -473,13 +496,11 @@ async function setupCodemode() {
 function expectAppendOnlyRequests(requests: readonly TranscriptContext["messages"][]): void {
   for (let index = 1; index < requests.length; index++) {
     const previous = requests[index - 1];
-    expect(requests[index]?.slice(0, previous.length)).toEqual(previous);
+    assert.deepEqual(requests[index]?.slice(0, previous.length), previous);
   }
 }
 
 describe("task context through the real codemode sandbox", () => {
-  beforeEach(() => vi.useRealTimers());
-  afterEach(() => vi.useFakeTimers());
   it("exposes read and write types and flat errors to scripts in only mode", async () => {
     const h = await setupCodemode();
     try {
@@ -493,8 +514,8 @@ describe("task context through the real codemode sandbox", () => {
 				]});
 				if ([write, write.active, read, missing, rejected, rejected.active].some(value => "ok" in value)
 					|| read.tasks[0].subject !== "Check the output" || read.nextIds.length
-					|| missing.error !== "not_found" || missing.id !== "99" || "tasks" in missing
-					|| rejected.error !== "not_found" || rejected.operationIndex !== 1 || rejected.active.tasks[0].id !== id)
+					|| missing.error !== "NOT_FOUND" || missing.id !== "99" || "tasks" in missing
+					|| rejected.error !== "NOT_FOUND" || rejected.index !== 1 || rejected.active.tasks[0].id !== id)
 					throw new Error("Unexpected task results");
 				text(await api("TaskRead"));
 				text(await api("TaskWrite"));
@@ -509,22 +530,24 @@ describe("task context through the real codemode sandbox", () => {
       const output = wrapper.content
         .map((part) => (part.type === "text" ? part.text : ""))
         .join("\n");
-      expect(wrapper.isError, output).toBe(false);
+      assert.equal(wrapper.isError, false, output);
       for (const field of [
         "nextAfterId?",
         "nextIds",
         "outcomes",
         "nextReady?",
-        "operationIndex?",
-        "storage_error",
+        "index?",
+        "STORAGE_ERROR",
       ])
-        expect(output).toContain(field);
-      expect(output).not.toMatch(/\bok:|\bcode:/);
-      expect(
+        assert.ok(output.includes(field));
+      assert.doesNotMatch(output, /\bok:|\bcode:/);
+      assert.equal(
         h.manager
           .getBranch()
-          .filter((entry) => entry.type === "custom" && entry.customType === TASKS_SNAPSHOT_TYPE),
-      ).toHaveLength(1);
+          .filter((entry) => entry.type === "custom" && entry.customType === TASKS_SNAPSHOT_TYPE)
+          .length,
+        1,
+      );
     } finally {
       h.session.dispose();
     }
@@ -559,35 +582,43 @@ describe("task context through the real codemode sandbox", () => {
       ]);
       await h.session.prompt("Run the prescribed task changes.");
       const wrapper = h.session.messages.find((message) => message.role === "toolResult");
-      expect(wrapper).toMatchObject({ isError: false });
+      assert.partialDeepStrictEqual(wrapper, { isError: false });
       if (wrapper?.role !== "toolResult") throw new Error("Missing wrapper result");
-      expect(wrapper.nestedCalls?.calls).toHaveLength(1);
-      expect(wrapper.nestedCalls?.calls[0]).toMatchObject({ name: "TaskWrite", status: "ok" });
+      assert.equal(wrapper.nestedCalls?.calls.length, 1);
+      assert.partialDeepStrictEqual(wrapper.nestedCalls?.calls[0], {
+        name: "TaskWrite",
+        status: "ok",
+      });
       const before = structuredClone(getTaskState(h.manager.getSessionId()));
-      expect(before.tasks).toMatchObject([
-        { id: "1", subject: "a", status: "completed", dependsOn: [] },
-        { id: "2", subject: "b", dependsOn: ["1"] },
+      assert.deepEqual(
+        before.tasks.map((task) => task.dependsOn),
+        [[], ["1"]],
+      );
+      assert.partialDeepStrictEqual(before.tasks, [
+        { id: "1", subject: "a", status: "completed" },
+        { id: "2", subject: "b" },
       ]);
       const snapshots = h.manager
         .getBranch()
         .filter((entry) => entry.type === "custom" && entry.customType === TASKS_SNAPSHOT_TYPE);
-      expect(snapshots).toHaveLength(1);
-      expect(snapshots[0]).toEqual(
-        expect.objectContaining({ data: expect.objectContaining({ tasks: before.tasks }) }),
-      );
+      assert.equal(snapshots.length, 1);
+      assert.ok(snapshots[0]?.type === "custom" && isRecord(snapshots[0].data));
+      assert.deepEqual(snapshots[0].data.tasks, before.tasks);
       for (const task of before.tasks) {
-        expect(task.id).toMatch(/^[1-9]\d*$/);
-        expect(task.dependsOn.every((id) => /^[1-9]\d*$/.test(id))).toBe(true);
-        expect(task).not.toHaveProperty("ref");
+        assert.match(task.id, /^[1-9]\d*$/);
+        assert.equal(
+          task.dependsOn.every((id) => /^[1-9]\d*$/.test(id)),
+          true,
+        );
+        assert.ok(!("ref" in task));
       }
-      expect(replayFromBranch(h.manager.getBranch())).toEqual(before);
+      assert.deepEqual(replayFromBranch(h.manager.getBranch()), before);
     } finally {
       h.session.dispose();
     }
   });
-  it.each(["forward", "unknown"])(
-    "rejects %s refs atomically in nested sandbox writes",
-    async (mode) => {
+  for (const mode of ["forward", "unknown"]) {
+    it(`rejects ${mode} refs atomically in nested sandbox writes`, async () => {
       const h = await setupCodemode();
       try {
         const args = {
@@ -623,23 +654,27 @@ describe("task context through the real codemode sandbox", () => {
         await h.session.prompt("Run the prescribed task changes.");
         const wrapper = h.session.messages.find((message) => message.role === "toolResult");
         if (wrapper?.role !== "toolResult") throw new Error("Missing wrapper result");
-        expect(wrapper.nestedCalls?.calls).toHaveLength(1);
-        expect(wrapper.nestedCalls?.calls[0]).toMatchObject({ name: "TaskWrite", status: "error" });
-        expect(getTaskState(h.manager.getSessionId())).toEqual(before);
-        expect(
+        assert.equal(wrapper.nestedCalls?.calls.length, 1);
+        assert.partialDeepStrictEqual(wrapper.nestedCalls?.calls[0], {
+          name: "TaskWrite",
+          status: "error",
+        });
+        assert.deepEqual(getTaskState(h.manager.getSessionId()), before);
+        assert.equal(
           h.manager
             .getBranch()
-            .filter((entry) => entry.type === "custom" && entry.customType === TASKS_SNAPSHOT_TYPE),
-        ).toHaveLength(0);
-        expect(replayFromBranch(h.manager.getBranch())).toEqual(before);
+            .filter((entry) => entry.type === "custom" && entry.customType === TASKS_SNAPSHOT_TYPE)
+            .length,
+          0,
+        );
+        assert.deepEqual(replayFromBranch(h.manager.getBranch()), before);
       } finally {
         h.session.dispose();
       }
-    },
-  );
-  it.each(["direct", "nested", "silent", "failed", "truncated", "direct-then-nested"])(
-    "preserves request prefixes through %s task writes",
-    async (mode) => {
+    });
+  }
+  for (const mode of ["direct", "nested", "silent", "failed", "truncated", "direct-then-nested"]) {
+    it(`preserves request prefixes through ${mode} task writes`, async () => {
       const h = await setupCodemode();
       try {
         const call = (args: JsonObject, id: string) => {
@@ -671,22 +706,25 @@ describe("task context through the real codemode sandbox", () => {
           h.record(fauxAssistantMessage("done")),
         ]);
         await h.session.prompt("Run the prescribed task changes.");
-        expect(h.requests).toHaveLength(3);
-        expect(getTaskState(h.manager.getSessionId()).tasks[0].progress).toBe("Checkpoint");
+        assert.equal(h.requests.length, 3);
+        assert.equal(getTaskState(h.manager.getSessionId()).tasks[0].progress, "Checkpoint");
         expectAppendOnlyRequests(h.requests);
         if (mode === "truncated") {
           const first = h.session.messages.find(
             (message) => message.role === "toolResult" && message.toolCallId === "first",
           );
-          expect(first).toMatchObject({ nestedCalls: { complete: false } });
+          assert.partialDeepStrictEqual(first, { nestedCalls: { complete: false } });
           if (first?.role !== "toolResult") throw new Error("Missing wrapper result");
-          expect(first.nestedCalls?.calls.some((call) => call.name === "TaskWrite")).toBe(false);
+          assert.equal(
+            first.nestedCalls?.calls.some((call) => call.name === "TaskWrite"),
+            false,
+          );
         }
       } finally {
         h.session.dispose();
       }
-    },
-  );
+    });
+  }
   it("restores nested task requirements after real compaction and keeps them through later tool calls", async () => {
     const h = await setupCodemode();
     try {
@@ -728,13 +766,17 @@ describe("task context through the real codemode sandbox", () => {
         h.record(fauxAssistantMessage("done")),
       ]);
       await h.session.prompt("Continue the task.");
-      expect(h.requests).toHaveLength(3);
+      assert.equal(h.requests.length, 3);
       for (const request of h.requests)
-        expect(request).toContainEqual(
-          expect.objectContaining({ role: "user", content: [{ type: "text", text: baseline }] }),
+        assert.ok(
+          request.some(
+            (message) =>
+              message.role === "user" &&
+              isDeepStrictEqual(message.content, [{ type: "text", text: baseline }]),
+          ),
         );
       expectAppendOnlyRequests(h.requests);
-      expect(getTaskState(h.manager.getSessionId()).tasks[0].progress).toBe("After compaction");
+      assert.equal(getTaskState(h.manager.getSessionId()).tasks[0].progress, "After compaction");
     } finally {
       h.session.dispose();
     }

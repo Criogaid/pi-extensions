@@ -1,9 +1,11 @@
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
 import { inspect } from "node:util";
-import { describe, expect, it } from "vitest";
-import { buildTaskContext, carriedOverTasks, taskContextIndex } from "./context.js";
-import { type TaskState, validateGraph, validateTaskSize } from "./model.js";
-import { decodeSnapshot, snapshotOf, TASKS_SNAPSHOT_TYPE } from "./persistence.js";
-import { LIMITS, type Task, validateTaskFields } from "./schema.js";
+import { describe, it } from "node:test";
+import { buildTaskContext, carriedOverTasks, taskContextIndex } from "./context.ts";
+import { type TaskState, validateGraph, validateTaskSize } from "./model.ts";
+import { decodeSnapshot, snapshotOf, TASKS_SNAPSHOT_TYPE } from "./persistence.ts";
+import { LIMITS, type Task, validateTaskFields } from "./schema.ts";
 
 const SEEDS = [0x12345678, 0xdeadbeef, 0x5eed2026];
 const CASES = 160;
@@ -74,24 +76,24 @@ function assertContext(state: TaskState, seed: number) {
   const before = structuredClone(state);
   freeze(state);
   let output: string | undefined;
-  expect(() => {
+  assert.doesNotThrow(() => {
     output = buildTaskContext(state);
-  }, message).not.toThrow();
-  expect(buildTaskContext(state), message).toBe(output);
-  expect(state, message).toEqual(before);
+  }, message);
+  assert.equal(buildTaskContext(state), output, message);
+  assert.deepEqual(state, before, message);
   const active = state.tasks.filter((task) => task.status !== "completed");
-  expect(output === undefined, message).toBe(active.length === 0);
+  assert.equal(output === undefined, active.length === 0, message);
   if (output === undefined) return { shown: 0, truncated: false, omitted: false };
-  expect(output.length, message).toBeLessThanOrEqual(LIMITS.contextChars);
+  assert.ok(Buffer.byteLength(output) <= LIMITS.contextBytes, message);
   const lines = output.split("\n");
-  expect(lines[0], message).toMatch(/^Session tasks carried over/);
+  assert.match(lines[0], /^Session tasks carried over/, message);
   for (const line of lines.slice(1, -1)) {
-    expect(line, message).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/);
-    expect(() => JSON.parse(line), message).not.toThrow();
+    assert.doesNotMatch(line, /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/, message);
+    assert.doesNotThrow(() => JSON.parse(line), message);
   }
   const parsed = rows(output);
-  expect(parsed.length, message).toBeLessThanOrEqual(LIMITS.summaryItems);
-  expect(new Set(parsed.map((row) => row.id)).size, message).toBe(parsed.length);
+  assert.ok(parsed.length <= LIMITS.summaryItems, message);
+  assert.equal(new Set(parsed.map((row) => row.id)).size, parsed.length, message);
   const ordered = [
     ...active.filter((t) => t.status === "in_progress"),
     ...active.filter((t) => t.status === "pending"),
@@ -99,7 +101,7 @@ function assertContext(state: TaskState, seed: number) {
   let truncated = false;
   for (const [i, row] of parsed.entries()) {
     const task = ordered[i];
-    expect(row.id, message).toBe(task.id);
+    assert.equal(row.id, task.id, message);
     const expected: Record<string, unknown> = {
       id: task.id,
       subject: task.subject,
@@ -113,21 +115,25 @@ function assertContext(state: TaskState, seed: number) {
     for (const key of ["description", "progress"] as const) {
       if (task.status !== "in_progress" || task[key] === undefined) continue;
       const shown = row[key];
-      expect(typeof shown, message).toBe("string");
+      assert.equal(typeof shown, "string", message);
       if (typeof shown !== "string") throw new Error(message);
-      expect(shown, message).toBe(
+      assert.equal(
+        shown,
         Array.from(task[key]).slice(0, Array.from(shown).length).join(""),
+        message,
       );
-      expect(Array.from(shown).length, message).toBeLessThanOrEqual(LIMITS.contextFieldChars);
+      assert.ok(Array.from(shown).length <= LIMITS.contextFieldChars, message);
       if (shown !== task[key]) changed.push(key);
       expected[key] = shown;
     }
     expected.truncatedFields = changed;
-    expect(row, message).toEqual(expected);
+    assert.deepEqual(row, expected, message);
     truncated ||= changed.length > 0;
   }
-  expect(lines.at(-1), message).toBe(
+  assert.equal(
+    lines.at(-1),
     `Showing ${parsed.length} of ${active.length} unfinished tasks; ${active.length - parsed.length} omitted. Shortened fields are listed in truncatedFields.`,
+    message,
   );
   if (parsed.length === active.length) {
     const added: Task = {
@@ -141,16 +147,18 @@ function assertContext(state: TaskState, seed: number) {
       tasks: [...state.tasks, added],
       highWaterMark: state.highWaterMark + 1,
     });
-    expect(next, message).toBeDefined();
+    assert.notEqual(next, undefined, message);
     if (next !== undefined)
-      expect(next.split("\n").slice(1, parsed.length + 1), message).toEqual(lines.slice(1, -1));
+      assert.deepEqual(next.split("\n").slice(1, parsed.length + 1), lines.slice(1, -1), message);
   }
   return { shown: parsed.length, truncated, omitted: parsed.length < active.length };
 }
 
 describe("seeded context fuzzing", () => {
   for (const seed of SEEDS) {
-    it(`preserves bounded task data and branch baselines (seed ${seed})`, () => {
+    it(`preserves bounded task data and branch baselines (seed ${seed})`, {
+      timeout: 6_000,
+    }, () => {
       const random = mulberry32(seed);
       let strings = 0;
       let omitted = 0;
@@ -189,25 +197,27 @@ describe("seeded context fuzzing", () => {
         }
         const message = context(seed, { branch, visible: [...visible] });
         let carried: ReturnType<typeof carriedOverTasks>;
-        expect(() => {
+        assert.doesNotThrow(() => {
           carried = carriedOverTasks(branch, visible);
-        }, message).not.toThrow();
-        expect(carried?.state, message).toEqual(expected);
+        }, message);
+        assert.deepEqual(carried?.state, expected, message);
         if (carried)
-          expect(Number.isFinite(carried.timestamp) && carried.timestamp >= 0, message).toBe(true);
+          assert.equal(Number.isFinite(carried.timestamp) && carried.timestamp >= 0, true, message);
         const messages = Array.from({ length: Math.floor(random() * 40) }, () => ({
           role: random() < 0.2 ? "compactionSummary" : random() < 0.5 ? "user" : "assistant",
         }));
         const insertion = taskContextIndex(messages);
-        expect(insertion, context(seed, messages)).toBe(
+        assert.equal(
+          insertion,
           messages.map((m) => m.role).lastIndexOf("compactionSummary") + 1,
+          context(seed, messages),
         );
-        expect(insertion >= 0 && insertion <= messages.length, context(seed, messages)).toBe(true);
+        assert.equal(insertion >= 0 && insertion <= messages.length, true, context(seed, messages));
       }
-      expect(strings, context(seed, { strings })).toBeGreaterThanOrEqual(CASES * 0.3);
-      expect(omitted, context(seed, { omitted })).toBeGreaterThan(0);
-      expect(truncated, context(seed, { truncated })).toBeGreaterThan(0);
-    }, 6_000);
+      assert.ok(strings >= CASES * 0.3, context(seed, { strings }));
+      assert.ok(omitted > 0, context(seed, { omitted }));
+      assert.ok(truncated > 0, context(seed, { truncated }));
+    });
   }
 
   it("retains a nonempty code-point prefix when a smaller field budget fits", () => {
@@ -224,11 +234,11 @@ describe("seeded context fuzzing", () => {
     };
     const output = buildTaskContext(state);
     const message = context(SEEDS[0], state);
-    expect(output, message).toBeDefined();
+    assert.notEqual(output, undefined, message);
     if (output !== undefined) {
       const parsed = rows(output);
-      expect(parsed, message).toHaveLength(4);
-      expect(parsed[3].description, message).not.toBe("");
+      assert.equal(parsed.length, 4, message);
+      assert.notEqual(parsed[3].description, "", message);
     }
   });
 });

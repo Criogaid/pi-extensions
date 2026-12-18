@@ -1,9 +1,11 @@
-import { expect, it } from "vitest";
-import { buildTaskContext } from "../src/context.js";
-import { LIMITS } from "../src/schema.js";
-import { getTaskState } from "../src/store.js";
-import { registerTaskTools } from "../src/tool.js";
-import { createMockCtx, createMockPi } from "./helpers/index.js";
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { buildTaskContext } from "./context.ts";
+import { LIMITS } from "./schema.ts";
+import { getTaskState } from "./store.ts";
+import { registerTaskTools } from "./tool.ts";
+import { createMockCtx, createMockPi } from "./fixtures.testing.ts";
 
 it("executes a planning and handoff scenario with bounded recurring context", async () => {
   const { pi, captured } = createMockPi();
@@ -48,10 +50,12 @@ it("executes a planning and handoff scenario with bounded recurring context", as
     ctx,
   );
   const after = buildTaskContext(getTaskState("test-session"));
-  expect(pi.appendEntry).toHaveBeenCalledTimes(2);
-  expect(result.isError).toBe(false);
-  expect(after).toContain("Patch the parser");
-  expect(after?.length).toBeLessThanOrEqual(LIMITS.contextChars);
+  assert.equal(pi.appendEntry.mock.callCount(), 2);
+  assert.equal(result.isError, false);
+  assert.ok(after);
+  assert.ok(after.includes("Patch the parser"));
+  const handoffContextBytes = Buffer.byteLength(after);
+  assert.ok(handoffContextBytes <= LIMITS.contextBytes);
   if (process.env.PI_TODOS_REPORT_COST === "1") {
     const declarations = [...captured.tools.values()].map(
       ({ name, description, promptSnippet, promptGuidelines, parameters }) => ({
@@ -64,11 +68,11 @@ it("executes a planning and handoff scenario with bounded recurring context", as
     );
     console.info(
       JSON.stringify({
-        unit: "UTF-16 characters, not tokens or billed requests",
-        toolDeclarationChars: JSON.stringify(declarations).length,
-        initialContextChars: before?.length,
-        handoffContextChars: after?.length,
-        hundredUnchangedRequestsContextChars: (after?.length ?? 0) * 100,
+        unit: "UTF-8 bytes, not tokens or billed requests",
+        toolDeclarationBytes: Buffer.byteLength(JSON.stringify(declarations)),
+        initialContextBytes: Buffer.byteLength(before ?? ""),
+        handoffContextBytes,
+        hundredUnchangedRequestsContextBytes: handoffContextBytes * 100,
         scriptedOperations: operations.length + 2,
         scriptedToolCalls: 2,
         snapshots: 2,

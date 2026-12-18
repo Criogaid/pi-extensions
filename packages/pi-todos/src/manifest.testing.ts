@@ -6,8 +6,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const SKIP_DIRS = new Set(["node_modules", "docs", "test"]);
-const SKIP_FILES = new Set(["vitest.config.ts"]);
+const SKIP_DIRS = new Set(["node_modules", "docs"]);
 
 export interface ShipManifestResult {
   /** Entries declared in `package.json` `files`. */
@@ -27,7 +26,7 @@ export interface ShipManifestResult {
  * pass `import.meta.url` directly — the helper resolves it to the test file's
  * parent directory).
  *
- * Skips dotfiles, test files, dependencies, docs, test helpers, and Vitest configuration.
+ * Skips dotfiles, test files, dependencies, docs, and test helpers.
  * Does NOT check: asset directories (e.g. `locales/*.json`), `exports` map,
  * `main`/`module` fields.
  *
@@ -104,7 +103,7 @@ function walkProductionTs(root: string, dir: string): string[] {
       continue;
     }
     if (!entry.isFile() || !entry.name.endsWith(".ts")) continue;
-    if (entry.name.endsWith(".test.ts") || SKIP_FILES.has(entry.name)) continue;
+    if (entry.name.endsWith(".test.ts") || entry.name.endsWith(".testing.ts")) continue;
     out.push(relative(root, abs).split(sep).join("/"));
   }
   return out;

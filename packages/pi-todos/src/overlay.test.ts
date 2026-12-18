@@ -1,16 +1,18 @@
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
 import type { ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
 import {
   type Component,
-  type MouseRegion,
+  MouseRegion,
   type TUI,
   type TuiMouseEvent,
   visibleWidth,
 } from "@earendil-works/pi-tui";
-import { describe, expect, it, vi } from "vitest";
-import { createMockUI, makeState, makeTask, makeTheme } from "../test/helpers/index.js";
-import type { Task } from "./model.js";
-import { TodoOverlay, windowTasks } from "./overlay.js";
-import { setForeground, setTaskState } from "./store.js";
+import { describe, it, mock } from "node:test";
+import { createMockUI, makeState, makeTask, makeTheme } from "./fixtures.testing.ts";
+import type { Task } from "./model.ts";
+import { TodoOverlay, windowTasks } from "./overlay.ts";
+import { setForeground, setTaskState } from "./store.ts";
 
 function numberedTasks(completed = 0, active?: number): Task[] {
   return Array.from({ length: 15 }, (_, index) =>
@@ -27,42 +29,51 @@ function setup(tasks: Task[], maxWidgetLines = 12, collapseKey = "alt+o") {
   setTaskState("main", makeState(tasks));
   const theme = makeTheme() as Theme;
   const ui = createMockUI({ theme });
-  const requestRender = vi.fn();
+  const requestRender = mock.fn();
   const overlay = new TodoOverlay({ maxWidgetLines, collapseKey });
   // Widget factories only use requestRender on the host TUI in these tests.
   const tui = { requestRender } as unknown as TUI;
   overlay.setUICtx(ui as unknown as ExtensionUIContext);
   overlay.update();
-  const call = ui.setWidget.mock.calls.find(([, factory]) => typeof factory === "function");
-  if (!call) throw new Error("widget not registered");
-  const factory: (tui: TUI, theme: Theme) => MouseRegion = call[1];
-  return { overlay, ui, widget: factory(tui, theme), requestRender };
+  const call = ui.setWidget.mock.calls.find(
+    ({ arguments: [, factory] }) => typeof factory === "function",
+  );
+  const factory = call?.arguments[1];
+  assert.ok(factory, "widget not registered");
+  const widget = factory(tui, theme);
+  assert.ok(widget instanceof MouseRegion);
+  return { overlay, ui, widget, requestRender };
 }
 function expectWindow(widget: Component, first: number, footer: string) {
   const lines = widget.render(100);
-  expect(lines).toHaveLength(13);
-  expect(lines.slice(1, -2).map((line) => line.match(/Task \d+/)?.[0])).toEqual(
+  assert.equal(lines.length, 13);
+  assert.deepEqual(
+    lines.slice(1, -2).map((line) => line.match(/Task \d+/)?.[0]),
     Array.from({ length: 10 }, (_, index) => `Task ${first + index}`),
   );
-  expect(lines.at(-2)).toBe(`└─ ${footer}`);
-  expect(lines.at(-1)).toBe("");
+  assert.equal(lines.at(-2), `└─ ${footer}`);
+  assert.equal(lines.at(-1), "");
 }
 
 describe("task windows", () => {
   const tasks = Array.from({ length: 5 }, (_, index) => makeTask(String(index + 1)));
   it("returns all tasks when they fit and counts both hidden sides on overflow", () => {
-    expect(windowTasks(tasks.slice(0, 2), 3, 0)).toEqual({
+    assert.deepEqual(windowTasks(tasks.slice(0, 2), 3, 0), {
       visible: tasks.slice(0, 2),
       above: 0,
       below: 0,
     });
-    expect(windowTasks(tasks, 2, 1)).toEqual({ visible: tasks.slice(1, 3), above: 1, below: 2 });
-    expect(windowTasks([], 2, 0)).toEqual({ visible: [], above: 0, below: 0 });
+    assert.deepEqual(windowTasks(tasks, 2, 1), { visible: tasks.slice(1, 3), above: 1, below: 2 });
+    assert.deepEqual(windowTasks([], 2, 0), { visible: [], above: 0, below: 0 });
   });
   it("clamps negative and excessive offsets and truncates fractional offsets", () => {
-    expect(windowTasks(tasks, 2, 99)).toEqual({ visible: tasks.slice(3), above: 3, below: 0 });
-    expect(windowTasks(tasks, 2, -4)).toEqual({ visible: tasks.slice(0, 2), above: 0, below: 3 });
-    expect(windowTasks(tasks, 2, 1.9)).toEqual({ visible: tasks.slice(1, 3), above: 1, below: 2 });
+    assert.deepEqual(windowTasks(tasks, 2, 99), { visible: tasks.slice(3), above: 3, below: 0 });
+    assert.deepEqual(windowTasks(tasks, 2, -4), { visible: tasks.slice(0, 2), above: 0, below: 3 });
+    assert.deepEqual(windowTasks(tasks, 2, 1.9), {
+      visible: tasks.slice(1, 3),
+      above: 1,
+      below: 2,
+    });
   });
 });
 
@@ -78,10 +89,11 @@ describe("task overlay", () => {
       ],
       4,
     );
-    expect(ui.setWidget).toHaveBeenCalledWith("pi-todos", expect.any(Function), {
-      placement: "aboveEditor",
-    });
-    expect(widget.render(100)).toEqual([
+    const registration = ui.setWidget.mock.calls.find(
+      ({ arguments: [key, factory] }) => key === "pi-todos" && typeof factory === "function",
+    );
+    assert.deepEqual(registration?.arguments[2], { placement: "aboveEditor" });
+    assert.deepEqual(widget.render(100), [
       "● Tasks (1/5)",
       "├─ ○ #2 Task 2",
       "├─ ○ #3 Task 3",
@@ -90,18 +102,20 @@ describe("task overlay", () => {
     ]);
   });
 
-  it.each([
+  for (const { active, completed, first, footer } of [
     { active: 11, completed: 10, first: 6, footer: "↑ 5 above" },
     { active: 1, completed: 0, first: 1, footer: "↓ 5 below" },
     { active: 15, completed: 14, first: 6, footer: "↑ 5 above" },
-  ])("keeps active task $active visible", ({ active, completed, first, footer }) => {
-    const { widget } = setup(numberedTasks(completed, active));
-    expectWindow(widget, first, footer);
-    expect(widget.render(100)[0]).toBe(`● Tasks (${completed}/15)`);
-    expect(widget.render(100)).toContain(
-      `├─ ◐ #${active} Task ${active} (Working on Task ${active})`,
-    );
-  });
+  ]) {
+    it(`keeps active task ${active} visible`, () => {
+      const { widget } = setup(numberedTasks(completed, active));
+      expectWindow(widget, first, footer);
+      assert.equal(widget.render(100)[0], `● Tasks (${completed}/15)`);
+      assert.ok(
+        widget.render(100).includes(`├─ ◐ #${active} Task ${active} (Working on Task ${active})`),
+      );
+    });
+  }
 
   it("focuses the first in-progress task rather than earlier pending or later active tasks", () => {
     const tasks = numberedTasks(0, 4).map((task) =>
@@ -111,12 +125,11 @@ describe("task overlay", () => {
     expectWindow(widget, 4, "↑ 3 above · ↓ 2 below");
   });
 
-  it.each([{ completed: 13, first: 6, footer: "↑ 5 above" }])(
-    "focuses unfinished work or the top when $completed tasks are completed",
-    ({ completed, first, footer }) => {
+  for (const { completed, first, footer } of [{ completed: 13, first: 6, footer: "↑ 5 above" }]) {
+    it(`focuses unfinished work or the top when ${completed} tasks are completed`, () => {
       expectWindow(setup(numberedTasks(completed)).widget, first, footer);
-    },
-  );
+    });
+  }
 
   it("shows every task and displays only open blockers", () => {
     const { widget } = setup([
@@ -126,76 +139,84 @@ describe("task overlay", () => {
       makeTask("4", { owner: "agent", dependsOn: ["2", "3"] }),
     ]);
     const lines = widget.render(100);
-    expect(lines[0]).toBe("● Tasks (1/4)");
-    expect(lines.join("\n")).toContain("#1");
-    expect(lines.join("\n")).toContain("#4 Task 4 @agent › blocked by #3");
-    expect(lines.join("\n")).not.toContain("blocked by #2");
+    assert.equal(lines[0], "● Tasks (1/4)");
+    assert.ok(lines.join("\n").includes("#1"));
+    assert.ok(lines.join("\n").includes("#4 Task 4 @agent › blocked by #3"));
+    assert.ok(!lines.join("\n").includes("blocked by #2"));
   });
 
   it("hides completed-only panels without deleting their state", () => {
     const { overlay, ui } = setup([makeTask("1")]);
     setTaskState("main", makeState([makeTask("1", { status: "completed" })]));
     overlay.update();
-    expect(overlay.isRegistered()).toBe(false);
-    expect(ui.setWidget).toHaveBeenLastCalledWith("pi-todos", undefined);
+    assert.equal(overlay.isRegistered(), false);
+    assert.deepEqual(ui.setWidget.mock.calls.at(-1)?.arguments, ["pi-todos", undefined]);
   });
 
   it("unregisters an empty list and stays disposed", () => {
     const { overlay, ui } = setup([makeTask()]);
     setTaskState("main", makeState([]));
     overlay.update();
-    expect(overlay.isRegistered()).toBe(false);
-    expect(ui.setWidget).toHaveBeenLastCalledWith("pi-todos", undefined);
+    assert.equal(overlay.isRegistered(), false);
+    assert.deepEqual(ui.setWidget.mock.calls.at(-1)?.arguments, ["pi-todos", undefined]);
     setTaskState("main", makeState([makeTask()]));
     overlay.update();
     overlay.dispose();
     overlay.update();
-    expect(overlay.isRegistered()).toBe(false);
+    assert.equal(overlay.isRegistered(), false);
   });
 
   it("collapses with the bound shortcut hint and requests a full redraw", () => {
     const { overlay, widget, requestRender } = setup([makeTask("1")], 12, "ctrl+]");
     overlay.toggleCollapse();
-    expect(widget.render(100)).toEqual(["● Tasks (0/1)", "└─ ctrl+] to expand", ""]);
-    expect(requestRender).toHaveBeenCalledWith(true);
+    assert.deepEqual(widget.render(100), ["● Tasks (0/1)", "└─ ctrl+] to expand", ""]);
+    assert.ok(
+      requestRender.mock.calls.some(
+        (call) => call.arguments.length === 1 && call.arguments[0] === true,
+      ),
+    );
     overlay.toggleCollapse();
-    expect(widget.render(100)).toContain("└─ ○ #1 Task 1");
+    assert.ok(widget.render(100).includes("└─ ○ #1 Task 1"));
   });
 
   it("shows every task while expanded and restores the clamped focused window", () => {
     const { widget, ui } = setup(numberedTasks(14, 15));
     expectWindow(widget, 6, "↑ 5 above");
-    const getToolsExpanded = vi.fn(() => true);
+    const getToolsExpanded = mock.fn(() => true);
     Object.assign(ui, { getToolsExpanded });
     const lines = widget.render(100);
-    expect(lines).toHaveLength(17);
-    expect(lines.slice(1, -1).map((line) => line.match(/Task \d+/)?.[0])).toEqual(
+    assert.equal(lines.length, 17);
+    assert.deepEqual(
+      lines.slice(1, -1).map((line) => line.match(/Task \d+/)?.[0]),
       Array.from({ length: 15 }, (_, i) => `Task ${i + 1}`),
     );
-    expect(lines.some((line) => /[↑↓]/.test(line))).toBe(false);
-    expect(widget.handleMouse(wheel(-1))).toBeUndefined();
-    for (const line of widget.render(12)) expect(visibleWidth(line)).toBeLessThanOrEqual(12);
-    getToolsExpanded.mockReturnValue(false);
+    assert.equal(
+      lines.some((line) => /[↑↓]/.test(line)),
+      false,
+    );
+    assert.equal(widget.handleMouse(wheel(-1)), undefined);
+    for (const line of widget.render(12)) assert.ok(visibleWidth(line) <= 12);
+    getToolsExpanded.mock.mockImplementation(() => false);
     expectWindow(widget, 6, "↑ 5 above");
   });
 
   it("scrolls between windows, clamps at both edges and leaves edge events unhandled", () => {
     const { widget } = setup(numberedTasks());
-    expect(widget.handleMouse(wheel(-1))).toBeUndefined();
-    expect(widget.handleMouse(wheel(2))).toEqual({ handled: true });
+    assert.equal(widget.handleMouse(wheel(-1)), undefined);
+    assert.deepEqual(widget.handleMouse(wheel(2)), { handled: true });
     expectWindow(widget, 3, "↑ 2 above · ↓ 3 below");
-    expect(widget.handleMouse(wheel(99))).toEqual({ handled: true });
+    assert.deepEqual(widget.handleMouse(wheel(99)), { handled: true });
     expectWindow(widget, 6, "↑ 5 above");
-    expect(widget.handleMouse(wheel(1))).toBeUndefined();
-    expect(widget.handleMouse(wheel(-1))).toEqual({ handled: true });
+    assert.equal(widget.handleMouse(wheel(1)), undefined);
+    assert.deepEqual(widget.handleMouse(wheel(-1)), { handled: true });
     expectWindow(widget, 5, "↑ 4 above · ↓ 1 below");
-    expect(widget.handleMouse({ type: "click" } as TuiMouseEvent)).toBeUndefined();
-    expect(widget.handleMouse(wheel(0))).toBeUndefined();
+    assert.equal(widget.handleMouse({ type: "click" } as TuiMouseEvent), undefined);
+    assert.equal(widget.handleMouse(wheel(0)), undefined);
   });
 
   it("moves up from a focus offset beyond the last full window", () => {
     const { widget } = setup(numberedTasks(14, 15));
-    expect(widget.handleMouse(wheel(-1))).toEqual({ handled: true });
+    assert.deepEqual(widget.handleMouse(wheel(-1)), { handled: true });
     expectWindow(widget, 5, "↑ 4 above · ↓ 1 below");
   });
 
@@ -219,10 +240,10 @@ describe("task overlay", () => {
   });
 
   it("leaves the wheel unhandled when the list fits or is collapsed", () => {
-    expect(setup([makeTask()]).widget.handleMouse(wheel(2))).toBeUndefined();
+    assert.equal(setup([makeTask()]).widget.handleMouse(wheel(2)), undefined);
     const { overlay, widget } = setup(numberedTasks());
     overlay.toggleCollapse();
-    expect(widget.handleMouse(wheel(2))).toBeUndefined();
+    assert.equal(widget.handleMouse(wheel(2)), undefined);
     overlay.toggleCollapse();
     expectWindow(widget, 1, "↓ 5 below");
   });
@@ -233,11 +254,12 @@ describe("task overlay", () => {
     const ui = createMockUI({ theme: themed });
     overlay.setUICtx(ui as unknown as ExtensionUIContext);
     overlay.update();
-    const factory: (tui: TUI, theme: Theme) => Component = ui.setWidget.mock.calls[0][1];
-    const widget = factory({ requestRender: vi.fn() } as unknown as TUI, themeFallback());
-    expect(widget.render(200)[0]).toContain("<accent>Tasks (0/1)</accent>");
+    const factory = ui.setWidget.mock.calls[0].arguments[1];
+    assert.ok(factory);
+    const widget = factory({ requestRender: mock.fn() } as unknown as TUI, themeFallback());
+    assert.ok(widget.render(200)[0].includes("<accent>Tasks (0/1)</accent>"));
     Object.assign(ui, { theme: makeTheme() as Theme });
-    expect(widget.render(200)[0]).toBe("● Tasks (0/1)");
+    assert.equal(widget.render(200)[0], "● Tasks (0/1)");
   });
 });
 
@@ -248,46 +270,49 @@ function themeFallback(): Theme {
 describe("overlay boundary behavior", () => {
   it("hides all-completed state and shows unfinished state", () => {
     const { overlay, ui, widget } = setup([makeTask("1"), makeTask("2", { status: "completed" })]);
-    expect(widget.render(100)[0]).toBe("● Tasks (1/2)");
+    assert.equal(widget.render(100)[0], "● Tasks (1/2)");
     setTaskState(
       "main",
       makeState([makeTask("1", { status: "completed" }), makeTask("2", { status: "completed" })]),
     );
-    expect(widget.render(100)).toEqual([]);
+    assert.deepEqual(widget.render(100), []);
     overlay.update();
-    expect(ui.setWidget).toHaveBeenLastCalledWith("pi-todos", undefined);
-    expect(overlay.isRegistered()).toBe(false);
+    assert.deepEqual(ui.setWidget.mock.calls.at(-1)?.arguments, ["pi-todos", undefined]);
+    assert.equal(overlay.isRegistered(), false);
   });
 
   it("disposes safely without a UI or an existing widget registration", () => {
     const overlay = new TodoOverlay({ maxWidgetLines: 12, collapseKey: "alt+o" });
-    expect(() => overlay.dispose()).not.toThrow();
+    assert.doesNotThrow(() => overlay.dispose());
     const ui = createMockUI();
     overlay.setUICtx(ui as unknown as ExtensionUIContext);
     overlay.dispose();
-    expect(ui.setWidget).not.toHaveBeenCalled();
+    assert.equal(ui.setWidget.mock.callCount(), 0);
   });
 
   it("unregisters a registered widget exactly once on disposal", () => {
     const { overlay, ui } = setup([makeTask()]);
-    ui.setWidget.mockClear();
+    ui.setWidget.mock.resetCalls();
     overlay.dispose();
-    expect(ui.setWidget).toHaveBeenCalledExactlyOnceWith("pi-todos", undefined);
-    expect(overlay.isRegistered()).toBe(false);
+    assert.deepEqual(
+      ui.setWidget.mock.calls.map((call) => call.arguments),
+      [["pi-todos", undefined]],
+    );
+    assert.equal(overlay.isRegistered(), false);
     overlay.dispose();
-    expect(ui.setWidget).toHaveBeenCalledTimes(1);
+    assert.equal(ui.setWidget.mock.callCount(), 1);
   });
 
   it("shows every task without a footer when the list exactly fills the row budget", () => {
     const { widget } = setup([makeTask("1"), makeTask("2"), makeTask("3")], 4);
-    expect(widget.render(100)).toEqual([
+    assert.deepEqual(widget.render(100), [
       "● Tasks (0/3)",
       "├─ ○ #1 Task 1",
       "├─ ○ #2 Task 2",
       "└─ ○ #3 Task 3",
       "",
     ]);
-    expect(widget.handleMouse(wheel(1))).toBeUndefined();
-    expect(widget.handleMouse(wheel(-1))).toBeUndefined();
+    assert.equal(widget.handleMouse(wheel(1)), undefined);
+    assert.equal(widget.handleMouse(wheel(-1)), undefined);
   });
 });

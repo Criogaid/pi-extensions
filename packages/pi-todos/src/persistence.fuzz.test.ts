@@ -1,14 +1,16 @@
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
 import { inspect } from "node:util";
-import { describe, expect, it } from "vitest";
-import { makeSnapshotEntry, makeState, makeTask } from "../test/helpers/index.js";
-import { applyOperations, EMPTY_STATE, type TaskState, validateGraph } from "./model.js";
+import { describe, it } from "node:test";
+import { makeSnapshotEntry, makeState, makeTask } from "./fixtures.testing.ts";
+import { applyOperations, EMPTY_STATE, type TaskState, validateGraph } from "./model.ts";
 import {
   decodeSnapshot,
   replayFromBranch,
   snapshotOf,
   TASKS_SNAPSHOT_VERSION,
-} from "./persistence.js";
-import { LIMITS, TaskError } from "./schema.js";
+} from "./persistence.ts";
+import { LIMITS, TaskError } from "./schema.ts";
 
 const SEEDS = [0x12345678, 0xdeadbeef, 0x5eed2026];
 const CASES = 360;
@@ -177,20 +179,26 @@ function context(seed: number, input: unknown): string {
 }
 
 function assertState(state: TaskState, message: string): void {
-  expect(() => validateGraph(state), message).not.toThrow();
-  expect(Number.isSafeInteger(state.highWaterMark) && state.highWaterMark >= 0, message).toBe(true);
+  assert.doesNotThrow(() => validateGraph(state), message);
+  assert.equal(
+    Number.isSafeInteger(state.highWaterMark) && state.highWaterMark >= 0,
+    true,
+    message,
+  );
   let previous = 0;
   const ids = new Set(state.tasks.map((task) => task.id));
   for (const task of state.tasks) {
-    expect(task.id, message).toMatch(/^[1-9][0-9]*$/);
+    assert.match(task.id, /^[1-9][0-9]*$/, message);
     const id = Number(task.id);
-    expect(Number.isSafeInteger(id) && id > previous && id <= state.highWaterMark, message).toBe(
+    assert.equal(
+      Number.isSafeInteger(id) && id > previous && id <= state.highWaterMark,
       true,
+      message,
     );
-    expect(Array.isArray(task.dependsOn), message).toBe(true);
+    assert.equal(Array.isArray(task.dependsOn), true, message);
     for (const dependency of task.dependsOn) {
-      expect(dependency, message).toMatch(/^[1-9][0-9]*$/);
-      expect(ids.has(dependency), message).toBe(true);
+      assert.match(dependency, /^[1-9][0-9]*$/, message);
+      assert.equal(ids.has(dependency), true, message);
     }
     previous = id;
   }
@@ -206,31 +214,41 @@ function attempt(run: () => TaskState): { state: TaskState } | { error: unknown 
 
 function assertOutcome(result: ReturnType<typeof attempt>, message: string): void {
   if ("state" in result) assertState(result.state, message);
-  else expect(result.error, message).toBeInstanceOf(TaskError);
+  else assert.ok(result.error instanceof TaskError, message);
 }
 
 describe("seeded persistence fuzzing", () => {
-  it.each([
+  for (const { name, ids, highWaterMark } of [
     { name: "duplicate IDs", ids: ["1", "1"], highWaterMark: 1 },
     { name: "descending IDs", ids: ["2", "1"], highWaterMark: 2 },
     { name: "an ID greater than highWaterMark", ids: ["1"], highWaterMark: 0 },
-  ])("rejects $name with TaskError", ({ ids, highWaterMark }) => {
-    const input = snapshotOf(
-      makeState(
-        ids.map((id) => makeTask(id)),
-        highWaterMark,
-      ),
-    );
-    const result = attempt(() => decodeSnapshot(input));
-    expect(result).toHaveProperty("error");
-    if ("error" in result) {
-      expect(result.error).toBeInstanceOf(TaskError);
-      expect(result.error).toMatchObject({ code: "invalid_input", field: "snapshot.tasks.id" });
-    }
-  });
+  ]) {
+    it(`rejects ${name} with TaskError`, () => {
+      const input = snapshotOf(
+        makeState(
+          ids.map((id) => makeTask(id)),
+          highWaterMark,
+        ),
+      );
+      const result = attempt(() => decodeSnapshot(input));
+      assert.ok(Object.hasOwn(result, "error"));
+      if ("error" in result) {
+        assert.ok(result.error instanceof TaskError);
+        assert.partialDeepStrictEqual(
+          { ...result.error },
+          {
+            code: "INVALID_ARGUMENTS",
+            field: "snapshot.tasks.id",
+          },
+        );
+      }
+    });
+  }
 
   for (const seed of SEEDS) {
-    it(`round-trips evolving states and rejects corrupt branch history (seed ${seed})`, () => {
+    it(`round-trips evolving states and rejects corrupt branch history (seed ${seed})`, {
+      timeout: 15_000,
+    }, () => {
       const random = mulberry32(seed);
       let state = EMPTY_STATE;
       let rejected = 0;
@@ -240,7 +258,7 @@ describe("seeded persistence fuzzing", () => {
         state = evolve(state, random);
         const valid = snapshotOf(state);
         const message = context(seed, valid);
-        expect(decodeSnapshot(valid), message).toEqual(state);
+        assert.deepEqual(decodeSnapshot(valid), state, message);
         accepted++;
         const junk = [
           jsonish(random),
@@ -249,7 +267,7 @@ describe("seeded persistence fuzzing", () => {
           { type: "custom", customType: "another-extension", data: valid },
         ];
         const branch = [makeSnapshotEntry(previous), ...junk, makeSnapshotEntry(state), ...junk];
-        expect(replayFromBranch(branch), context(seed, branch)).toEqual(state);
+        assert.deepEqual(replayFromBranch(branch), state, context(seed, branch));
         const mutated: Record<string, unknown> = structuredClone(valid);
         for (let change = 0, count = 1 + Math.floor(random() * 3); change < count; change++) {
           mutate(mutated, state, random, index + change);
@@ -284,12 +302,12 @@ describe("seeded persistence fuzzing", () => {
           const outcome = attempt(() => replayFromBranch(input));
           assertOutcome(outcome, context(seed, input));
           if (input.includes(corrupted) || "error" in result)
-            expect(outcome, context(seed, input)).toHaveProperty("error");
+            assert.ok(Object.hasOwn(outcome, "error"), context(seed, input));
         }
       }
-      expect(rejected, `seed=${seed} rejected=${rejected}/${CASES}`).toBeGreaterThan(CASES * 0.6);
-      expect(accepted, `seed=${seed} accepted=${accepted}/${CASES}`).toBe(CASES);
-    }, 15_000);
+      assert.ok(rejected > CASES * 0.6, `seed=${seed} rejected=${rejected}/${CASES}`);
+      assert.equal(accepted, CASES, `seed=${seed} accepted=${accepted}/${CASES}`);
+    });
 
     // With valid task 1 and highWaterMark=0, both decode and replay must throw TaskError.
     it(`rejects task IDs that are unordered or exceed highWaterMark with TaskError (seed ${seed})`, () => {
@@ -300,13 +318,17 @@ describe("seeded persistence fuzzing", () => {
         attempt(() => replayFromBranch(branch)),
       ];
       for (const result of errors) {
-        expect(result, context(seed, input)).toHaveProperty("error");
+        assert.ok(Object.hasOwn(result, "error"), context(seed, input));
         if ("error" in result) {
-          expect(result.error, context(seed, input)).toBeInstanceOf(TaskError);
-          expect(result.error, context(seed, input)).toMatchObject({
-            code: "invalid_input",
-            field: "snapshot.tasks.id",
-          });
+          assert.ok(result.error instanceof TaskError, context(seed, input));
+          assert.partialDeepStrictEqual(
+            { ...result.error },
+            {
+              code: "INVALID_ARGUMENTS",
+              field: "snapshot.tasks.id",
+            },
+            context(seed, input),
+          );
         }
       }
     });

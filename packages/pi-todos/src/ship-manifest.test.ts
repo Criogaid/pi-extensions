@@ -1,11 +1,17 @@
-import { describe, expect, it } from "vitest";
-import { verifyShipManifest } from "./helpers/index.js";
+import "./setup.testing.ts";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { verifyShipManifest } from "./manifest.testing.ts";
 
 describe("publish manifest", () => {
   it("ships every production module without stale manifest paths", () => {
-    expect(verifyShipManifest(new URL("../package.json", import.meta.url).href)).toMatchObject({
-      missing: [],
-      stale: [],
-    });
+    const { missing, stale } = verifyShipManifest(new URL("../package.json", import.meta.url).href);
+    assert.deepEqual(
+      { missing, stale },
+      {
+        missing: [],
+        stale: [],
+      },
+    );
   });
 });
