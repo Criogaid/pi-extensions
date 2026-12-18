@@ -188,32 +188,22 @@ async function scanWithRg(
   const matches: RawMatch[] = [];
   const perFileCount = new Map<string, number>();
   for (const line of scan.lines) {
-    // Ripgrep's JSON events are probed field by field below.
-    // biome-ignore lint/suspicious/noExplicitAny: an untyped parse result, checked before each use.
-    let ev: any;
+    let ev: unknown;
     try {
       ev = JSON.parse(line);
     } catch {
       continue;
     }
-    if (ev?.type !== "match") continue;
-    const rawFile =
-      typeof ev.data?.path?.text === "string"
-        ? ev.data.path.text
-        : typeof ev.data?.path?.bytes === "string"
-          ? Buffer.from(ev.data.path.bytes, "base64").toString("utf8")
-          : undefined;
-    const lineNum = ev.data?.line_number;
+    if (jsonProp(ev, "type") !== "match") continue;
+    const data = jsonProp(ev, "data");
+    const rawFile = rgData(jsonProp(data, "path"), (bytes) => bytes.toString("utf8"));
+    const lineNum = jsonProp(data, "line_number");
     let rawLineText: string | undefined;
-    if (typeof ev.data?.lines?.text === "string") {
-      rawLineText = ev.data.lines.text;
-    } else if (typeof ev.data?.lines?.bytes === "string") {
-      try {
-        // Strictly reject invalid UTF-8 bytes rather than substituting U+FFFD.
-        rawLineText = fatalUtf8Decoder.decode(Buffer.from(ev.data.lines.bytes, "base64"));
-      } catch {
-        continue;
-      }
+    try {
+      // Strictly reject invalid UTF-8 bytes rather than substituting U+FFFD.
+      rawLineText = rgData(jsonProp(data, "lines"), (bytes) => fatalUtf8Decoder.decode(bytes));
+    } catch {
+      continue;
     }
     if (
       typeof rawFile !== "string" ||
@@ -234,6 +224,19 @@ async function scanWithRg(
     });
   }
   return { matches, hitCap };
+}
+
+/** A property of a parsed JSON value, or undefined when the value is not an object. */
+function jsonProp(value: unknown, key: string): unknown {
+  return typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+}
+
+/** Ripgrep's arbitrary data: UTF-8 `text`, or base64 `bytes` when the data is not valid UTF-8. */
+function rgData(value: unknown, decode: (bytes: Buffer) => string): string | undefined {
+  const text = jsonProp(value, "text");
+  if (typeof text === "string") return text;
+  const bytes = jsonProp(value, "bytes");
+  return typeof bytes === "string" ? decode(Buffer.from(bytes, "base64")) : undefined;
 }
 
 /** Scan with ripgrep, or with Node when no ripgrep binary can be started. */
