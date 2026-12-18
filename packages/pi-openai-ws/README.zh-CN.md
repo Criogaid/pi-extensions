@@ -18,7 +18,7 @@
 
 ## 安装
 
-本包尚未发布到 npm。先安装 Pi，再用 Node.js 24 和 npm 11 从源码安装。网关须支持 `/v1/responses` 的 WebSocket 请求。
+本包尚未发布到 npm。需要 Pi 1.10.0 或更新版本（已验证的最早版本）和 Node.js 22.19 或更新版本。先安装 Pi，再用 Node.js 24 和 npm 11 从源码安装。网关须支持 `/v1/responses` 的 WebSocket 请求。
 
 ```sh
 git clone https://github.com/Criogaid/pi-extensions.git

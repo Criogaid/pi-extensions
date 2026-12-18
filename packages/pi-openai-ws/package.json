@@ -4,6 +4,9 @@
   "description": "Incremental WebSocket transport for OpenAI Responses gateways in Pi",
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "keywords": [
     "pi-package"
   ],
@@ -43,6 +46,8 @@
   },
   "files": [
     "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.testing.ts",
     "docs/transport.md",
     "docs/transport.zh-CN.md",
     "README.md",

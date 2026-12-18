@@ -18,7 +18,7 @@
 
 ## Installation
 
-This package is unpublished. Install Pi first, then install from source with Node.js 24 and npm 11. Your gateway must support WebSocket requests at `/v1/responses`.
+This package is unpublished. Requires Pi 1.10.0 or later, the oldest version it is verified with, and Node.js 22.19 or later. Install Pi first, then install from source with Node.js 24 and npm 11. Your gateway must support WebSocket requests at `/v1/responses`.
 
 ```sh
 git clone https://github.com/Criogaid/pi-extensions.git
