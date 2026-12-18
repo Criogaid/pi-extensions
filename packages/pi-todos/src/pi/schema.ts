@@ -233,7 +233,8 @@ function cloneJsonValue(value: unknown, field: string, ancestors: Set<object>): 
       `must contain finite, acyclic JSON values within ${LIMITS.jsonDepth} nesting levels`,
     );
   if (
-    ("toJSON" in value && typeof value.toJSON === "function") ||
+    // Read toJSON directly instead of checking `in`: a Proxy whose get trap throws must fail here.
+    typeof (value as { toJSON?: unknown }).toJSON === "function" ||
     (!Array.isArray(value) &&
       Object.getPrototypeOf(value) !== Object.prototype &&
       Object.getPrototypeOf(value) !== null)
