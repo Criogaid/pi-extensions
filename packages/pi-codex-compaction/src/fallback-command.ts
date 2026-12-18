@@ -1,8 +1,26 @@
 // Own compaction settings interaction; use Pi widgets without changing the session's model or thinking level.
 import { getSupportedThinkingLevels, type Api, type Model } from "@earendil-works/pi-ai";
-import { getSelectListTheme, getSettingsListTheme, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { Container, fuzzyFilter, Input, SelectList, type SettingItem, SettingsList, Text } from "@earendil-works/pi-tui";
-import { type CompactionConfiguration, type CompactionSwitches, loadCompactionSettings, type SummaryModel } from "./fallback-settings.ts";
+import {
+  getSelectListTheme,
+  getSettingsListTheme,
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+} from "@earendil-works/pi-coding-agent";
+import {
+  Container,
+  fuzzyFilter,
+  Input,
+  SelectList,
+  type SettingItem,
+  SettingsList,
+  Text,
+} from "@earendil-works/pi-tui";
+import {
+  type CompactionConfiguration,
+  type CompactionSwitches,
+  loadCompactionSettings,
+  type SummaryModel,
+} from "./fallback-settings.ts";
 
 const COMMAND_NAME = "codex-compaction";
 const REMOTE_LABEL = "Remote Compaction V2";
@@ -33,11 +51,14 @@ const SWITCHES = {
     on: "Codex reasoning effort updates are On for chat requests and V2.",
     off: "Codex reasoning effort updates are Off in this extension.",
   },
-} as const satisfies Record<Exclude<SettingsAction, "model">, {
-  readonly field: Exclude<keyof CompactionConfiguration, "summaryModel">;
-  readonly on: string;
-  readonly off: string;
-}>;
+} as const satisfies Record<
+  Exclude<SettingsAction, "model">,
+  {
+    readonly field: Exclude<keyof CompactionConfiguration, "summaryModel">;
+    readonly on: string;
+    readonly off: string;
+  }
+>;
 /** The chat model is the absence of a summary model, offered as the first choice. */
 type ModelChoice = Model<Api> | typeof USE_CHAT_MODEL;
 
@@ -55,7 +76,8 @@ function readSummaryModel(read: () => SummaryModel | undefined): SummaryState {
 }
 
 function describeSummaryModel(summary: SummaryModel | undefined): string {
-  return summary === undefined ? "Text summaries use the chat model."
+  return summary === undefined
+    ? "Text summaries use the chat model."
     : `Text summaries use ${summary.provider}/${summary.model} (${summary.thinkingLevel}). The chat model is unchanged.`;
 }
 
@@ -65,14 +87,40 @@ async function chooseAction(
   summary: SummaryState,
   selected: SettingsAction,
 ): Promise<SettingsAction | undefined> {
-  const description = summary.error ?? `${TEXT_SUMMARY_DESCRIPTION} ${describeSummaryModel(summary.value)}`;
-  const switchValue = (action: keyof typeof SWITCHES) => configuration[SWITCHES[action].field] ? "On" : "Off";
-  const modelValue = summary.error !== undefined ? "Invalid"
-    : summary.value === undefined ? CHAT_MODEL_LABEL : `${summary.value.provider}/${summary.value.model} (${summary.value.thinkingLevel})`;
+  const description =
+    summary.error ?? `${TEXT_SUMMARY_DESCRIPTION} ${describeSummaryModel(summary.value)}`;
+  const switchValue = (action: keyof typeof SWITCHES) =>
+    configuration[SWITCHES[action].field] ? "On" : "Off";
+  const modelValue =
+    summary.error !== undefined
+      ? "Invalid"
+      : summary.value === undefined
+        ? CHAT_MODEL_LABEL
+        : `${summary.value.provider}/${summary.value.model} (${summary.value.thinkingLevel})`;
   const items: (SettingItem & { readonly id: SettingsAction })[] = [
-    { id: "remote", label: REMOTE_LABEL, currentValue: switchValue("remote"), values: ["Off", "On"], description: "When On, try V2 with the chat model. When Off, unsupported, or failed, use text summaries. Turning V2 off keeps the last V2 checkpoint in use until the next compaction; that text summary cannot read it." },
-    { id: "effort", label: EFFORT_LABEL, currentValue: switchValue("effort"), values: ["Off", "On"], description: "When On, send reasoning-effort changes the way Codex does, for chat requests and V2 alike. Replaces the separate pi-codex-reasoning-effort extension; do not enable both." },
-    { id: "model", label: SUMMARY_MODEL_LABEL, currentValue: modelValue, values: ["Choose"], description },
+    {
+      id: "remote",
+      label: REMOTE_LABEL,
+      currentValue: switchValue("remote"),
+      values: ["Off", "On"],
+      description:
+        "When On, try V2 with the chat model. When Off, unsupported, or failed, use text summaries. Turning V2 off keeps the last V2 checkpoint in use until the next compaction; that text summary cannot read it.",
+    },
+    {
+      id: "effort",
+      label: EFFORT_LABEL,
+      currentValue: switchValue("effort"),
+      values: ["Off", "On"],
+      description:
+        "When On, send reasoning-effort changes the way Codex does, for chat requests and V2 alike. Replaces the separate pi-codex-reasoning-effort extension; do not enable both.",
+    },
+    {
+      id: "model",
+      label: SUMMARY_MODEL_LABEL,
+      currentValue: modelValue,
+      values: ["Choose"],
+      description,
+    },
   ];
   if (ctx.mode !== "tui") {
     const labels = items.map((item) => `${item.label}: ${item.currentValue}`);
@@ -83,13 +131,21 @@ async function chooseAction(
     return items[index].id;
   }
   return ctx.ui.custom<SettingsAction | undefined>((tui, _theme, _keys, done) => {
-    const list = new SettingsList(items, items.length, getSettingsListTheme(),
-      (id) => done(items.find((item) => item.id === id)?.id), () => done(undefined));
+    const list = new SettingsList(
+      items,
+      items.length,
+      getSettingsListTheme(),
+      (id) => done(items.find((item) => item.id === id)?.id),
+      () => done(undefined),
+    );
     list.selectItem(selected);
     return {
       render: (width) => list.render(width),
       invalidate: () => list.invalidate(),
-      handleInput: (data) => { list.handleInput(data); tui.requestRender(); },
+      handleInput: (data) => {
+        list.handleInput(data);
+        tui.requestRender();
+      },
     };
   });
 }
@@ -98,12 +154,21 @@ function modelLabel(model: Model<Api>): string {
   return `${model.provider}/${model.id} (${model.name})`;
 }
 
-async function chooseModel(ctx: ExtensionCommandContext, models: readonly Model<Api>[]): Promise<ModelChoice | undefined> {
+async function chooseModel(
+  ctx: ExtensionCommandContext,
+  models: readonly Model<Api>[],
+): Promise<ModelChoice | undefined> {
   if (ctx.mode !== "tui") {
-    const query = await ctx.ui.input("Search summary models (provider, ID, or name)", "Leave empty to show all models");
+    const query = await ctx.ui.input(
+      "Search summary models (provider, ID, or name)",
+      "Leave empty to show all models",
+    );
     if (query === undefined) return undefined;
     const matches = fuzzyFilter([...models], query, modelLabel);
-    const chosen = await ctx.ui.select("Choose the model for text summaries", [USE_CHAT_MODEL, ...matches.map(modelLabel)]);
+    const chosen = await ctx.ui.select("Choose the model for text summaries", [
+      USE_CHAT_MODEL,
+      ...matches.map(modelLabel),
+    ]);
     if (chosen === undefined) return undefined;
     if (chosen === USE_CHAT_MODEL) return USE_CHAT_MODEL;
     const model = matches.find((candidate) => modelLabel(candidate) === chosen);
@@ -116,11 +181,24 @@ async function chooseModel(ctx: ExtensionCommandContext, models: readonly Model<
     let list: SelectList;
     const update = () => {
       const matches = fuzzyFilter([...models], input.getValue(), modelLabel);
-      list = new SelectList([
-        { value: USE_CHAT_MODEL, label: USE_CHAT_MODEL, description: "No separate summary model" },
-        ...matches.map((model, index) => ({ value: String(index), label: model.id, description: `${model.provider} · ${model.name}` })),
-      ], MAX_VISIBLE_MODELS, getSelectListTheme());
-      list.onSelect = (item) => done(item.value === USE_CHAT_MODEL ? USE_CHAT_MODEL : matches[Number(item.value)]);
+      list = new SelectList(
+        [
+          {
+            value: USE_CHAT_MODEL,
+            label: USE_CHAT_MODEL,
+            description: "No separate summary model",
+          },
+          ...matches.map((model, index) => ({
+            value: String(index),
+            label: model.id,
+            description: `${model.provider} · ${model.name}`,
+          })),
+        ],
+        MAX_VISIBLE_MODELS,
+        getSelectListTheme(),
+      );
+      list.onSelect = (item) =>
+        done(item.value === USE_CHAT_MODEL ? USE_CHAT_MODEL : matches[Number(item.value)]);
       list.onCancel = () => done(undefined);
       container.clear();
       container.addChild(new Text("Summary model: type to search by provider, ID, or name", 0, 0));
@@ -129,8 +207,12 @@ async function chooseModel(ctx: ExtensionCommandContext, models: readonly Model<
     };
     update();
     return {
-      get focused() { return input.focused; },
-      set focused(value: boolean) { input.focused = value; },
+      get focused() {
+        return input.focused;
+      },
+      set focused(value: boolean) {
+        input.focused = value;
+      },
       render: (width) => container.render(width),
       invalidate: () => container.invalidate(),
       handleInput(data) {
@@ -148,7 +230,9 @@ async function chooseModel(ctx: ExtensionCommandContext, models: readonly Model<
 }
 
 /** Undefined means the dialog was cancelled; `{ value: undefined }` selects the chat model. */
-async function chooseSummaryModel(ctx: ExtensionCommandContext): Promise<{ readonly value: SummaryModel | undefined } | undefined> {
+async function chooseSummaryModel(
+  ctx: ExtensionCommandContext,
+): Promise<{ readonly value: SummaryModel | undefined } | undefined> {
   const models = [...ctx.modelRegistry.getAvailable()].sort((left, right) => {
     const a = modelLabel(left);
     const b = modelLabel(right);
@@ -158,7 +242,9 @@ async function chooseSummaryModel(ctx: ExtensionCommandContext): Promise<{ reado
   if (model === undefined) return undefined;
   if (model === USE_CHAT_MODEL) return { value: undefined };
   const levels = getSupportedThinkingLevels(model);
-  const chosenLevel = await ctx.ui.select(`Thinking level for ${model.provider}/${model.id}`, [...levels]);
+  const chosenLevel = await ctx.ui.select(`Thinking level for ${model.provider}/${model.id}`, [
+    ...levels,
+  ]);
   if (chosenLevel === undefined) return undefined;
   const thinkingLevel = levels.find((level) => level === chosenLevel);
   if (thinkingLevel === undefined) throw new Error("Select a supported summary thinking level");
@@ -171,7 +257,10 @@ async function configureCompaction(
   onSaved: (switches: CompactionSwitches) => void,
 ): Promise<void> {
   if (!ctx.hasUI) {
-    ctx.ui.notify(`/${COMMAND_NAME} requires interactive or RPC mode; edit ${path} directly.`, "warning");
+    ctx.ui.notify(
+      `/${COMMAND_NAME} requires interactive or RPC mode; edit ${path} directly.`,
+      "warning",
+    );
     return;
   }
   let selected: SettingsAction = "remote";
@@ -211,7 +300,10 @@ export function registerCompactionCommand(
         if (args.trim()) throw new Error(`Usage: /${COMMAND_NAME}`);
         await configureCompaction(path, ctx, onSaved);
       } catch (error) {
-        ctx.ui.notify(error instanceof Error ? error.message : "Could not configure compaction settings", "error");
+        ctx.ui.notify(
+          error instanceof Error ? error.message : "Could not configure compaction settings",
+          "error",
+        );
       }
     },
   });

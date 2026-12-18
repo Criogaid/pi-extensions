@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getCurrentSystemMessage, getSystemMessageText, PI_AI_VERSION, renderSystemMessageUpdate } from "@earendil-works/pi-ai";
+import {
+  getCurrentSystemMessage,
+  getSystemMessageText,
+  PI_AI_VERSION,
+  renderSystemMessageUpdate,
+} from "@earendil-works/pi-ai";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { parseCheckpointDetails } from "../src/checkpoint.js";
 import codexCompaction from "../src/index.js";
@@ -30,7 +35,9 @@ function lastPayload(fixture: Fixture): JsonObject {
 
 async function installCheckpoint(fixture: Fixture): Promise<JsonObject> {
   for (let turn = 1; turn <= 3; turn++) {
-    await fixture.session.prompt(`Task ${turn}: ${"Preserve the agreed implementation constraints. ".repeat(60)}`);
+    await fixture.session.prompt(
+      `Task ${turn}: ${"Preserve the agreed implementation constraints. ".repeat(60)}`,
+    );
   }
   const checkpoint = parseCheckpointDetails((await fixture.session.compact()).details);
   assert.ok(checkpoint);
@@ -51,22 +58,38 @@ test("a context note never restores pruned history or overrides another extensio
   const note = "Follow this note.";
   const update = "Follow the updated instructions.";
   const custom = "Use the request-specific head.";
-  const f = await sessionFixture({ extensions: [(pi) => {
-    pi.on("before_agent_start", (event) => {
-      if (event.messageType === "user" && event.prompt !== "First.") event.systemPromptOptions.sections.project = update;
-    });
-    pi.on("context", ({ messages }) => {
-      const last = messages.at(-1);
-      if (last?.role !== "user") return;
-      const kept = messages.length === 3 ? [last] : messages;
-      return { messages: [{ role: "custom", customType: "tasks", content: note, display: false, timestamp: 1 }, ...kept] };
-    });
-    pi.on("context_with_system", ({ messages }) => {
-      if (messages.some((message) => message.role === "assistant")) {
-        return { messages: [{ role: "system", content: custom, timestamp: messages[0].timestamp }, ...messages.slice(1)] };
-      }
-    });
-  }, codexCompaction] });
+  const f = await sessionFixture({
+    extensions: [
+      (pi) => {
+        pi.on("before_agent_start", (event) => {
+          if (event.messageType === "user" && event.prompt !== "First.")
+            event.systemPromptOptions.sections.project = update;
+        });
+        pi.on("context", ({ messages }) => {
+          const last = messages.at(-1);
+          if (last?.role !== "user") return;
+          const kept = messages.length === 3 ? [last] : messages;
+          return {
+            messages: [
+              { role: "custom", customType: "tasks", content: note, display: false, timestamp: 1 },
+              ...kept,
+            ],
+          };
+        });
+        pi.on("context_with_system", ({ messages }) => {
+          if (messages.some((message) => message.role === "assistant")) {
+            return {
+              messages: [
+                { role: "system", content: custom, timestamp: messages[0].timestamp },
+                ...messages.slice(1),
+              ],
+            };
+          }
+        });
+      },
+      codexCompaction,
+    ],
+  });
   t.after(() => f.close());
   await f.session.prompt("First.");
   await f.session.prompt("Second.");
@@ -74,7 +97,9 @@ test("a context note never restores pruned history or overrides another extensio
   assert.ok(pruned.every((item) => !hasUserText(item, "First.")));
   assert.ok(typeof pruned[0].content === "string" && pruned[0].content.includes(update));
   await f.session.prompt("Third.");
-  assert.deepEqual(inputItems(lastPayload(f)).filter(isInstruction), [{ role: "developer", content: custom }]);
+  assert.deepEqual(inputItems(lastPayload(f)).filter(isInstruction), [
+    { role: "developer", content: custom },
+  ]);
   assert.deepEqual(f.errors, []);
 });
 
@@ -87,8 +112,18 @@ test("V2 keeps cancelling system section deltas around their user turn", async (
     assert.ok(isInstruction(head));
 
     const { sessionManager } = fixture.session;
-    const add = { role: "system" as const, content: "", sections: { fixture: "Temporary instructions" }, timestamp: 1 };
-    const remove = { role: "system" as const, content: "", sections: { fixture: null }, timestamp: 3 };
+    const add = {
+      role: "system" as const,
+      content: "",
+      sections: { fixture: "Temporary instructions" },
+      timestamp: 1,
+    };
+    const remove = {
+      role: "system" as const,
+      content: "",
+      sections: { fixture: null },
+      timestamp: 3,
+    };
     const user = "Work under the temporary instructions. ".repeat(60);
     sessionManager.appendMessage(add);
     sessionManager.appendMessage({ role: "user", content: user, timestamp: 2 });
@@ -104,8 +139,14 @@ test("V2 keeps cancelling system section deltas around their user turn", async (
     fixture.session.refreshContext();
     await fixture.session.prompt("Confirm the temporary section has been removed.");
     const ordinary = inputItems(lastPayload(fixture));
-    const turnItems = (items: JsonObject[]) => items.filter((item) => isInstruction(item) ||
-      (item.role === "user" && isObjectArray(item.content) && item.content.some((part) => part.text === user)));
+    const turnItems = (items: JsonObject[]) =>
+      items.filter(
+        (item) =>
+          isInstruction(item) ||
+          (item.role === "user" &&
+            isObjectArray(item.content) &&
+            item.content.some((part) => part.text === user)),
+      );
     assert.deepEqual(turnItems(ordinary), [
       head,
       { role: head.role, content: renderSystemMessageUpdate(add) },
@@ -120,16 +161,22 @@ test("V2 keeps cancelling system section deltas around their user turn", async (
 });
 
 test("V2 without new system deltas reuses the observed checkpoint wire prefix", async () => {
-  const wireOnlyInstruction = { role: "developer", content: "Provider-only instruction for the observed request." };
+  const wireOnlyInstruction = {
+    role: "developer",
+    content: "Provider-only instruction for the observed request.",
+  };
   let stampOrdinary = false;
-  const fixture = await sessionFixture({ extensions: [
-    (pi) => pi.on("before_provider_request", ({ payload }) => {
-      if (!stampOrdinary) return;
-      assert.ok(isObject(payload) && isObjectArray(payload.input));
-      return { ...payload, input: [...payload.input, wireOnlyInstruction] };
-    }),
-    codexCompaction,
-  ] });
+  const fixture = await sessionFixture({
+    extensions: [
+      (pi) =>
+        pi.on("before_provider_request", ({ payload }) => {
+          if (!stampOrdinary) return;
+          assert.ok(isObject(payload) && isObjectArray(payload.input));
+          return { ...payload, input: [...payload.input, wireOnlyInstruction] };
+        }),
+      codexCompaction,
+    ],
+  });
   try {
     const opaque = await installCheckpoint(fixture);
     stampOrdinary = true;
@@ -154,13 +201,17 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     const fixture = await sessionFixture({ api, extensions: [codexCompaction] });
     try {
       const opaque = await installCheckpoint(fixture);
-      const leadingPrompt = (payload: JsonObject) => usesInstructionsField(api)
-        ? payload.instructions : inputItems(payload)[0].content;
+      const leadingPrompt = (payload: JsonObject) =>
+        usesInstructionsField(api) ? payload.instructions : inputItems(payload)[0].content;
       const originalPrompt = leadingPrompt(lastPayload(fixture));
       assert.equal(typeof originalPrompt, "string");
       const update = "Use the updated instructions for the next task.";
       const user = "Continue under the updated instructions. ".repeat(60);
-      fixture.session.sessionManager.appendMessage({ role: "system", content: update, timestamp: 1 });
+      fixture.session.sessionManager.appendMessage({
+        role: "system",
+        content: update,
+        timestamp: 1,
+      });
       fixture.session.refreshContext();
       await fixture.session.prompt(user);
       const ordinary = lastPayload(fixture);
@@ -172,15 +223,23 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
       const compacted = lastPayload(fixture);
       assert.deepEqual(inputItems(compacted).at(-1), { type: "compaction_trigger" });
 
-      for (const [phase, payload] of [["chat", ordinary], ["V2 after reload", compacted]] as const) {
+      for (const [phase, payload] of [
+        ["chat", ordinary],
+        ["V2 after reload", compacted],
+      ] as const) {
         await t.test(phase, () => {
           const items = inputItems(payload);
-          const replay = items.findIndex((item) => item.encrypted_content === opaque.encrypted_content);
+          const replay = items.findIndex(
+            (item) => item.encrypted_content === opaque.encrypted_content,
+          );
           assert.ok(replay >= 0, "The previous checkpoint must be replayed");
-          assert.deepEqual({ prompt: leadingPrompt(payload), afterReplay: items.slice(replay + 1, replay + 3) }, {
-            prompt: originalPrompt,
-            afterReplay: [{ role: "developer", content: update }, userItem(user)],
-          });
+          assert.deepEqual(
+            { prompt: leadingPrompt(payload), afterReplay: items.slice(replay + 1, replay + 3) },
+            {
+              prompt: originalPrompt,
+              afterReplay: [{ role: "developer", content: update }, userItem(user)],
+            },
+          );
         });
       }
       assert.deepEqual(fixture.errors, []);
@@ -194,15 +253,30 @@ const warmup = "Record the background decisions for this task. ".repeat(60);
 const suffixTurn = "Apply the new instructions.";
 
 function hasUserText(item: JsonObject, text: string): boolean {
-  return item.role === "user" && isObjectArray(item.content) && item.content.some((part) => part.text === text);
+  return (
+    item.role === "user" &&
+    isObjectArray(item.content) &&
+    item.content.some((part) => part.text === text)
+  );
 }
 
 function appendSystemSuffix(fixture: Fixture): { delta: JsonObject; user: JsonObject } {
-  const update = { role: "system" as const, content: "Use the new instructions for the final task.", timestamp: Date.now() };
+  const update = {
+    role: "system" as const,
+    content: "Use the new instructions for the final task.",
+    timestamp: Date.now(),
+  };
   fixture.session.sessionManager.appendMessage(update);
-  fixture.session.sessionManager.appendMessage({ role: "user", content: suffixTurn, timestamp: Date.now() });
+  fixture.session.sessionManager.appendMessage({
+    role: "user",
+    content: suffixTurn,
+    timestamp: Date.now(),
+  });
   fixture.session.refreshContext();
-  return { delta: { role: "developer", content: renderSystemMessageUpdate(update) }, user: userItem(suffixTurn) };
+  return {
+    delta: { role: "developer", content: renderSystemMessageUpdate(update) },
+    user: userItem(suffixTurn),
+  };
 }
 
 async function compactInput(fixture: Fixture): Promise<JsonObject[]> {
@@ -218,7 +292,11 @@ function systemLayout(payload: JsonObject) {
   return { instructions: payload.instructions, input: inputItems(payload).filter(isInstruction) };
 }
 
-async function nextOrdinaryFrom(fixture: Fixture, leaf: string, prompt: string): Promise<JsonObject> {
+async function nextOrdinaryFrom(
+  fixture: Fixture,
+  leaf: string,
+  prompt: string,
+): Promise<JsonObject> {
   const { session } = fixture;
   // Serialize the same history after V2, so chat cannot replace the snapshot under test.
   session.sessionManager.branch(leaf);
@@ -232,11 +310,18 @@ async function nextOrdinaryFrom(fixture: Fixture, leaf: string, prompt: string):
 for (const api of ["openai-responses", "openai-codex-responses"] as const) {
   test(`${api} V2 matches the next ordinary request with an empty forced prompt`, async (t) => {
     const forcedTurn = "Continue with no system text.";
-    const fixture = await sessionFixture({ api, extensions: [codexCompaction, (pi) => {
-      pi.on("before_agent_start", (event) => {
-        if (event.messageType === "user" && event.prompt === forcedTurn) return { systemPrompt: "" };
-      });
-    }] });
+    const fixture = await sessionFixture({
+      api,
+      extensions: [
+        codexCompaction,
+        (pi) => {
+          pi.on("before_agent_start", (event) => {
+            if (event.messageType === "user" && event.prompt === forcedTurn)
+              return { systemPrompt: "" };
+          });
+        },
+      ],
+    });
     t.after(() => fixture.close());
     await fixture.session.prompt(warmup);
     await fixture.session.prompt(warmup);
@@ -245,7 +330,10 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     const leaf = sessionManager.getLeafId();
     const persisted = getCurrentSystemMessage(sessionManager.buildSessionContext().messages);
     assert.ok(leaf && persisted && getSystemMessageText(persisted));
-    const empty = { instructions: usesInstructionsField(api) ? "You are a helpful assistant." : undefined, input: [] };
+    const empty = {
+      instructions: usesInstructionsField(api) ? "You are a helpful assistant." : undefined,
+      input: [],
+    };
     assert.deepEqual(systemLayout(lastPayload(fixture)), empty);
     fixture.session.setThinkingLevel("high");
     await compactInput(fixture);
@@ -266,28 +354,35 @@ test("V2 scopes a same-text forced prompt sample to one Pi run", async (t) => {
   let queueFollowUp: (() => Promise<void>) | undefined;
   const fixture = await sessionFixture({
     settings: { retry: { enabled: false, provider: { maxRetries: 1, maxRetryDelayMs: 1 } } },
-    extensions: [codexCompaction, (pi) => {
-      pi.on("before_agent_start", (event) => {
-        if (event.messageType === "custom") {
-          starts.push(["custom", event.message.customType]);
-          return;
-        }
-        starts.push(["user", event.prompt]);
-        if (event.prompt === warmup) event.systemPromptOptions.sections.fixture = fixtureSection;
-        if (event.prompt === forcedTurn) {
-          forcedPrompt = event.systemPrompt;
-          return { systemPrompt: forcedPrompt };
-        }
-      });
-    }],
+    extensions: [
+      codexCompaction,
+      (pi) => {
+        pi.on("before_agent_start", (event) => {
+          if (event.messageType === "custom") {
+            starts.push(["custom", event.message.customType]);
+            return;
+          }
+          starts.push(["user", event.prompt]);
+          if (event.prompt === warmup) event.systemPromptOptions.sections.fixture = fixtureSection;
+          if (event.prompt === forcedTurn) {
+            forcedPrompt = event.systemPrompt;
+            return { systemPrompt: forcedPrompt };
+          }
+        });
+      },
+    ],
     async respond({ payload }) {
       if (!queueFollowUp) return;
       attempts.push(inputItems(payload));
       if (attempts.length === 1) await queueFollowUp();
       if (attempts.length === 2) {
-        return Response.json({ error: { message: "Service unavailable" } }, {
-          status: 503, headers: { "retry-after-ms": "1" },
-        });
+        return Response.json(
+          { error: { message: "Service unavailable" } },
+          {
+            status: 503,
+            headers: { "retry-after-ms": "1" },
+          },
+        );
       }
     },
   });
@@ -305,7 +400,11 @@ test("V2 scopes a same-text forced prompt sample to one Pi run", async (t) => {
   await fixture.session.prompt(forcedTurn);
   queueFollowUp = undefined;
 
-  const expectedUserStarts = [["user", warmup], ["user", warmup], ["user", forcedTurn]];
+  const expectedUserStarts = [
+    ["user", warmup],
+    ["user", warmup],
+    ["user", forcedTurn],
+  ];
   assert.deepEqual(starts, expectedUserStarts);
   assert.equal(attempts.length, 3);
   assert.ok(forcedPrompt);
@@ -322,25 +421,40 @@ test("V2 scopes a same-text forced prompt sample to one Pi run", async (t) => {
   const leaf = sessionManager.getLeafId();
   assert.ok(leaf);
 
-  await t.test("continuation and retry preserve the folded prefix and leave the new delta in place", async () => {
-    const { delta, user } = appendSystemSuffix(fixture);
-    const items = await compactInput(fixture);
-    const relevant = items.filter((item) => isInstruction(item) || hasUserText(item, continuation) || hasUserText(item, suffixTurn));
-    assert.deepEqual(relevant, [head, userItem(continuation), delta, user]);
-  });
+  await t.test(
+    "continuation and retry preserve the folded prefix and leave the new delta in place",
+    async () => {
+      const { delta, user } = appendSystemSuffix(fixture);
+      const items = await compactInput(fixture);
+      const relevant = items.filter(
+        (item) =>
+          isInstruction(item) || hasUserText(item, continuation) || hasUserText(item, suffixTurn),
+      );
+      assert.deepEqual(relevant, [head, userItem(continuation), delta, user]);
+    },
+  );
 
   await t.test("an idle custom-message run does not inherit the force", async () => {
     sessionManager.branch(leaf);
     fixture.session.refreshContext();
     const beforeIdle = fixture.requests.length;
-    await fixture.session.sendCustomMessage({
-      customType: "idle-follow-up", content: "Review the transcript as recorded.", display: true,
-    }, { triggerTurn: true });
+    await fixture.session.sendCustomMessage(
+      {
+        customType: "idle-follow-up",
+        content: "Review the transcript as recorded.",
+        display: true,
+      },
+      { triggerTurn: true },
+    );
     assert.equal(fixture.requests.length, beforeIdle + 1);
     assert.deepEqual(starts, [...expectedUserStarts, ["custom", "idle-follow-up"]]);
-    const inPlaceItems = (item: JsonObject) => isInstruction(item) || hasUserText(item, warmup) || hasUserText(item, forcedTurn);
+    const inPlaceItems = (item: JsonObject) =>
+      isInstruction(item) || hasUserText(item, warmup) || hasUserText(item, forcedTurn);
     const ordinary = inputItems(lastPayload(fixture)).filter(inPlaceItems);
-    assert.deepEqual(ordinary.map((item) => item.role), ["developer", "user", "user", "developer", "user"]);
+    assert.deepEqual(
+      ordinary.map((item) => item.role),
+      ["developer", "user", "user", "developer", "user"],
+    );
     assert.deepEqual(ordinary[0], warmupInstructions[0]);
     // A new effort requires V2 to serialize its context without the observed wire prefix.
     fixture.session.setThinkingLevel("high");
@@ -353,25 +467,36 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
   for (const order of ["before", "after"] as const) {
     test(`V2 rebuilds the ${api} folded prompt when the same-text hook runs ${order} capture`, async (t) => {
       const forcedTurn = "Continue with the unchanged prompt explicitly returned.";
-      const persistSection: ExtensionFactory = (pi) => void pi.on("before_agent_start", (event) => {
-        if (event.messageType === "user" && event.prompt === warmup) {
-          event.systemPromptOptions.sections.fixture = "Temporary instructions for warmup.";
-        }
+      const persistSection: ExtensionFactory = (pi) =>
+        void pi.on("before_agent_start", (event) => {
+          if (event.messageType === "user" && event.prompt === warmup) {
+            event.systemPromptOptions.sections.fixture = "Temporary instructions for warmup.";
+          }
+        });
+      const forceSameText: ExtensionFactory = (pi) =>
+        void pi.on("before_agent_start", (event) => {
+          if (event.messageType === "user" && event.prompt === forcedTurn)
+            return { systemPrompt: event.systemPrompt };
+        });
+      const fixture = await sessionFixture({
+        api,
+        extensions: [
+          persistSection,
+          ...(order === "before"
+            ? [forceSameText, codexCompaction]
+            : [codexCompaction, forceSameText]),
+        ],
       });
-      const forceSameText: ExtensionFactory = (pi) => void pi.on("before_agent_start", (event) => {
-        if (event.messageType === "user" && event.prompt === forcedTurn) return { systemPrompt: event.systemPrompt };
-      });
-      const fixture = await sessionFixture({ api, extensions: [persistSection,
-        ...(order === "before" ? [forceSameText, codexCompaction] : [codexCompaction, forceSameText]),
-      ] });
       t.after(() => fixture.close());
       await fixture.session.prompt(warmup);
       await fixture.session.prompt(warmup);
       await fixture.session.prompt(forcedTurn);
 
       const { messages } = fixture.session.sessionManager.buildSessionContext();
-      assert.ok(messages.some((message) => message.role === "system" && message.sections?.fixture === null),
-        "The run persisted a mid-history system delta removing the warmup section");
+      assert.ok(
+        messages.some((message) => message.role === "system" && message.sections?.fixture === null),
+        "The run persisted a mid-history system delta removing the warmup section",
+      );
       const head = getCurrentSystemMessage(messages);
       assert.ok(head);
       const forcedText = getSystemMessageText(head);
@@ -388,8 +513,10 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
       const leaf = fixture.session.sessionManager.getLeafId();
       assert.ok(leaf);
       const compacted = await compactInput(fixture);
-      assert.deepEqual({ instructions: lastPayload(fixture).instructions, input: compacted.filter(isInstruction) },
-        { instructions: ordinary.instructions, input: ordinarySystemItems });
+      assert.deepEqual(
+        { instructions: lastPayload(fixture).instructions, input: compacted.filter(isInstruction) },
+        { instructions: ordinary.instructions, input: ordinarySystemItems },
+      );
       const v2 = systemLayout(lastPayload(fixture));
       assert.deepEqual(v2, systemLayout(await nextOrdinaryFrom(fixture, leaf, forcedTurn)));
       assert.deepEqual(fixture.errors, []);
@@ -400,14 +527,20 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
 for (const thinkingChanged of [false, true]) {
   test(`V2 rebuilds input after a system suffix and ${thinkingChanged ? "drops fields after effort changes" : "keeps independent fields"}`, async (t) => {
     const fields = { prompt_cache_key: "fixture-suffix-cache", service_tier: "priority" };
-    const wireOnlyInstruction = { role: "developer", content: "Only in the ordinary request's provider input." };
-    const fixture = await sessionFixture({ extensions: [
-      (pi) => pi.on("before_provider_request", ({ payload }) => {
-        assert.ok(isObject(payload));
-        return { ...payload, ...fields, input: [...inputItems(payload), wireOnlyInstruction] };
-      }),
-      codexCompaction,
-    ] });
+    const wireOnlyInstruction = {
+      role: "developer",
+      content: "Only in the ordinary request's provider input.",
+    };
+    const fixture = await sessionFixture({
+      extensions: [
+        (pi) =>
+          pi.on("before_provider_request", ({ payload }) => {
+            assert.ok(isObject(payload));
+            return { ...payload, ...fields, input: [...inputItems(payload), wireOnlyInstruction] };
+          }),
+        codexCompaction,
+      ],
+    });
     t.after(() => fixture.close());
     await fixture.session.prompt(warmup);
     await fixture.session.prompt(warmup);
@@ -421,14 +554,19 @@ for (const thinkingChanged of [false, true]) {
     const { delta, user } = appendSystemSuffix(fixture);
     if (thinkingChanged) fixture.session.setThinkingLevel("high");
     const compacted = await compactInput(fixture);
-    const relevant = compacted.filter((item) => isInstruction(item) || hasUserText(item, warmup) || hasUserText(item, suffixTurn));
+    const relevant = compacted.filter(
+      (item) => isInstruction(item) || hasUserText(item, warmup) || hasUserText(item, suffixTurn),
+    );
     assert.deepEqual(relevant, [head, userItem(warmup), userItem(warmup), delta, user]);
     const v2 = lastPayload(fixture);
     if (thinkingChanged) {
       assert.notEqual(v2.prompt_cache_key, fields.prompt_cache_key);
       assert.equal(v2.service_tier, undefined);
     } else {
-      assert.deepEqual({ prompt_cache_key: v2.prompt_cache_key, service_tier: v2.service_tier }, fields);
+      assert.deepEqual(
+        { prompt_cache_key: v2.prompt_cache_key, service_tier: v2.service_tier },
+        fields,
+      );
     }
     assert.deepEqual(fixture.errors, []);
   });
@@ -442,27 +580,45 @@ for (const { api, serverReference, systemSuffix } of [
 ] as const) {
   test(`${api} V2 ${systemSuffix ? "uses fresh declarations after a system suffix" : "reuses declarations without a system suffix"}${serverReference ? " with a server reference" : ""}`, async (t) => {
     const independentFields = {
-      prompt_cache_key: "fixture-suffix-fields", service_tier: "priority", reasoning: { effort: "high", summary: "detailed" },
+      prompt_cache_key: "fixture-suffix-fields",
+      service_tier: "priority",
+      reasoning: { effort: "high", summary: "detailed" },
     };
     const observedDeclarations = {
       instructions: "Only in the observed request.",
-      tools: [{ type: "function", name: "stale_tool", parameters: { type: "object", properties: {} } }],
+      tools: [
+        { type: "function", name: "stale_tool", parameters: { type: "object", properties: {} } },
+      ],
     };
-    const newTool = { name: "suffix_tool", description: "Tool declared by the system suffix.", parameters: { type: "object", properties: {} } };
+    const newTool = {
+      name: "suffix_tool",
+      description: "Tool declared by the system suffix.",
+      parameters: { type: "object", properties: {} },
+    };
     let serialized: JsonObject | undefined;
     const fixture = await sessionFixture({
       api,
-      models: (base) => [{ ...base, compat: { ...base.compat, supportsAdditionalTools: false, supportsToolSearch: false } }],
+      models: (base) => [
+        {
+          ...base,
+          compat: { ...base.compat, supportsAdditionalTools: false, supportsToolSearch: false },
+        },
+      ],
       serializePayload(payload) {
         serialized = structuredClone(payload);
         return payload;
       },
       extensions: [
-        (pi) => pi.on("before_provider_request", ({ payload }) => {
-          assert.ok(isObject(payload));
-          return { ...payload, ...independentFields, ...observedDeclarations,
-            ...(serverReference ? { previous_response_id: "fixture-response-anchor" } : {}) };
-        }),
+        (pi) =>
+          pi.on("before_provider_request", ({ payload }) => {
+            assert.ok(isObject(payload));
+            return {
+              ...payload,
+              ...independentFields,
+              ...observedDeclarations,
+              ...(serverReference ? { previous_response_id: "fixture-response-anchor" } : {}),
+            };
+          }),
         codexCompaction,
       ],
     });
@@ -470,24 +626,45 @@ for (const { api, serverReference, systemSuffix } of [
     await fixture.session.prompt(warmup);
     await fixture.session.prompt(warmup);
     const ordinary = lastPayload(fixture);
-    assert.deepEqual({ instructions: ordinary.instructions, tools: ordinary.tools }, observedDeclarations);
-    assert.equal(ordinary.previous_response_id, serverReference ? "fixture-response-anchor" : undefined);
+    assert.deepEqual(
+      { instructions: ordinary.instructions, tools: ordinary.tools },
+      observedDeclarations,
+    );
+    assert.equal(
+      ordinary.previous_response_id,
+      serverReference ? "fixture-response-anchor" : undefined,
+    );
 
     if (systemSuffix) {
       fixture.session.sessionManager.appendMessage({
-        role: "system", content: "Use the new tool for the next task.", toolsAdded: [newTool], timestamp: Date.now(),
+        role: "system",
+        content: "Use the new tool for the next task.",
+        toolsAdded: [newTool],
+        timestamp: Date.now(),
       });
       fixture.session.refreshContext();
     }
     const items = await compactInput(fixture);
     const v2 = lastPayload(fixture);
     assert.equal(v2.previous_response_id, undefined);
-    assert.deepEqual({ prompt_cache_key: v2.prompt_cache_key, service_tier: v2.service_tier, reasoning: v2.reasoning }, independentFields);
+    assert.deepEqual(
+      {
+        prompt_cache_key: v2.prompt_cache_key,
+        service_tier: v2.service_tier,
+        reasoning: v2.reasoning,
+      },
+      independentFields,
+    );
     if (systemSuffix) {
       assert.ok(serialized && isObjectArray(serialized.tools));
-      assert.deepEqual(serialized.tools.map((tool) => tool.name), [newTool.name]);
-      assert.deepEqual({ instructions: v2.instructions, tools: v2.tools },
-        { instructions: serialized.instructions, tools: serialized.tools });
+      assert.deepEqual(
+        serialized.tools.map((tool) => tool.name),
+        [newTool.name],
+      );
+      assert.deepEqual(
+        { instructions: v2.instructions, tools: v2.tools },
+        { instructions: serialized.instructions, tools: serialized.tools },
+      );
       assert.equal(JSON.stringify(items.slice(0, -1)), JSON.stringify(inputItems(serialized)));
     } else {
       assert.deepEqual({ instructions: v2.instructions, tools: v2.tools }, observedDeclarations);
@@ -503,18 +680,28 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
       const section = "Temporary instructions for the aborted turn.";
       const fixture = await sessionFixture({
         api,
-        models: (base) => [{ ...base, compat: { ...base.compat, supportsMidConvoSystemMessages: true } }],
-        extensions: [codexCompaction, (pi) => {
-          pi.on("before_agent_start", (event) => {
-            if (event.messageType !== "user") return;
-            if (event.prompt === warmup) return { systemPrompt: forcedPrompt };
-            if (event.prompt === abortedTurn) event.systemPromptOptions.sections.fixture = section;
-          });
-          pi.on("message_end", ({ message }, ctx) => {
-            if (message.role === "user" && Array.isArray(message.content) &&
-              message.content.some((part) => part.type === "text" && part.text === abortedTurn)) ctx.abort();
-          });
-        }],
+        models: (base) => [
+          { ...base, compat: { ...base.compat, supportsMidConvoSystemMessages: true } },
+        ],
+        extensions: [
+          codexCompaction,
+          (pi) => {
+            pi.on("before_agent_start", (event) => {
+              if (event.messageType !== "user") return;
+              if (event.prompt === warmup) return { systemPrompt: forcedPrompt };
+              if (event.prompt === abortedTurn)
+                event.systemPromptOptions.sections.fixture = section;
+            });
+            pi.on("message_end", ({ message }, ctx) => {
+              if (
+                message.role === "user" &&
+                Array.isArray(message.content) &&
+                message.content.some((part) => part.type === "text" && part.text === abortedTurn)
+              )
+                ctx.abort();
+            });
+          },
+        ],
       });
       t.after(() => fixture.close());
       await fixture.session.prompt(warmup);
@@ -533,7 +720,10 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
 
       const items = await compactInput(fixture);
       const delta = { role: "developer", content: renderSystemMessageUpdate(update) };
-      const forcedHead = !usesInstructionsField(api) && forcedPrompt ? [{ role: "developer", content: forcedPrompt }] : [];
+      const forcedHead =
+        !usesInstructionsField(api) && forcedPrompt
+          ? [{ role: "developer", content: forcedPrompt }]
+          : [];
       assert.deepEqual(inputItems(ordinary).filter(isInstruction), forcedHead);
       if (usesInstructionsField(api)) {
         assert.equal(ordinary.instructions, forcedPrompt || "You are a helpful assistant.");
@@ -553,13 +743,20 @@ for (const sameText of [true, false]) {
   test(`V2 rejects a ${sameText ? "same-text" : "different-text"} forced prompt after a history edit`, async (t) => {
     const forcedTurn = "Check the chosen instructions against the task. ".repeat(60);
     const editedWarmup = "Follow the corrected background decisions.";
-    const fixture = await sessionFixture({ extensions: [codexCompaction, (pi) => {
-      pi.on("before_agent_start", (event) => {
-        if (event.messageType !== "user") return;
-        if (event.prompt === warmup) event.systemPromptOptions.sections.fixture = "Warmup instructions.";
-        if (event.prompt === forcedTurn) return { systemPrompt: sameText ? event.systemPrompt : "FORCE" };
-      });
-    }] });
+    const fixture = await sessionFixture({
+      extensions: [
+        codexCompaction,
+        (pi) => {
+          pi.on("before_agent_start", (event) => {
+            if (event.messageType !== "user") return;
+            if (event.prompt === warmup)
+              event.systemPromptOptions.sections.fixture = "Warmup instructions.";
+            if (event.prompt === forcedTurn)
+              return { systemPrompt: sameText ? event.systemPrompt : "FORCE" };
+          });
+        },
+      ],
+    });
     t.after(() => fixture.close());
     await fixture.session.prompt(warmup);
     const ordinaryHead = inputItems(lastPayload(fixture)).find(isInstruction);
@@ -571,29 +768,45 @@ for (const sameText of [true, false]) {
     const persisted = getCurrentSystemMessage(messages);
     assert.ok(persisted);
     const sourcePrompt = getSystemMessageText(persisted);
-    assert.deepEqual(forcedInstructions, [{ role: "developer", content: sameText ? sourcePrompt : "FORCE" }]);
+    assert.deepEqual(forcedInstructions, [
+      { role: "developer", content: sameText ? sourcePrompt : "FORCE" },
+    ]);
     const updates = messages.filter((message) => message.role === "system").slice(1);
     assert.equal(updates.length, 1);
 
     assert.equal(fixture.session.systemPrompt, sourcePrompt);
-    const entry = sessionManager.getBranch().find((entry) => entry.type === "message" && entry.message.role === "user");
+    const entry = sessionManager
+      .getBranch()
+      .find((entry) => entry.type === "message" && entry.message.role === "user");
     assert.ok(entry);
     sessionManager.appendContextEdit(entry.id, { content: editedWarmup });
     fixture.session.refreshContext();
 
     const items = await compactInput(fixture);
-    const relevant = items.filter((item) => isInstruction(item) ||
-      hasUserText(item, warmup) || hasUserText(item, editedWarmup) || hasUserText(item, forcedTurn));
-    assert.deepEqual(relevant, [ordinaryHead, userItem(editedWarmup),
-      { role: "developer", content: renderSystemMessageUpdate(updates[0]) }, userItem(forcedTurn)]);
+    const relevant = items.filter(
+      (item) =>
+        isInstruction(item) ||
+        hasUserText(item, warmup) ||
+        hasUserText(item, editedWarmup) ||
+        hasUserText(item, forcedTurn),
+    );
+    assert.deepEqual(relevant, [
+      ordinaryHead,
+      userItem(editedWarmup),
+      { role: "developer", content: renderSystemMessageUpdate(updates[0]) },
+      userItem(forcedTurn),
+    ]);
     assert.deepEqual(fixture.errors, []);
   });
 }
 
 for (const api of ["openai-responses", "openai-codex-responses"] as const) {
   test(`${api} V2 matches the next ordinary request with an unforced literal system message`, async (t) => {
-    const fixture = await sessionFixture({ api,
-      models: (base) => [{ ...base, compat: { ...base.compat, supportsMidConvoSystemMessages: true } }],
+    const fixture = await sessionFixture({
+      api,
+      models: (base) => [
+        { ...base, compat: { ...base.compat, supportsMidConvoSystemMessages: true } },
+      ],
       extensions: [codexCompaction],
     });
     t.after(() => fixture.close());
@@ -602,8 +815,10 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     const { delta, user } = appendSystemSuffix(fixture);
     const followingTurn = "Continue under the literal instruction.";
     await fixture.session.prompt(followingTurn);
-    const relevant = (payload: JsonObject) => inputItems(payload).filter((item) =>
-      isInstruction(item) || hasUserText(item, warmup) || hasUserText(item, suffixTurn));
+    const relevant = (payload: JsonObject) =>
+      inputItems(payload).filter(
+        (item) => isInstruction(item) || hasUserText(item, warmup) || hasUserText(item, suffixTurn),
+      );
     const ordinary = lastPayload(fixture);
     const position = relevant(ordinary).findLastIndex((item) => hasUserText(item, warmup));
     assert.ok(position >= 0);
@@ -615,16 +830,24 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     const v2 = lastPayload(fixture);
     const next = await nextOrdinaryFrom(fixture, leaf, followingTurn);
     assert.deepEqual(relevant(next), relevant(ordinary));
-    assert.deepEqual({ instructions: v2.instructions, input: relevant(v2) },
-      { instructions: next.instructions, input: relevant(next) });
+    assert.deepEqual(
+      { instructions: v2.instructions, input: relevant(v2) },
+      { instructions: next.instructions, input: relevant(next) },
+    );
     assert.deepEqual(fixture.errors, []);
   });
 
   test(`${api} V2 preserves the observed forced prefix and keeps the later system delta in place`, async (t) => {
     const force = "FORCE";
-    const fixture = await sessionFixture({ api,
-      models: (base) => [{ ...base, compat: { ...base.compat, supportsMidConvoSystemMessages: true } }],
-      extensions: [codexCompaction, (pi) => pi.on("before_agent_start", () => ({ systemPrompt: force }))],
+    const fixture = await sessionFixture({
+      api,
+      models: (base) => [
+        { ...base, compat: { ...base.compat, supportsMidConvoSystemMessages: true } },
+      ],
+      extensions: [
+        codexCompaction,
+        (pi) => pi.on("before_agent_start", () => ({ systemPrompt: force })),
+      ],
     });
     t.after(() => fixture.close());
     await fixture.session.prompt(warmup);
@@ -642,21 +865,40 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     }
     assert.deepEqual(items.slice(0, observed.length), observed);
     assert.deepEqual(items.slice(observed.length).slice(-3, -1), [delta, user]);
-    assert.deepEqual(items.filter((item) => item.content === delta.content), [delta]);
+    assert.deepEqual(
+      items.filter((item) => item.content === delta.content),
+      [delta],
+    );
     assert.deepEqual(fixture.errors, []);
   });
 
   test(`${api} V2 keeps the forced prompt when a projected note is persisted`, async (t) => {
     const force = "Keep the forced instructions for this task.";
-    const note = { customType: "projected-note", content: "Keep the recorded decision with this task.", display: false };
-    const noteItems = (payload: JsonObject) => inputItems(payload).filter((item) => hasUserText(item, note.content));
-    const fixture = await sessionFixture({ api, extensions: [codexCompaction, (pi) => {
-      pi.on("before_agent_start", () => ({ systemPrompt: force }));
-      pi.on("context", ({ messages }) => {
-        if (messages.some((message) => message.role === "custom" && message.customType === note.customType)) return;
-        return { messages: [...messages, { role: "custom", ...note, timestamp: Date.now() }] };
-      });
-    }] });
+    const note = {
+      customType: "projected-note",
+      content: "Keep the recorded decision with this task.",
+      display: false,
+    };
+    const noteItems = (payload: JsonObject) =>
+      inputItems(payload).filter((item) => hasUserText(item, note.content));
+    const fixture = await sessionFixture({
+      api,
+      extensions: [
+        codexCompaction,
+        (pi) => {
+          pi.on("before_agent_start", () => ({ systemPrompt: force }));
+          pi.on("context", ({ messages }) => {
+            if (
+              messages.some(
+                (message) => message.role === "custom" && message.customType === note.customType,
+              )
+            )
+              return;
+            return { messages: [...messages, { role: "custom", ...note, timestamp: Date.now() }] };
+          });
+        },
+      ],
+    });
     t.after(() => fixture.close());
 
     const { session } = fixture;
@@ -664,8 +906,13 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     await session.prompt(warmup);
     const initial = lastPayload(fixture);
     assert.deepEqual(noteItems(initial), [userItem(note.content)]);
-    assert.ok(!session.sessionManager.buildSessionContext().messages.some((message) =>
-      message.role === "custom" && message.customType === note.customType));
+    assert.ok(
+      !session.sessionManager
+        .buildSessionContext()
+        .messages.some(
+          (message) => message.role === "custom" && message.customType === note.customType,
+        ),
+    );
 
     const requestCount = fixture.requests.length;
     await session.sendCustomMessage(note, { triggerTurn: false });
@@ -695,18 +942,23 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     const force = "FORCE";
     const forcedTurn = `${warmup} Switch models after the context has been prepared.`;
     let switchModel = false;
-    const fixture = await sessionFixture({ api,
+    const fixture = await sessionFixture({
+      api,
       models: (base) => [base, { ...base, id: "gpt-fixture-b" }],
-      extensions: [(pi) => {
-        pi.on("before_agent_start", (event) => {
-          if (event.messageType === "user" && event.prompt === forcedTurn) return { systemPrompt: force };
-        });
-        pi.on("before_provider_request", async () => {
-          if (!switchModel) return;
-          switchModel = false;
-          assert.ok(await pi.setModel(fixture.models[1]));
-        });
-      }, codexCompaction],
+      extensions: [
+        (pi) => {
+          pi.on("before_agent_start", (event) => {
+            if (event.messageType === "user" && event.prompt === forcedTurn)
+              return { systemPrompt: force };
+          });
+          pi.on("before_provider_request", async () => {
+            if (!switchModel) return;
+            switchModel = false;
+            assert.ok(await pi.setModel(fixture.models[1]));
+          });
+        },
+        codexCompaction,
+      ],
     });
     t.after(() => fixture.close());
     const auth = await fixture.runtime.getAuth(fixture.model);
@@ -747,7 +999,8 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     let retryTurn = false;
     let failOnce = true;
     let preparations = 0;
-    const fixture = await sessionFixture({ api,
+    const fixture = await sessionFixture({
+      api,
       settings: { retry: { enabled: false, provider: { maxRetries: 1, maxRetryDelayMs: 1 } } },
       serializePayload(payload) {
         if (retryTurn) preparations++;
@@ -756,14 +1009,22 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
       respond() {
         if (!retryTurn || !failOnce) return;
         failOnce = false;
-        return Response.json({ error: { message: "Service unavailable" } }, {
-          status: 503, headers: { "retry-after-ms": "1" },
-        });
+        return Response.json(
+          { error: { message: "Service unavailable" } },
+          {
+            status: 503,
+            headers: { "retry-after-ms": "1" },
+          },
+        );
       },
-      extensions: [(pi) => pi.on("before_provider_request", ({ payload }) => {
-        assert.ok(isObject(payload));
-        return { ...payload, prompt_cache_key: ordinaryKey };
-      }), codexCompaction],
+      extensions: [
+        (pi) =>
+          pi.on("before_provider_request", ({ payload }) => {
+            assert.ok(isObject(payload));
+            return { ...payload, prompt_cache_key: ordinaryKey };
+          }),
+        codexCompaction,
+      ],
     });
     t.after(() => fixture.close());
     await fixture.session.prompt(warmup);

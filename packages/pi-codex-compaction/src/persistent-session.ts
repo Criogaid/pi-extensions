@@ -1,13 +1,27 @@
 // Own the session-only Persistent toggle, provider stream subscription and footer timer.
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ExtensionContext, ProviderStreamEvent, ToolInfo } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  ProviderStreamEvent,
+  ToolInfo,
+} from "@earendil-works/pi-coding-agent";
 import { hasPersistentDeclaration, persistentProtocol } from "./capability.ts";
 import type { CodexCheckpointDetails } from "./checkpoint.ts";
 import { selectedEffort } from "./effort-updates.ts";
 import { createPersistentFooter } from "./persistent-footer.ts";
 import { createClockTools } from "./persistent-clock.ts";
 import { BUDGET_HOURS, REFRESH_HOURS } from "./persistent-instructions.ts";
-import { PERSISTENT_MODEL, captureOutput, responseAnchor, type ClockTool, type CodexRecord, type CodexSample, type PersistentHistory, type PersistentRequest } from "./persistent.ts";
+import {
+  PERSISTENT_MODEL,
+  captureOutput,
+  responseAnchor,
+  type ClockTool,
+  type CodexRecord,
+  type CodexSample,
+  type PersistentHistory,
+  type PersistentRequest,
+} from "./persistent.ts";
 import { isObject, isObjectArray, type JsonObject } from "./protocol.ts";
 
 const MINUTE_MS = 60_000;
@@ -17,7 +31,10 @@ const TASK_BUDGET_MS = BUDGET_HOURS * HOUR_MS;
 const RENEW_AFTER_MS = REFRESH_HOURS * HOUR_MS;
 
 function supportsPersistent(model: Model<Api> | undefined): model is Model<Api> {
-  return model?.api === "openai-responses" && (model.id === PERSISTENT_MODEL || hasPersistentDeclaration(model));
+  return (
+    model?.api === "openai-responses" &&
+    (model.id === PERSISTENT_MODEL || hasPersistentDeclaration(model))
+  );
 }
 
 export function registerPersistentCommand(pi: ExtensionAPI) {
@@ -55,7 +72,10 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
     description: `Toggle persistent reasoning in this session for ${PERSISTENT_MODEL} or a model with compat.persistentReasoning`,
     handler: async (args, ctx) => {
       if (args.trim()) {
-        ctx.ui.notify("Use /persistent without arguments to toggle persistent reasoning.", "warning");
+        ctx.ui.notify(
+          "Use /persistent without arguments to toggle persistent reasoning.",
+          "warning",
+        );
         return;
       }
       if (active?.enabled) {
@@ -65,30 +85,48 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
         return;
       }
       if (!supportsPersistent(ctx.model)) {
-        ctx.ui.notify(`Persistent reasoning requires ${PERSISTENT_MODEL} or a model with compat.persistentReasoning on openai-responses.`, "warning");
+        ctx.ui.notify(
+          `Persistent reasoning requires ${PERSISTENT_MODEL} or a model with compat.persistentReasoning on openai-responses.`,
+          "warning",
+        );
         return;
       }
       const protocol = persistentProtocol(ctx.model);
       if (!protocol) {
-        ctx.ui.notify('Invalid compat.persistentReasoning. Set protocol to "responses" or "codex".', "warning");
+        ctx.ui.notify(
+          'Invalid compat.persistentReasoning. Set protocol to "responses" or "codex".',
+          "warning",
+        );
         return;
       }
-      if (active && protocol === "codex" && active.matches(ctx.model, ctx)) active.enable(activateClocks());
+      if (active && protocol === "codex" && active.matches(ctx.model, ctx))
+        active.enable(activateClocks());
       else {
         reset();
-        active = new PersistentSession(pi, ctx, ctx.model, protocol === "codex"
-          ? { protocol, clocks: activateClocks() }
-          : { protocol });
+        active = new PersistentSession(
+          pi,
+          ctx,
+          ctx.model,
+          protocol === "codex" ? { protocol, clocks: activateClocks() } : { protocol },
+        );
       }
-      ctx.ui.notify("Persistent reasoning on for this session. Extended tasks can use more tokens.", "info");
+      ctx.ui.notify(
+        "Persistent reasoning on for this session. Extended tasks can use more tokens.",
+        "info",
+      );
     },
   });
 
   return {
     reset,
-    get current() { return active; },
+    get current() {
+      return active;
+    },
     isOwnedClockTool(tool: ToolInfo): boolean {
-      return clocks?.some((owned) => owned.name === tool.name && owned.parameters === tool.parameters) ?? false;
+      return (
+        clocks?.some((owned) => owned.name === tool.name && owned.parameters === tool.parameters) ??
+        false
+      );
     },
     forRequest(ctx: ExtensionContext) {
       return active?.matches(ctx.model, ctx) ? active : undefined;
@@ -103,7 +141,10 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
       const notify = active.enabled;
       reset();
       if (notify) {
-        ctx.ui.notify("Persistent reasoning off. Text compaction dropped this task's deadline. Continuing with Pi's thinking level.", "warning");
+        ctx.ui.notify(
+          "Persistent reasoning off. Text compaction dropped this task's deadline. Continuing with Pi's thinking level.",
+          "warning",
+        );
       }
     },
     afterTree(ctx: ExtensionContext) {
@@ -112,7 +153,10 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
         const notify = active.enabled;
         reset();
         if (notify) {
-          ctx.ui.notify("Persistent reasoning off. Switching branches dropped this task's deadline. Continuing with Pi's thinking level.", "warning");
+          ctx.ui.notify(
+            "Persistent reasoning off. Switching branches dropped this task's deadline. Continuing with Pi's thinking level.",
+            "warning",
+          );
         }
       }
     },
@@ -120,12 +164,15 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
       if (!active || active.matches(model, ctx)) return;
       const notify = active.enabled;
       reset();
-      if (notify) ctx.ui.notify("Persistent reasoning off because the model or provider changed.", "info");
+      if (notify)
+        ctx.ui.notify("Persistent reasoning off because the model or provider changed.", "info");
     },
   };
 }
 
-type PersistentRoute = { readonly protocol: "responses" } | { readonly protocol: "codex"; readonly clocks: readonly ClockTool[] };
+type PersistentRoute =
+  | { readonly protocol: "responses" }
+  | { readonly protocol: "codex"; readonly clocks: readonly ClockTool[] };
 
 class PersistentSession {
   private readonly sessionId: string;
@@ -145,7 +192,9 @@ class PersistentSession {
   requesting = false;
 
   constructor(
-    pi: ExtensionAPI, private readonly ctx: ExtensionContext, private readonly model: Model<Api>,
+    pi: ExtensionAPI,
+    private readonly ctx: ExtensionContext,
+    private readonly model: Model<Api>,
     private route: PersistentRoute,
   ) {
     this.sessionId = ctx.sessionManager.getSessionId();
@@ -153,7 +202,9 @@ class PersistentSession {
     this.showFooter();
   }
 
-  get enabled(): boolean { return this.footer !== undefined; }
+  get enabled(): boolean {
+    return this.footer !== undefined;
+  }
 
   enable(clocks: readonly ClockTool[]): void {
     this.route = { protocol: "codex", clocks };
@@ -175,8 +226,13 @@ class PersistentSession {
   }
 
   matches(model: Model<Api> | undefined, ctx: ExtensionContext): boolean {
-    return supportsPersistent(model) && model.id === this.model.id && model.provider === this.model.provider &&
-      model.baseUrl === this.model.baseUrl && ctx.sessionManager.getSessionId() === this.sessionId;
+    return (
+      supportsPersistent(model) &&
+      model.id === this.model.id &&
+      model.provider === this.model.provider &&
+      model.baseUrl === this.model.baseUrl &&
+      ctx.sessionManager.getSessionId() === this.sessionId
+    );
   }
 
   beginRequest(): void {
@@ -189,22 +245,31 @@ class PersistentSession {
 
   request(payload: unknown): PersistentRequest | undefined {
     if (!this.requesting) return;
-    if (this.route.protocol === "responses") return { protocol: "responses", modelId: this.model.id, history: this.history };
+    if (this.route.protocol === "responses")
+      return { protocol: "responses", modelId: this.model.id, history: this.history };
     if (!this.enabled) this.sample ??= { mode: "off", effort: selectedEffort(payload) };
     if (!this.sample) {
       // Refresh the model-visible budget only when sampling again. A long wait
       // consumes one interval, regardless of how many intervals it spanned.
       const time = Date.now();
-      const deadline = this.deadline === undefined || time - (this.deadline - TASK_BUDGET_MS) >= RENEW_AFTER_MS
-        ? time + TASK_BUDGET_MS : this.deadline;
+      const deadline =
+        this.deadline === undefined || time - (this.deadline - TASK_BUDGET_MS) >= RENEW_AFTER_MS
+          ? time + TASK_BUDGET_MS
+          : this.deadline;
       this.setDeadline(deadline);
       this.sample = { mode: "on", turn: this.turn, time, deadline, clocks: this.route.clocks };
     }
-    return { protocol: "codex", modelId: this.model.id, history: this.records, sample: this.sample };
+    return {
+      protocol: "codex",
+      modelId: this.model.id,
+      history: this.records,
+      sample: this.sample,
+    };
   }
 
   compactionRequest(): PersistentRequest {
-    if (this.route.protocol === "codex") return { protocol: "codex", modelId: this.model.id, history: new Map(this.records) };
+    if (this.route.protocol === "codex")
+      return { protocol: "codex", modelId: this.model.id, history: new Map(this.records) };
     return { protocol: "responses", modelId: this.model.id, history: this.history.slice() };
   }
 
@@ -218,7 +283,8 @@ class PersistentSession {
 
   private pruneHistory(retained: ReadonlySet<string>): void {
     if (this.route.protocol === "codex") {
-      for (const [key, record] of this.records) if (!retained.has(record.responseId)) this.records.delete(key);
+      for (const [key, record] of this.records)
+        if (!retained.has(record.responseId)) this.records.delete(key);
       return;
     }
     this.history = this.history.filter((group) => retained.has(group.responseId));
@@ -255,8 +321,19 @@ class PersistentSession {
   }
 
   private observe({ provider, api, model, data }: ProviderStreamEvent): void {
-    if (!this.requesting || provider !== this.model.provider || api !== this.model.api || model !== this.model.id || !isObject(data)) return;
-    if (data.type === "response.created" && isObject(data.response) && typeof data.response.id === "string") {
+    if (
+      !this.requesting ||
+      provider !== this.model.provider ||
+      api !== this.model.api ||
+      model !== this.model.id ||
+      !isObject(data)
+    )
+      return;
+    if (
+      data.type === "response.created" &&
+      isObject(data.response) &&
+      typeof data.response.id === "string"
+    ) {
       this.streamId = data.response.id;
     }
     // Providers may omit response.output from the terminal event; collect completed items as a fallback.
@@ -266,28 +343,43 @@ class PersistentSession {
         items = [];
         this.streamedOutputs.set(this.streamId, items);
       }
-      if (typeof data.output_index === "number" && Number.isInteger(data.output_index) && data.output_index >= 0) {
+      if (
+        typeof data.output_index === "number" &&
+        Number.isInteger(data.output_index) &&
+        data.output_index >= 0
+      ) {
         items[data.output_index] = data.item;
       } else {
         items.push(data.item);
       }
     }
-    if (this.route.protocol === "responses" &&
-      (data.type === "response.output_item.added" || data.type === "response.output_item.done") && isObject(data.item)) {
+    if (
+      this.route.protocol === "responses" &&
+      (data.type === "response.output_item.added" || data.type === "response.output_item.done") &&
+      isObject(data.item)
+    ) {
       this.observeDeadline(data.item);
     }
     // A max_output_tokens stop can still lead to a tool result and a continuation.
-    if ((data.type !== "response.completed" && data.type !== "response.done" && data.type !== "response.incomplete") ||
-      !isObject(data.response)) return;
+    if (
+      (data.type !== "response.completed" &&
+        data.type !== "response.done" &&
+        data.type !== "response.incomplete") ||
+      !isObject(data.response)
+    )
+      return;
     const { id, output } = data.response;
     if (typeof id !== "string") return;
     if (isObjectArray(output) && output.length) {
       this.outputs.set(id, output);
       return;
     }
-    const streamed = this.streamedOutputs.get(id)?.filter((item): item is JsonObject => item !== undefined);
+    const streamed = this.streamedOutputs
+      .get(id)
+      ?.filter((item): item is JsonObject => item !== undefined);
     if (streamed?.length) this.outputs.set(id, streamed);
-    else if (this.route.protocol === "responses" && isObjectArray(output)) this.outputs.set(id, output);
+    else if (this.route.protocol === "responses" && isObjectArray(output))
+      this.outputs.set(id, output);
   }
 
   endRequest(message: AssistantMessage): void {
@@ -295,11 +387,20 @@ class PersistentSession {
     // Cache warmers share the provider hooks. Only Pi's own completed assistant owns the output.
     const { responseId } = message;
     const output = responseId
-      ? this.outputs.get(responseId) ?? this.streamedOutputs.get(responseId)?.filter((item): item is JsonObject => item !== undefined)
+      ? (this.outputs.get(responseId) ??
+        this.streamedOutputs
+          .get(responseId)
+          ?.filter((item): item is JsonObject => item !== undefined))
       : undefined;
     this.outputs.clear();
     this.streamedOutputs.clear();
-    if (!responseId || !output || message.stopReason === "aborted" || message.stopReason === "error") return;
+    if (
+      !responseId ||
+      !output ||
+      message.stopReason === "aborted" ||
+      message.stopReason === "error"
+    )
+      return;
     if (this.route.protocol === "codex") {
       const key = output.map(responseAnchor).find((anchor) => anchor !== undefined);
       if (key && this.sample) this.records.set(key, { responseId, sample: this.sample });
@@ -312,7 +413,10 @@ class PersistentSession {
     }
     if (this.deadline === undefined && !this.warnedMissingDeadline) {
       this.warnedMissingDeadline = true;
-      this.ctx.ui.notify("The provider did not report a Persistent deadline. Check that it supports persistent reasoning.", "warning");
+      this.ctx.ui.notify(
+        "The provider did not report a Persistent deadline. Check that it supports persistent reasoning.",
+        "warning",
+      );
     }
     const group = captureOutput(responseId, output);
     if (group) this.history.push(group);

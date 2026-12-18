@@ -25,13 +25,18 @@ test("npm package includes every declared entrypoint and runtime module without 
   assert.ok(isRecord(manifest.pi) && Array.isArray(manifest.pi.extensions));
   assert.deepEqual(manifest.pi.extensions, ["src/index.ts"]);
   assert.equal(manifest.name, "@criogaid/pi-codex-compaction");
-  const lock: unknown = JSON.parse(await readFile(new URL("../../package-lock.json", repository), "utf8"));
+  const lock: unknown = JSON.parse(
+    await readFile(new URL("../../package-lock.json", repository), "utf8"),
+  );
   assert.ok(isRecord(lock) && isRecord(lock.packages));
   const workspace = lock.packages["packages/pi-codex-compaction"];
   assert.ok(isRecord(workspace));
   assert.equal(workspace.version, manifest.version);
   const notes = await readFile(new URL("CHANGELOG.md", repository), "utf8");
-  assert.ok(notes.split(/\r?\n/).includes(`## ${manifest.version}`), "Record the package version in CHANGELOG.md before release");
+  assert.ok(
+    notes.split(/\r?\n/).includes(`## ${manifest.version}`),
+    "Record the package version in CHANGELOG.md before release",
+  );
   const license = await readFile(new URL("LICENSE", repository), "utf8");
   assert.match(license, /^Copyright \(c\) 2026 Narumi\r?$/m);
   for (const field of ["dependencies", "optionalDependencies", "peerDependencies"]) {
@@ -39,15 +44,25 @@ test("npm package includes every declared entrypoint and runtime module without 
     if (dependencies === undefined) continue;
     assert.ok(isRecord(dependencies));
     for (const [name, range] of Object.entries(dependencies)) {
-      assert.ok(typeof range === "string" && !range.startsWith("workspace:"), `${field}.${name} must resolve outside a workspace`);
+      assert.ok(
+        typeof range === "string" && !range.startsWith("workspace:"),
+        `${field}.${name} must resolve outside a workspace`,
+      );
     }
   }
 
   const npmCli = process.env.npm_execpath;
   assert.ok(npmCli, "Run this check through npm test or npm run pack:check");
-  const packed = spawnSync(process.execPath, [npmCli, "pack", "--dry-run", "--json", "--ignore-scripts"], {
-    cwd: repositoryPath, encoding: "utf8", timeout: packTimeoutMs, maxBuffer: maxPackOutputBytes,
-  });
+  const packed = spawnSync(
+    process.execPath,
+    [npmCli, "pack", "--dry-run", "--json", "--ignore-scripts"],
+    {
+      cwd: repositoryPath,
+      encoding: "utf8",
+      timeout: packTimeoutMs,
+      maxBuffer: maxPackOutputBytes,
+    },
+  );
   assert.ifError(packed.error);
   assert.equal(packed.status, 0, packed.stderr.slice(-maxErrorOutputChars));
   const result: unknown = JSON.parse(packed.stdout);
@@ -60,15 +75,27 @@ test("npm package includes every declared entrypoint and runtime module without 
     paths.add(file.path);
   }
   for (const entrypoint of manifest.pi.extensions) {
-    assert.ok(typeof entrypoint === "string" && paths.has(entrypoint), `Package is missing ${entrypoint}`);
+    assert.ok(
+      typeof entrypoint === "string" && paths.has(entrypoint),
+      `Package is missing ${entrypoint}`,
+    );
   }
   const sources = (await readdir(new URL("src/", repository)))
     .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
     .map((name) => `src/${name}`);
-  assert.deepEqual([...paths].sort(), [
-    "README.md", "README.zh-CN.md", "docs/protocols.md", "docs/protocols.zh-CN.md",
-    "CHANGELOG.md", "LICENSE", "package.json", ...sources,
-  ].sort());
+  assert.deepEqual(
+    [...paths].sort(),
+    [
+      "README.md",
+      "README.zh-CN.md",
+      "docs/protocols.md",
+      "docs/protocols.zh-CN.md",
+      "CHANGELOG.md",
+      "LICENSE",
+      "package.json",
+      ...sources,
+    ].sort(),
+  );
 });
 
 test("Pi discovers and loads the source entrypoint declared by the package manifest", async () => {
@@ -82,7 +109,13 @@ test("Pi discovers and loads the source entrypoint declared by the package manif
   const extension = loaded.extensions[0];
   assert.ok(extension.commands.has("codex-compaction"));
   assert.ok(extension.commands.has("persistent"));
-  for (const event of ["context", "context_with_system", "before_provider_request", "session_before_compact", "session_shutdown"]) {
+  for (const event of [
+    "context",
+    "context_with_system",
+    "before_provider_request",
+    "session_before_compact",
+    "session_shutdown",
+  ]) {
     assert.ok(extension.handlers.has(event), `Entrypoint must register ${event}`);
   }
 });

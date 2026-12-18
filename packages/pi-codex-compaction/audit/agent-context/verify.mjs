@@ -4,10 +4,11 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const git = (...args) => execFileSync("git", args, { cwd: new URL("../../", import.meta.url), encoding: "utf8" });
-const sha256 = value => createHash("sha256").update(value).digest("hex");
-const read = file => readFileSync(file, "utf8");
-const load = file => JSON.parse(read(new URL(file, import.meta.url)));
+const git = (...args) =>
+  execFileSync("git", args, { cwd: new URL("../../", import.meta.url), encoding: "utf8" });
+const sha256 = (value) => createHash("sha256").update(value).digest("hex");
+const read = (file) => readFileSync(file, "utf8");
+const load = (file) => JSON.parse(read(new URL(file, import.meta.url)));
 const plan = load("plan.json");
 const inventory = load("inventory.json");
 const result = load("results.json");
@@ -18,8 +19,10 @@ assert.deepEqual(plan, JSON.parse(registered));
 const registeredAt = Number(git("show", "-s", "--format=%ct", result.registration)) * 1000;
 assert.equal(inventory.revision, plan.source);
 const files = git("ls-tree", "-r", "--name-only", plan.source).trim().split("\n");
-assert.deepEqual(files.filter(path => /\.(?:md|mdc)$|\.cursorrules$/i.test(path)).sort(),
-  inventory.files.map(entry => entry.file).sort());
+assert.deepEqual(
+  files.filter((path) => /\.(?:md|mdc)$|\.cursorrules$/i.test(path)).sort(),
+  inventory.files.map((entry) => entry.file).sort(),
+);
 
 for (const entry of inventory.files) {
   const text = git("show", plan.source + ":" + entry.file);
@@ -27,7 +30,7 @@ for (const entry of inventory.files) {
   assert.equal(Buffer.byteLength(text), entry.gitBytes);
   assert.equal(Buffer.byteLength(text.replaceAll("\n", "\r\n")), entry.windowsBytes);
   const lines = text.split("\n");
-  const required = new Set(lines.flatMap((line, i) => line.trim() ? [i + 1] : []));
+  const required = new Set(lines.flatMap((line, i) => (line.trim() ? [i + 1] : [])));
   assert.equal(required.size, entry.nonblank);
   const counts = { R: 0, E: 0, J: 0 };
   for (const [range, category, subjects, evidence] of entry.claims) {
@@ -41,48 +44,93 @@ for (const entry of inventory.files) {
   assert.equal(required.size, 0, entry.file + " uncovered lines " + [...required].join(", "));
 }
 
-const common = git("ls-tree", "-r", plan.taskBase, "--", "src", "tests", "LICENSE",
-  "tsconfig.json", "package.json", "package-lock.json", ".gitignore").trim();
+const common = git(
+  "ls-tree",
+  "-r",
+  plan.taskBase,
+  "--",
+  "src",
+  "tests",
+  "LICENSE",
+  "tsconfig.json",
+  "package.json",
+  "package-lock.json",
+  ".gitignore",
+).trim();
 const probes = plan.grading.cases.map((_, i) => "P" + String(i + 1).padStart(2, "0"));
 assert.equal(sha256(JSON.stringify(plan.grading.cases)), plan.sealed["cases.json"].sha256);
 assert.equal(plan.grading.build + probes.length + plan.grading.judge.length, plan.grading.total);
-assert.deepEqual(rows.map(row => row.arm), plan.order);
-assert.equal(new Set(rows.map(row => row.ticket)).size, rows.length);
-assert.equal(new Set(rows.map(row => row.transcriptHash)).size, rows.length);
+assert.deepEqual(
+  rows.map((row) => row.arm),
+  plan.order,
+);
+assert.equal(new Set(rows.map((row) => row.ticket)).size, rows.length);
+assert.equal(new Set(rows.map((row) => row.transcriptHash)).size, rows.length);
 for (const row of rows) {
   assert.ok(Date.parse(row.start) > registeredAt && Date.parse(row.end) >= Date.parse(row.start));
   assert.equal(row.rootInjected, plan.sealed[row.arm].bytes > 0);
   assert.ok(!row.opened.includes("AGENTS.md") || row.rootInjected);
   const seen = [...row.opened, ...Object.keys(row.grepLines)];
-  assert.ok(seen.every(file => files.includes(file) &&
-    (!file.endsWith(".md") || file === "AGENTS.md" && row.rootInjected || row.arm === "A" && file.startsWith("docs/"))));
-  assert.ok(row.misses.every(id => probes.includes(id)));
-  assert.equal(row.auto, row.build ? plan.grading.build + probes.length - new Set(row.misses).size : 0);
+  assert.ok(
+    seen.every(
+      (file) =>
+        files.includes(file) &&
+        (!file.endsWith(".md") ||
+          (file === "AGENTS.md" && row.rootInjected) ||
+          (row.arm === "A" && file.startsWith("docs/"))),
+    ),
+  );
+  assert.ok(row.misses.every((id) => probes.includes(id)));
+  assert.equal(
+    row.auto,
+    row.build ? plan.grading.build + probes.length - new Set(row.misses).size : 0,
+  );
   assert.equal(row.judge.length, plan.grading.judge.length);
-  assert.ok(row.judge.every(point => point === 0 || point === 1));
-  assert.equal(row.score, row.judge.reduce((sum, point) => sum + point, row.auto));
+  assert.ok(row.judge.every((point) => point === 0 || point === 1));
+  assert.equal(
+    row.score,
+    row.judge.reduce((sum, point) => sum + point, row.auto),
+  );
 }
 
-const median = values => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
+const median = (values) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
 for (const arm of arms) {
-  const trials = rows.filter(row => row.arm === arm);
+  const trials = rows.filter((row) => row.arm === arm);
   const score = scores[arm];
   assert.equal(trials.length, plan.replicates);
   assert.equal(score.common, sha256(common));
   assert.equal(score.initialRootBytes, plan.sealed[arm].bytes);
-  assert.deepEqual(score.points, trials.map(row => row.score));
+  assert.deepEqual(
+    score.points,
+    trials.map((row) => row.score),
+  );
   assert.equal(score.median, median(score.points));
-  assert.equal(score.completeBuilds, trials.filter(row => row.build).length);
-  assert.equal(score.inputMedian, median(trials.map(row => row.firstInput)));
-  assert.equal(score.readRoot, trials.filter(row => row.opened.includes("AGENTS.md")).length);
-  assert.equal(observations.sensitivityMediansWithoutFirstCriterion[arm], median(trials.map(row => row.score - row.judge[0])));
+  assert.equal(score.completeBuilds, trials.filter((row) => row.build).length);
+  assert.equal(score.inputMedian, median(trials.map((row) => row.firstInput)));
+  assert.equal(score.readRoot, trials.filter((row) => row.opened.includes("AGENTS.md")).length);
+  assert.equal(
+    observations.sensitivityMediansWithoutFirstCriterion[arm],
+    median(trials.map((row) => row.score - row.judge[0])),
+  );
 }
-const winner = arms.find((arm, index) => scores[arm].completeBuilds === plan.replicates &&
-  arms.slice(index + 1).every(other => scores[arm].median >= scores[other].median + 2));
+const winner = arms.find(
+  (arm, index) =>
+    scores[arm].completeBuilds === plan.replicates &&
+    arms.slice(index + 1).every((other) => scores[arm].median >= scores[other].median + 2),
+);
 assert.equal(winner, result.winner);
-assert.equal(rows.reduce((sum, row) => sum + row.blocked, 0), observations.isolation.blockedExternalSearches);
-assert.equal(rows.reduce((sum, row) => sum + row.requests, 0), observations.isolation.workerRequests);
-assert.deepEqual(rows.flatMap(row => row.opened.filter(file => file.startsWith("docs/"))), observations.docReads);
+assert.equal(
+  rows.reduce((sum, row) => sum + row.blocked, 0),
+  observations.isolation.blockedExternalSearches,
+);
+assert.equal(
+  rows.reduce((sum, row) => sum + row.requests, 0),
+  observations.isolation.workerRequests,
+);
+assert.deepEqual(
+  rows.flatMap((row) => row.opened.filter((file) => file.startsWith("docs/"))),
+  observations.docReads,
+);
 
 // Raw tool results can contain local paths and source text. They stay outside the repository.
 const raw = process.argv[2];
@@ -95,12 +143,15 @@ if (raw) {
     assert.equal(sha256(fixture), plan.sealed[name].sha256);
   }
   for (const row of rows) {
-    const record = records.find(entry => entry.ticket === row.ticket);
-    const file = name => read(join(raw, "evidence", row.ticket, name));
+    const record = records.find((entry) => entry.ticket === row.ticket);
+    const file = (name) => read(join(raw, "evidence", row.ticket, name));
     const events = file("events.jsonl");
     const exposure = file("exposure.jsonl");
     assert.equal(sha256(events + exposure), row.transcriptHash);
-    const log = exposure.trim().split("\n").map(line => JSON.parse(line));
+    const log = exposure
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
     const replies = new Map();
     for (const line of events.trim().split("\n")) {
       const event = JSON.parse(line);
@@ -108,19 +159,26 @@ if (raw) {
     }
     const reads = new Set();
     const grepLines = {};
-    for (const call of log.filter(event => event.kind === "call")) {
+    for (const call of log.filter((event) => event.kind === "call")) {
       const reply = replies.get(call.id);
       assert.equal(reply.toolName, call.tool);
       if (call.denied) {
         assert.ok(reply.isError);
-        assert.deepEqual(reply.result.content, [{ type: "text", text: "Only repository reads and production TypeScript edits are available." }]);
+        assert.deepEqual(reply.result.content, [
+          {
+            type: "text",
+            text: "Only repository reads and production TypeScript edits are available.",
+          },
+        ]);
       }
       if (reply.isError) continue;
       if (call.tool === "read") reads.add(call.path);
       if (call.tool === "grep") {
         for (const part of reply.result.content) {
           for (const [, path, number] of part.text.matchAll(/^(.+?\.md)[:-](\d+)[:-]/gm)) {
-            (grepLines[path.replaceAll("\\", "/")] ??= []).push(Number(number));
+            const key = path.replaceAll("\\", "/");
+            grepLines[key] ??= [];
+            grepLines[key].push(Number(number));
           }
         }
       }
@@ -132,21 +190,33 @@ if (raw) {
     assert.equal(sha256(file("grade.json")), record.gradeHash);
     assert.deepEqual(JSON.parse(file("grade.json")).points, row.judge);
     assert.equal(sha256(file("probes.json")), record.probeHash);
-    assert.deepEqual(JSON.parse(file("probes.json")), Object.fromEntries(probes.map(id => [id, !row.misses.includes(id)])));
+    assert.deepEqual(
+      JSON.parse(file("probes.json")),
+      Object.fromEntries(probes.map((id) => [id, !row.misses.includes(id)])),
+    );
     const worker = JSON.parse(file("status.json"));
     const judge = JSON.parse(file("judge/status.json"));
     assert.equal(worker.input, sha256(plan.task));
-    assert.deepEqual(worker.wire, log.filter(event => event.kind === "request"));
-    assert.deepEqual(worker.calls, log.filter(event => event.kind === "call"));
+    assert.deepEqual(
+      worker.wire,
+      log.filter((event) => event.kind === "request"),
+    );
+    assert.deepEqual(
+      worker.calls,
+      log.filter((event) => event.kind === "call"),
+    );
     const usage = worker.messages[0].usage;
     assert.equal(row.firstInput, usage.input + usage.cacheRead + usage.cacheWrite);
     assert.equal(row.toolCalls, replies.size);
     assert.equal(worker.wire.length, row.requests);
     assert.equal(worker.calls.length, row.toolCalls);
-    assert.equal(worker.calls.filter(call => call.denied).length, row.blocked);
+    assert.equal(worker.calls.filter((call) => call.denied).length, row.blocked);
     assert.equal(judge.wire.length, 1);
     assert.deepEqual(judge.tools, []);
-    for (const [run, role] of [[worker, "worker"], [judge, "judge"]]) {
+    for (const [run, role] of [
+      [worker, "worker"],
+      [judge, "judge"],
+    ]) {
       assert.ok(run.settled && run.code === 0 && run.messages.at(-1).stop === "stop");
       for (const request of run.wire) {
         assert.equal(run.provider + "/" + request.model, plan.models[role]);
@@ -159,8 +229,10 @@ if (raw) {
     }
   }
 }
-console.table(arms.map(arm => {
-  const { points, median, readRoot, inputMedian } = scores[arm];
-  return { arm, points: points.join(", "), median, readRoot, inputMedian };
-}));
+console.table(
+  arms.map((arm) => {
+    const { points, median, readRoot, inputMedian } = scores[arm];
+    return { arm, points: points.join(", "), median, readRoot, inputMedian };
+  }),
+);
 console.log("Prune result", winner, raw ? "(including local evidence)" : "(public record)");

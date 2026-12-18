@@ -16,7 +16,8 @@ beforeEach(async () => {
 });
 
 const settings = (enabled: boolean) => ({ version: 2, reasoningEffortUpdates: { enabled } });
-const writeEffortSwitch = (enabled: boolean) => writeFile(settingsPath, JSON.stringify(settings(enabled)));
+const writeEffortSwitch = (enabled: boolean) =>
+  writeFile(settingsPath, JSON.stringify(settings(enabled)));
 const update = { type: "configuration_update", reasoning: { effort: "low" } };
 
 async function startFixture(t: TestContext, ...extensions: ExtensionFactory[]) {
@@ -35,14 +36,17 @@ function responsesPayload(payload: JsonObject | undefined) {
 
 const withoutSessionStart: ExtensionFactory = (pi) => {
   // Withhold just this lifecycle event from the extension; the request still runs through Pi.
-  codexCompaction({ ...pi,
+  codexCompaction({
+    ...pi,
     on(event: string, handler: unknown): () => void {
       return event === "session_start" ? () => {} : Reflect.apply(pi.on, pi, [event, handler]);
     },
   });
 };
 
-test("the first ordinary request reads the effort switch without session_start", { timeout: 20_000 }, async (t) => {
+test("the first ordinary request reads the effort switch without session_start", {
+  timeout: 20_000,
+}, async (t) => {
   await writeEffortSwitch(true);
   const fixture = await startFixture(t, withoutSessionStart);
   await fixture.session.prompt("Start the task without a startup notification.");
@@ -52,34 +56,54 @@ test("the first ordinary request reads the effort switch without session_start",
 });
 
 test("the V2 menu switch updates handshake negotiation before the next chat", async (t) => {
-  const fixture = await sessionFixture({ extensions: [codexCompaction], settings: { transport: "auto" } });
+  const fixture = await sessionFixture({
+    extensions: [codexCompaction],
+    settings: { transport: "auto" },
+  });
   t.after(() => fixture.close());
-  await fixture.session.bindExtensions({ mode: "rpc", uiContext: {
-    ...fixture.session.extensionRunner.getUIContext(),
-    async select(_title, options) { return options.find((option) => option.startsWith("Remote Compaction V2:")); },
-  } });
+  await fixture.session.bindExtensions({
+    mode: "rpc",
+    uiContext: {
+      ...fixture.session.extensionRunner.getUIContext(),
+      async select(_title, options) {
+        return options.find((option) => option.startsWith("Remote Compaction V2:"));
+      },
+    },
+  });
   await fixture.session.prompt("Start");
   await fixture.session.prompt("/codex-compaction");
   await fixture.session.prompt("Without V2");
   await fixture.session.prompt("/codex-compaction");
   await fixture.session.prompt("With V2");
-  assert.deepEqual(fixture.requests.map(({ headers }) => headers.has("x-codex-beta-features")), [true, false, true]);
+  assert.deepEqual(
+    fixture.requests.map(({ headers }) => headers.has("x-codex-beta-features")),
+    [true, false, true],
+  );
   assert.deepEqual(fixture.errors, []);
 });
 
-test("an in-flight compaction keeps its effort switch and cannot overwrite a menu save", { timeout: 20_000 }, async (t) => {
+test("an in-flight compaction keeps its effort switch and cannot overwrite a menu save", {
+  timeout: 20_000,
+}, async (t) => {
   await writeEffortSwitch(true);
   const fixture = await startFixture(t);
   const notices: string[] = [];
-  await fixture.session.bindExtensions({ mode: "rpc", uiContext: {
-    async select(_title, options) {
-      return options.find((option) => option.startsWith("Codex reasoning effort updates:"));
-    },
-    notify(message, _level) { notices.push(message); },
-    setStatus(_key, _text) {},
-  } as ExtensionUIContext });
+  await fixture.session.bindExtensions({
+    mode: "rpc",
+    uiContext: {
+      async select(_title, options) {
+        return options.find((option) => option.startsWith("Codex reasoning effort updates:"));
+      },
+      notify(message, _level) {
+        notices.push(message);
+      },
+      setStatus(_key, _text) {},
+    } as ExtensionUIContext,
+  });
   for (let turn = 1; turn <= 3; turn++) {
-    await fixture.session.prompt(`Task ${turn}: ${"Preserve the agreed implementation constraints. ".repeat(60)}`);
+    await fixture.session.prompt(
+      `Task ${turn}: ${"Preserve the agreed implementation constraints. ".repeat(60)}`,
+    );
   }
   assert.equal(responsesPayload(fixture.requests.at(-1)?.payload).effort, "low");
   const beforeCompaction = fixture.requests.length;
@@ -105,7 +129,10 @@ test("an in-flight compaction keeps its effort switch and cannot overwrite a men
   syncBuiltinESMExports();
   const compacting = fixture.session.compact();
   try {
-    await Promise.race([readFinished.promise, compacting.then(() => assert.fail("Compaction skipped the settings read"))]);
+    await Promise.race([
+      readFinished.promise,
+      compacting.then(() => assert.fail("Compaction skipped the settings read")),
+    ]);
     await fixture.session.prompt("/codex-compaction");
     const saved: unknown = JSON.parse(await readFile(settingsPath, "utf8"));
     assert.ok(isObject(saved));
@@ -132,7 +159,9 @@ test("an in-flight compaction keeps its effort switch and cannot overwrite a men
   assert.deepEqual(fixture.errors, []);
 });
 
-test("session_start during reload adopts the edited effort switch before the next request", { timeout: 20_000 }, async (t) => {
+test("session_start during reload adopts the edited effort switch before the next request", {
+  timeout: 20_000,
+}, async (t) => {
   await writeEffortSwitch(false);
   const fixture = await startFixture(t);
   await fixture.session.prompt("Start the task with the rewrite disabled.");
@@ -148,18 +177,27 @@ test("session_start during reload adopts the edited effort switch before the nex
   assert.deepEqual(fixture.errors, []);
 });
 
-test("corrupt settings at reload warn once and leave subsequent requests as Pi sent them", { timeout: 20_000 }, async (t) => {
+test("corrupt settings at reload warn once and leave subsequent requests as Pi sent them", {
+  timeout: 20_000,
+}, async (t) => {
   await writeEffortSwitch(true);
   let piPayload: unknown;
   const observePiPayload: ExtensionFactory = (pi) => {
-    pi.on("before_provider_request", ({ payload }) => { piPayload = structuredClone(payload); });
+    pi.on("before_provider_request", ({ payload }) => {
+      piPayload = structuredClone(payload);
+    });
   };
   const fixture = await startFixture(t, observePiPayload, codexCompaction);
   const notices: { message: string; level: string | undefined }[] = [];
-  await fixture.session.bindExtensions({ mode: "rpc", uiContext: {
-    notify(message, level) { notices.push({ message, level }); },
-    setStatus(_key, _text) {},
-  } as ExtensionUIContext });
+  await fixture.session.bindExtensions({
+    mode: "rpc",
+    uiContext: {
+      notify(message, level) {
+        notices.push({ message, level });
+      },
+      setStatus(_key, _text) {},
+    } as ExtensionUIContext,
+  });
   await fixture.session.prompt("Start the task with the rewrite enabled.");
   assert.equal(responsesPayload(fixture.requests.at(-1)?.payload).effort, "low");
   assert.equal(notices.length, 0);
@@ -170,7 +208,10 @@ test("corrupt settings at reload warn once and leave subsequent requests as Pi s
   assert.equal(notices[0].level, "warning");
   assert.match(notices[0].message, /reasoning effort updates are Off/);
 
-  for (const prompt of ["Continue with the broken config.", "Finish the task with the broken config."]) {
+  for (const prompt of [
+    "Continue with the broken config.",
+    "Finish the task with the broken config.",
+  ]) {
     await fixture.session.prompt(prompt);
     const expected: unknown = JSON.parse(JSON.stringify(piPayload));
     assert.deepEqual(fixture.requests.at(-1)?.payload, expected);

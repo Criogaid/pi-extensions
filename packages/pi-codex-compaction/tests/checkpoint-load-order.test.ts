@@ -15,24 +15,41 @@ const annotation = "Request-local note after the compaction boundary.";
 // Generic request-local edits that reach checkpoint-retained messages when they run first.
 const transforms = {
   // A redaction or speaker-label extension rewrites every user text part.
-  tag: (messages) => messages.map((message) => message.role !== "user" ? message : {
-    ...message,
-    content: typeof message.content === "string" ? `[tagged] ${message.content}` :
-      message.content.map((part) => part.type === "text" ? { ...part, text: `[tagged] ${part.text}` } : part),
-  }),
+  tag: (messages) =>
+    messages.map((message) =>
+      message.role !== "user"
+        ? message
+        : {
+            ...message,
+            content:
+              typeof message.content === "string"
+                ? `[tagged] ${message.content}`
+                : message.content.map((part) =>
+                    part.type === "text" ? { ...part, text: `[tagged] ${part.text}` } : part,
+                  ),
+          },
+    ),
   // A pruning extension drops assistant turns from the request.
   prune: (messages) => messages.filter((message) => message.role !== "assistant"),
   // A goal or memory extension annotates the compaction boundary.
   annotate: (messages) => {
     const index = messages.findIndex((message) => message.role === "compactionSummary");
-    const note: AgentMessage = { role: "custom", customType: "fixture-annotation", content: annotation, display: false, timestamp: 0 };
+    const note: AgentMessage = {
+      role: "custom",
+      customType: "fixture-annotation",
+      content: annotation,
+      display: false,
+      timestamp: 0,
+    };
     return [...messages.slice(0, index + 1), note, ...messages.slice(index + 1)];
   },
 } satisfies Record<string, (messages: AgentMessage[]) => AgentMessage[]>;
 
 // Each fixture runs in its own temporary directory, which Pi includes in the system prompt.
 function withoutFixtureDirectory(input: readonly JsonObject[]): unknown {
-  return JSON.parse(JSON.stringify(input).replace(/pi-compaction-session-[^/\\"]+/g, "pi-compaction-session"));
+  return JSON.parse(
+    JSON.stringify(input).replace(/pi-compaction-session-[^/\\"]+/g, "pi-compaction-session"),
+  );
 }
 
 function countType(input: readonly unknown[], type: string): number {
@@ -44,26 +61,48 @@ async function run(
   transform: (messages: AgentMessage[]) => AgentMessage[],
   order: "before" | "after",
 ): Promise<{ readonly ordinary: JsonObject[]; readonly compact: JsonObject[] }> {
-  const hook: ExtensionFactory = (pi) => void pi.on("context", (event) => ({ messages: transform(event.messages) }));
-  const fixture = await sessionFixture({ api, extensions: order === "before" ? [hook, codexCompaction] : [codexCompaction, hook] });
+  const hook: ExtensionFactory = (pi) =>
+    void pi.on("context", (event) => ({ messages: transform(event.messages) }));
+  const fixture = await sessionFixture({
+    api,
+    extensions: order === "before" ? [hook, codexCompaction] : [codexCompaction, hook],
+  });
   try {
-    for (let turn = 0; turn < 3; turn++) await fixture.session.prompt(`Task ${turn}. ${"Keep the decisions. ".repeat(80)}`);
+    for (let turn = 0; turn < 3; turn++)
+      await fixture.session.prompt(`Task ${turn}. ${"Keep the decisions. ".repeat(80)}`);
     await fixture.session.compact();
     await fixture.session.prompt(`Continue. ${"Use the compacted history. ".repeat(40)}`);
     const ordinary = fixture.requests.at(-1)?.payload;
     assert.ok(ordinary && Array.isArray(ordinary.input) && ordinary.input.every(isObject));
     const text = JSON.stringify(ordinary.input);
-    assert.equal(countType(ordinary.input, "compaction"), 1, `Replay the opaque checkpoint with the hook ${order} the compactor`);
-    assert.ok(!text.includes("PI_CODEX_REMOTE_CHECKPOINT"), `Never send the private checkpoint marker with the hook ${order} the compactor`);
-    assert.ok(!text.includes("Codex Remote Compaction V2 (checkpoint"), `Never send the fallback summary with the hook ${order} the compactor`);
+    assert.equal(
+      countType(ordinary.input, "compaction"),
+      1,
+      `Replay the opaque checkpoint with the hook ${order} the compactor`,
+    );
+    assert.ok(
+      !text.includes("PI_CODEX_REMOTE_CHECKPOINT"),
+      `Never send the private checkpoint marker with the hook ${order} the compactor`,
+    );
+    assert.ok(
+      !text.includes("Codex Remote Compaction V2 (checkpoint"),
+      `Never send the fallback summary with the hook ${order} the compactor`,
+    );
 
     await fixture.session.compact();
     const compact = fixture.requests.at(-1)?.payload;
     assert.ok(compact && Array.isArray(compact.input) && compact.input.every(isObject));
     assert.equal(countType(compact.input, "compaction_trigger"), 1);
-    assert.equal(countType(compact.input, "compaction"), 1, `Replay the prior checkpoint once in V2 with the hook ${order} the compactor`);
-    assert.deepEqual(compact.input.slice(0, ordinary.input.length), ordinary.input,
-      `Keep the ordinary request prefix in V2 with the hook ${order} the compactor`);
+    assert.equal(
+      countType(compact.input, "compaction"),
+      1,
+      `Replay the prior checkpoint once in V2 with the hook ${order} the compactor`,
+    );
+    assert.deepEqual(
+      compact.input.slice(0, ordinary.input.length),
+      ordinary.input,
+      `Keep the ordinary request prefix in V2 with the hook ${order} the compactor`,
+    );
     assert.deepEqual(fixture.errors, []);
     return { ordinary: ordinary.input, compact: compact.input };
   } finally {
@@ -73,39 +112,64 @@ async function run(
 
 for (const api of ["openai-responses", "openai-codex-responses"] as const) {
   for (const [name, transform] of Object.entries(transforms)) {
-    test(`${api} replays a checkpoint identically whichever side a ${name} context hook loads on`,
-      { timeout: 30_000 }, async () => {
-        const before = await run(api, transform, "before");
-        const after = await run(api, transform, "after");
-        assert.deepEqual(withoutFixtureDirectory(before.ordinary), withoutFixtureDirectory(after.ordinary),
-          "Load order must not change the ordinary request");
-        assert.deepEqual(withoutFixtureDirectory(before.compact), withoutFixtureDirectory(after.compact),
-          "Load order must not change the V2 request");
-      });
+    test(`${api} replays a checkpoint identically whichever side a ${name} context hook loads on`, {
+      timeout: 30_000,
+    }, async () => {
+      const before = await run(api, transform, "before");
+      const after = await run(api, transform, "after");
+      assert.deepEqual(
+        withoutFixtureDirectory(before.ordinary),
+        withoutFixtureDirectory(after.ordinary),
+        "Load order must not change the ordinary request",
+      );
+      assert.deepEqual(
+        withoutFixtureDirectory(before.compact),
+        withoutFixtureDirectory(after.compact),
+        "Load order must not change the V2 request",
+      );
+    });
   }
 
-  test(`${api} keeps cache policy in V2 with an incremental hook on either side`, { timeout: 30_000 }, async () => {
-    const cachePolicy: ExtensionFactory = (pi) => void pi.on("before_provider_request", ({ payload }) => {
-      assert.ok(isObject(payload));
-      return { ...payload, prompt_cache_key: "fixture-incremental-cache", prompt_cache_options: { ttl: "30m" } };
-    });
+  test(`${api} keeps cache policy in V2 with an incremental hook on either side`, {
+    timeout: 30_000,
+  }, async () => {
+    const cachePolicy: ExtensionFactory = (pi) =>
+      void pi.on("before_provider_request", ({ payload }) => {
+        assert.ok(isObject(payload));
+        return {
+          ...payload,
+          prompt_cache_key: "fixture-incremental-cache",
+          prompt_cache_options: { ttl: "30m" },
+        };
+      });
     const continuation = `Send this turn using the previous response ID. ${"Use the compacted history. ".repeat(40)}`;
     let incremental = false;
-    const referenceHistory: ExtensionFactory = (pi) => void pi.on("before_provider_request", ({ payload }) => {
-      if (!incremental) return;
-      assert.ok(isObject(payload) && Array.isArray(payload.input));
-      const input = payload.input.filter((item) => isObject(item) && item.role === "user" &&
-        JSON.stringify(item).includes(continuation));
-      assert.equal(input.length, 1);
-      return { ...payload, input, previous_response_id: "fixture-response-anchor" };
-    });
+    const referenceHistory: ExtensionFactory = (pi) =>
+      void pi.on("before_provider_request", ({ payload }) => {
+        if (!incremental) return;
+        assert.ok(isObject(payload) && Array.isArray(payload.input));
+        const input = payload.input.filter(
+          (item) =>
+            isObject(item) && item.role === "user" && JSON.stringify(item).includes(continuation),
+        );
+        assert.equal(input.length, 1);
+        return { ...payload, input, previous_response_id: "fixture-response-anchor" };
+      });
 
     for (const order of ["after", "before"] as const) {
-      const fixture = await sessionFixture({ api, extensions: [cachePolicy,
-        ...(order === "before" ? [referenceHistory, codexCompaction] : [codexCompaction, referenceHistory])] });
+      const fixture = await sessionFixture({
+        api,
+        extensions: [
+          cachePolicy,
+          ...(order === "before"
+            ? [referenceHistory, codexCompaction]
+            : [codexCompaction, referenceHistory]),
+        ],
+      });
       try {
         incremental = false;
-        for (let turn = 0; turn < 3; turn++) await fixture.session.prompt(`Task ${turn}. ${"Keep the decisions. ".repeat(80)}`);
+        for (let turn = 0; turn < 3; turn++)
+          await fixture.session.prompt(`Task ${turn}. ${"Keep the decisions. ".repeat(80)}`);
         const { details } = await fixture.session.compact();
         assert.ok(parseCheckpointDetails(details));
 
@@ -136,16 +200,20 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     }
   });
 
-  test(`${api} replays a checkpoint when recording a provider snapshot fails`, { timeout: 20_000 }, async () => {
+  test(`${api} replays a checkpoint when recording a provider snapshot fails`, {
+    timeout: 20_000,
+  }, async () => {
     let failRecording = false;
-    const proxyField: ExtensionFactory = (pi) => void pi.on("before_provider_request", ({ payload }) => {
-      if (!failRecording) return;
-      assert.ok(isObject(payload));
-      return { ...payload, reasoning: new Proxy({ effort: "low" }, {}) };
-    });
+    const proxyField: ExtensionFactory = (pi) =>
+      void pi.on("before_provider_request", ({ payload }) => {
+        if (!failRecording) return;
+        assert.ok(isObject(payload));
+        return { ...payload, reasoning: new Proxy({ effort: "low" }, {}) };
+      });
     const fixture = await sessionFixture({ api, extensions: [proxyField, codexCompaction] });
     try {
-      for (let turn = 0; turn < 3; turn++) await fixture.session.prompt(`Task ${turn}. ${"Keep the decisions. ".repeat(80)}`);
+      for (let turn = 0; turn < 3; turn++)
+        await fixture.session.prompt(`Task ${turn}. ${"Keep the decisions. ".repeat(80)}`);
       const { details } = await fixture.session.compact();
       assert.ok(parseCheckpointDetails(details));
       failRecording = true;
@@ -163,29 +231,44 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     }
   });
 
-  test(`${api} preserves replay errors and drops the previous wire snapshot when recording fails`, { timeout: 20_000 }, async () => {
+  test(`${api} preserves replay errors and drops the previous wire snapshot when recording fails`, {
+    timeout: 20_000,
+  }, async () => {
     const wireOnly = "Only present in the previous request payload.";
     let marker: string | undefined;
     let failRecording = false;
     const editRequest: ExtensionFactory = (pi) => {
-      pi.on("context", (event) => failRecording ? { messages: transforms.annotate(event.messages) } : undefined);
+      pi.on("context", (event) =>
+        failRecording ? { messages: transforms.annotate(event.messages) } : undefined,
+      );
       pi.on("before_provider_request", ({ payload }) => {
         const activeMarker = marker;
         if (activeMarker === undefined) return;
         assert.ok(isObject(payload) && Array.isArray(payload.input));
         if (!failRecording) {
-          return { ...payload, input: [...payload.input,
-            { type: "message", role: "user", content: [{ type: "input_text", text: wireOnly }] }] };
+          return {
+            ...payload,
+            input: [
+              ...payload.input,
+              { type: "message", role: "user", content: [{ type: "input_text", text: wireOnly }] },
+            ],
+          };
         }
-        const checkpoint = payload.input.find((item) => hasCheckpointMarker({ input: [item] }, activeMarker));
+        const checkpoint = payload.input.find((item) =>
+          hasCheckpointMarker({ input: [item] }, activeMarker),
+        );
         assert.ok(checkpoint);
-        return { ...payload, input: [...payload.input, checkpoint],
-          reasoning: new Proxy({ effort: "low" }, {}) };
+        return {
+          ...payload,
+          input: [...payload.input, checkpoint],
+          reasoning: new Proxy({ effort: "low" }, {}),
+        };
       });
     };
     const fixture = await sessionFixture({ api, extensions: [editRequest, codexCompaction] });
     try {
-      for (let turn = 0; turn < 3; turn++) await fixture.session.prompt(`Task ${turn}. ${"Keep the decisions. ".repeat(80)}`);
+      for (let turn = 0; turn < 3; turn++)
+        await fixture.session.prompt(`Task ${turn}. ${"Keep the decisions. ".repeat(80)}`);
       const { details } = await fixture.session.compact();
       const saved = parseCheckpointDetails(details);
       assert.ok(saved);
@@ -220,35 +303,52 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     }
   });
 
-  test(`${api} V2 uses this turn's context after a checkpoint replay error`, { timeout: 20_000 }, async () => {
+  test(`${api} V2 uses this turn's context after a checkpoint replay error`, {
+    timeout: 20_000,
+  }, async () => {
     const wireOnly = "Only present in the previous request payload.";
     let marker: string | undefined;
     let duplicateMarker = false;
     const editRequest: ExtensionFactory = (pi) => {
-      pi.on("context", (event) => duplicateMarker ? { messages: transforms.annotate(event.messages) } : undefined);
+      pi.on("context", (event) =>
+        duplicateMarker ? { messages: transforms.annotate(event.messages) } : undefined,
+      );
       pi.on("before_provider_request", ({ payload }) => {
         const activeMarker = marker;
         if (activeMarker === undefined) return;
         assert.ok(isObject(payload) && Array.isArray(payload.input));
         if (!duplicateMarker) {
-          const item = { type: "message", role: "user", content: [{ type: "input_text", text: wireOnly }] };
+          const item = {
+            type: "message",
+            role: "user",
+            content: [{ type: "input_text", text: wireOnly }],
+          };
           return { ...payload, input: [...payload.input, item] };
         }
-        const checkpoint = payload.input.find((item) => hasCheckpointMarker({ input: [item] }, activeMarker));
+        const checkpoint = payload.input.find((item) =>
+          hasCheckpointMarker({ input: [item] }, activeMarker),
+        );
         assert.ok(checkpoint);
-        return { ...payload, input: [...payload.input, checkpoint],
-          prompt_cache_key: "fixture-replay-error-cache", prompt_cache_options: { ttl: "30m" } };
+        return {
+          ...payload,
+          input: [...payload.input, checkpoint],
+          prompt_cache_key: "fixture-replay-error-cache",
+          prompt_cache_options: { ttl: "30m" },
+        };
       });
     };
     const fixture = await sessionFixture({ api, extensions: [editRequest, codexCompaction] });
     try {
-      for (let turn = 0; turn < 3; turn++) await fixture.session.prompt(`Task ${turn}. ${"Keep the decisions. ".repeat(80)}`);
+      for (let turn = 0; turn < 3; turn++)
+        await fixture.session.prompt(`Task ${turn}. ${"Keep the decisions. ".repeat(80)}`);
       const { details } = await fixture.session.compact();
       const saved = parseCheckpointDetails(details);
       assert.ok(saved);
       marker = checkpointMarker(saved.checkpointId);
 
-      await fixture.session.prompt(`Continue with the checkpoint. ${"Use the compacted history. ".repeat(40)}`);
+      await fixture.session.prompt(
+        `Continue with the checkpoint. ${"Use the compacted history. ".repeat(40)}`,
+      );
       const prior = fixture.requests.at(-1)?.payload;
       assert.ok(prior && Array.isArray(prior.input));
       assert.equal(countType(prior.input, "compaction"), 1);
@@ -268,59 +368,85 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
       assert.equal(countType(compact.input, "compaction_trigger"), 1);
       assert.equal(countType(compact.input, "compaction"), 1);
       const text = JSON.stringify(compact.input);
-      assert.deepEqual({
-        note: text.includes(annotation), previousWireText: text.includes(wireOnly),
-        cacheKey: compact.prompt_cache_key, cachePolicy: compact.prompt_cache_options,
-      }, {
-        note: true, previousWireText: false,
-        cacheKey: failed.prompt_cache_key, cachePolicy: failed.prompt_cache_options,
-      });
+      assert.deepEqual(
+        {
+          note: text.includes(annotation),
+          previousWireText: text.includes(wireOnly),
+          cacheKey: compact.prompt_cache_key,
+          cachePolicy: compact.prompt_cache_options,
+        },
+        {
+          note: true,
+          previousWireText: false,
+          cacheKey: failed.prompt_cache_key,
+          cachePolicy: failed.prompt_cache_options,
+        },
+      );
     } finally {
       await fixture.close();
     }
   });
 
-  test(`${api} skips checkpoint replay when a context hook restores a canonically edited message`,
-    { timeout: 30_000 }, async () => {
-      const originalText = `Original retained message. ${"Keep the decisions. ".repeat(80)}`;
-      const editedText = "Saved edit to the retained message.";
-      const continuation = "Continue after the saved edit.";
-      let editedEntryId: string | undefined;
-      const restoreOriginal: ExtensionFactory = (pi) => void pi.on("context", (event, ctx) => {
+  test(`${api} skips checkpoint replay when a context hook restores a canonically edited message`, {
+    timeout: 30_000,
+  }, async () => {
+    const originalText = `Original retained message. ${"Keep the decisions. ".repeat(80)}`;
+    const editedText = "Saved edit to the retained message.";
+    const continuation = "Continue after the saved edit.";
+    let editedEntryId: string | undefined;
+    const restoreOriginal: ExtensionFactory = (pi) =>
+      void pi.on("context", (event, ctx) => {
         if (editedEntryId === undefined) return;
         const entry = ctx.sessionManager.getEntry(editedEntryId);
         assert.ok(entry?.type === "message" && entry.message.role === "user");
         const original = entry.message;
-        const edited = event.messages.find((message) => message.role === "user" && message.timestamp === original.timestamp);
-        assert.deepEqual(edited, { ...original, content: editedText }, "Pi supplies the saved edit to the context hook");
-        return { messages: event.messages.map((message) => message === edited ? original : message) };
+        const edited = event.messages.find(
+          (message) => message.role === "user" && message.timestamp === original.timestamp,
+        );
+        assert.deepEqual(
+          edited,
+          { ...original, content: editedText },
+          "Pi supplies the saved edit to the context hook",
+        );
+        return {
+          messages: event.messages.map((message) => (message === edited ? original : message)),
+        };
       });
-      const fixture = await sessionFixture({ api, extensions: [codexCompaction, restoreOriginal] });
-      try {
-        await fixture.session.prompt("Start the task.");
-        await fixture.session.prompt("Work on the first decision.");
-        await fixture.session.prompt(originalText);
-        const { firstKeptEntryId, details } = await fixture.session.compact();
-        assert.ok(parseCheckpointDetails(details), "Pi creates a valid V2 checkpoint");
-        const { sessionManager } = fixture.session;
-        const kept = sessionManager.getEntry(firstKeptEntryId);
-        assert.ok(kept?.type === "message" && kept.message.role === "user");
-        assert.deepEqual(kept.message.content, [{ type: "text", text: originalText }]);
-        sessionManager.appendContextEdit(firstKeptEntryId, { content: editedText });
-        editedEntryId = firstKeptEntryId;
+    const fixture = await sessionFixture({ api, extensions: [codexCompaction, restoreOriginal] });
+    try {
+      await fixture.session.prompt("Start the task.");
+      await fixture.session.prompt("Work on the first decision.");
+      await fixture.session.prompt(originalText);
+      const { firstKeptEntryId, details } = await fixture.session.compact();
+      assert.ok(parseCheckpointDetails(details), "Pi creates a valid V2 checkpoint");
+      const { sessionManager } = fixture.session;
+      const kept = sessionManager.getEntry(firstKeptEntryId);
+      assert.ok(kept?.type === "message" && kept.message.role === "user");
+      assert.deepEqual(kept.message.content, [{ type: "text", text: originalText }]);
+      sessionManager.appendContextEdit(firstKeptEntryId, { content: editedText });
+      editedEntryId = firstKeptEntryId;
 
-        await fixture.session.prompt(continuation);
-        assert.deepEqual(fixture.errors, []);
-        const payload = fixture.requests.at(-1)?.payload;
-        assert.ok(payload && Array.isArray(payload.input));
-        const input = JSON.stringify(payload.input);
-        assert.ok(!input.includes("PI_CODEX_REMOTE_CHECKPOINT"), "The private checkpoint marker stays off the wire");
-        assert.ok(input.includes(continuation), "The new user turn remains in the ordinary input");
-        assert.deepEqual(payload.input.filter((item) => isObject(item) && item.type === "compaction"), [],
-          "A request-local restoration must not replay opaque history after a saved context edit");
-        assert.ok(input.includes(originalText), "The request-local restoration remains in the ordinary input");
-      } finally {
-        await fixture.close();
-      }
-    });
+      await fixture.session.prompt(continuation);
+      assert.deepEqual(fixture.errors, []);
+      const payload = fixture.requests.at(-1)?.payload;
+      assert.ok(payload && Array.isArray(payload.input));
+      const input = JSON.stringify(payload.input);
+      assert.ok(
+        !input.includes("PI_CODEX_REMOTE_CHECKPOINT"),
+        "The private checkpoint marker stays off the wire",
+      );
+      assert.ok(input.includes(continuation), "The new user turn remains in the ordinary input");
+      assert.deepEqual(
+        payload.input.filter((item) => isObject(item) && item.type === "compaction"),
+        [],
+        "A request-local restoration must not replay opaque history after a saved context edit",
+      );
+      assert.ok(
+        input.includes(originalText),
+        "The request-local restoration remains in the ordinary input",
+      );
+    } finally {
+      await fixture.close();
+    }
+  });
 }

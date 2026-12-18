@@ -1,6 +1,17 @@
 // Own summary-model resolution and Pi's native text summarization through the model registry.
-import { getSupportedThinkingLevels, type Api, type AssistantMessage, type Model, type ModelThinkingLevel } from "@earendil-works/pi-ai";
-import { compact, SettingsManager, type ExtensionAPI, type ModelRegistry } from "@earendil-works/pi-coding-agent";
+import {
+  getSupportedThinkingLevels,
+  type Api,
+  type AssistantMessage,
+  type Model,
+  type ModelThinkingLevel,
+} from "@earendil-works/pi-ai";
+import {
+  compact,
+  SettingsManager,
+  type ExtensionAPI,
+  type ModelRegistry,
+} from "@earendil-works/pi-coding-agent";
 import type { SummaryModel } from "./fallback-settings.ts";
 
 const REQUEST_TIMEOUT_MS = 300_000;
@@ -25,14 +36,22 @@ export interface FallbackCompactionRequest {
   readonly onPrepared: (selection: FallbackModel) => void;
 }
 
-function selectFallback(summary: SummaryModel | undefined, registry: ModelRegistry): FallbackModel | undefined {
+function selectFallback(
+  summary: SummaryModel | undefined,
+  registry: ModelRegistry,
+): FallbackModel | undefined {
   if (!summary) return undefined;
   const model = registry.find(summary.provider, summary.model);
-  if (!model) throw new Error(`summaryModel.model must name a configured model: ${summary.provider}/${summary.model}`);
+  if (!model)
+    throw new Error(
+      `summaryModel.model must name a configured model: ${summary.provider}/${summary.model}`,
+    );
   const supportedLevels = getSupportedThinkingLevels(model);
   const thinkingLevel = supportedLevels.find((level) => level === summary.thinkingLevel);
   if (thinkingLevel === undefined) {
-    throw new Error(`summaryModel.thinkingLevel must be supported by ${model.provider}/${model.id}: ${supportedLevels.join(", ")}`);
+    throw new Error(
+      `summaryModel.thinkingLevel must be supported by ${model.provider}/${model.id}: ${supportedLevels.join(", ")}`,
+    );
   }
   return { model, thinkingLevel };
 }
@@ -40,7 +59,8 @@ function selectFallback(summary: SummaryModel | undefined, registry: ModelRegist
 /** Return undefined without a configured or default model. Failures must stop native compaction. */
 export async function requestFallbackCompaction(request: FallbackCompactionRequest) {
   request.signal.throwIfAborted();
-  const selection = selectFallback(request.summaryModel, request.modelRegistry) ?? request.defaultModel;
+  const selection =
+    selectFallback(request.summaryModel, request.modelRegistry) ?? request.defaultModel;
   if (!selection) return undefined;
   request.onPrepared(selection);
   const settings = SettingsManager.inMemory(request.settings);
@@ -89,7 +109,10 @@ export async function requestFallbackCompaction(request: FallbackCompactionReque
   request.onPrepared(selection);
   for (const message of responses) {
     // Pi owns retrying error responses; validate only completions it accepted.
-    if (message.stopReason !== "error" && !message.content.some((block) => block.type === "text" && block.text.trim())) {
+    if (
+      message.stopReason !== "error" &&
+      !message.content.some((block) => block.type === "text" && block.text.trim())
+    ) {
       throw new Error("Fallback compaction returned an empty summary");
     }
   }

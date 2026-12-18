@@ -12,7 +12,11 @@ type TransportSetting = ReturnType<ExtensionAPI["getSettings"]>["transport"];
 
 /** Mutate `headers` in place with `token` unless a caller or earlier hook already set or deleted the header. */
 export function applyTurnStateHeader(headers: ProviderHeaders, token: string | undefined): void {
-  if (token === undefined || Object.keys(headers).some((key) => key.toLowerCase() === TURN_STATE_HEADER)) return;
+  if (
+    token === undefined ||
+    Object.keys(headers).some((key) => key.toLowerCase() === TURN_STATE_HEADER)
+  )
+    return;
   headers[TURN_STATE_HEADER] = token;
 }
 
@@ -31,7 +35,8 @@ export class TurnStateSlot {
    */
   observeResponse(status: number, headers: Headers | Readonly<Record<string, string>>): void {
     if (this.token !== undefined || status < 200 || status >= 300) return;
-    const value = headers instanceof Headers ? headers.get(TURN_STATE_HEADER) : headers[TURN_STATE_HEADER];
+    const value =
+      headers instanceof Headers ? headers.get(TURN_STATE_HEADER) : headers[TURN_STATE_HEADER];
     if (value) this.token = value;
   }
 }
@@ -57,7 +62,9 @@ export class TurnStateTracker {
   }
 
   startTurn(sessionId: string, target: CapableModel | undefined): void {
-    this.active = target ? { sessionId, identity: target.identity, slot: new TurnStateSlot() } : undefined;
+    this.active = target
+      ? { sessionId, identity: target.identity, slot: new TurnStateSlot() }
+      : undefined;
   }
 
   /** Preserve an active turn across Pi's internal continuations (retries, overflow compaction). */
@@ -119,8 +126,12 @@ export class TurnStateTracker {
 
   private slotFor(sessionId: string, target: CapableModel | undefined): TurnStateSlot | undefined {
     const current = this.active;
-    return current && target && current.sessionId === sessionId &&
-      sameModel(current.identity, target.model) && sameBackend(current.identity, target.identity)
-      ? current.slot : undefined;
+    return current &&
+      target &&
+      current.sessionId === sessionId &&
+      sameModel(current.identity, target.model) &&
+      sameBackend(current.identity, target.identity)
+      ? current.slot
+      : undefined;
   }
 }

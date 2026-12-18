@@ -18,18 +18,21 @@ function jsonBytes(value: unknown): number {
   return json === undefined ? 0 : Buffer.byteLength(json, "utf8");
 }
 function reasoningBytes(value: unknown): number {
-  return typeof value === "string" ? Math.max(0, Math.floor(textBytes(value) * 3 / 4) - 650) : 0;
+  return typeof value === "string" ? Math.max(0, Math.floor((textBytes(value) * 3) / 4) - 650) : 0;
 }
 function partBytes(part: unknown, images: ImageEstimates): number {
   if (!isObject(part)) return 0;
   if (part.type === "input_text" || part.type === "output_text") return textBytes(part.text);
-  if (part.type === "encrypted_content") return Math.ceil(textBytes(part.encrypted_content) * 9 / 16);
+  if (part.type === "encrypted_content")
+    return Math.ceil((textBytes(part.encrypted_content) * 9) / 16);
   // Pi sends no audio parts.
   return isInputImage(part) ? images.bytes(part) : 0;
 }
 function contentBytes(content: unknown, images: ImageEstimates): number {
   if (typeof content === "string") return textBytes(content);
-  return Array.isArray(content) ? content.reduce((sum: number, part: unknown) => sum + partBytes(part, images), 0) : 0;
+  return Array.isArray(content)
+    ? content.reduce((sum: number, part: unknown) => sum + partBytes(part, images), 0)
+    : 0;
 }
 
 function itemBytes(item: JsonObject, images: ImageEstimates): number {
@@ -41,13 +44,28 @@ function itemBytes(item: JsonObject, images: ImageEstimates): number {
     case "compaction":
     case "compaction_summary":
     case "context_compaction":
-      return Math.ceil(textBytes(item.encrypted_content) / COMPACTION_ENCRYPTED_BYTES_PER_ESTIMATED_BYTE);
+      return Math.ceil(
+        textBytes(item.encrypted_content) / COMPACTION_ENCRYPTED_BYTES_PER_ESTIMATED_BYTE,
+      );
     case "function_call":
-      return textBytes(item.name) + textBytes(item.namespace ?? DEFAULT_FUNCTION_NAMESPACE) + textBytes(item.arguments);
+      return (
+        textBytes(item.name) +
+        textBytes(item.namespace ?? DEFAULT_FUNCTION_NAMESPACE) +
+        textBytes(item.arguments)
+      );
     case "custom_tool_call":
-      return textBytes(item.name) + textBytes(item.namespace ?? DEFAULT_FUNCTION_NAMESPACE) + textBytes(item.input);
+      return (
+        textBytes(item.name) +
+        textBytes(item.namespace ?? DEFAULT_FUNCTION_NAMESPACE) +
+        textBytes(item.input)
+      );
     case "function_call_output":
-      return contentBytes(item.output, images) + textBytes(item.call_id) + textBytes(item.name) + textBytes(item.namespace);
+      return (
+        contentBytes(item.output, images) +
+        textBytes(item.call_id) +
+        textBytes(item.name) +
+        textBytes(item.namespace)
+      );
     case "custom_tool_call_output":
       return contentBytes(item.output, images) + textBytes(item.call_id) + textBytes(item.name);
     case "additional_tools":
@@ -59,7 +77,10 @@ function itemBytes(item: JsonObject, images: ImageEstimates): number {
     case "web_search_call":
       return jsonBytes(item.action);
     case "image_generation_call":
-      return textBytes(item.revised_prompt) + (textBytes(item.result) > 0 ? RESIZED_IMAGE_BYTES_ESTIMATE : 0);
+      return (
+        textBytes(item.revised_prompt) +
+        (textBytes(item.result) > 0 ? RESIZED_IMAGE_BYTES_ESTIMATE : 0)
+      );
     default:
       return 0;
   }
@@ -90,7 +111,7 @@ export function trimToolOutputsToContextWindow(
   images: ImageEstimates,
 ): JsonObject[] {
   if (!Number.isFinite(contextWindow) || contextWindow <= 0) return [...input];
-  const usableWindow = Math.floor(contextWindow * EFFECTIVE_CONTEXT_WINDOW_PERCENT / 100);
+  const usableWindow = Math.floor((contextWindow * EFFECTIVE_CONTEXT_WINDOW_PERCENT) / 100);
   const groups = historyGroups(input);
   let estimated = groups.reduce(
     (sum, group) => sum + groupTokenCount(group, images),

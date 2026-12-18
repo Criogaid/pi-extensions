@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import codexCompaction from "../src/index.js";
 import { isObject, isObjectArray, type JsonObject } from "../src/protocol.js";
-import { astraModel, isolateAgentConfig, sessionFixture, sseResponse, textEvents } from "./helpers.js";
+import {
+  astraModel,
+  isolateAgentConfig,
+  sessionFixture,
+  sseResponse,
+  textEvents,
+} from "./helpers.js";
 
 isolateAgentConfig();
 const start = Date.UTC(2026, 11, 10, 12);
@@ -17,11 +23,16 @@ function input(payload: JsonObject) {
 }
 
 function updates(items: JsonObject[]) {
-  return items.flatMap((item) => item.type === "configuration_update" && isObject(item.reasoning) ? [item.reasoning.effort] : []);
+  return items.flatMap((item) =>
+    item.type === "configuration_update" && isObject(item.reasoning) ? [item.reasoning.effort] : [],
+  );
 }
 
 test("toggling Codex off before its first sample keeps ordinary Pi requests untouched", async (t) => {
-  const f = await sessionFixture({ extensions: [codexCompaction], models: (base) => [astraModel(base)] });
+  const f = await sessionFixture({
+    extensions: [codexCompaction],
+    models: (base) => [astraModel(base)],
+  });
   t.after(() => f.close());
   const tools = f.session.getActiveToolNames();
   await f.session.prompt("First task.");
@@ -39,7 +50,9 @@ test("toggling Codex off before its first sample keeps ordinary Pi requests unto
 test("Codex preserves each sampled prefix when enabling, continuing and restoring the selected effort", async (t) => {
   const originals: JsonObject[] = [];
   const f = await sessionFixture({
-    ...websocket, extensions: [codexCompaction], models: (base) => [astraModel(base)],
+    ...websocket,
+    extensions: [codexCompaction],
+    models: (base) => [astraModel(base)],
     serializePayload(payload) {
       originals.push(structuredClone(payload));
       return payload;
@@ -66,7 +79,10 @@ test("Codex preserves each sampled prefix when enabling, continuing and restorin
     const { reasoning } = f.requests[i].payload;
     assert.ok(isObject(reasoning));
     assert.deepEqual(originals[i].reasoning, { effort: "medium", summary: "auto" });
-    assert.deepEqual(updates(input(originals[i])), ["low", "low", "low", "low", "high", "high", "high"].slice(0, i + 1));
+    assert.deepEqual(
+      updates(input(originals[i])),
+      ["low", "low", "low", "low", "high", "high", "high"].slice(0, i + 1),
+    );
     assert.equal(reasoning.effort, i < 2 ? "medium" : "low");
     if (i) assert.deepEqual(frame.slice(0, frames[i - 1].length), frames[i - 1]);
   }
@@ -84,11 +100,20 @@ test("Codex preserves each sampled prefix when enabling, continuing and restorin
 
 test("re-enabling after reload preserves the ordinary prefix without exposing historical clock executors", async (t) => {
   const f = await sessionFixture({
-    ...websocket, models: (base) => [astraModel(base)],
-    extensions: [codexCompaction, (pi) => {
-      pi.registerTool({ name: "sleep", label: "Sleep", description: "Another extension's tool.",
-        parameters: { type: "object", properties: {} }, execute: async () => ({ content: [], details: {} }) });
-    }],
+    ...websocket,
+    models: (base) => [astraModel(base)],
+    extensions: [
+      codexCompaction,
+      (pi) => {
+        pi.registerTool({
+          name: "sleep",
+          label: "Sleep",
+          description: "Another extension's tool.",
+          parameters: { type: "object", properties: {} },
+          execute: async () => ({ content: [], details: {} }),
+        });
+      },
+    ],
   });
   t.after(() => f.close());
   await f.session.prompt("Start.");
@@ -108,27 +133,43 @@ test("re-enabling after reload preserves the ordinary prefix without exposing hi
 
 test("a registered clock from another extension stays visible even with the same declaration", async (t) => {
   const f = await sessionFixture({
-    extensions: [(pi) => {
-      pi.registerTool({ name: "curr_time", label: "Read time", description: "Return the current time in UTC.",
-        parameters: { type: "object", properties: {}, additionalProperties: false },
-        execute: async () => ({ content: [], details: {} }) });
-    }, codexCompaction],
-    ...websocket, models: (base) => [astraModel(base)],
+    extensions: [
+      (pi) => {
+        pi.registerTool({
+          name: "curr_time",
+          label: "Read time",
+          description: "Return the current time in UTC.",
+          parameters: { type: "object", properties: {}, additionalProperties: false },
+          execute: async () => ({ content: [], details: {} }),
+        });
+      },
+      codexCompaction,
+    ],
+    ...websocket,
+    models: (base) => [astraModel(base)],
   });
   t.after(() => f.close());
   await f.session.prompt("First.");
   await f.session.prompt("/persistent");
   await f.session.prompt("Second.");
   const [first, second] = f.requests.map(({ payload }) => input(payload));
-  assert.ok(first.some((item) => item.type === "additional_tools" && isObjectArray(item.tools) &&
-    item.tools.some((tool) => tool.name === "curr_time")));
+  assert.ok(
+    first.some(
+      (item) =>
+        item.type === "additional_tools" &&
+        isObjectArray(item.tools) &&
+        item.tools.some((tool) => tool.name === "curr_time"),
+    ),
+  );
   assert.deepEqual(second.slice(0, first.length), first);
   assert.deepEqual(f.errors, []);
 });
 
 test("V2 after reload keeps local clock functions out of the transcript without a chat snapshot", async (t) => {
   const f = await sessionFixture({
-    extensions: [codexCompaction], models: (base) => [astraModel(base)], settings: websocket.settings,
+    extensions: [codexCompaction],
+    models: (base) => [astraModel(base)],
+    settings: websocket.settings,
   });
   t.after(() => f.close());
   await f.session.prompt("Start. ".repeat(100));
@@ -150,27 +191,46 @@ test("Codex keeps a checkpoint and carried tasks in the prefix across tool, inst
   const saved = "Keep the saved task too.";
   const update = "Follow the updated project instructions.";
   const f = await sessionFixture({
-    ...websocket, models: (base) => [astraModel(base)],
-    extensions: [codexCompaction, (pi) => {
-      pi.on("context", ({ messages }) => {
-        const summary = messages.findIndex((message) => message.role === "compactionSummary");
-        if (summary < 0) return;
-        messages.splice(summary + 1, 0, { role: "custom", customType: "tasks", content: task, display: false, timestamp: 1 });
-        return { messages };
-      });
-      pi.on("before_agent_start", (event) => {
-        if (!("prompt" in event) || event.prompt !== "Continue.") return;
-        event.systemPromptOptions.sections.project = update;
-        pi.registerTool({ name: "late_read", label: "Read", description: "Read the project.",
-          parameters: { type: "object", properties: {} }, execute: async () => ({ content: [], details: {} }) });
-        pi.setActiveTools([...new Set([...pi.getActiveTools(), "late_read"])]);
-      });
-    }],
+    ...websocket,
+    models: (base) => [astraModel(base)],
+    extensions: [
+      codexCompaction,
+      (pi) => {
+        pi.on("context", ({ messages }) => {
+          const summary = messages.findIndex((message) => message.role === "compactionSummary");
+          if (summary < 0) return;
+          messages.splice(summary + 1, 0, {
+            role: "custom",
+            customType: "tasks",
+            content: task,
+            display: false,
+            timestamp: 1,
+          });
+          return { messages };
+        });
+        pi.on("before_agent_start", (event) => {
+          if (!("prompt" in event) || event.prompt !== "Continue.") return;
+          event.systemPromptOptions.sections.project = update;
+          pi.registerTool({
+            name: "late_read",
+            label: "Read",
+            description: "Read the project.",
+            parameters: { type: "object", properties: {} },
+            execute: async () => ({ content: [], details: {} }),
+          });
+          pi.setActiveTools([...new Set([...pi.getActiveTools(), "late_read"])]);
+        });
+      },
+    ],
   });
   t.after(() => f.close());
-  for (let i = 0; i < 3; i++) await f.session.prompt(`Task ${i}. ${"Keep the project constraints. ".repeat(80)}`);
+  for (let i = 0; i < 3; i++)
+    await f.session.prompt(`Task ${i}. ${"Keep the project constraints. ".repeat(80)}`);
   await f.session.compact();
-  await f.session.sendCustomMessage({ customType: "tasks", content: saved, display: false }, { triggerTurn: false });
+  await f.session.sendCustomMessage(
+    { customType: "tasks", content: saved, display: false },
+    { triggerTurn: false },
+  );
   await f.session.prompt("Start.");
   await f.session.prompt("/persistent");
   await f.session.prompt("Continue.");
@@ -183,8 +243,17 @@ test("Codex keeps a checkpoint and carried tasks in the prefix across tool, inst
   assert.deepEqual(enabled.slice(0, first.length), first);
   assert.deepEqual(disabled.slice(0, enabled.length), enabled);
   const changes = enabled.slice(first.length);
-  assert.ok(changes.some((item) => item.type === "additional_tools" && JSON.stringify(item.tools).includes("late_read")));
-  assert.ok(changes.some((item) => item.role === "developer" && JSON.stringify(item.content)?.includes(update)));
+  assert.ok(
+    changes.some(
+      (item) =>
+        item.type === "additional_tools" && JSON.stringify(item.tools).includes("late_read"),
+    ),
+  );
+  assert.ok(
+    changes.some(
+      (item) => item.role === "developer" && JSON.stringify(item.content)?.includes(update),
+    ),
+  );
   assert.deepEqual(updates(changes), ["disabled"]);
   assert.deepEqual(updates(disabled.slice(enabled.length)), ["low"]);
   assert.deepEqual(f.errors, []);
@@ -195,40 +264,69 @@ test("Codex reminds before sampling and refreshes only at the first request afte
   let step = 0;
   const statuses: string[] = [];
   const f = await sessionFixture({
-    ...websocket, models: (base) => [astraModel(base)],
-    extensions: [codexCompaction, (pi) => {
-      pi.registerTool({ name: "wait_test", label: "Wait", description: "Advance the local clock.",
-        parameters: { type: "object", properties: {} }, execute: async () => {
-          t.mock.timers.tick(elapsed[step++]);
-          return { content: [{ type: "text", text: "done" }], details: {} };
-        } });
-    }],
+    ...websocket,
+    models: (base) => [astraModel(base)],
+    extensions: [
+      codexCompaction,
+      (pi) => {
+        pi.registerTool({
+          name: "wait_test",
+          label: "Wait",
+          description: "Advance the local clock.",
+          parameters: { type: "object", properties: {} },
+          execute: async () => {
+            t.mock.timers.tick(elapsed[step++]);
+            return { content: [{ type: "text", text: "done" }], details: {} };
+          },
+        });
+      },
+    ],
     respond() {
       if (step >= elapsed.length) return;
       const id = "resp_wait_" + step;
-      const item = { type: "function_call", id: "fc_" + step, call_id: "wait_" + step,
-        name: "wait_test", arguments: "{}", status: "completed" };
+      const item = {
+        type: "function_call",
+        id: "fc_" + step,
+        call_id: "wait_" + step,
+        name: "wait_test",
+        arguments: "{}",
+        status: "completed",
+      };
       return sseResponse([
         { type: "response.created", response: { id } },
         { type: "response.output_item.done", output_index: 0, item },
-        { type: "response.completed", response: { id, status: "completed", output: [item],
-          usage: { input_tokens: 200, output_tokens: 20, total_tokens: 220 } } },
+        {
+          type: "response.completed",
+          response: {
+            id,
+            status: "completed",
+            output: [item],
+            usage: { input_tokens: 200, output_tokens: 20, total_tokens: 220 },
+          },
+        },
       ]);
     },
   });
   t.after(() => f.close());
-  await f.session.bindExtensions({ mode: "rpc", uiContext: {
-    ...f.session.extensionRunner.getUIContext(),
-    setStatus(key, value) { if (key === "codex-persistent" && value) statuses.push(value); },
-  } });
+  await f.session.bindExtensions({
+    mode: "rpc",
+    uiContext: {
+      ...f.session.extensionRunner.getUIContext(),
+      setStatus(key, value) {
+        if (key === "codex-persistent" && value) statuses.push(value);
+      },
+    },
+  });
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start });
   await f.session.prompt("/persistent");
   await f.session.prompt("Wait and verify.");
   const frames = f.requests.map(({ payload }) => input(payload));
   assert.equal(step, elapsed.length);
   assert.equal(frames.length, 7);
-  for (let i = 1; i < frames.length; i++) assert.deepEqual(frames[i].slice(0, frames[i - 1].length), frames[i - 1]);
-  const count = (item: string) => frames.map((frame) => JSON.stringify(frame).split(item).length - 1);
+  for (let i = 1; i < frames.length; i++)
+    assert.deepEqual(frames[i].slice(0, frames[i - 1].length), frames[i - 1]);
+  const count = (item: string) =>
+    frames.map((frame) => JSON.stringify(frame).split(item).length - 1);
   assert.deepEqual(count("<current_time_reminder>"), [1, 1, 2, 3, 3, 4, 5]);
   assert.deepEqual(count("The task deadline is"), [1, 1, 1, 1, 2, 3, 3]);
   assert.match(JSON.stringify(frames[4]), /2026-12-12 00:00:00 UTC/);
@@ -242,8 +340,13 @@ test("the Codex prefix survives streamed-only outputs and returns to Pi effort o
   let number = 0;
   let compacting = false;
   const fixture = await sessionFixture({
-    ...websocket, extensions: [codexCompaction], models: (base) => [astraModel(base)],
-    settings: { ...websocket.settings, compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 1 } },
+    ...websocket,
+    extensions: [codexCompaction],
+    models: (base) => [astraModel(base)],
+    settings: {
+      ...websocket.settings,
+      compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 1 },
+    },
     respond() {
       if (compacting) return;
       const events = textEvents(++number, "done");
@@ -265,7 +368,8 @@ test("the Codex prefix survives streamed-only outputs and returns to Pi effort o
   for (const [i, { payload }] of fixture.requests.entries()) {
     assert.deepEqual(payload.reasoning, { effort: i ? "low" : "medium", summary: "auto" });
   }
-  for (let i = 1; i < frames.length; i++) assert.deepEqual(frames[i].slice(0, frames[i - 1].length), frames[i - 1]);
+  for (let i = 1; i < frames.length; i++)
+    assert.deepEqual(frames[i].slice(0, frames[i - 1].length), frames[i - 1]);
   assert.deepEqual(updates(frames[3]), ["low", "disabled", "low"]);
   compacting = true;
   await fixture.session.compact();
@@ -279,7 +383,9 @@ test("the Codex prefix survives streamed-only outputs and returns to Pi effort o
 
 test("switching to SSE after disabling Persistent retains the Codex prefix and restores Pi effort", async (t) => {
   const f = await sessionFixture({
-    ...websocket, extensions: [codexCompaction], models: (base) => [astraModel(base)],
+    ...websocket,
+    extensions: [codexCompaction],
+    models: (base) => [astraModel(base)],
   });
   t.after(() => f.close());
   await f.session.prompt("/persistent");
@@ -291,15 +397,24 @@ test("switching to SSE after disabling Persistent retains the Codex prefix and r
   const first = input(f.requests[0].payload);
   assert.deepEqual(next.slice(0, first.length), first);
   assert.deepEqual(updates(next), ["disabled", "low"]);
-  assert.match(JSON.stringify(next.slice(first.length)), /previous reasoning budget and deadline no longer apply/i);
+  assert.match(
+    JSON.stringify(next.slice(first.length)),
+    /previous reasoning budget and deadline no longer apply/i,
+  );
   assert.deepEqual(f.requests[1].payload.reasoning, { effort: "disabled", summary: "auto" });
   assert.deepEqual(f.errors, []);
 });
 
 test("Codex persistent keeps encrypted reasoning and post-compaction disabled effort when thinking is off", async (t) => {
   const f = await sessionFixture({
-    ...websocket, extensions: [codexCompaction],
-    models: (base) => [{ ...astraModel(base), thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high" } }],
+    ...websocket,
+    extensions: [codexCompaction],
+    models: (base) => [
+      {
+        ...astraModel(base),
+        thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high" },
+      },
+    ],
   });
   t.after(() => f.close());
   f.session.setThinkingLevel("off");
@@ -326,16 +441,24 @@ test("text compaction dropping disabled Codex history resets silently without hi
     models: (base) => [astraModel(base)],
     settings: { compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 1 } },
     respond(request) {
-      if (isObjectArray(request.payload.input) && request.payload.input.at(-1)?.type === "compaction_trigger") {
+      if (
+        isObjectArray(request.payload.input) &&
+        request.payload.input.at(-1)?.type === "compaction_trigger"
+      ) {
         return Response.json({ error: { message: "No V2 support" } }, { status: 400 });
       }
     },
   });
   t.after(() => f.close());
-  await f.session.bindExtensions({ mode: "rpc", uiContext: {
-    ...f.session.extensionRunner.getUIContext(),
-    notify(message, level) { notices.push({ message, level }); },
-  } });
+  await f.session.bindExtensions({
+    mode: "rpc",
+    uiContext: {
+      ...f.session.extensionRunner.getUIContext(),
+      notify(message, level) {
+        notices.push({ message, level });
+      },
+    },
+  });
   await f.session.prompt("/persistent");
   await f.session.prompt("Persistent turn before disable. ".repeat(80));
   await f.session.prompt("/persistent");

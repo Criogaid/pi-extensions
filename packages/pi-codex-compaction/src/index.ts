@@ -41,11 +41,25 @@ import {
   resolveLatestCheckpoint,
   restoreSystemUpdates,
 } from "./checkpoint.ts";
-import { applyRequestReasoning, selectReasoningMode, type ReasoningMode } from "./effort-updates.ts";
+import {
+  applyRequestReasoning,
+  selectReasoningMode,
+  type ReasoningMode,
+} from "./effort-updates.ts";
 import { hideClockTools } from "./persistent-clock.ts";
 import { registerPersistentCommand } from "./persistent-session.ts";
-import { hasCheckpointMarker, type JsonObject, REMOTE_COMPACTION_PROTOCOL, rewriteCheckpointMarker, withoutInputImages } from "./protocol.ts";
-import { applyCompactionHeaders, requestRemoteCompaction, RemoteCompactionTransientError } from "./remote.ts";
+import {
+  hasCheckpointMarker,
+  type JsonObject,
+  REMOTE_COMPACTION_PROTOCOL,
+  rewriteCheckpointMarker,
+  withoutInputImages,
+} from "./protocol.ts";
+import {
+  applyCompactionHeaders,
+  requestRemoteCompaction,
+  RemoteCompactionTransientError,
+} from "./remote.ts";
 import { compactionRetryLimit } from "./remote-retry.ts";
 import { requestFallbackCompaction, type FallbackCompactionRequest } from "./fallback.ts";
 import {
@@ -56,7 +70,12 @@ import {
   type CompactionSwitches,
 } from "./fallback-settings.ts";
 import { registerCompactionCommand } from "./fallback-command.ts";
-import { compactionRequest, RequestSnapshotTracker, type ProviderRequestInputs, type RequestSnapshots } from "./request-snapshot.ts";
+import {
+  compactionRequest,
+  RequestSnapshotTracker,
+  type ProviderRequestInputs,
+  type RequestSnapshots,
+} from "./request-snapshot.ts";
 import { type TurnStateSlot, TurnStateTracker } from "./turn-state.ts";
 
 const STATUS_KEY = "codex-compaction";
@@ -104,8 +123,11 @@ function activeTools(pi: ExtensionAPI, exclude: (tool: ToolInfo) => boolean): To
 
 function providerRequestInputs(pi: ExtensionAPI, ctx: ExtensionContext): ProviderRequestInputs {
   return {
-    systemPrompt: ctx.getSystemPrompt(), thinkingLevel: pi.getThinkingLevel(), settings: pi.getSettings(),
-    activeTools: pi.getActiveTools(), tools: pi.getAllTools(),
+    systemPrompt: ctx.getSystemPrompt(),
+    thinkingLevel: pi.getThinkingLevel(),
+    settings: pi.getSettings(),
+    activeTools: pi.getActiveTools(),
+    tools: pi.getAllTools(),
   };
 }
 
@@ -134,7 +156,10 @@ function captureBranchSource(branch: SessionEntry[]): BranchSource {
   };
 }
 
-function validateUnchangedBranch(branch: SessionEntry[], source: BranchSource): SessionProjection | undefined {
+function validateUnchangedBranch(
+  branch: SessionEntry[],
+  source: BranchSource,
+): SessionProjection | undefined {
   if (branch.length < source.length) return undefined;
   // Append-only branch IDs establish ancestry. A new compaction may have the same summary but different details.
   if (source.length > 0 && branch[source.length - 1]?.id !== source.leafId) return undefined;
@@ -143,7 +168,8 @@ function validateUnchangedBranch(branch: SessionEntry[], source: BranchSource): 
   const visible = convertToLlm(projection.messages);
   return visible.length === source.fingerprints.length &&
     visible.every((message, index) => fingerprintMessage(message) === source.fingerprints[index])
-    ? projection : undefined;
+    ? projection
+    : undefined;
 }
 
 function projectCompactionMessages(
@@ -160,16 +186,26 @@ function projectCompactionMessages(
   return projected;
 }
 
-async function replayCheckpoint(payload: unknown, ctx: ExtensionContext, blockImages: boolean): Promise<JsonObject | undefined> {
+async function replayCheckpoint(
+  payload: unknown,
+  ctx: ExtensionContext,
+  blockImages: boolean,
+): Promise<JsonObject | undefined> {
   const checkpoint = activeCheckpoint(ctx);
   if (!checkpoint) return undefined;
   const marker = checkpointMarker(checkpoint.checkpointId);
   if (!hasCheckpointMarker(payload, marker)) return undefined;
-  if (!await compatibleIdentity(checkpoint, ctx)) {
-    throw new Error("The active opaque checkpoint no longer matches the resolved provider endpoint");
+  if (!(await compatibleIdentity(checkpoint, ctx))) {
+    throw new Error(
+      "The active opaque checkpoint no longer matches the resolved provider endpoint",
+    );
   }
   const history = checkpointHistory(checkpoint);
-  return rewriteCheckpointMarker(payload, marker, blockImages ? withoutInputImages(history) : history);
+  return rewriteCheckpointMarker(
+    payload,
+    marker,
+    blockImages ? withoutInputImages(history) : history,
+  );
 }
 
 function errorMessage(error: unknown): string {
@@ -202,9 +238,10 @@ function notifyStopped(
   fallbackHeadline = "Compaction stopped; previous history was preserved.",
 ) {
   if (run.owned() && ctx.hasUI) {
-    const headline = error instanceof ConfiguredSummaryModelError
-      ? "Configured summary model failed; compaction stopped."
-      : fallbackHeadline;
+    const headline =
+      error instanceof ConfiguredSummaryModelError
+        ? "Configured summary model failed; compaction stopped."
+        : fallbackHeadline;
     ctx.ui.notify(`${headline} ${errorMessage(error)}`, "error");
   }
   // Returning undefined would make Pi send the same context to the active chat model.
@@ -260,9 +297,15 @@ function createCompactionRun(
             if (!ctx.hasUI) return;
             if (remoteError !== undefined) {
               const target = summaryModel ? "the configured summary model" : "Pi compaction";
-              ctx.ui.notify(`Codex remote compaction failed; using ${target}. ${errorMessage(remoteError)}`, "warning");
+              ctx.ui.notify(
+                `Codex remote compaction failed; using ${target}. ${errorMessage(remoteError)}`,
+                "warning",
+              );
             }
-            ctx.ui.notify(`Using Pi text compaction with ${model.provider}/${model.id} (${thinkingLevel}).`, "info");
+            ctx.ui.notify(
+              `Using Pi text compaction with ${model.provider}/${model.id} (${thinkingLevel}).`,
+              "info",
+            );
           },
         });
       } catch (error) {
@@ -283,15 +326,20 @@ async function compactFallback(
     // Native prepareCompaction reads entry.summary (the recovery placeholder). Updating event.preparation
     // lets Pi's native compaction keep its starting model and before_provider_headers hook while carrying
     // a v2 layer's plain text forward for both native and configured-model summaries.
-    const checkpoint = remoteError === undefined ? resolveLatestCheckpoint(event.branchEntries) : undefined;
+    const checkpoint =
+      remoteError === undefined ? resolveLatestCheckpoint(event.branchEntries) : undefined;
     if (checkpoint?.state === "parsed") {
-      if (checkpoint.details.version === 2) event.preparation.previousSummary = checkpoint.details.textSummary;
+      if (checkpoint.details.version === 2)
+        event.preparation.previousSummary = checkpoint.details.textSummary;
       if (ctx.hasUI) ctx.ui.notify(OPAQUE_HISTORY_DROPPED_WARNING, "warning");
     }
     const result = await run.summarize({ preparation: event.preparation }, remoteError);
     if (!run.owned()) return { cancel: true };
     if (!result && remoteError !== undefined && ctx.hasUI) {
-      ctx.ui.notify(`Codex remote compaction failed; using Pi compaction. ${errorMessage(remoteError)}`, "warning");
+      ctx.ui.notify(
+        `Codex remote compaction failed; using Pi compaction. ${errorMessage(remoteError)}`,
+        "warning",
+      );
     }
     return result;
   } catch (error) {
@@ -312,25 +360,31 @@ async function recoverLayeredCheckpoint(
   const { firstKeptEntryId } = event.preparation;
   const messagesToSummarize = prepareCheckpointLayer(source.projection, firstKeptEntryId, prior);
   if (convertToLlm(messagesToSummarize).length === 0) {
-    throw new Error(`No messages after the active checkpoint need summarization (${errorMessage(remoteError)})`, {
-      cause: remoteError,
-    });
+    throw new Error(
+      `No messages after the active checkpoint need summarization (${errorMessage(remoteError)})`,
+      {
+        cause: remoteError,
+      },
+    );
   }
-  const result = await run.summarize({
-    defaultModel: selection,
-    preparation: {
-      ...event.preparation,
-      messagesToSummarize,
-      turnPrefixMessages: [],
-      isSplitTurn: false,
-      previousSummary: prior.textSummary,
-      // Do not leak old file operations through Pi's appended file list.
-      fileOps: { read: new Set<string>(), written: new Set<string>(), edited: new Set<string>() },
+  const result = await run.summarize(
+    {
+      defaultModel: selection,
+      preparation: {
+        ...event.preparation,
+        messagesToSummarize,
+        turnPrefixMessages: [],
+        isSplitTurn: false,
+        previousSummary: prior.textSummary,
+        // Do not leak old file operations through Pi's appended file list.
+        fileOps: { read: new Set<string>(), written: new Set<string>(), edited: new Set<string>() },
+      },
     },
-  }, remoteError);
+    remoteError,
+  );
   if (!run.owned()) return { cancel: true };
   if (!result) throw new Error("Layered compaction did not produce a summary");
-  if (!await compatibleIdentity(prior, ctx, selection.model)) {
+  if (!(await compatibleIdentity(prior, ctx, selection.model))) {
     throw new Error("The opaque checkpoint backend changed during layered compaction");
   }
   if (!run.owned()) return { cancel: true };
@@ -344,7 +398,9 @@ async function recoverLayeredCheckpoint(
     keptMessages(projection, firstKeptEntryId),
     result.compaction.summary,
   );
-  return { compaction: { ...result.compaction, summary: fallbackSummary(details.checkpointId), details } };
+  return {
+    compaction: { ...result.compaction, summary: fallbackSummary(details.checkpointId), details },
+  };
 }
 
 async function recoverAfterRemoteFailure(
@@ -360,19 +416,33 @@ async function recoverAfterRemoteFailure(
   if (!run.owned()) return { cancel: true };
   // A failure during checkpoint resolution cannot establish that native fallback is safe.
   if (checkpoint?.state === "none") return compactFallback(event, ctx, run, error);
-  if (checkpoint?.state !== "parsed" || !source || !(error instanceof RemoteCompactionTransientError) ||
-      !await compatibleIdentity(checkpoint.details, ctx, supported.model)) {
+  if (
+    checkpoint?.state !== "parsed" ||
+    !source ||
+    !(error instanceof RemoteCompactionTransientError) ||
+    !(await compatibleIdentity(checkpoint.details, ctx, supported.model))
+  ) {
     return notifyStopped(
       ctx,
       run,
-      new Error("The failed remote request is not eligible for safe layered recovery", { cause: error }),
+      new Error("The failed remote request is not eligible for safe layered recovery", {
+        cause: error,
+      }),
     );
   }
   try {
-    return await recoverLayeredCheckpoint(event, ctx, run, error, checkpoint.details, {
-      model: supported.model,
-      thinkingLevel: reasoning,
-    }, source);
+    return await recoverLayeredCheckpoint(
+      event,
+      ctx,
+      run,
+      error,
+      checkpoint.details,
+      {
+        model: supported.model,
+        thinkingLevel: reasoning,
+      },
+      source,
+    );
   } catch (failure) {
     return notifyStopped(ctx, run, failure);
   }
@@ -403,16 +473,31 @@ async function compactRemotely(
     }
     source = captureBranchSource(event.branchEntries);
     if (event.customInstructions?.trim() && ctx.hasUI) {
-      ctx.ui.notify("Codex Remote Compaction V2 does not accept custom instructions; they are ignored.", "warning");
+      ctx.ui.notify(
+        "Codex Remote Compaction V2 does not accept custom instructions; they are ignored.",
+        "warning",
+      );
     }
     const prior = checkpoint.state === "parsed" ? checkpoint.details : undefined;
-    const currentMessages = projectCompactionMessages(source.projection.messages, supported.identity, prior);
-    const request = compactionRequest(snapshots, sessionId, supported, currentMessages, providerRequestInputs(pi, ctx), {
-      blockImages: settings.images?.blockImages ?? false,
-      tools: () => activeTools(pi, isHiddenTool),
-    });
+    const currentMessages = projectCompactionMessages(
+      source.projection.messages,
+      supported.identity,
+      prior,
+    );
+    const request = compactionRequest(
+      snapshots,
+      sessionId,
+      supported,
+      currentMessages,
+      providerRequestInputs(pi, ctx),
+      {
+        blockImages: settings.images?.blockImages ?? false,
+        tools: () => activeTools(pi, isHiddenTool),
+      },
+    );
     const connection = SettingsManager.inMemory({
-      transport: settings.transport, websocketConnectTimeoutMs: settings.websocketConnectTimeoutMs,
+      transport: settings.transport,
+      websocketConnectTimeoutMs: settings.websocketConnectTimeoutMs,
     });
     const response = await requestRemoteCompaction({
       modelRegistry: ctx.modelRegistry,
@@ -436,10 +521,11 @@ async function compactRemotely(
         // Each V2 attempt prepares the payload again; announce the compaction once.
         if (announced) return;
         announced = true;
-        if (ctx.hasUI) ctx.ui.notify(
-          `Starting Codex Remote Compaction V2 for ${supported.identity.provider}/${supported.identity.modelId}.`,
-          "info",
-        );
+        if (ctx.hasUI)
+          ctx.ui.notify(
+            `Starting Codex Remote Compaction V2 for ${supported.identity.provider}/${supported.identity.modelId}.`,
+            "info",
+          );
       },
       priorCheckpoint: prior
         ? {
@@ -454,7 +540,10 @@ async function compactRemotely(
     const projection = validateUnchangedBranch(ctx.sessionManager.getBranch(), source);
     if (!projection) {
       if (ctx.hasUI) {
-        ctx.ui.notify("Session history changed during V2 compaction; compaction cancelled and current history preserved.", "warning");
+        ctx.ui.notify(
+          "Session history changed during V2 compaction; compaction cancelled and current history preserved.",
+          "warning",
+        );
       }
       return { cancel: true };
     }
@@ -475,7 +564,16 @@ async function compactRemotely(
       },
     };
   } catch (error) {
-    return recoverAfterRemoteFailure(event, ctx, run, supported, reasoning, checkpoint, source, error);
+    return recoverAfterRemoteFailure(
+      event,
+      ctx,
+      run,
+      supported,
+      reasoning,
+      checkpoint,
+      source,
+      error,
+    );
   }
 }
 
@@ -486,13 +584,22 @@ export default function codexCompaction(pi: ExtensionAPI): void {
     try {
       return (await loadCompactionSettings(compactionSettingsPath)).configuration;
     } catch (error) {
-      if (ctx.hasUI) ctx.ui.notify(`Could not read compaction settings; Codex reasoning effort updates are Off. ${errorMessage(error)}`, "warning");
-      return { remoteCompactionEnabled: false, reasoningEffortUpdatesEnabled: DEFAULT_REASONING_EFFORT_UPDATES_ENABLED };
+      if (ctx.hasUI)
+        ctx.ui.notify(
+          `Could not read compaction settings; Codex reasoning effort updates are Off. ${errorMessage(error)}`,
+          "warning",
+        );
+      return {
+        remoteCompactionEnabled: false,
+        reasoningEffortUpdatesEnabled: DEFAULT_REASONING_EFFORT_UPDATES_ENABLED,
+      };
     }
   };
   // Publish reads before awaiting them so a later menu save cannot be overwritten by an older read.
-  const currentSwitches = (ctx: ExtensionContext) => switches ??= readSwitches(ctx);
-  registerCompactionCommand(pi, compactionSettingsPath, (saved) => { switches = Promise.resolve(saved); });
+  const currentSwitches = (ctx: ExtensionContext) => (switches ??= readSwitches(ctx));
+  registerCompactionCommand(pi, compactionSettingsPath, (saved) => {
+    switches = Promise.resolve(saved);
+  });
   const persistent = registerPersistentCommand(pi);
   const warnings = new Set<string>();
   const snapshots = new RequestSnapshotTracker();
@@ -506,22 +613,18 @@ export default function codexCompaction(pi: ExtensionAPI): void {
     if (ctx.hasUI) ctx.ui.notify(message, "warning");
   };
 
-  pi.registerEntryRenderer<CompletionEntryData>(
-    COMPLETION_ENTRY_TYPE,
-    (entry, _options, theme) => {
-      const message = entry.data?.message;
-      return typeof message === "string"
-        ? new Text(theme.fg("success", message), 1, 0)
-        : undefined;
-    },
-  );
+  pi.registerEntryRenderer<CompletionEntryData>(COMPLETION_ENTRY_TYPE, (entry, _options, theme) => {
+    const message = entry.data?.message;
+    return typeof message === "string" ? new Text(theme.fg("success", message), 1, 0) : undefined;
+  });
 
   pi.on("session_start", async (_event, ctx) => {
     warnings.clear();
     snapshots.reset();
     turnState.reset();
     persistent.reset();
-    await (switches = readSwitches(ctx));
+    switches = readSwitches(ctx);
+    await switches;
   });
 
   pi.on("session_tree", (_event, ctx) => {
@@ -552,11 +655,17 @@ export default function codexCompaction(pi: ExtensionAPI): void {
         configuration = (await loadCompactionSettings(compactionSettingsPath)).configuration;
       } catch (error) {
         if (owned() && ctx.hasUI) {
-          ctx.ui.notify(`Could not read compaction settings; compaction stopped. ${errorMessage(error)}`, "error");
+          ctx.ui.notify(
+            `Could not read compaction settings; compaction stopped. ${errorMessage(error)}`,
+            "error",
+          );
         }
         return { cancel: true };
       }
-      const reasoningMode = selectReasoningMode(timedRequest, (await active).reasoningEffortUpdatesEnabled);
+      const reasoningMode = selectReasoningMode(
+        timedRequest,
+        (await active).reasoningEffortUpdatesEnabled,
+      );
       if (!owned()) return { cancel: true };
 
       const run = createCompactionRun(pi, event, ctx, configuration, {
@@ -566,9 +675,19 @@ export default function codexCompaction(pi: ExtensionAPI): void {
         ownsStatus,
       });
 
-      const result = configuration.remoteCompactionEnabled && supported
-        ? await compactRemotely(pi, event, ctx, run, supported, requestSnapshots, compactionTurnState, persistent.isOwnedClockTool)
-        : await compactFallback(event, ctx, run, undefined);
+      const result =
+        configuration.remoteCompactionEnabled && supported
+          ? await compactRemotely(
+              pi,
+              event,
+              ctx,
+              run,
+              supported,
+              requestSnapshots,
+              compactionTurnState,
+              persistent.isOwnedClockTool,
+            )
+          : await compactFallback(event, ctx, run, undefined);
       return owned() ? result : { cancel: true };
     } finally {
       if (ownsStatus()) ctx.ui.setStatus(STATUS_KEY, undefined);
@@ -576,13 +695,16 @@ export default function codexCompaction(pi: ExtensionAPI): void {
   });
 
   pi.on("session_compact", async (event, ctx) => {
-    const details = event.fromExtension ? parseCheckpointDetails(event.compactionEntry.details) : undefined;
+    const details = event.fromExtension
+      ? parseCheckpointDetails(event.compactionEntry.details)
+      : undefined;
     persistent.afterCompaction(details, ctx);
     if (!details) return;
     pi.appendEntry<CompletionEntryData>(COMPLETION_ENTRY_TYPE, {
-      message: details.version === 2
-        ? `Layered text fallback completed for ${details.provider}/${details.modelId}.`
-        : `Codex Remote Compaction V2 completed for ${details.provider}/${details.modelId}.`,
+      message:
+        details.version === 2
+          ? `Layered text fallback completed for ${details.provider}/${details.modelId}.`
+          : `Codex Remote Compaction V2 completed for ${details.provider}/${details.modelId}.`,
       protocol: REMOTE_COMPACTION_PROTOCOL,
       checkpointId: details.checkpointId,
     });
@@ -609,8 +731,11 @@ export default function codexCompaction(pi: ExtensionAPI): void {
     if (target?.transport === "provider" && transport !== "sse") {
       const { provider, api } = target.model;
       const registered = ctx.modelRegistry.getRegisteredProviderConfig(provider);
-      const custom = (registered?.api === api && registered.streamSimple) || ctx.modelRegistry.getRegisteredNativeProvider(provider);
-      if (custom && (await currentSwitches(ctx)).remoteCompactionEnabled) applyCompactionHeaders(event.headers, target.model.headers);
+      const custom =
+        (registered?.api === api && registered.streamSimple) ||
+        ctx.modelRegistry.getRegisteredNativeProvider(provider);
+      if (custom && (await currentSwitches(ctx)).remoteCompactionEnabled)
+        applyCompactionHeaders(event.headers, target.model.headers);
     }
     turnState.applyToHeaders(ctx.sessionManager.getSessionId(), target, transport, event.headers);
   });
@@ -627,7 +752,9 @@ export default function codexCompaction(pi: ExtensionAPI): void {
   pi.on("context", (_event, ctx) => {
     persistent.forRequest(ctx)?.beginRequest();
     turnState.beginRequest(ctx.sessionManager.getSessionId(), capableModel(ctx.model));
-    snapshots.recordContext(ctx.sessionManager.getSessionId(), capableModel(ctx.model), () => canonicalMessages(ctx.sessionManager.getBranch()));
+    snapshots.recordContext(ctx.sessionManager.getSessionId(), capableModel(ctx.model), () =>
+      canonicalMessages(ctx.sessionManager.getBranch()),
+    );
   });
 
   // Pi runs every extension's `context` handlers first, so none of them sees the marker and load order cannot
@@ -635,19 +762,26 @@ export default function codexCompaction(pi: ExtensionAPI): void {
   pi.on("context_with_system", async (event, ctx) => {
     let messages: AgentMessage[] | undefined;
     let canonical: AgentMessage[] | undefined;
-    const getCanonical = () => canonical ??= canonicalMessages(ctx.sessionManager.getBranch());
+    const getCanonical = () => (canonical ??= canonicalMessages(ctx.sessionManager.getBranch()));
     const target = capableModel(ctx.model);
     const compat = target?.model.compat;
-    const request = compat && "supportsMidConvoSystemMessages" in compat && compat.supportsMidConvoSystemMessages &&
+    const request =
+      compat &&
+      "supportsMidConvoSystemMessages" in compat &&
+      compat.supportsMidConvoSystemMessages &&
       event.messages.some((message) => message.role === "custom")
-      ? restoreSystemUpdates(event.messages, getCanonical()) : event.messages;
+        ? restoreSystemUpdates(event.messages, getCanonical())
+        : event.messages;
     const checkpoint = activeCheckpoint(ctx);
-    if (checkpoint && await compatibleIdentity(checkpoint, ctx)) {
+    if (checkpoint && (await compatibleIdentity(checkpoint, ctx))) {
       messages = projectCheckpointTranscript(request, getCanonical(), checkpoint);
       if (!messages) {
         snapshots.discardSnapshots();
-        warnOnce(ctx, `${checkpoint.checkpointId}:projection`,
-          "The active Codex checkpoint no longer matches this request's retained messages, so its opaque history is not replayed.");
+        warnOnce(
+          ctx,
+          `${checkpoint.checkpointId}:projection`,
+          "The active Codex checkpoint no longer matches this request's retained messages, so its opaque history is not replayed.",
+        );
       }
     }
     const transcript = messages ?? request;
@@ -667,7 +801,11 @@ export default function codexCompaction(pi: ExtensionAPI): void {
     let replay: "applied" | "skipped" | "failed" = "failed";
     try {
       const active = currentSwitches(ctx);
-      const payload = await replayCheckpoint(event.payload, ctx, pi.getSettings().images?.blockImages ?? false);
+      const payload = await replayCheckpoint(
+        event.payload,
+        ctx,
+        pi.getSettings().images?.blockImages ?? false,
+      );
       replay = payload === undefined ? "skipped" : "applied";
       // Apply the same reasoning policy to the expanded chat and V2 histories.
       const timedRequest = persistent.current?.request(event.payload);
@@ -685,7 +823,11 @@ export default function codexCompaction(pi: ExtensionAPI): void {
           () => ({ payload: event.payload, inputs: providerRequestInputs(pi, ctx), replay }),
         );
       } catch (error) {
-        warnOnce(ctx, "request-snapshot", `Could not record the provider request snapshot. ${errorMessage(error)}`);
+        warnOnce(
+          ctx,
+          "request-snapshot",
+          `Could not record the provider request snapshot. ${errorMessage(error)}`,
+        );
       }
     }
   });
@@ -700,15 +842,21 @@ export default function codexCompaction(pi: ExtensionAPI): void {
   pi.on("agent_settled", (_event, ctx) => {
     turnState.reset();
     persistent.current?.settle();
-    snapshots.recordSettledRun(ctx.sessionManager.getSessionId(), capableModel(ctx.model), () => providerRequestInputs(pi, ctx));
+    snapshots.recordSettledRun(ctx.sessionManager.getSessionId(), capableModel(ctx.model), () =>
+      providerRequestInputs(pi, ctx),
+    );
   });
 
   pi.on("model_select", async (event, ctx) => {
     persistent.select(event.model, ctx);
     turnState.selectModel(ctx.sessionManager.getSessionId(), capableModel(event.model));
     const checkpoint = activeCheckpoint(ctx);
-    if (!checkpoint || await compatibleIdentity(checkpoint, ctx, event.model)) return;
-    warnOnce(ctx, `${checkpoint.checkpointId}:${event.model.provider}:${event.model.id}`, INCOMPATIBLE_BACKEND_WARNING);
+    if (!checkpoint || (await compatibleIdentity(checkpoint, ctx, event.model))) return;
+    warnOnce(
+      ctx,
+      `${checkpoint.checkpointId}:${event.model.provider}:${event.model.id}`,
+      INCOMPATIBLE_BACKEND_WARNING,
+    );
   });
 
   pi.on("session_shutdown", (_event, ctx) => {

@@ -20,7 +20,8 @@ export interface CapableModel {
 
 export function normalizeUrl(value: string): string {
   const url = new URL(value);
-  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("URL must use HTTP or HTTPS");
+  if (url.protocol !== "https:" && url.protocol !== "http:")
+    throw new Error("URL must use HTTP or HTTPS");
   if (url.username || url.password || /[?#]/.test(url.href)) {
     throw new Error("URL must not contain credentials, a query, or a fragment");
   }
@@ -50,24 +51,38 @@ export function persistentProtocol(model: Model<Api>): "responses" | "codex" | u
   if (configured === undefined) {
     return URL.parse(model.baseUrl)?.origin === "https://api.openai.com" ? "responses" : "codex";
   }
-  if (isObject(configured) && (configured.protocol === "responses" || configured.protocol === "codex")) {
+  if (
+    isObject(configured) &&
+    (configured.protocol === "responses" || configured.protocol === "codex")
+  ) {
     return configured.protocol;
   }
 }
 
-export function capableModel(model: Model<Api> | undefined, effectiveBaseUrl?: string): CapableModel | undefined {
+export function capableModel(
+  model: Model<Api> | undefined,
+  effectiveBaseUrl?: string,
+): CapableModel | undefined {
   if (!model) return undefined;
   const configured = modelCompat(model)?.remoteCompaction;
   if (configured === undefined) {
-    if (!RESPONSES_APIS.includes(model.api) || !model.id.toLowerCase().includes("gpt")) return undefined;
-  } else if (!isObject(configured) || configured.protocol !== "v2" ||
-      (configured.endpoint !== undefined && typeof configured.endpoint !== "string")) return undefined;
+    if (!RESPONSES_APIS.includes(model.api) || !model.id.toLowerCase().includes("gpt"))
+      return undefined;
+  } else if (
+    !isObject(configured) ||
+    configured.protocol !== "v2" ||
+    (configured.endpoint !== undefined && typeof configured.endpoint !== "string")
+  )
+    return undefined;
   try {
     const configuredBaseUrl = normalizeUrl(model.baseUrl);
-    const baseUrl = effectiveBaseUrl === undefined ? configuredBaseUrl : normalizeUrl(effectiveBaseUrl);
+    const baseUrl =
+      effectiveBaseUrl === undefined ? configuredBaseUrl : normalizeUrl(effectiveBaseUrl);
     const override = configured?.endpoint;
-    const endpoint = typeof override === "string" ? normalizeUrl(override) : deriveEndpoint(baseUrl, model.api);
-    if (override !== undefined && new URL(baseUrl).origin !== new URL(endpoint).origin) return undefined;
+    const endpoint =
+      typeof override === "string" ? normalizeUrl(override) : deriveEndpoint(baseUrl, model.api);
+    if (override !== undefined && new URL(baseUrl).origin !== new URL(endpoint).origin)
+      return undefined;
     return {
       model,
       identity: { provider: model.provider, api: model.api, modelId: model.id, baseUrl, endpoint },
@@ -101,5 +116,7 @@ export function sameModel(
  * the server's comp_hash, which Pi does not expose. Checkpoints therefore bind to the backend.
  */
 export function sameBackend(left: ProviderIdentity, right: ProviderIdentity): boolean {
-  return sameProvider(left, right) && left.baseUrl === right.baseUrl && left.endpoint === right.endpoint;
+  return (
+    sameProvider(left, right) && left.baseUrl === right.baseUrl && left.endpoint === right.endpoint
+  );
 }

@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { getLatestCompactionEntry, type ExtensionFactory, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import {
+  getLatestCompactionEntry,
+  type ExtensionFactory,
+  type ExtensionUIContext,
+} from "@earendil-works/pi-coding-agent";
 import { resolveLatestCheckpoint } from "../src/checkpoint.js";
 import { COMPACTION_SETTINGS_RELATIVE_PATH } from "../src/fallback-settings.js";
 import codexCompaction from "../src/index.js";
@@ -13,10 +17,13 @@ import { fixtureImage as image, isolateAgentConfig, sessionFixture } from "./hel
 const configPath = join(isolateAgentConfig(), COMPACTION_SETTINGS_RELATIVE_PATH);
 const originalFact = "The approved project color is cerulean.";
 const hasItem = (payload: JsonObject, type: string) =>
-  Array.isArray(payload.input) && payload.input.some((item) => isObject(item) && item.type === type);
+  Array.isArray(payload.input) &&
+  payload.input.some((item) => isObject(item) && item.type === type);
 
 async function seedHistory(fixture: Awaited<ReturnType<typeof sessionFixture>>) {
-  await fixture.session.prompt(`${originalFact} ${"Preserve the original requirements. ".repeat(80)}`);
+  await fixture.session.prompt(
+    `${originalFact} ${"Preserve the original requirements. ".repeat(80)}`,
+  );
   await fixture.session.prompt("Discuss the implementation. ".repeat(80));
   await fixture.session.prompt("Continue the agreed task. ".repeat(80));
   await fixture.session.compact();
@@ -29,21 +36,29 @@ async function seedHistory(fixture: Awaited<ReturnType<typeof sessionFixture>>) 
   return entry;
 }
 
-test("discards a V2 checkpoint when an in-flight context edit changes dropped history", { timeout: 20_000 }, async (t) => {
+test("discards a V2 checkpoint when an in-flight context edit changes dropped history", {
+  timeout: 20_000,
+}, async (t) => {
   const fixture = await sessionFixture({
     extensions: [codexCompaction],
     respond({ payload }) {
       if (!hasItem(payload, "compaction_trigger")) return undefined;
       const { sessionManager } = fixture.session;
-      const original = sessionManager.getBranch().find((entry) => entry.type === "message" && entry.message.role === "user");
+      const original = sessionManager
+        .getBranch()
+        .find((entry) => entry.type === "message" && entry.message.role === "user");
       assert.ok(original);
       assert.match(JSON.stringify(payload.input), /cerulean/);
-      sessionManager.appendContextEdit(original.id, { content: "The approved project color is ochre." });
+      sessionManager.appendContextEdit(original.id, {
+        content: "The approved project color is ochre.",
+      });
       return undefined;
     },
   });
   t.after(() => fixture.close());
-  await fixture.session.prompt(`${originalFact} ${"Preserve the original requirements. ".repeat(80)}`);
+  await fixture.session.prompt(
+    `${originalFact} ${"Preserve the original requirements. ".repeat(80)}`,
+  );
   await fixture.session.prompt("Continue the agreed task. ".repeat(80));
   const requestCount = fixture.requests.length;
 
@@ -54,11 +69,17 @@ test("discards a V2 checkpoint when an in-flight context edit changes dropped hi
   const messages = JSON.stringify(fixture.session.sessionManager.buildSessionProjection().messages);
   assert.match(messages, /ochre/);
   assert.doesNotMatch(messages, /cerulean/);
-  assert.equal(fixture.requests.length - requestCount, 1, "A stale V2 result must not trigger text fallback");
+  assert.equal(
+    fixture.requests.length - requestCount,
+    1,
+    "A stale V2 result must not trigger text fallback",
+  );
   assert.deepEqual(fixture.errors, []);
 });
 
-test("discards a V2 checkpoint after switching to a branch with the same messages", { timeout: 20_000 }, async (t) => {
+test("discards a V2 checkpoint after switching to a branch with the same messages", {
+  timeout: 20_000,
+}, async (t) => {
   let otherLeaf: string;
   const fixture = await sessionFixture({
     extensions: [codexCompaction],
@@ -85,7 +106,9 @@ test("discards a V2 checkpoint after switching to a branch with the same message
   assert.deepEqual(fixture.errors, []);
 });
 
-test("discards layered recovery after switching to a branch with the same messages", { timeout: 20_000 }, async (t) => {
+test("discards layered recovery after switching to a branch with the same messages", {
+  timeout: 20_000,
+}, async (t) => {
   await rm(configPath, { force: true });
   let failRemote = false;
   let otherLeaf: string;
@@ -93,7 +116,8 @@ test("discards layered recovery after switching to a branch with the same messag
     extensions: [codexCompaction],
     respond({ payload }) {
       if (!failRemote) return undefined;
-      if (hasItem(payload, "compaction_trigger")) return new Response("Temporary service outage", { status: 503 });
+      if (hasItem(payload, "compaction_trigger"))
+        return new Response("Temporary service outage", { status: 503 });
       fixture.session.sessionManager.branch(otherLeaf);
       return undefined;
     },
@@ -117,7 +141,9 @@ test("discards layered recovery after switching to a branch with the same messag
   assert.deepEqual(fixture.errors, []);
 });
 
-test("installs a V2 checkpoint on the starting model after a recorded chat model switch", { timeout: 20_000 }, async (t) => {
+test("installs a V2 checkpoint on the starting model after a recorded chat model switch", {
+  timeout: 20_000,
+}, async (t) => {
   const fixture = await sessionFixture({
     extensions: [codexCompaction],
     models: (base) => [base, { ...base, id: "gpt-fixture-second-model" }],
@@ -138,11 +164,15 @@ test("installs a V2 checkpoint on the starting model after a recorded chat model
   assert.deepEqual(getLatestCompactionEntry(branch)?.details, details);
   assert.equal(checkpoint.details.modelId, fixture.model.id);
   assert.equal(fixture.session.model?.id, fixture.models[1].id);
-  assert.ok(branch.some((entry) => entry.type === "model_change" && entry.modelId === fixture.models[1].id));
+  assert.ok(
+    branch.some((entry) => entry.type === "model_change" && entry.modelId === fixture.models[1].id),
+  );
   assert.deepEqual(fixture.errors, []);
 });
 
-test("installs and replays a V2 checkpoint when an excluded !! bash command runs during compaction", { timeout: 20_000 }, async (t) => {
+test("installs and replays a V2 checkpoint when an excluded !! bash command runs during compaction", {
+  timeout: 20_000,
+}, async (t) => {
   await rm(configPath, { force: true });
   const fixture = await sessionFixture({
     extensions: [codexCompaction],
@@ -166,7 +196,14 @@ test("installs and replays a V2 checkpoint when an excluded !! bash command runs
   const checkpoint = resolveLatestCheckpoint(branch);
   assert.equal(checkpoint.state, "parsed");
   assert.deepEqual(getLatestCompactionEntry(branch)?.details, details);
-  assert.ok(branch.some((entry) => entry.type === "message" && entry.message.role === "bashExecution" && entry.message.excludeFromContext));
+  assert.ok(
+    branch.some(
+      (entry) =>
+        entry.type === "message" &&
+        entry.message.role === "bashExecution" &&
+        entry.message.excludeFromContext,
+    ),
+  );
 
   await fixture.session.prompt("Follow up after excluded bash.");
   const replay = fixture.requests.at(-1)!.payload;
@@ -175,7 +212,9 @@ test("installs and replays a V2 checkpoint when an excluded !! bash command runs
   assert.deepEqual(fixture.errors, []);
 });
 
-test("discards a V2 checkpoint when a context-included ! bash command runs during compaction", { timeout: 20_000 }, async (t) => {
+test("discards a V2 checkpoint when a context-included ! bash command runs during compaction", {
+  timeout: 20_000,
+}, async (t) => {
   await rm(configPath, { force: true });
   const fixture = await sessionFixture({
     extensions: [codexCompaction],
@@ -197,11 +236,20 @@ test("discards a V2 checkpoint when a context-included ! bash command runs durin
   await assert.rejects(fixture.session.compact(), { message: "Compaction cancelled" });
   const branch = fixture.session.sessionManager.getBranch();
   assert.equal(getLatestCompactionEntry(branch), null);
-  assert.ok(branch.some((entry) => entry.type === "message" && entry.message.role === "bashExecution" && !entry.message.excludeFromContext));
+  assert.ok(
+    branch.some(
+      (entry) =>
+        entry.type === "message" &&
+        entry.message.role === "bashExecution" &&
+        !entry.message.excludeFromContext,
+    ),
+  );
   assert.deepEqual(fixture.errors, []);
 });
 
-test("installs and replays layered recovery when an excluded !! bash command runs during compaction", { timeout: 20_000 }, async (t) => {
+test("installs and replays layered recovery when an excluded !! bash command runs during compaction", {
+  timeout: 20_000,
+}, async (t) => {
   await rm(configPath, { force: true });
   let failRemote = false;
   let recordedBash = false;
@@ -209,7 +257,8 @@ test("installs and replays layered recovery when an excluded !! bash command run
     extensions: [codexCompaction],
     respond({ payload }) {
       if (!failRemote) return undefined;
-      if (hasItem(payload, "compaction_trigger")) return new Response("Temporary service outage", { status: 503 });
+      if (hasItem(payload, "compaction_trigger"))
+        return new Response("Temporary service outage", { status: 503 });
       if (!recordedBash) {
         recordedBash = true;
         fixture.session.recordBashResult(
@@ -242,7 +291,9 @@ test("installs and replays layered recovery when an excluded !! bash command run
 });
 
 for (const separateFallback of [false, true]) {
-  test(`warns and carries layered textSummary into native text compaction after V2 is disabled (separate fallback=${separateFallback})`, { timeout: 20_000 }, async (t) => {
+  test(`warns and carries layered textSummary into native text compaction after V2 is disabled (separate fallback=${separateFallback})`, {
+    timeout: 20_000,
+  }, async (t) => {
     await rm(configPath, { force: true });
     let failRemote = false;
     const fixture = await sessionFixture({
@@ -272,21 +323,36 @@ for (const separateFallback of [false, true]) {
     await fixture.session.prompt("More work after layered checkpoint. ".repeat(80));
     await fixture.session.prompt("Latest tail before disabling V2. ".repeat(80));
     await mkdir(dirname(configPath), { recursive: true });
-    await writeFile(configPath, JSON.stringify({
-      version: 2,
-      remoteCompaction: { enabled: false },
-      ...(separateFallback
-        ? { summaryModel: { provider: fixture.model.provider, model: fixture.model.id, thinkingLevel: "low" } }
-        : {}),
-    }));
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        version: 2,
+        remoteCompaction: { enabled: false },
+        ...(separateFallback
+          ? {
+              summaryModel: {
+                provider: fixture.model.provider,
+                model: fixture.model.id,
+                thinkingLevel: "low",
+              },
+            }
+          : {}),
+      }),
+    );
 
     const warnings: string[] = [];
     const ui = {
-      notify(message, level) { if (level === "warning") warnings.push(message); },
+      notify(message, level) {
+        if (level === "warning") warnings.push(message);
+      },
       setStatus() {},
     } satisfies Pick<ExtensionUIContext, "notify" | "setStatus">;
     // The compaction hook only uses these two UI methods.
-    await fixture.session.bindExtensions({ mode: "rpc", uiContext: ui as unknown as ExtensionUIContext, onError: (error) => fixture.errors.push(error.error) });
+    await fixture.session.bindExtensions({
+      mode: "rpc",
+      uiContext: ui as unknown as ExtensionUIContext,
+      onError: (error) => fixture.errors.push(error.error),
+    });
 
     const requestCount = fixture.requests.length;
     await fixture.session.compact();
@@ -295,14 +361,22 @@ for (const separateFallback of [false, true]) {
     const summaryRequests = fixture.requests.slice(requestCount);
     assert.ok(summaryRequests.length > 0);
     const summaryInput = JSON.stringify(summaryRequests.map((request) => request.payload.input));
-    assert.ok(summaryInput.includes(previousTextSummary), "Text compaction must receive prior layered textSummary");
-    assert.doesNotMatch(summaryInput, /Earlier chat history was compressed by Codex Remote Compaction V2/);
+    assert.ok(
+      summaryInput.includes(previousTextSummary),
+      "Text compaction must receive prior layered textSummary",
+    );
+    assert.doesNotMatch(
+      summaryInput,
+      /Earlier chat history was compressed by Codex Remote Compaction V2/,
+    );
     assert.equal(resolveLatestCheckpoint(fixture.session.sessionManager.getBranch()).state, "none");
     assert.deepEqual(fixture.errors, []);
   });
 }
 
-test("native text compaction after a layered checkpoint keeps before_provider_headers and the starting model on cycleModel", { timeout: 20_000 }, async (t) => {
+test("native text compaction after a layered checkpoint keeps before_provider_headers and the starting model on cycleModel", {
+  timeout: 20_000,
+}, async (t) => {
   await rm(configPath, { force: true });
   let failRemote = false;
   let requireGatewayHeader = false;
@@ -349,7 +423,9 @@ test("native text compaction after a layered checkpoint keeps before_provider_he
   const unsubscribe = fixture.session.subscribe((event) => {
     if (event.type === "compaction_start") {
       // Run cycleModel after compact() freezes its starting model, while session_before_compact awaits settings.
-      setImmediate(() => { cycled = fixture.session.cycleModel(); });
+      setImmediate(() => {
+        cycled = fixture.session.cycleModel();
+      });
     }
   });
   try {
@@ -361,18 +437,25 @@ test("native text compaction after a layered checkpoint keeps before_provider_he
 
   const summaryRequests = fixture.requests.slice(requestCount);
   assert.ok(summaryRequests.length > 0);
-  assert.ok(summaryRequests.every((request) => request.headers.get("x-gateway-token") === "required-token"));
+  assert.ok(
+    summaryRequests.every((request) => request.headers.get("x-gateway-token") === "required-token"),
+  );
   assert.ok(summaryRequests.every((request) => request.payload.model === fixture.models[0].id));
   const summaryInput = JSON.stringify(summaryRequests.map((request) => request.payload.input));
   assert.ok(summaryInput.includes(previousTextSummary));
-  assert.doesNotMatch(summaryInput, /Earlier chat history was compressed by Codex Remote Compaction V2/);
+  assert.doesNotMatch(
+    summaryInput,
+    /Earlier chat history was compressed by Codex Remote Compaction V2/,
+  );
   assert.equal(fixture.session.model?.id, fixture.models[1].id);
   assert.equal(resolveLatestCheckpoint(fixture.session.sessionManager.getBranch()).state, "none");
   assert.deepEqual(fixture.errors, []);
 });
 
 for (const excludeFromContext of [true, false]) {
-  test(`layered recovery ${excludeFromContext ? "stops without summarizing" : "summarizes"} when only a ${excludeFromContext ? "!!" : "!"} bash entry is dropped`, { timeout: 20_000 }, async (t) => {
+  test(`layered recovery ${excludeFromContext ? "stops without summarizing" : "summarizes"} when only a ${excludeFromContext ? "!!" : "!"} bash entry is dropped`, {
+    timeout: 20_000,
+  }, async (t) => {
     await rm(configPath, { force: true });
     let failRemote = false;
     const fixture = await sessionFixture({
@@ -388,12 +471,17 @@ for (const excludeFromContext of [true, false]) {
       },
     });
     t.after(() => fixture.close());
-    await fixture.session.prompt(`${originalFact} ${"Preserve the original requirements. ".repeat(80)}`);
+    await fixture.session.prompt(
+      `${originalFact} ${"Preserve the original requirements. ".repeat(80)}`,
+    );
     await fixture.session.prompt("Continue the agreed task. ".repeat(80));
     await fixture.session.compact();
     const baseEntry = getLatestCompactionEntry(fixture.session.sessionManager.getBranch());
     assert.ok(baseEntry);
-    assert.equal(resolveLatestCheckpoint(fixture.session.sessionManager.getBranch()).state, "parsed");
+    assert.equal(
+      resolveLatestCheckpoint(fixture.session.sessionManager.getBranch()).state,
+      "parsed",
+    );
     const command = "echo local-shell-audit-control";
     fixture.session.recordBashResult(
       command,
@@ -408,8 +496,14 @@ for (const excludeFromContext of [true, false]) {
     if (excludeFromContext) {
       await assert.rejects(fixture.session.compact(), { message: "Compaction cancelled" });
       const attempted = fixture.requests.slice(requestCount);
-      assert.equal(attempted.filter(({ payload }) => !hasItem(payload, "compaction_trigger")).length, 0);
-      assert.equal(getLatestCompactionEntry(fixture.session.sessionManager.getBranch())?.id, baseEntry.id);
+      assert.equal(
+        attempted.filter(({ payload }) => !hasItem(payload, "compaction_trigger")).length,
+        0,
+      );
+      assert.equal(
+        getLatestCompactionEntry(fixture.session.sessionManager.getBranch())?.id,
+        baseEntry.id,
+      );
     } else {
       await fixture.session.compact();
       const attempted = fixture.requests.slice(requestCount);
@@ -427,22 +521,39 @@ for (const excludeFromContext of [true, false]) {
 for (const api of ["openai-responses", "openai-codex-responses"] as const) {
   for (const reason of ["remote failure", "V2 disabled"] as const) {
     for (const separateFallback of [false, true]) {
-      test(`${api} falls back with an active checkpoint on ${reason}, separate fallback=${separateFallback}`, { timeout: 20_000 }, async () => {
+      test(`${api} falls back with an active checkpoint on ${reason}, separate fallback=${separateFallback}`, {
+        timeout: 20_000,
+      }, async () => {
         let failRemote = false;
         const fixture = await sessionFixture({
-          api, extensions: [codexCompaction],
-          respond: ({ payload }) => failRemote && hasItem(payload, "compaction_trigger")
-            ? new Response("Temporary service outage", { status: 503 }) : undefined,
+          api,
+          extensions: [codexCompaction],
+          respond: ({ payload }) =>
+            failRemote && hasItem(payload, "compaction_trigger")
+              ? new Response("Temporary service outage", { status: 503 })
+              : undefined,
         });
         try {
           const entry = await seedHistory(fixture);
           const saved = structuredClone(entry.details);
           await mkdir(dirname(configPath), { recursive: true });
-          await writeFile(configPath, JSON.stringify({
-            version: 1, remoteCompaction: { enabled: reason !== "V2 disabled" },
-            ...(separateFallback ? { fallback: { enabled: true, provider: fixture.model.provider,
-              model: fixture.model.id, thinkingLevel: "low" } } : {}),
-          }));
+          await writeFile(
+            configPath,
+            JSON.stringify({
+              version: 1,
+              remoteCompaction: { enabled: reason !== "V2 disabled" },
+              ...(separateFallback
+                ? {
+                    fallback: {
+                      enabled: true,
+                      provider: fixture.model.provider,
+                      model: fixture.model.id,
+                      thinkingLevel: "low",
+                    },
+                  }
+                : {}),
+            }),
+          );
           if (reason === "remote failure") {
             await fixture.session.prompt("New work to summarize after A. ".repeat(80));
             await fixture.session.prompt("Keep this new tail after A. ".repeat(80));
@@ -451,17 +562,30 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
           failRemote = reason === "remote failure";
           await fixture.session.compact();
           const attempted = fixture.requests.slice(requestCount);
-          const summaries = attempted.filter(({ payload }) => !hasItem(payload, "compaction_trigger"));
-          assert.ok(summaries.length > 0, "Native summaries remain available after an opaque checkpoint");
+          const summaries = attempted.filter(
+            ({ payload }) => !hasItem(payload, "compaction_trigger"),
+          );
+          assert.ok(
+            summaries.length > 0,
+            "Native summaries remain available after an opaque checkpoint",
+          );
           assert.ok(summaries.every(({ payload }) => !hasItem(payload, "compaction")));
           const active = resolveLatestCheckpoint(fixture.session.sessionManager.getBranch());
           assert.equal(active.state, reason === "remote failure" ? "parsed" : "none");
-          assert.equal(fixture.session.sessionManager.getBranch().filter((entry) => entry.type === "compaction").length, 2);
+          assert.equal(
+            fixture.session.sessionManager
+              .getBranch()
+              .filter((entry) => entry.type === "compaction").length,
+            2,
+          );
           assert.deepEqual(entry.details, saved, "The persisted V2 entry remains unchanged");
 
           failRemote = false;
           await fixture.session.prompt("Continue after the text summary.");
-          assert.equal(hasItem(fixture.requests.at(-1)!.payload, "compaction"), reason === "remote failure");
+          assert.equal(
+            hasItem(fixture.requests.at(-1)!.payload, "compaction"),
+            reason === "remote failure",
+          );
           assert.deepEqual(fixture.errors, []);
         } finally {
           await fixture.close();
@@ -471,11 +595,16 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     }
   }
 
-  test(`${api} applies image blocking to ordinary and recursive checkpoint replay`, { timeout: 20_000 }, async () => {
+  test(`${api} applies image blocking to ordinary and recursive checkpoint replay`, {
+    timeout: 20_000,
+  }, async () => {
     const fixture = await sessionFixture({ api, extensions: [codexCompaction] });
     try {
-      await fixture.session.prompt("Preserve the constraints in this image. ".repeat(80), { images: [image] });
-      for (let turn = 0; turn < 2; turn++) await fixture.session.prompt("Continue the implementation. ".repeat(80));
+      await fixture.session.prompt("Preserve the constraints in this image. ".repeat(80), {
+        images: [image],
+      });
+      for (let turn = 0; turn < 2; turn++)
+        await fixture.session.prompt("Continue the implementation. ".repeat(80));
       await fixture.session.compact();
       const entries = fixture.session.sessionManager.getBranch();
       assert.equal(resolveLatestCheckpoint(entries).state, "parsed");

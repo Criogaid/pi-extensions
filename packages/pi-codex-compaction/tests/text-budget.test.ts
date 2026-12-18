@@ -8,19 +8,41 @@ import {
 } from "../src/text-budget.js";
 
 test("converts token budgets to bytes without rounding or clamping", () => {
-  for (const [tokens, bytes] of [[0, 0], [1, 4], [1.5, 6], [64_000, 256_000], [-1, -4]]) {
+  for (const [tokens, bytes] of [
+    [0, 0],
+    [1, 4],
+    [1.5, 6],
+    [64_000, 256_000],
+    [-1, -4],
+  ]) {
     assert.equal(approximateBytesForTokens(tokens), bytes);
   }
 });
 
 test("clamps nonpositive bytes and rounds positive byte counts upward", () => {
-  for (const [bytes, tokens] of [[-Infinity, 0], [-5, 0], [-0, 0], [0, 0], [0.5, 1], [1, 1], [4, 1], [5, 2], [7_373, 1_844]]) {
+  for (const [bytes, tokens] of [
+    [-Infinity, 0],
+    [-5, 0],
+    [-0, 0],
+    [0, 0],
+    [0.5, 1],
+    [1, 1],
+    [4, 1],
+    [5, 2],
+    [7_373, 1_844],
+  ]) {
     assert.equal(approximateTokensFromBytes(bytes), tokens, String(bytes));
   }
 });
 
 test("counts UTF-8 bytes instead of UTF-16 code units", () => {
-  for (const [text, tokens] of [["", 0], ["abcd", 1], ["abcde", 2], ["é中😀", 3], ["\ud800", 1]] as const) {
+  for (const [text, tokens] of [
+    ["", 0],
+    ["abcd", 1],
+    ["abcde", 2],
+    ["é中😀", 3],
+    ["\ud800", 1],
+  ] as const) {
     assert.equal(approximateTokenCount(text), tokens, JSON.stringify(text));
   }
 });

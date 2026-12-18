@@ -4,7 +4,13 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { convertToLlm, parseSkillBlock } from "@earendil-works/pi-coding-agent";
 import { SaxesParser } from "saxes";
-import { historyGroups, inputText, isUserItem, matchesMarkedText, trimWhiteSpace } from "./history-groups.ts";
+import {
+  historyGroups,
+  inputText,
+  isUserItem,
+  matchesMarkedText,
+  trimWhiteSpace,
+} from "./history-groups.ts";
 import type { ImageEstimates } from "./image-budget.ts";
 import { isObject, type JsonObject } from "./protocol.ts";
 import type { RetainedMessage, RetentionInput } from "./retention.ts";
@@ -25,14 +31,25 @@ function contextual(text: string): boolean {
   if (CONTEXT_MARKERS.some((markers) => matchesMarkedText(text, markers))) return true;
   if (text.startsWith(EXTERNAL_PREFIX)) {
     const delimiter = text.indexOf(">", EXTERNAL_PREFIX.length);
-    if (delimiter >= 0 && text.endsWith(`</external_${text.slice(EXTERNAL_PREFIX.length, delimiter)}>`)) return true;
+    if (
+      delimiter >= 0 &&
+      text.endsWith(`</external_${text.slice(EXTERNAL_PREFIX.length, delimiter)}>`)
+    )
+      return true;
   }
   if (text.startsWith("<goal_context>") && text.endsWith("</goal_context>")) return true;
-  if (/^<codex_internal_context source="[a-z][a-z0-9_]*">[\s\S]*<\/codex_internal_context>$/.test(text)) return true;
-  return (text.startsWith("Warning: apply_patch was requested via ") &&
-    text.endsWith("Use the apply_patch tool instead of exec_command.")) ||
+  if (
+    /^<codex_internal_context source="[a-z][a-z0-9_]*">[\s\S]*<\/codex_internal_context>$/.test(
+      text,
+    )
+  )
+    return true;
+  return (
+    (text.startsWith("Warning: apply_patch was requested via ") &&
+      text.endsWith("Use the apply_patch tool instead of exec_command.")) ||
     text.startsWith("Warning: The maximum number of unified exec processes you can keep open is") ||
-    text.startsWith("Warning: Your account was flagged for potentially high-risk cyber activity");
+    text.startsWith("Warning: Your account was flagged for potentially high-risk cyber activity")
+  );
 }
 
 // quick-xml's struct deserializer accepts any root name and reads only the first root.
@@ -51,10 +68,13 @@ function hookPrompt(text: string): boolean {
   let hookRunId = "";
   let textFields = 0;
   let previousChild = false;
-  parser.on("error", () => { if (parser.position <= rootEnd) invalid = true; });
+  parser.on("error", () => {
+    if (parser.position <= rootEnd) invalid = true;
+  });
   parser.on("opentag", (tag) => {
     if (finished) return;
-    if (depth === 0) hookRunId = typeof tag.attributes.hook_run_id === "string" ? tag.attributes.hook_run_id : "";
+    if (depth === 0)
+      hookRunId = typeof tag.attributes.hook_run_id === "string" ? tag.attributes.hook_run_id : "";
     if (depth === 1) previousChild = true;
     depth++;
   });
@@ -69,7 +89,10 @@ function hookPrompt(text: string): boolean {
   parser.on("text", recordText);
   parser.on("cdata", recordText);
   parser.on("closetag", () => {
-    if (!finished && --depth === 0) { finished = true; rootEnd = parser.position; }
+    if (!finished && --depth === 0) {
+      finished = true;
+      rootEnd = parser.position;
+    }
   });
   parser.write(text).close();
   return finished && !invalid && trimWhiteSpace(hookRunId).length > 0 && textFields === 1;
@@ -81,7 +104,10 @@ function isUserMessage(item: JsonObject): item is RetainedMessage {
   let allHookOrContext = true;
   for (const part of item.content) {
     const text = inputText(part);
-    if (text === undefined) { allHookOrContext = false; continue; }
+    if (text === undefined) {
+      allHookOrContext = false;
+      continue;
+    }
     const hook = hookPrompt(text);
     const context = contextual(text);
     hasContext ||= context || hook;
@@ -94,19 +120,26 @@ function isUserMessage(item: JsonObject): item is RetainedMessage {
 export type UserItemOrigin = "user" | "context";
 
 function origin(message: AgentMessage): UserItemOrigin {
-  return message.role === "bashExecution" || (message.role === "custom" && !message.display) ? "context" : "user";
+  return message.role === "bashExecution" || (message.role === "custom" && !message.display)
+    ? "context"
+    : "user";
 }
 
 /** Origins of the provider's user items, in order; Pi's Responses adapter skips empty content arrays. */
 export function userItemOrigins(messages: readonly AgentMessage[]): UserItemOrigin[] {
-  return messages.flatMap((message) => convertToLlm([message])
-    .filter((llm) => llm.role === "user" && (typeof llm.content === "string" || llm.content.length > 0))
-    .map(() => origin(message)));
+  return messages.flatMap((message) =>
+    convertToLlm([message])
+      .filter(
+        (llm) => llm.role === "user" && (typeof llm.content === "string" || llm.content.length > 0),
+      )
+      .map(() => origin(message)),
+  );
 }
 
 /** Match provider user items to Pi origins only while their counts agree; undefined means unmatched. */
 export function contextUserItems(
-  input: readonly JsonObject[], origins: readonly UserItemOrigin[] | undefined,
+  input: readonly JsonObject[],
+  origins: readonly UserItemOrigin[] | undefined,
 ): ReadonlySet<JsonObject> | undefined {
   if (!origins) return new Set();
   const users = input.filter(isUserItem);
@@ -118,7 +151,8 @@ export function contextUserItems(
 function withoutSkillBlocks(item: RetainedMessage): RetainedMessage | undefined {
   let changed = false;
   const content = item.content.flatMap((part) => {
-    if (!isObject(part) || part.type !== "input_text" || typeof part.text !== "string") return [part];
+    if (!isObject(part) || part.type !== "input_text" || typeof part.text !== "string")
+      return [part];
     const skill = parseSkillBlock(part.text);
     if (!skill) return [part];
     changed = true;

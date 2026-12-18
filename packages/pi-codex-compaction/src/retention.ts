@@ -4,7 +4,11 @@ import { itemTokenCount } from "./context-window.ts";
 import type { HistoryGroup } from "./history-groups.ts";
 import type { ImageEstimates } from "./image-budget.ts";
 import { isInputImage, type JsonObject } from "./protocol.ts";
-import { approximateTokenCount, approximateTokensFromBytes, truncateTextToTokenBudget } from "./text-budget.ts";
+import {
+  approximateTokenCount,
+  approximateTokensFromBytes,
+  truncateTextToTokenBudget,
+} from "./text-budget.ts";
 
 export const RETAINED_MESSAGE_TOKEN_BUDGET = 64_000;
 const IMAGE_OPEN_TAG = "<image>";
@@ -18,45 +22,72 @@ export interface RetentionInput {
   readonly images: ImageEstimates;
 }
 function isTextPart(part: unknown): part is TextPart {
-  return typeof part === "object" && part !== null && "type" in part &&
+  return (
+    typeof part === "object" &&
+    part !== null &&
+    "type" in part &&
     (part.type === "input_text" || part.type === "output_text") &&
-    "text" in part && typeof part.text === "string";
+    "text" in part &&
+    typeof part.text === "string"
+  );
 }
 function isTag(part: unknown, tag: string): boolean {
   return isTextPart(part) && part.type === "input_text" && part.text === tag;
 }
 function isImageOpenTag(part: unknown): boolean {
-  return isTag(part, IMAGE_OPEN_TAG) || (isTextPart(part) && part.type === "input_text" &&
-    part.text.startsWith(LOCAL_IMAGE_OPEN_PREFIX) && part.text.endsWith(">"));
+  return (
+    isTag(part, IMAGE_OPEN_TAG) ||
+    (isTextPart(part) &&
+      part.type === "input_text" &&
+      part.text.startsWith(LOCAL_IMAGE_OPEN_PREFIX) &&
+      part.text.endsWith(">"))
+  );
 }
 function partTokenCount(part: unknown, images: ImageEstimates): number {
   if (isTextPart(part)) return approximateTokenCount(part.text);
   return isInputImage(part) ? approximateTokensFromBytes(images.bytes(part)) : 0;
 }
-function truncateTextMessage(item: RetainedMessage, maxTokens: number): RetainedMessage | undefined {
+function truncateTextMessage(
+  item: RetainedMessage,
+  maxTokens: number,
+): RetainedMessage | undefined {
   let remaining = maxTokens;
   const content: unknown[] = [];
   for (const part of item.content) {
-    if (!isTextPart(part)) { content.push(part); continue; }
+    if (!isTextPart(part)) {
+      content.push(part);
+      continue;
+    }
     if (remaining === 0) continue;
     const tokenCount = approximateTokenCount(part.text);
-    const text = tokenCount <= remaining ? part.text : truncateTextToTokenBudget(part.text, remaining);
+    const text =
+      tokenCount <= remaining ? part.text : truncateTextToTokenBudget(part.text, remaining);
     remaining = Math.max(0, remaining - tokenCount);
     if (text) content.push({ ...part, text });
   }
   return content.length ? { ...item, content } : undefined;
 }
-function truncateImageMessage(item: RetainedMessage, maxTokens: number, images: ImageEstimates): RetainedMessage | undefined {
+function truncateImageMessage(
+  item: RetainedMessage,
+  maxTokens: number,
+  images: ImageEstimates,
+): RetainedMessage | undefined {
   const pending: unknown[] = [...item.content];
   const reversed: unknown[] = [];
   let remaining = maxTokens;
   while (pending.length) {
     const last = pending.length - 1;
-    const imageIndex = isInputImage(pending[last]) ? last
-      : isTag(pending[last], IMAGE_CLOSE_TAG) && last > 0 && isInputImage(pending[last - 1]) ? last - 1 : undefined;
+    const imageIndex = isInputImage(pending[last])
+      ? last
+      : isTag(pending[last], IMAGE_CLOSE_TAG) && last > 0 && isInputImage(pending[last - 1])
+        ? last - 1
+        : undefined;
     if (imageIndex !== undefined) {
-      const start = imageIndex > 0 && isImageOpenTag(pending[imageIndex - 1]) ? imageIndex - 1 : imageIndex;
-      const tokens = pending.slice(start).reduce((sum: number, part: unknown) => sum + partTokenCount(part, images), 0);
+      const start =
+        imageIndex > 0 && isImageOpenTag(pending[imageIndex - 1]) ? imageIndex - 1 : imageIndex;
+      const tokens = pending
+        .slice(start)
+        .reduce((sum: number, part: unknown) => sum + partTokenCount(part, images), 0);
       const fits = tokens <= remaining;
       remaining = fits ? remaining - tokens : 0;
       if (fits) reversed.push(...pending.slice(start).reverse());
@@ -64,7 +95,10 @@ function truncateImageMessage(item: RetainedMessage, maxTokens: number, images: 
       continue;
     }
     const part = pending.pop();
-    if (!isTextPart(part)) { reversed.push(part); continue; }
+    if (!isTextPart(part)) {
+      reversed.push(part);
+      continue;
+    }
     if (!remaining) continue;
     const tokens = approximateTokenCount(part.text);
     const text = tokens <= remaining ? part.text : truncateTextToTokenBudget(part.text, remaining);
@@ -75,13 +109,19 @@ function truncateImageMessage(item: RetainedMessage, maxTokens: number, images: 
 }
 
 /** Keep newest user groups within Codex's fixed budget, preserving image/label groups atomically. */
-export function buildReplacementHistory({ groups, images }: RetentionInput, compactionItem: JsonObject): JsonObject[] {
+export function buildReplacementHistory(
+  { groups, images }: RetentionInput,
+  compactionItem: JsonObject,
+): JsonObject[] {
   let remaining = RETAINED_MESSAGE_TOKEN_BUDGET;
   const reversed: JsonObject[] = [];
   for (let index = groups.length - 1; index >= 0 && remaining > 0; index--) {
     const { source, notice } = groups[index];
     const noticeTokens = notice ? Math.max(1, itemTokenCount(notice, images)) : 0;
-    const sourceTokens = Math.max(1, source.content.reduce<number>((sum, part) => sum + partTokenCount(part, images), 0));
+    const sourceTokens = Math.max(
+      1,
+      source.content.reduce<number>((sum, part) => sum + partTokenCount(part, images), 0),
+    );
     const hasImages = source.content.some(isInputImage);
     if (sourceTokens + noticeTokens <= remaining) {
       if (notice) reversed.push(notice);
@@ -90,7 +130,9 @@ export function buildReplacementHistory({ groups, images }: RetentionInput, comp
     } else if (remaining > noticeTokens) {
       const budget = remaining - noticeTokens;
       if (hasImages) remaining = 0;
-      const truncated = hasImages ? truncateImageMessage(source, budget, images) : truncateTextMessage(source, budget);
+      const truncated = hasImages
+        ? truncateImageMessage(source, budget, images)
+        : truncateTextMessage(source, budget);
       if (!truncated) continue;
       if (notice) reversed.push(notice);
       reversed.push(truncated);

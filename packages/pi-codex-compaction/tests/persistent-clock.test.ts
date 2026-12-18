@@ -11,15 +11,25 @@ isolateAgentConfig();
 
 function clockCall(name: "curr_time" | "sleep", args: object, index: number) {
   return {
-    type: "function_call", id: `fc_${index}`, call_id: `call_${index}`, namespace: "clock", name,
-    arguments: JSON.stringify(args), status: "completed",
+    type: "function_call",
+    id: `fc_${index}`,
+    call_id: `call_${index}`,
+    namespace: "clock",
+    name,
+    arguments: JSON.stringify(args),
+    status: "completed",
   };
 }
 
-async function clockFixture(t: TestContext, calls: ReturnType<typeof clockCall>[], beforeCalls?: () => Promise<void>) {
+async function clockFixture(
+  t: TestContext,
+  calls: ReturnType<typeof clockCall>[],
+  beforeCalls?: () => Promise<void>,
+) {
   let sent = false;
   const fixture = await sessionFixture({
-    extensions: [codexCompaction], models: (base) => [astraModel(base)],
+    extensions: [codexCompaction],
+    models: (base) => [astraModel(base)],
     settings: { transport: "websocket-cached" },
     async respond() {
       if (sent) return;
@@ -27,9 +37,20 @@ async function clockFixture(t: TestContext, calls: ReturnType<typeof clockCall>[
       await beforeCalls?.();
       return sseResponse([
         { type: "response.created", response: { id: "resp_clock" } },
-        ...calls.map((item, output_index) => ({ type: "response.output_item.done", output_index, item })),
-        { type: "response.completed", response: { id: "resp_clock", status: "completed", output: calls,
-          usage: { input_tokens: 500, output_tokens: 20, total_tokens: 520 } } },
+        ...calls.map((item, output_index) => ({
+          type: "response.output_item.done",
+          output_index,
+          item,
+        })),
+        {
+          type: "response.completed",
+          response: {
+            id: "resp_clock",
+            status: "completed",
+            output: calls,
+            usage: { input_tokens: 500, output_tokens: 20, total_tokens: 520 },
+          },
+        },
       ]);
     },
   });
@@ -48,10 +69,13 @@ async function clockFixture(t: TestContext, calls: ReturnType<typeof clockCall>[
 type ClockFixture = Awaited<ReturnType<typeof clockFixture>>;
 
 function clockResults({ session }: ClockFixture) {
-  return session.messages.filter((message) => message.role === "toolResult").map((message) => ({
-    name: message.toolName, isError: message.isError,
-    text: message.content.map((part) => part.type === "text" ? part.text : "").join("\n"),
-  }));
+  return session.messages
+    .filter((message) => message.role === "toolResult")
+    .map((message) => ({
+      name: message.toolName,
+      isError: message.isError,
+      text: message.content.map((part) => (part.type === "text" ? part.text : "")).join("\n"),
+    }));
 }
 
 async function duringSleep(fixture: ClockFixture, action: () => Promise<unknown>) {
@@ -61,7 +85,10 @@ async function duringSleep(fixture: ClockFixture, action: () => Promise<unknown>
   });
   try {
     const prompt = fixture.session.prompt("Wait for me.");
-    assert.equal(await Promise.race([started.promise.then(() => "started"), prompt.then(() => "finished")]), "started");
+    assert.equal(
+      await Promise.race([started.promise.then(() => "started"), prompt.then(() => "finished")]),
+      "started",
+    );
     // Pi emits the start event before validating and executing the tool.
     await setImmediate();
     await action();
@@ -76,27 +103,54 @@ function checkSleep(fixture: ClockFixture, interrupted: boolean) {
   assert.ok(isObject(output) && typeof output.elapsedMs === "number");
   assert.equal(output.interrupted, interrupted);
   const status = interrupted ? "Sleep interrupted by new input." : "Sleep completed.";
-  assert.equal(clockResults(fixture).find((result) => result.name === "sleep")?.text,
-    `Wall time: ${(output.elapsedMs / 1000).toFixed(4)} seconds\n${status}`);
+  assert.equal(
+    clockResults(fixture).find((result) => result.name === "sleep")?.text,
+    `Wall time: ${(output.elapsedMs / 1000).toFixed(4)} seconds\n${status}`,
+  );
 }
 
 test("the local clock namespace reads UTC and reports measured sleep time", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 10, 12, 34, 56, 789) });
-  const fixture = await clockFixture(t, [clockCall("curr_time", {}, 0), clockCall("sleep", { duration_ms: 30 }, 1)]);
+  const fixture = await clockFixture(t, [
+    clockCall("curr_time", {}, 0),
+    clockCall("sleep", { duration_ms: 30 }, 1),
+  ]);
   await fixture.session.prompt("Check the time and wait briefly.");
 
   const { input, tools } = fixture.requests[0].payload;
   assert.ok(isObjectArray(input));
-  const declaration = input.find((item) => item.type === "additional_tools" && item.role === "developer");
+  const declaration = input.find(
+    (item) => item.type === "additional_tools" && item.role === "developer",
+  );
   assert.ok(declaration && isObjectArray(declaration.tools));
-  const namespace = declaration.tools.find((tool) => tool.type === "namespace" && tool.name === "clock");
+  const namespace = declaration.tools.find(
+    (tool) => tool.type === "namespace" && tool.name === "clock",
+  );
   assert.ok(namespace && isObjectArray(namespace.tools));
-  assert.deepEqual(namespace.tools.map(({ type, name }) => [type, name]).sort(), [["function", "curr_time"], ["function", "sleep"]]);
-  assert.ok(tools === undefined || isObjectArray(tools) && !tools.some((tool) =>
-    tool.name === "curr_time" || tool.name === "sleep" || tool.name === "clock" || tool.type === "clock"));
+  assert.deepEqual(namespace.tools.map(({ type, name }) => [type, name]).sort(), [
+    ["function", "curr_time"],
+    ["function", "sleep"],
+  ]);
+  assert.ok(
+    tools === undefined ||
+      (isObjectArray(tools) &&
+        !tools.some(
+          (tool) =>
+            tool.name === "curr_time" ||
+            tool.name === "sleep" ||
+            tool.name === "clock" ||
+            tool.type === "clock",
+        )),
+  );
 
   const results = clockResults(fixture);
-  assert.deepEqual(results.map(({ name, isError }) => [name, isError]), [["curr_time", false], ["sleep", false]]);
+  assert.deepEqual(
+    results.map(({ name, isError }) => [name, isError]),
+    [
+      ["curr_time", false],
+      ["sleep", false],
+    ],
+  );
   assert.equal(results[0].text, "It is 2026-12-10 12:34:56 UTC.");
   const elapsed = /^Wall time: (\d+\.\d{4}) seconds\nSleep completed\.$/.exec(results[1].text);
   assert.deepEqual(fixture.events.get("curr_time"), { utc: "2026-12-10T12:34:56.789Z" });
@@ -112,12 +166,17 @@ test("the local clock namespace reads UTC and reports measured sleep time", asyn
     const type = renderToolOutputType(schema);
     const summary = describeToolOutput(name, schema);
     assert.ok(summary);
-    for (const field of name === "curr_time" ? ["utc: string"] : ["elapsedMs: number", "interrupted: boolean"]) {
+    for (const field of name === "curr_time"
+      ? ["utc: string"]
+      : ["elapsedMs: number", "interrupted: boolean"]) {
       assert.ok(type.includes(field), type);
       assert.ok(summary.includes(field.split(":")[0]), summary);
     }
   }
-  assert.doesNotMatch(JSON.stringify(fixture.requests[1].payload.input), /elapsedMs|structuredContent|\.789Z/);
+  assert.doesNotMatch(
+    JSON.stringify(fixture.requests[1].payload.input),
+    /elapsedMs|structuredContent|\.789Z/,
+  );
   assert.ok(elapsed, results[1].text);
   assert.ok(Number(elapsed[1]) >= 0.015, results[1].text);
   assert.deepEqual(fixture.errors, []);
@@ -125,10 +184,14 @@ test("the local clock namespace reads UTC and reports measured sleep time", asyn
 
 test("sleep rejects invalid durations", async (t) => {
   const invalid = [0, 43_200_001, 1.5, "1", null];
-  const fixture = await clockFixture(t, invalid.map((duration_ms, index) => clockCall("sleep", { duration_ms }, index)), async () => {
-    // Keep the test bounded even if the upper-bound validation regresses.
-    await fixture.session.steer("Continue after testing the arguments.");
-  });
+  const fixture = await clockFixture(
+    t,
+    invalid.map((duration_ms, index) => clockCall("sleep", { duration_ms }, index)),
+    async () => {
+      // Keep the test bounded even if the upper-bound validation regresses.
+      await fixture.session.steer("Continue after testing the arguments.");
+    },
+  );
   await fixture.session.prompt("Check sleep argument validation.");
   const results = clockResults(fixture);
   assert.equal(results.length, invalid.length);
@@ -141,7 +204,8 @@ test("sleep rejects invalid durations", async (t) => {
 
 const steeringMethods = {
   "session.steer": (session: ClockFixture["session"], text: string) => session.steer(text),
-  "session.prompt": (session: ClockFixture["session"], text: string) => session.prompt(text, { streamingBehavior: "steer" }),
+  "session.prompt": (session: ClockFixture["session"], text: string) =>
+    session.prompt(text, { streamingBehavior: "steer" }),
 };
 
 for (const [method, steer] of Object.entries(steeringMethods)) {
@@ -158,9 +222,13 @@ for (const [method, steer] of Object.entries(steeringMethods)) {
 }
 
 test("sleep notices steering already queued before the model finishes issuing the call", async (t) => {
-  const fixture = await clockFixture(t, [clockCall("sleep", { duration_ms: 2000 }, 0)], async () => {
-    assert.equal(await fixture.session.steer("Already waiting in the queue."), "queued");
-  });
+  const fixture = await clockFixture(
+    t,
+    [clockCall("sleep", { duration_ms: 2000 }, 0)],
+    async () => {
+      assert.equal(await fixture.session.steer("Already waiting in the queue."), "queued");
+    },
+  );
   await fixture.session.prompt("Wait unless there is queued input.");
   const [result] = clockResults(fixture);
   checkSleep(fixture, true);

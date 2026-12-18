@@ -26,12 +26,18 @@ async function inlineOriginalBytes(url: string): Promise<number | undefined> {
   // Rust's standard base64 decoder rejects noncanonical padding and trailing bits.
   if (bytes.toString("base64") !== payload) return undefined;
   const decoded = await resizeImage(bytes, mimeType, {
-    maxWidth: DIMENSION_PROBE_LIMIT, maxHeight: DIMENSION_PROBE_LIMIT, maxBytes: DIMENSION_PROBE_LIMIT,
+    maxWidth: DIMENSION_PROBE_LIMIT,
+    maxHeight: DIMENSION_PROBE_LIMIT,
+    maxBytes: DIMENSION_PROBE_LIMIT,
   });
   if (!decoded) return undefined;
-  return approximateBytesForTokens(Math.min(ORIGINAL_IMAGE_MAX_PATCHES,
-    Math.ceil(decoded.originalWidth / ORIGINAL_IMAGE_PATCH_SIZE_PX) *
-    Math.ceil(decoded.originalHeight / ORIGINAL_IMAGE_PATCH_SIZE_PX)));
+  return approximateBytesForTokens(
+    Math.min(
+      ORIGINAL_IMAGE_MAX_PATCHES,
+      Math.ceil(decoded.originalWidth / ORIGINAL_IMAGE_PATCH_SIZE_PX) *
+        Math.ceil(decoded.originalHeight / ORIGINAL_IMAGE_PATCH_SIZE_PX),
+    ),
+  );
 }
 
 // Like Codex, cache decode results, including failures, across requests in a SHA-1 keyed LRU.
@@ -57,16 +63,24 @@ async function cachedOriginalBytes(url: string): Promise<number | undefined> {
 function contentParts(item: JsonObject): readonly unknown[] {
   if (Array.isArray(item.content)) return item.content;
   return (item.type === "function_call_output" || item.type === "custom_tool_call_output") &&
-    Array.isArray(item.output) ? item.output : [];
+    Array.isArray(item.output)
+    ? item.output
+    : [];
 }
 
 function originalInlineUrl(part: JsonObject): string | undefined {
-  return part.detail === "original" && typeof part.file_id !== "string" && typeof part.image_url === "string"
-    ? part.image_url : undefined;
+  return part.detail === "original" &&
+    typeof part.file_id !== "string" &&
+    typeof part.image_url === "string"
+    ? part.image_url
+    : undefined;
 }
 
 /** Decode original-detail inline images in message content and tool outputs; lookups survive cloning. */
-export async function estimateImages(input: readonly JsonObject[], signal: AbortSignal): Promise<ImageEstimates> {
+export async function estimateImages(
+  input: readonly JsonObject[],
+  signal: AbortSignal,
+): Promise<ImageEstimates> {
   const originals = new Map<string, number>();
   for (const item of input) {
     for (const part of contentParts(item)) {
@@ -74,7 +88,7 @@ export async function estimateImages(input: readonly JsonObject[], signal: Abort
       if (!isInputImage(part)) continue;
       const url = originalInlineUrl(part);
       if (url === undefined || originals.has(url)) continue;
-      originals.set(url, await cachedOriginalBytes(url) ?? RESIZED_IMAGE_BYTES_ESTIMATE);
+      originals.set(url, (await cachedOriginalBytes(url)) ?? RESIZED_IMAGE_BYTES_ESTIMATE);
     }
   }
   signal.throwIfAborted();

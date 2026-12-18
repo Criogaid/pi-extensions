@@ -1,13 +1,38 @@
 // Own V2 request adaptation; Pi's model registry owns authentication and provider dispatch.
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { Api, Context, Model, ProviderHeaders, ThinkingBudgets, Transport, Usage } from "@earendil-works/pi-ai";
+import type {
+  Api,
+  Context,
+  Model,
+  ProviderHeaders,
+  ThinkingBudgets,
+  Transport,
+  Usage,
+} from "@earendil-works/pi-ai";
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
-import { capableModel, deriveEndpoint, normalizeUrl, sameBackend, sameModel, type ProviderIdentity } from "./capability.ts";
+import {
+  capableModel,
+  deriveEndpoint,
+  normalizeUrl,
+  sameBackend,
+  sameModel,
+  type ProviderIdentity,
+} from "./capability.ts";
 import { trimToolOutputsToContextWindow } from "./context-window.ts";
 import { applyRequestReasoning, type ReasoningMode } from "./effort-updates.ts";
 import { estimateImages, type ImageEstimates } from "./image-budget.ts";
 import { contextUserItems, type UserItemOrigin } from "./retention-input.ts";
-import { CodexCompactionProtocolError, type CompactionPayload, createCompactionCollector, isObject, isObjectArray, type JsonObject, normalizeCompactionEvent, prepareRemoteCompactionPayload, withoutInputImages } from "./protocol.ts";
+import {
+  CodexCompactionProtocolError,
+  type CompactionPayload,
+  createCompactionCollector,
+  isObject,
+  isObjectArray,
+  type JsonObject,
+  normalizeCompactionEvent,
+  prepareRemoteCompactionPayload,
+  withoutInputImages,
+} from "./protocol.ts";
 import { applyProviderRequest, type ProviderRequestSnapshot } from "./request-snapshot.ts";
 import { CompactionAttempt, waitForCompactionRetry } from "./remote-retry.ts";
 import { applyTurnStateHeader, type TurnStateSlot } from "./turn-state.ts";
@@ -21,8 +46,10 @@ const LEGACY_COMPACTION_FAMILIES = ["gpt-5", "gpt-5.1", "gpt-5.2", "gpt-5.4-nano
 // Codex compact_remote_v2_attempt.rs excludes GPT-5.2-Codex even under Bedrock's openai. prefix.
 function usesLegacyCompaction(modelId: string): boolean {
   const slug = modelId.replace(/^openai\./, "");
-  return !slug.startsWith("gpt-5.2-codex") &&
-    LEGACY_COMPACTION_FAMILIES.some((family) => slug === family || slug.startsWith(`${family}-`));
+  return (
+    !slug.startsWith("gpt-5.2-codex") &&
+    LEGACY_COMPACTION_FAMILIES.some((family) => slug === family || slug.startsWith(`${family}-`))
+  );
 }
 
 /** A confirmed transient failure can use layered recovery when resending stops. */
@@ -76,7 +103,10 @@ export interface RemoteCompactionResponse {
 }
 
 /** Negotiate the same features on the initial chat handshake and every V2 attempt. */
-export function applyCompactionHeaders(headers: ProviderHeaders, modelHeaders: Model<Api>["headers"]): void {
+export function applyCompactionHeaders(
+  headers: ProviderHeaders,
+  modelHeaders: Model<Api>["headers"],
+): void {
   const defaults: ProviderHeaders = {
     "x-codex-exclude": "tools,usage.attribution",
     "x-codex-exclude-stream-fields": "delta.sequence_number,reasoning.added.encrypted_content",
@@ -86,27 +116,41 @@ export function applyCompactionHeaders(headers: ProviderHeaders, modelHeaders: M
     for (const name in source) delete defaults[name.toLowerCase()];
   }
   Object.assign(headers, defaults);
-  const existingKey = Object.keys(headers).find((key) => key.toLowerCase() === "x-codex-beta-features");
-  const features = new Set(((existingKey ? headers[existingKey] : "") ?? "")
-    .split(",").map((feature) => feature.trim()).filter(Boolean));
+  const existingKey = Object.keys(headers).find(
+    (key) => key.toLowerCase() === "x-codex-beta-features",
+  );
+  const features = new Set(
+    ((existingKey ? headers[existingKey] : "") ?? "")
+      .split(",")
+      .map((feature) => feature.trim())
+      .filter(Boolean),
+  );
   features.add(REMOTE_COMPACTION_FEATURE);
   if (existingKey && existingKey !== "x-codex-beta-features") delete headers[existingKey];
   headers["x-codex-beta-features"] = [...features].join(",");
 }
 
 function parseCompactionPayload(
-  payload: unknown, snapshot: ProviderRequestSnapshot | undefined,
+  payload: unknown,
+  snapshot: ProviderRequestSnapshot | undefined,
 ): CompactionPayload {
-  if (!isObject(payload)) throw new CodexCompactionProtocolError("Prepared compaction payload must be an object");
+  if (!isObject(payload))
+    throw new CodexCompactionProtocolError("Prepared compaction payload must be an object");
   if (!isObjectArray(payload.input)) {
-    throw new CodexCompactionProtocolError(snapshot?.prefix
-      ? "Prepared request cannot locate the snapshot boundary" : "Prepared compaction payload has invalid input items");
+    throw new CodexCompactionProtocolError(
+      snapshot?.prefix
+        ? "Prepared request cannot locate the snapshot boundary"
+        : "Prepared compaction payload has invalid input items",
+    );
   }
   // TypeScript narrows the validated properties, not the original object.
   return payload as CompactionPayload;
 }
 
-type PreparedCompaction = Pick<RemoteCompactionResponse, "promptInput" | "images" | "contextual"> & { readonly wire: unknown };
+type PreparedCompaction = Pick<
+  RemoteCompactionResponse,
+  "promptInput" | "images" | "contextual"
+> & { readonly wire: unknown };
 
 async function prepareFirstAttempt(
   payload: unknown,
@@ -116,15 +160,27 @@ async function prepareFirstAttempt(
   contextWindow: number,
 ): Promise<{ readonly prepared: PreparedCompaction; readonly wire: unknown }> {
   const parsed = parseCompactionPayload(payload, request.providerRequest);
-  const applied = applyProviderRequest(parsed, resolved, request.providerRequest,
-    contextUserItems(parsed.input, request.userItemOrigins));
+  const applied = applyProviderRequest(
+    parsed,
+    resolved,
+    request.providerRequest,
+    contextUserItems(parsed.input, request.userItemOrigins),
+  );
   const adapted = request.blockImages
-    ? { ...applied.payload, input: withoutInputImages(applied.payload.input) } : applied.payload;
-  const checkpoint = request.priorCheckpoint && request.blockImages
-    ? { ...request.priorCheckpoint, replacementHistory: withoutInputImages(request.priorCheckpoint.replacementHistory) }
-    : request.priorCheckpoint;
+    ? { ...applied.payload, input: withoutInputImages(applied.payload.input) }
+    : applied.payload;
+  const checkpoint =
+    request.priorCheckpoint && request.blockImages
+      ? {
+          ...request.priorCheckpoint,
+          replacementHistory: withoutInputImages(request.priorCheckpoint.replacementHistory),
+        }
+      : request.priorCheckpoint;
   const contextItems = new Set(adapted.input.filter((_, index) => applied.contextual[index]));
-  const estimates = await estimateImages([...adapted.input, ...checkpoint?.replacementHistory ?? []], request.signal);
+  const estimates = await estimateImages(
+    [...adapted.input, ...(checkpoint?.replacementHistory ?? [])],
+    request.signal,
+  );
   const trackedCheckpoint = checkpoint && {
     ...checkpoint,
     onReplay: (items: readonly JsonObject[]) => {
@@ -137,7 +193,12 @@ async function prepareFirstAttempt(
     // Codex estimates instructions and history before adding request-level items.
     const historyEnd = current.input.length - applied.requestTailLength;
     const history = applied.requestTailLength ? current.input.slice(0, historyEnd) : current.input;
-    const input = trimToolOutputsToContextWindow(history, current.instructions, contextWindow, estimates);
+    const input = trimToolOutputsToContextWindow(
+      history,
+      current.instructions,
+      contextWindow,
+      estimates,
+    );
     if (applied.requestTailLength) input.push(...current.input.slice(historyEnd));
     return { ...current, input };
   });
@@ -145,7 +206,12 @@ async function prepareFirstAttempt(
   if (body.model !== model.id) throw new CodexCompactionProtocolError(UNEXPECTED_PAYLOAD_MODEL);
   // Legacy models write summaries on the final channel, where a chat schema constrains them.
   const { text } = body;
-  if (isObject(text) && isObject(text.format) && text.format.type === "json_schema" && usesLegacyCompaction(model.id)) {
+  if (
+    isObject(text) &&
+    isObject(text.format) &&
+    text.format.type === "json_schema" &&
+    usesLegacyCompaction(model.id)
+  ) {
     const { format: _schema, ...controls } = text;
     if (Object.keys(controls).length) body.text = controls;
     else delete body.text;
@@ -155,17 +221,25 @@ async function prepareFirstAttempt(
   // Retries reuse the final wire projection, including the compacted window's effort baseline.
   const wire = applyRequestReasoning(body, model.api, request.reasoningMode);
   return {
-    prepared: { promptInput: structuredClone(sent), images: estimates, contextual, wire: structuredClone(wire) },
+    prepared: {
+      promptInput: structuredClone(sent),
+      images: estimates,
+      contextual,
+      wire: structuredClone(wire),
+    },
     wire,
   };
 }
 
-export async function requestRemoteCompaction(request: RemoteCompactionRequest): Promise<RemoteCompactionResponse> {
+export async function requestRemoteCompaction(
+  request: RemoteCompactionRequest,
+): Promise<RemoteCompactionResponse> {
   request.signal.throwIfAborted();
   const model = structuredClone(request.model);
   const context = structuredClone(request.context);
   const configured = capableModel(model);
-  if (!configured) throw new CodexCompactionProtocolError("Model is not configured for remote compaction");
+  if (!configured)
+    throw new CodexCompactionProtocolError("Model is not configured for remote compaction");
   const { turnState, maxRetries } = request;
   const transport = configured.transport === "provider" ? request.transport : "sse";
   let prepared: PreparedCompaction | undefined;
@@ -185,11 +259,17 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
         actual = normalizeUrl(input instanceof Request ? input.url : String(input));
         const defaultEndpoint = deriveEndpoint(identity.baseUrl, identity.api);
         if (actual !== defaultEndpoint && actual !== identity.endpoint) {
-          throw new CodexCompactionProtocolError(`Provider requested unexpected compaction endpoint ${actual}`);
+          throw new CodexCompactionProtocolError(
+            `Provider requested unexpected compaction endpoint ${actual}`,
+          );
         }
         const method = init?.method ?? (input instanceof Request ? input.method : "GET");
-        if (method.toUpperCase() !== "POST") throw new CodexCompactionProtocolError("Remote compaction request must use POST");
-        if (fetched) throw new CodexCompactionProtocolError("Provider exceeded the single-request compaction attempt budget");
+        if (method.toUpperCase() !== "POST")
+          throw new CodexCompactionProtocolError("Remote compaction request must use POST");
+        if (fetched)
+          throw new CodexCompactionProtocolError(
+            "Provider exceeded the single-request compaction attempt budget",
+          );
         fetched = true;
       } catch (error) {
         attempt.blockRetry(error);
@@ -197,10 +277,12 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
       }
       try {
         // Endpoint overrides are same-origin HTTP routes; authentication remains assembled by Pi.
-        const response = actual === identity!.endpoint ? await baseFetch(input, init)
-          : input instanceof Request
-            ? await baseFetch(new Request(identity!.endpoint, new Request(input, init)))
-            : await baseFetch(identity!.endpoint, init);
+        const response =
+          actual === identity!.endpoint
+            ? await baseFetch(input, init)
+            : input instanceof Request
+              ? await baseFetch(new Request(identity!.endpoint, new Request(input, init)))
+              : await baseFetch(identity!.endpoint, init);
         turnState.observeResponse(response.status, response.headers);
         return attempt.observeResponse(response, request.signal, () => collector.completed);
       } catch (error) {
@@ -212,7 +294,8 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
       const stream = request.modelRegistry.streamSimple(model, structuredClone(context), {
         signal: request.signal,
         transport,
-        websocketConnectTimeoutMs: transport === "sse" ? undefined : request.websocketConnectTimeoutMs,
+        websocketConnectTimeoutMs:
+          transport === "sse" ? undefined : request.websocketConnectTimeoutMs,
         reasoning: request.reasoning === "off" ? undefined : request.reasoning,
         thinkingBudgets: request.thinkingBudgets,
         sessionId: request.sessionId,
@@ -231,17 +314,26 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
           try {
             request.signal.throwIfAborted();
             if (!sameModel(configured.identity, preparedModel)) {
-              throw new CodexCompactionProtocolError("Provider resolved an unexpected compaction model");
+              throw new CodexCompactionProtocolError(
+                "Provider resolved an unexpected compaction model",
+              );
             }
             const resolved = capableModel(model, preparedModel.baseUrl);
-            if (!resolved) throw new CodexCompactionProtocolError("Resolved provider endpoint is incompatible with remote compaction");
+            if (!resolved)
+              throw new CodexCompactionProtocolError(
+                "Resolved provider endpoint is incompatible with remote compaction",
+              );
             if (identity && !sameBackend(identity, resolved.identity)) {
-              throw new CodexCompactionProtocolError("Resolved provider backend changed during remote compaction retries");
+              throw new CodexCompactionProtocolError(
+                "Resolved provider backend changed during remote compaction retries",
+              );
             }
             identity = resolved.identity;
             const prior = request.priorCheckpoint?.identity;
             if (prior && !sameBackend(prior, identity)) {
-              throw new CodexCompactionProtocolError("The active opaque checkpoint belongs to a different resolved provider backend");
+              throw new CodexCompactionProtocolError(
+                "The active opaque checkpoint belongs to a different resolved provider backend",
+              );
             }
             if (prepared) {
               if (!isObject(payload) || payload.model !== model.id) {
@@ -251,7 +343,13 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
               request.onPrepared?.();
               return structuredClone(prepared.wire);
             }
-            const first = await prepareFirstAttempt(payload, request, model, resolved, preparedModel.contextWindow);
+            const first = await prepareFirstAttempt(
+              payload,
+              request,
+              model,
+              resolved,
+              preparedModel.contextWindow,
+            );
             prepared = first.prepared;
             request.onPrepared?.();
             return first.wire;
@@ -277,7 +375,8 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
       for await (const event of stream) {
         request.signal.throwIfAborted();
         if (event.type === "error") {
-          if (prepared && !fetched && transport !== "sse") attempt.observeProviderError(event.error);
+          if (prepared && !fetched && transport !== "sse")
+            attempt.observeProviderError(event.error);
           throw new Error(event.error.errorMessage ?? "Codex compaction request failed");
         }
         if (event.type === "done") usage = event.message.usage;
@@ -285,7 +384,8 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
       request.signal.throwIfAborted();
       if (attempt.fatal) throw attempt.fatal.error;
       if (!prepared || !identity) throw new CodexCompactionProtocolError(MISSING_PAYLOAD_MESSAGE);
-      if (!usage) throw new CodexCompactionProtocolError("Provider stream ended without a completed message");
+      if (!usage)
+        throw new CodexCompactionProtocolError("Provider stream ended without a completed message");
       const { promptInput, images, contextual } = prepared;
       return { item: collector.finish(), promptInput, identity, usage, images, contextual };
     } catch (error) {
@@ -293,8 +393,17 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
       if (attempt.fatal) throw attempt.fatal.error;
       const failure = attempt.outcome();
       if (!failure) throw error;
-      if (failure.retry !== undefined && retry < maxRetries &&
-          await waitForCompactionRetry(failure.retry, retry, request.maxRetryDelayMs, request.signal)) continue;
+      if (
+        failure.retry !== undefined &&
+        retry < maxRetries &&
+        (await waitForCompactionRetry(
+          failure.retry,
+          retry,
+          request.maxRetryDelayMs,
+          request.signal,
+        ))
+      )
+        continue;
       throw new RemoteCompactionTransientError(error);
     }
   }

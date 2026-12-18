@@ -92,16 +92,25 @@ test("rejects bare query and fragment separators in configured and persisted che
   };
   const configuredModel = (endpoint: string) => ({
     ...model,
-    compat: { ...model.compat, supportsStore: false, remoteCompaction: { protocol: "v2", endpoint } },
+    compat: {
+      ...model.compat,
+      supportsStore: false,
+      remoteCompaction: { protocol: "v2", endpoint },
+    },
   });
-  assert.equal(capableModel(configuredModel(identity.endpoint))?.identity.endpoint, identity.endpoint);
+  assert.equal(
+    capableModel(configuredModel(identity.endpoint))?.identity.endpoint,
+    identity.endpoint,
+  );
   assert.deepEqual(parseCheckpointDetails(details), details);
 
   const accepted: string[] = [];
   for (const separator of ["?", "#"]) {
     const endpoint = `${identity.endpoint}${separator}`;
-    if (capableModel(configuredModel(endpoint)) !== undefined) accepted.push(`eligibility accepted ${endpoint}`);
-    if (parseCheckpointDetails({ ...details, endpoint }) !== undefined) accepted.push(`checkpoint parser accepted ${endpoint}`);
+    if (capableModel(configuredModel(endpoint)) !== undefined)
+      accepted.push(`eligibility accepted ${endpoint}`);
+    if (parseCheckpointDetails({ ...details, endpoint }) !== undefined)
+      accepted.push(`checkpoint parser accepted ${endpoint}`);
   }
   assert.deepEqual(accepted, []);
 });
@@ -124,15 +133,33 @@ test("projects exact retained messages for resume and rejects corrupt state", ()
 });
 
 function toolResult(toolCallId: string, text: string, timestamp: number): ToolResultMessage {
-  return { role: "toolResult", toolCallId, toolName: "read", content: [{ type: "text", text }], isError: false, timestamp };
+  return {
+    role: "toolResult",
+    toolCallId,
+    toolName: "read",
+    content: [{ type: "text", text }],
+    isError: false,
+    timestamp,
+  };
 }
 
 function transcript(kept: AgentMessage[], after: AgentMessage[]) {
   const details = checkpoint(kept);
   const system: AgentMessage = { role: "system", content: "prompt", timestamp: 0 };
-  const summary: AgentMessage = { role: "compactionSummary", summary: fallbackSummary(details.checkpointId), tokensBefore: 100, timestamp: 1 };
+  const summary: AgentMessage = {
+    role: "compactionSummary",
+    summary: fallbackSummary(details.checkpointId),
+    tokensBefore: 100,
+    timestamp: 1,
+  };
   const update: AgentMessage = { role: "system", content: "update", timestamp: 5 };
-  return { details, system, summary, update, canonical: [system, summary, ...kept, update, ...after] };
+  return {
+    details,
+    system,
+    summary,
+    update,
+    canonical: [system, summary, ...kept, update, ...after],
+  };
 }
 
 test("keeps checkpoint system messages in place", async (t) => {
@@ -142,10 +169,14 @@ test("keeps checkpoint system messages in place", async (t) => {
     [kept, toolResult("call-kept", "kept output", 3)],
     [after],
   );
-  const edited = canonical.map((message) => message === kept ? user("edited retained message", kept.timestamp) : message);
+  const edited = canonical.map((message) =>
+    message === kept ? user("edited retained message", kept.timestamp) : message,
+  );
   const cases = {
-    "projectCheckpointTranscript exact match": () => projectCheckpointTranscript(canonical, canonical, details),
-    "projectCheckpointTranscript provenance match": () => projectCheckpointTranscript(edited, canonical, details),
+    "projectCheckpointTranscript exact match": () =>
+      projectCheckpointTranscript(canonical, canonical, details),
+    "projectCheckpointTranscript provenance match": () =>
+      projectCheckpointTranscript(edited, canonical, details),
     projectCheckpointRequest: () => projectCheckpointRequest(canonical, details),
   };
 
@@ -153,7 +184,12 @@ test("keeps checkpoint system messages in place", async (t) => {
     await t.test(name, () => {
       const projected = project();
       assert.ok(projected);
-      assert.deepEqual(projected, [system, user(checkpointMarker(details.checkpointId), summary.timestamp), update, after]);
+      assert.deepEqual(projected, [
+        system,
+        user(checkpointMarker(details.checkpointId), summary.timestamp),
+        update,
+        after,
+      ]);
       assert.strictEqual(projected[0], system);
       assert.strictEqual(projected[2], update);
     });
@@ -165,7 +201,10 @@ test("projects an unchanged request transcript exactly as a canonical request", 
   const { details, system, update, canonical } = transcript([user("kept", 2)], [after]);
   const projected = projectCheckpointTranscript(canonical, canonical, details);
   assert.deepEqual(projected, projectCheckpointRequest(canonical, details));
-  assert.deepEqual(projected?.map((message) => message.role), ["system", "user", "system", "user"]);
+  assert.deepEqual(
+    projected?.map((message) => message.role),
+    ["system", "user", "system", "user"],
+  );
   assert.strictEqual(projected?.[0], system);
   assert.strictEqual(projected?.[2], update);
   assert.strictEqual(projected?.[3], after);
@@ -175,16 +214,38 @@ test("traces request-local edits of retained messages to one marker without movi
   const kept = [user("kept", 2), toolResult("call-kept", "kept output", 3)];
   const after = [user("after", 6), toolResult("call-after", "after output", 3)];
   const { details, system, summary, update, canonical } = transcript(kept, after);
-  const note: AgentMessage = { role: "custom", customType: "note", content: "request-local note", display: false, timestamp: 1 };
-  const request = [system, summary, note, user("[tagged] kept", 2), update, user("[tagged] after", 6), after[1]];
+  const note: AgentMessage = {
+    role: "custom",
+    customType: "note",
+    content: "request-local note",
+    display: false,
+    timestamp: 1,
+  };
+  const request = [
+    system,
+    summary,
+    note,
+    user("[tagged] kept", 2),
+    update,
+    user("[tagged] after", 6),
+    after[1],
+  ];
   const projected = projectCheckpointTranscript(request, canonical, details);
   assert.ok(projected);
   const exact = projectCheckpointRequest(canonical, details);
   assert.ok(exact);
-  assert.deepEqual(projected.slice(0, 2), exact.slice(0, 2), "the leading system message and marker match the canonical projection");
+  assert.deepEqual(
+    projected.slice(0, 2),
+    exact.slice(0, 2),
+    "the leading system message and marker match the canonical projection",
+  );
   assert.deepEqual(projected.slice(2), [note, update, request[5], after[1]]);
   const pruned = projectCheckpointTranscript([summary, ...after], canonical, details);
-  assert.deepEqual(pruned?.slice(1), after, "removed retained messages need no marker of their own");
+  assert.deepEqual(
+    pruned?.slice(1),
+    after,
+    "removed retained messages need no marker of their own",
+  );
 });
 
 test("skips request projection when a rewrite and insertion share one retained message's provenance", () => {
@@ -192,10 +253,15 @@ test("skips request projection when a rewrite and insertion share one retained m
   const { details, canonical } = transcript([kept], [user("after", 6)]);
   const rewritten = user("rewritten retained message", kept.timestamp);
   const inserted = user("new request-local message", kept.timestamp);
-  const request = canonical.flatMap((message) => message === kept ? [rewritten, inserted] : [message]);
+  const request = canonical.flatMap((message) =>
+    message === kept ? [rewritten, inserted] : [message],
+  );
 
-  assert.equal(projectCheckpointTranscript(request, canonical, details), undefined,
-    "Pi must keep its request, including the inserted message, when checkpoint replay is ambiguous");
+  assert.equal(
+    projectCheckpointTranscript(request, canonical, details),
+    undefined,
+    "Pi must keep its request, including the inserted message, when checkpoint replay is ambiguous",
+  );
 });
 
 test("does not consume the first live user message when a request prunes a same-timestamp retained message", () => {
@@ -206,18 +272,36 @@ test("does not consume the first live user message when a request prunes a same-
 
 test("skips request projection without the summary, with ambiguous provenance, or with changed canonical history", () => {
   const { details, summary, canonical } = transcript([user("kept", 2)], [user("after", 6)]);
-  assert.equal(projectCheckpointTranscript([user("[tagged] kept", 2), user("after", 6)], canonical, details), undefined);
+  assert.equal(
+    projectCheckpointTranscript([user("[tagged] kept", 2), user("after", 6)], canonical, details),
+    undefined,
+  );
   const repeated = transcript([user("kept", 2)], [user("same time", 2)]);
-  assert.equal(projectCheckpointTranscript([repeated.summary, user("[tagged] kept", 2), user("same time", 2)],
-    repeated.canonical, repeated.details), undefined);
-  const edited = canonical.map((message) => message.role === "user" && message.timestamp === 2 ? user("edited", 2) : message);
-  assert.equal(projectCheckpointTranscript([summary, user("[tagged] kept", 2)], edited, details), undefined);
+  assert.equal(
+    projectCheckpointTranscript(
+      [repeated.summary, user("[tagged] kept", 2), user("same time", 2)],
+      repeated.canonical,
+      repeated.details,
+    ),
+    undefined,
+  );
+  const edited = canonical.map((message) =>
+    message.role === "user" && message.timestamp === 2 ? user("edited", 2) : message,
+  );
+  assert.equal(
+    projectCheckpointTranscript([summary, user("[tagged] kept", 2)], edited, details),
+    undefined,
+  );
 });
 
 test("selects checkpoints from the active fork only", () => {
   const first = checkpoint([]);
   const second = checkpoint([]);
-  const entry = (id: string, details: ReturnType<typeof checkpoint>, parentId: string | null): CompactionEntry => ({
+  const entry = (
+    id: string,
+    details: ReturnType<typeof checkpoint>,
+    parentId: string | null,
+  ): CompactionEntry => ({
     type: "compaction",
     id,
     parentId,
@@ -239,8 +323,11 @@ test("selects checkpoints from the active fork only", () => {
 });
 
 test("round-trips custom API identities and rejects missing API identifiers", () => {
-  const details = createCheckpointDetails({ identity: { ...identity, api: "custom-api" },
-    replacementHistory: [opaque], keptMessages: [] });
+  const details = createCheckpointDetails({
+    identity: { ...identity, api: "custom-api" },
+    replacementHistory: [opaque],
+    keptMessages: [],
+  });
   assert.deepEqual(parseCheckpointDetails(JSON.parse(JSON.stringify(details))), details);
   for (const api of [undefined, null, "", 42]) {
     assert.equal(parseCheckpointDetails({ ...details, api }), undefined);
@@ -249,7 +336,10 @@ test("round-trips custom API identities and rejects missing API identifiers", ()
 
 test("normalizes the legacy compaction alias when loading a saved checkpoint", () => {
   const details = checkpoint();
-  const legacy = { ...details, replacementHistory: [rawUser("old"), { ...opaque, type: "compaction_summary" }] };
+  const legacy = {
+    ...details,
+    replacementHistory: [rawUser("old"), { ...opaque, type: "compaction_summary" }],
+  };
   assert.deepEqual(parseCheckpointDetails(legacy), details);
   const last = legacy.replacementHistory.at(-1);
   assert.ok(last && "type" in last);
@@ -257,12 +347,21 @@ test("normalizes the legacy compaction alias when loading a saved checkpoint", (
 });
 
 test("persists retained images above the former checkpoint byte ceiling", () => {
-  const image = { type: "input_image", image_url: `data:image/png;base64,${"x".repeat(9 * 1024 * 1024)}` };
-  const details = createCheckpointDetails({ identity, replacementHistory: [{ role: "user", content: [image] }, opaque], keptMessages: [] });
+  const image = {
+    type: "input_image",
+    image_url: `data:image/png;base64,${"x".repeat(9 * 1024 * 1024)}`,
+  };
+  const details = createCheckpointDetails({
+    identity,
+    replacementHistory: [{ role: "user", content: [image] }, opaque],
+    keptMessages: [],
+  });
   assert.deepEqual(parseCheckpointDetails(details), details);
 });
 
-function legacySession(scenario: "replacement" | "omission" | "older checkpoints" | "system update") {
+function legacySession(
+  scenario: "replacement" | "omission" | "older checkpoints" | "system update",
+) {
   const session = SessionManager.inMemory();
   session.appendMessage(user("older", 0));
   const firstKeptEntryId = session.appendMessage(user("kept start", 1));
@@ -282,7 +381,12 @@ function legacySession(scenario: "replacement" | "omission" | "older checkpoints
   const entries = session.buildContextEntries();
   const keptIndex = entries.findIndex((entry) => entry.id === firstKeptEntryId);
   const details = checkpoint(entries.slice(keptIndex).flatMap(sessionEntryToContextMessages));
-  const entryId = session.appendCompaction(fallbackSummary(details.checkpointId), firstKeptEntryId, 100, details);
+  const entryId = session.appendCompaction(
+    fallbackSummary(details.checkpointId),
+    firstKeptEntryId,
+    100,
+    details,
+  );
   return { session, details, entryId, firstKeptEntryId, targetId, original };
 }
 
@@ -292,7 +396,10 @@ for (const scenario of ["replacement", "omission", "older checkpoints", "system 
     const savedEntries = structuredClone(session.getEntries());
     const active = resolveLatestCheckpoint(session.getBranch());
     assert.equal(active.state, "parsed");
-    const projected = projectCheckpointRequest(session.buildSessionProjection().messages, active.details);
+    const projected = projectCheckpointRequest(
+      session.buildSessionProjection().messages,
+      active.details,
+    );
     assert.ok(projected, "legacy checkpoint must replay against Pi's canonical messages");
     assert.notDeepEqual(active.details.keptMessageFingerprints, details.keptMessageFingerprints);
     assert.deepEqual(active.details.replacementHistory, details.replacementHistory);
@@ -305,7 +412,8 @@ test("does not reinterpret later edits as a legacy fingerprint repair", () => {
   const { session, details, targetId, original } = legacySession("replacement");
   session.appendContextEdit(targetId, { content: original.content });
   const projected = session.buildSessionProjection();
-  const restored = projected.entries.find((entry) => entry.sourceEntry.id === targetId)?.messages[0];
+  const restored = projected.entries.find((entry) => entry.sourceEntry.id === targetId)
+    ?.messages[0];
   assert.ok(restored);
   assert.equal(fingerprintMessage(restored), details.keptMessageFingerprints.at(-1));
   const active = resolveLatestCheckpoint(session.getBranch());
@@ -319,7 +427,10 @@ test("does not normalize corrupt legacy fingerprints", () => {
   const active = resolveLatestCheckpoint(session.getBranch());
   assert.equal(active.state, "parsed");
   assert.deepEqual(active.details.keptMessageFingerprints, details.keptMessageFingerprints);
-  assert.equal(projectCheckpointRequest(session.buildSessionProjection().messages, active.details), undefined);
+  assert.equal(
+    projectCheckpointRequest(session.buildSessionProjection().messages, active.details),
+    undefined,
+  );
 });
 
 test("requires the creation-time retained entries to repair legacy fingerprints", () => {
@@ -328,7 +439,10 @@ test("requires the creation-time retained entries to repair legacy fingerprints"
   const active = resolveLatestCheckpoint(incomplete);
   assert.equal(active.state, "parsed");
   assert.deepEqual(active.details.keptMessageFingerprints, details.keptMessageFingerprints);
-  assert.equal(projectCheckpointRequest(session.buildSessionProjection().messages, active.details), undefined);
+  assert.equal(
+    projectCheckpointRequest(session.buildSessionProjection().messages, active.details),
+    undefined,
+  );
 });
 
 test("repairs only the selected checkpoint branch after navigating back", () => {
@@ -342,15 +456,31 @@ test("repairs only the selected checkpoint branch after navigating back", () => 
 
 test("caches a fingerprint per immutable message object without conflating equal copies", () => {
   let reads = 0;
-  const message: UserMessage = { role: "user", timestamp: 1, get content() { reads++; return "unchanged"; } };
+  const message: UserMessage = {
+    role: "user",
+    timestamp: 1,
+    get content() {
+      reads++;
+      return "unchanged";
+    },
+  };
   const fingerprint = fingerprintMessage(message);
   const firstReads = reads;
   assert.ok(firstReads > 0);
   assert.equal(fingerprintMessage(message), fingerprint);
   assert.equal(reads, firstReads, "the same message is not serialized twice");
-  assert.equal(fingerprintMessage({ timestamp: 1, content: "unchanged", role: "user" }), fingerprint);
-  assert.notEqual(fingerprintMessage({ role: "user", content: "changed", timestamp: 1 }), fingerprint);
-  assert.notEqual(fingerprintMessage({ role: "user", content: "unchanged", timestamp: 2 }), fingerprint);
+  assert.equal(
+    fingerprintMessage({ timestamp: 1, content: "unchanged", role: "user" }),
+    fingerprint,
+  );
+  assert.notEqual(
+    fingerprintMessage({ role: "user", content: "changed", timestamp: 1 }),
+    fingerprint,
+  );
+  assert.notEqual(
+    fingerprintMessage({ role: "user", content: "unchanged", timestamp: 2 }),
+    fingerprint,
+  );
 });
 
 test("caches normalized legacy details by entry object across branch array snapshots", () => {
@@ -358,8 +488,17 @@ test("caches normalized legacy details by entry object across branch array snaps
   const original = session.getEntry(entryId);
   assert.ok(original?.type === "compaction");
   let reads = 0;
-  const entry: CompactionEntry = { ...original, details: { ...details, get version() { reads++; return details.version; } } };
-  const entries = session.getBranch().map((item) => item.id === entryId ? entry : item);
+  const entry: CompactionEntry = {
+    ...original,
+    details: {
+      ...details,
+      get version() {
+        reads++;
+        return details.version;
+      },
+    },
+  };
+  const entries = session.getBranch().map((item) => (item.id === entryId ? entry : item));
   const first = resolveLatestCheckpoint(entries);
   assert.equal(first.state, "parsed");
   const firstReads = reads;
@@ -368,7 +507,9 @@ test("caches normalized legacy details by entry object across branch array snaps
   assert.equal(second.state, "parsed");
   assert.equal(second.details, first.details);
   assert.equal(reads, firstReads, "parsing and legacy normalization run only once per entry");
-  const copy = resolveLatestCheckpoint(entries.map((item) => item === entry ? { ...entry } : item));
+  const copy = resolveLatestCheckpoint(
+    entries.map((item) => (item === entry ? { ...entry } : item)),
+  );
   assert.equal(copy.state, "parsed");
   assert.deepEqual(copy.details, first.details);
   assert.notEqual(copy.details, first.details, "the cache is not keyed by persisted entry ID");
@@ -377,11 +518,28 @@ test("caches normalized legacy details by entry object across branch array snaps
 test("caches unparseable Codex checkpoints without reviving an older checkpoint", () => {
   let reads = 0;
   const details = checkpoint([]);
-  const valid: CompactionEntry = { type: "compaction", id: "valid", parentId: null,
-    timestamp: "2026-01-01T00:00:00.000Z", summary: fallbackSummary(details.checkpointId),
-    firstKeptEntryId: "kept", tokensBefore: 10, details };
-  const invalid: CompactionEntry = { ...valid, id: "invalid", parentId: valid.id,
-    details: { ...details, get version() { reads++; return undefined; } } };
+  const valid: CompactionEntry = {
+    type: "compaction",
+    id: "valid",
+    parentId: null,
+    timestamp: "2026-01-01T00:00:00.000Z",
+    summary: fallbackSummary(details.checkpointId),
+    firstKeptEntryId: "kept",
+    tokensBefore: 10,
+    details,
+  };
+  const invalid: CompactionEntry = {
+    ...valid,
+    id: "invalid",
+    parentId: valid.id,
+    details: {
+      ...details,
+      get version() {
+        reads++;
+        return undefined;
+      },
+    },
+  };
   assert.equal(resolveLatestCheckpoint([valid, invalid]).state, "invalid");
   const firstReads = reads;
   assert.ok(firstReads > 0);
@@ -397,14 +555,22 @@ test("caches unparseable Codex checkpoints without reviving an older checkpoint"
 });
 
 function localizedToolMessage(): ToolResultMessage {
-  return { role: "toolResult", toolCallId: "call", toolName: "fixture",
+  return {
+    role: "toolResult",
+    toolCallId: "call",
+    toolName: "fixture",
     content: [{ type: "text", text: "original output" }],
-    details: { z: 1, ä: 2, Case: 3, case: 4 }, isError: false, timestamp: 2 };
+    details: { z: 1, ä: 2, Case: 3, case: 4 },
+    isError: false,
+    timestamp: 2,
+  };
 }
 
 test("new checkpoints replay unchanged across default collation changes", (t) => {
   let compare = new Intl.Collator("en-US").compare;
-  t.mock.method(String.prototype, "localeCompare", function(this: string, other: string) { return compare(String(this), other); });
+  t.mock.method(String.prototype, "localeCompare", function (this: string, other: string) {
+    return compare(String(this), other);
+  });
   const session = SessionManager.inMemory();
   const firstKept = session.appendMessage(localizedToolMessage());
   const details = checkpoint(keptMessages(session.buildSessionProjection(), firstKept));
@@ -421,10 +587,16 @@ test("new checkpoints replay unchanged across default collation changes", (t) =>
 
 // Golden hashes produced by the locale-sorted v1 writer, including its raw-entry predecessor.
 const localeFingerprints = [
-  { locale: "en-US", original: "f4805842843b412c0530ed203b067c63e8a91e805e48001db7f465638def5d1f",
-    edited: "13ad52f731c97891aeac5e7113dcfdd24b2da7806872f8caa8e12ad9a5c6fee5" },
-  { locale: "sv-SE", original: "f431c01890641c90d21522b23c5a1993911c94c4257a5d181debe0481060e47c",
-    edited: "6bb925063d760fd715f71378f4fb9b4a267d0dbb2a7ff2ad7614ee6ede138723" },
+  {
+    locale: "en-US",
+    original: "f4805842843b412c0530ed203b067c63e8a91e805e48001db7f465638def5d1f",
+    edited: "13ad52f731c97891aeac5e7113dcfdd24b2da7806872f8caa8e12ad9a5c6fee5",
+  },
+  {
+    locale: "sv-SE",
+    original: "f431c01890641c90d21522b23c5a1993911c94c4257a5d181debe0481060e47c",
+    edited: "6bb925063d760fd715f71378f4fb9b4a267d0dbb2a7ff2ad7614ee6ede138723",
+  },
 ];
 
 for (const fixture of localeFingerprints) {
@@ -432,7 +604,9 @@ for (const fixture of localeFingerprints) {
     for (const editedAfterCheckpoint of [false, true]) {
       test(`loads ${fixture.locale} ${shape} legacy hashes and ${editedAfterCheckpoint ? "rejects later edits" : "preserves replay"}`, (t) => {
         const compare = new Intl.Collator(fixture.locale).compare;
-        t.mock.method(String.prototype, "localeCompare", function(this: string, other: string) { return compare(String(this), other); });
+        t.mock.method(String.prototype, "localeCompare", function (this: string, other: string) {
+          return compare(String(this), other);
+        });
         const session = SessionManager.inMemory();
         const targetId = session.appendMessage(localizedToolMessage());
         session.appendContextEdit(targetId, { content: [{ type: "text", text: "edited output" }] });
@@ -440,13 +614,22 @@ for (const fixture of localeFingerprints) {
         details.keptMessageFingerprints = [shape === "raw" ? fixture.original : fixture.edited];
         session.appendCompaction(fallbackSummary(details.checkpointId), targetId, 100, details);
         if (editedAfterCheckpoint) {
-          session.appendContextEdit(targetId, { content: [{ type: "text", text: "original output" }] });
+          session.appendContextEdit(targetId, {
+            content: [{ type: "text", text: "original output" }],
+          });
         }
         const saved = structuredClone(session.getEntries());
         const active = resolveLatestCheckpoint(session.getBranch());
         assert.equal(active.state, "parsed");
-        assert.notEqual(active.details.keptMessageFingerprints[0], fixture.edited, "normalize to locale-independent hashes");
-        const projected = projectCheckpointRequest(session.buildSessionProjection().messages, active.details);
+        assert.notEqual(
+          active.details.keptMessageFingerprints[0],
+          fixture.edited,
+          "normalize to locale-independent hashes",
+        );
+        const projected = projectCheckpointRequest(
+          session.buildSessionProjection().messages,
+          active.details,
+        );
         assert.equal(projected !== undefined, !editedAfterCheckpoint);
         assert.deepEqual(session.getEntries(), saved);
         assert.equal(active.details.version, 1);
@@ -457,7 +640,9 @@ for (const fixture of localeFingerprints) {
 
 test("does not guess an unverifiable legacy locale or rewrite its checkpoint", (t) => {
   const compare = new Intl.Collator("en-US").compare;
-  t.mock.method(String.prototype, "localeCompare", function(this: string, other: string) { return compare(String(this), other); });
+  t.mock.method(String.prototype, "localeCompare", function (this: string, other: string) {
+    return compare(String(this), other);
+  });
   const session = SessionManager.inMemory();
   const firstKept = session.appendMessage(localizedToolMessage());
   const details = checkpoint([localizedToolMessage()]);
@@ -467,20 +652,39 @@ test("does not guess an unverifiable legacy locale or rewrite its checkpoint", (
   const active = resolveLatestCheckpoint(session.getBranch());
   assert.equal(active.state, "parsed");
   assert.deepEqual(active.details.keptMessageFingerprints, details.keptMessageFingerprints);
-  assert.equal(projectCheckpointRequest(session.buildSessionProjection().messages, active.details), undefined);
+  assert.equal(
+    projectCheckpointRequest(session.buildSessionProjection().messages, active.details),
+    undefined,
+  );
   assert.deepEqual(session.getEntries(), saved);
 });
 
 test("withoutSystemMessages removes interleaved system messages while preserving order and references", () => {
   const first = user("first", 1);
-  const tool: AgentMessage = { role: "toolResult", toolCallId: "call", toolName: "read",
-    content: [{ type: "text", text: "system" }], isError: false, timestamp: 3 };
-  const custom: AgentMessage = { role: "custom", customType: "system", content: "metadata", display: false, timestamp: 5 };
+  const tool: AgentMessage = {
+    role: "toolResult",
+    toolCallId: "call",
+    toolName: "read",
+    content: [{ type: "text", text: "system" }],
+    isError: false,
+    timestamp: 3,
+  };
+  const custom: AgentMessage = {
+    role: "custom",
+    customType: "system",
+    content: "metadata",
+    display: false,
+    timestamp: 5,
+  };
   const last = user("last", 7);
   const input: readonly AgentMessage[] = Object.freeze([
-    { role: "system", content: "first prompt", timestamp: 0 }, first,
-    { role: "system", content: "middle prompt", timestamp: 2 }, tool,
-    { role: "system", content: "another prompt", timestamp: 4 }, custom, last,
+    { role: "system", content: "first prompt", timestamp: 0 },
+    first,
+    { role: "system", content: "middle prompt", timestamp: 2 },
+    tool,
+    { role: "system", content: "another prompt", timestamp: 4 },
+    custom,
+    last,
     { role: "system", content: "last prompt", timestamp: 8 },
   ]);
   const saved = structuredClone(input);
@@ -494,7 +698,10 @@ test("withoutSystemMessages removes interleaved system messages while preserving
 test("withoutSystemMessages handles empty and all-system transcripts and only filters the exact role", () => {
   assert.deepEqual(withoutSystemMessages([]), []);
   assert.deepEqual(withoutSystemMessages([{ role: "system" }, { role: "system" }]), []);
-  const input = [{ role: "SYSTEM", text: "preserve case" }, { role: "user", text: "preserve" }];
+  const input = [
+    { role: "SYSTEM", text: "preserve case" },
+    { role: "user", text: "preserve" },
+  ];
   const result = withoutSystemMessages(input);
   assert.deepEqual(result, input);
   assert.notEqual(result, input);
@@ -503,10 +710,21 @@ test("withoutSystemMessages handles empty and all-system transcripts and only fi
 test("persisted legacy summaries restore only their own unchanged checkpoint history", () => {
   const kept = user("kept", 2);
   const details = checkpoint([kept]);
-  const summary: AgentMessage = { role: "compactionSummary", summary: legacyCheckpointSummary(details.checkpointId), tokensBefore: 100, timestamp: 1 };
+  const summary: AgentMessage = {
+    role: "compactionSummary",
+    summary: legacyCheckpointSummary(details.checkpointId),
+    tokensBefore: 100,
+    timestamp: 1,
+  };
   assert.ok(projectCheckpointRequest([summary, kept], details));
   assert.equal(projectCheckpointRequest([summary, user("edited", 2)], details), undefined);
-  assert.equal(projectCheckpointRequest([{ ...summary, summary: legacyCheckpointSummary("different-checkpoint") }, kept], details), undefined);
+  assert.equal(
+    projectCheckpointRequest(
+      [{ ...summary, summary: legacyCheckpointSummary("different-checkpoint") }, kept],
+      details,
+    ),
+    undefined,
+  );
 });
 
 test("checkpointHistory frames a layered v2 text summary like Pi's compaction summary while keeping persisted text raw", () => {
@@ -522,14 +740,29 @@ test("checkpointHistory frames a layered v2 text summary like Pi's compaction su
   const rawSummary = "## Goal\nPreserve layered summary framing.";
   const projection = session.buildSessionProjection();
   assert.equal(prepareCheckpointLayer(projection, firstKeptB, prior).length, 1);
-  const layered = createLayeredCheckpointDetails(prior, keptMessages(projection, firstKeptB), rawSummary);
+  const layered = createLayeredCheckpointDetails(
+    prior,
+    keptMessages(projection, firstKeptB),
+    rawSummary,
+  );
   assert.equal(layered.version, 2);
   assert.equal(layered.textSummary, rawSummary);
 
-  const [llmSummary] = convertToLlm([{ role: "compactionSummary", summary: rawSummary, tokensBefore: 100, timestamp: 5 }]);
-  assert.ok(llmSummary && llmSummary.role === "user" && Array.isArray(llmSummary.content) && llmSummary.content[0]?.type === "text");
+  const [llmSummary] = convertToLlm([
+    { role: "compactionSummary", summary: rawSummary, tokensBefore: 100, timestamp: 5 },
+  ]);
+  assert.ok(
+    llmSummary &&
+      llmSummary.role === "user" &&
+      Array.isArray(llmSummary.content) &&
+      llmSummary.content[0]?.type === "text",
+  );
   assert.deepEqual(checkpointHistory(layered), [
     ...prior.replacementHistory,
-    { type: "message", role: "user", content: [{ type: "input_text", text: llmSummary.content[0].text }] },
+    {
+      type: "message",
+      role: "user",
+      content: [{ type: "input_text", text: llmSummary.content[0].text }],
+    },
   ]);
 });

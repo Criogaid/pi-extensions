@@ -38,15 +38,25 @@ export const PI_COMPACTION_SUMMARY_SUFFIX = "\n</summary>";
 /** Apply Pi's current image policy to replayed Responses items without changing saved history. */
 export function withoutInputImages(items: readonly JsonObject[]): JsonObject[] {
   return items.map((item) => {
-    const field = item.role === "user" ? "content"
-      : item.type === "function_call_output" || item.type === "custom_tool_call_output" ? "output" : undefined;
+    const field =
+      item.role === "user"
+        ? "content"
+        : item.type === "function_call_output" || item.type === "custom_tool_call_output"
+          ? "output"
+          : undefined;
     const parts = field && item[field];
     if (!field || !Array.isArray(parts) || !parts.some(isInputImage)) return item;
-    const blocked = parts.map((part: unknown) => isInputImage(part)
-      ? { type: "input_text", text: BLOCKED_IMAGE_TEXT } : part);
-    const isPlaceholder = (part: unknown) => isObject(part) && part.type === "input_text" && part.text === BLOCKED_IMAGE_TEXT;
-    return { ...item, [field]: blocked.filter((part, index) =>
-      !(index > 0 && isPlaceholder(part) && isPlaceholder(blocked[index - 1]))) };
+    const blocked = parts.map((part: unknown) =>
+      isInputImage(part) ? { type: "input_text", text: BLOCKED_IMAGE_TEXT } : part,
+    );
+    const isPlaceholder = (part: unknown) =>
+      isObject(part) && part.type === "input_text" && part.text === BLOCKED_IMAGE_TEXT;
+    return {
+      ...item,
+      [field]: blocked.filter(
+        (part, index) => !(index > 0 && isPlaceholder(part) && isPlaceholder(blocked[index - 1])),
+      ),
+    };
   });
 }
 
@@ -54,9 +64,7 @@ export function isCompactionType(type: unknown): boolean {
   return type === "compaction" || type === "compaction_summary";
 }
 
-export function validateCompactionItem(
-  value: unknown,
-): JsonObject {
+export function validateCompactionItem(value: unknown): JsonObject {
   if (
     !isObject(value) ||
     !isCompactionType(value.type) ||
@@ -76,8 +84,13 @@ export function isCompactionDoneAlias(api: Api, transport: Transport, event: Jso
 }
 
 export function normalizeCompactionEvent(api: Api, transport: Transport, event: unknown): unknown {
-  if (!isObject(event) || !isCompactionDoneAlias(api, transport, event) ||
-      !isObject(event.response) || event.response.status !== "completed") return event;
+  if (
+    !isObject(event) ||
+    !isCompactionDoneAlias(api, transport, event) ||
+    !isObject(event.response) ||
+    event.response.status !== "completed"
+  )
+    return event;
   // An unsuccessful alias stays raw: it is not a real response.incomplete for retry classification.
   return { ...event, type: "response.completed" };
 }
@@ -96,13 +109,20 @@ export function createCompactionCollector(): CompactionCollector {
   let item: JsonObject | undefined;
   let completedItem: JsonObject | undefined;
   return {
-    get completed() { return completedItem !== undefined; },
+    get completed() {
+      return completedItem !== undefined;
+    },
     observe(event) {
       if (completedItem || !isObject(event)) return;
-      if (event.type === "response.output_item.done" && isObject(event.item) &&
-          isCompactionType(event.item.type)) {
+      if (
+        event.type === "response.output_item.done" &&
+        isObject(event.item) &&
+        isCompactionType(event.item.type)
+      ) {
         if (item) {
-          throw new CodexCompactionProtocolError("Remote compaction returned duplicate compaction output events");
+          throw new CodexCompactionProtocolError(
+            "Remote compaction returned duplicate compaction output events",
+          );
         }
         item = validateCompactionItem(event.item);
       }
@@ -135,18 +155,33 @@ export function createCompactionCollector(): CompactionCollector {
 
 function markerCount(item: JsonObject, marker: string): number {
   if (item.role !== "user" || !Array.isArray(item.content)) return 0;
-  return item.content.reduce<number>((count, part) => isObject(part) && part.type === "input_text" &&
-    typeof part.text === "string" ? count + part.text.split(marker).length - 1 : count, 0);
+  return item.content.reduce<number>(
+    (count, part) =>
+      isObject(part) && part.type === "input_text" && typeof part.text === "string"
+        ? count + part.text.split(marker).length - 1
+        : count,
+    0,
+  );
 }
 
 // Later request hooks may tag or join user text around the private marker; replace only the marker itself.
-function replaceMarker(item: JsonObject, marker: string, replacementHistory: readonly JsonObject[], onReplay?: (items: readonly JsonObject[]) => void): JsonObject[] {
+function replaceMarker(
+  item: JsonObject,
+  marker: string,
+  replacementHistory: readonly JsonObject[],
+  onReplay?: (items: readonly JsonObject[]) => void,
+): JsonObject[] {
   const content = item.content as unknown[];
-  const index = content.findIndex((part) => isObject(part) && part.type === "input_text" &&
-    typeof part.text === "string" && part.text.includes(marker));
+  const index = content.findIndex(
+    (part) =>
+      isObject(part) &&
+      part.type === "input_text" &&
+      typeof part.text === "string" &&
+      part.text.includes(marker),
+  );
   const part = content[index] as JsonObject & { text: string };
   const at = part.text.indexOf(marker);
-  const text = (value: string) => value.trim() ? [{ ...part, text: value }] : [];
+  const text = (value: string) => (value.trim() ? [{ ...part, text: value }] : []);
   const before = [...content.slice(0, index), ...text(part.text.slice(0, at))];
   const after = [...text(part.text.slice(at + marker.length)), ...content.slice(index + 1)];
   const replayed = structuredClone(replacementHistory);
@@ -190,7 +225,11 @@ function replayCheckpoint<T>(
   };
 }
 
-export function rewriteCheckpointMarker(payload: unknown, marker: string, replacementHistory: readonly JsonObject[]): JsonObject {
+export function rewriteCheckpointMarker(
+  payload: unknown,
+  marker: string,
+  replacementHistory: readonly JsonObject[],
+): JsonObject {
   if (!isObject(payload) || !Array.isArray(payload.input)) {
     throw new CodexCompactionProtocolError("Codex payload is missing an input array");
   }
@@ -200,7 +239,9 @@ export function rewriteCheckpointMarker(payload: unknown, marker: string, replac
 
 function appendCompactionTrigger(payload: CompactionPayload): CompactionPayload {
   if (payload.input.some((item) => item.type === "compaction_trigger")) {
-    throw new CodexCompactionProtocolError("Provider payload already contains a compaction trigger");
+    throw new CodexCompactionProtocolError(
+      "Provider payload already contains a compaction trigger",
+    );
   }
   const { max_output_tokens: _limit, ...body } = payload;
   return { ...body, input: [...payload.input, { type: "compaction_trigger" }] };
@@ -209,11 +250,23 @@ function appendCompactionTrigger(payload: CompactionPayload): CompactionPayload 
 /** Replay the checkpoint, let the caller adapt the history, then append the V2 trigger. */
 export function prepareRemoteCompactionPayload(
   payload: CompactionPayload,
-  checkpoint: { marker: string; replacementHistory: readonly JsonObject[]; onReplay?: (items: readonly JsonObject[]) => void } | undefined,
+  checkpoint:
+    | {
+        marker: string;
+        replacementHistory: readonly JsonObject[];
+        onReplay?: (items: readonly JsonObject[]) => void;
+      }
+    | undefined,
   adaptHistory: (history: CompactionPayload) => CompactionPayload,
 ): CompactionPayload {
   const history = checkpoint
-    ? replayCheckpoint(payload, payload.input, checkpoint.marker, checkpoint.replacementHistory, checkpoint.onReplay)
+    ? replayCheckpoint(
+        payload,
+        payload.input,
+        checkpoint.marker,
+        checkpoint.replacementHistory,
+        checkpoint.onReplay,
+      )
     : payload;
   return appendCompactionTrigger(adaptHistory(history));
 }

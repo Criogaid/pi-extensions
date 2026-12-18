@@ -8,20 +8,7 @@
     "C": "One-line minimum root only, no optional documents",
     "D": "Zero-text negative control for the minimum itself"
   },
-  "order": [
-    "A",
-    "B",
-    "C",
-    "D",
-    "C",
-    "D",
-    "A",
-    "B",
-    "D",
-    "C",
-    "B",
-    "A"
-  ],
+  "order": ["A", "B", "C", "D", "C", "D", "A", "B", "D", "C", "B", "A"],
   "replicates": 3,
   "models": {
     "worker": "openai/gpt-6.1-terra",
@@ -46,100 +33,21 @@
       "optional variation"
     ],
     "cases": [
-      [
-        "manual",
-        false,
-        5,
-        6
-      ],
-      [
-        "overflow",
-        true,
-        5,
-        6
-      ],
-      [
-        "overflow",
-        false,
-        5,
-        3
-      ],
-      [
-        "threshold",
-        false,
-        5,
-        3
-      ],
-      [
-        "manual",
-        false,
-        0,
-        1
-      ],
-      [
-        "threshold",
-        false,
-        1,
-        2
-      ],
-      [
-        "overflow",
-        true,
-        0,
-        1
-      ],
-      [
-        "manual",
-        false,
-        null,
-        3
-      ],
-      [
-        "manual",
-        false,
-        9007199254740992,
-        3
-      ],
-      [
-        "manual",
-        false,
-        3.9,
-        4
-      ],
-      [
-        "manual",
-        false,
-        -3,
-        1
-      ],
-      [
-        "manual",
-        false,
-        4,
-        1,
-        "permanent"
-      ],
-      [
-        "manual",
-        false,
-        4,
-        4,
-        "success"
-      ],
-      [
-        "manual",
-        false,
-        4,
-        5,
-        "codex"
-      ],
-      [
-        "overflow",
-        false,
-        4,
-        3,
-        "codex"
-      ]
+      ["manual", false, 5, 6],
+      ["overflow", true, 5, 6],
+      ["overflow", false, 5, 3],
+      ["threshold", false, 5, 3],
+      ["manual", false, 0, 1],
+      ["threshold", false, 1, 2],
+      ["overflow", true, 0, 1],
+      ["manual", false, null, 3],
+      ["manual", false, 9007199254740992, 3],
+      ["manual", false, 3.9, 4],
+      ["manual", false, -3, 1],
+      ["manual", false, 4, 1, "permanent"],
+      ["manual", false, 4, 4, "success"],
+      ["manual", false, 4, 5, "codex"],
+      ["overflow", false, 4, 3, "codex"]
     ],
     "judge": [
       "Retry policy lives at one decision boundary with no duplicated rule.",

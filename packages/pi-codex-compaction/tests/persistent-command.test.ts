@@ -9,11 +9,18 @@ isolateAgentConfig();
 async function observeUI(fixture: Awaited<ReturnType<typeof sessionFixture>>) {
   const statuses = new Map<string, string | undefined>();
   const notices: { message: string; level: string | undefined }[] = [];
-  await fixture.session.bindExtensions({ mode: "rpc", uiContext: {
-    ...fixture.session.extensionRunner.getUIContext(),
-    setStatus(key, value) { statuses.set(key, value); },
-    notify(message, level) { notices.push({ message, level }); },
-  } });
+  await fixture.session.bindExtensions({
+    mode: "rpc",
+    uiContext: {
+      ...fixture.session.extensionRunner.getUIContext(),
+      setStatus(key, value) {
+        statuses.set(key, value);
+      },
+      notify(message, level) {
+        notices.push({ message, level });
+      },
+    },
+  });
   return { statuses, notices };
 }
 
@@ -23,19 +30,27 @@ function persistentStatus(statuses: Map<string, string | undefined>) {
 
 function deadline(payload: JsonObject | undefined): unknown {
   const reasoning = payload?.reasoning;
-  if (!isObject(reasoning) || !isObject(reasoning.experimental) || !isObject(reasoning.experimental.persistent)) return undefined;
+  if (
+    !isObject(reasoning) ||
+    !isObject(reasoning.experimental) ||
+    !isObject(reasoning.experimental.persistent)
+  )
+    return undefined;
   return reasoning.experimental.persistent.deadline;
 }
 
 async function startFixture(t: TestContext) {
-  const fixture = await sessionFixture({ extensions: [codexCompaction], models: (base) => [
-    publicAstraModel(base), base,
-  ] });
+  const fixture = await sessionFixture({
+    extensions: [codexCompaction],
+    models: (base) => [publicAstraModel(base), base],
+  });
   t.after(() => fixture.close());
   return fixture;
 }
 
-test("persistent toggles per session without traffic or changing thinking", { timeout: 20_000 }, async (t) => {
+test("persistent toggles per session without traffic or changing thinking", {
+  timeout: 20_000,
+}, async (t) => {
   const fixture = await startFixture(t);
   const { statuses } = await observeUI(fixture);
   const thinking = fixture.session.thinkingLevel;
@@ -68,7 +83,10 @@ test("a provider that omits the deadline triggers a single warning without a cou
   await fixture.session.prompt("/persistent");
   await fixture.session.prompt("First turn without timing data.");
   await fixture.session.prompt("Another turn without timing data.");
-  assert.equal(notices.filter(({ level, message }) => level === "warning" && /deadline/i.test(message)).length, 1);
+  assert.equal(
+    notices.filter(({ level, message }) => level === "warning" && /deadline/i.test(message)).length,
+    1,
+  );
   assert.equal(statuses.get("codex-persistent"), "Persistent");
   assert.deepEqual(fixture.errors, []);
 });
@@ -78,7 +96,11 @@ test("an invalid persistent override warns without starting a task or activating
     extensions: [codexCompaction],
     models: (base) => {
       const model = astraModel(base);
-      const compat = { ...model.compat, supportsMidConvoEffort: true, persistentReasoning: { protocol: "auto" } };
+      const compat = {
+        ...model.compat,
+        supportsMidConvoEffort: true,
+        persistentReasoning: { protocol: "auto" },
+      };
       return [{ ...model, compat }];
     },
   });
@@ -86,7 +108,11 @@ test("an invalid persistent override warns without starting a task or activating
   const { statuses, notices } = await observeUI(fixture);
   const tools = fixture.session.getActiveToolNames();
   await fixture.session.prompt("/persistent");
-  assert.ok(notices.some(({ level, message }) => level === "warning" && message.includes("compat.persistentReasoning")));
+  assert.ok(
+    notices.some(
+      ({ level, message }) => level === "warning" && message.includes("compat.persistentReasoning"),
+    ),
+  );
   assert.deepEqual(persistentStatus(statuses), []);
   assert.deepEqual(fixture.session.getActiveToolNames(), tools);
   assert.equal(fixture.requests.length, 0);
@@ -96,10 +122,14 @@ test("an invalid persistent override warns without starting a task or activating
 });
 
 for (const api of ["openai-responses", "openai-codex-responses"] as const) {
-  test(`${api} rejects persistent on an incompatible model or API`, { timeout: 20_000 }, async (t) => {
-    const fixture = await sessionFixture({ api, extensions: [codexCompaction], models: (base) => [
-      api === "openai-responses" ? base : astraModel(base),
-    ] });
+  test(`${api} rejects persistent on an incompatible model or API`, {
+    timeout: 20_000,
+  }, async (t) => {
+    const fixture = await sessionFixture({
+      api,
+      extensions: [codexCompaction],
+      models: (base) => [api === "openai-responses" ? base : astraModel(base)],
+    });
     t.after(() => fixture.close());
     const { statuses, notices } = await observeUI(fixture);
     await fixture.session.prompt("/persistent");
@@ -112,7 +142,9 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
   });
 }
 
-test("incompatible model selection clears persistence and switching back stays off", { timeout: 20_000 }, async (t) => {
+test("incompatible model selection clears persistence and switching back stays off", {
+  timeout: 20_000,
+}, async (t) => {
   const fixture = await startFixture(t);
   const { statuses } = await observeUI(fixture);
   await fixture.session.prompt("/persistent");
@@ -145,13 +177,23 @@ test("reopening a session resets persistence", { timeout: 20_000 }, async (t) =>
   assert.deepEqual(fixture.errors, []);
 });
 
-test("explicit persistentReasoning enables custom openai-responses model IDs and resets across models", { timeout: 20_000 }, async (t) => {
+test("explicit persistentReasoning enables custom openai-responses model IDs and resets across models", {
+  timeout: 20_000,
+}, async (t) => {
   const fixture = await sessionFixture({
     extensions: [codexCompaction],
     models: (base) => {
       const model = astraModel(base);
-      const firstCompat = { ...model.compat, supportsMidConvoEffort: true, persistentReasoning: { protocol: "responses" } };
-      const secondCompat = { ...model.compat, supportsMidConvoEffort: true, persistentReasoning: { protocol: "codex" } };
+      const firstCompat = {
+        ...model.compat,
+        supportsMidConvoEffort: true,
+        persistentReasoning: { protocol: "responses" },
+      };
+      const secondCompat = {
+        ...model.compat,
+        supportsMidConvoEffort: true,
+        persistentReasoning: { protocol: "codex" },
+      };
       return [
         { ...model, id: "openai/gpt-6.3-astra", compat: firstCompat },
         { ...model, id: "openai/gpt-6.3-astra-codex", compat: secondCompat },
@@ -177,13 +219,19 @@ test("explicit persistentReasoning enables custom openai-responses model IDs and
   assert.deepEqual(fixture.errors, []);
 });
 
-test("openai-codex-responses rejects persistent even with an explicit compat declaration", { timeout: 20_000 }, async (t) => {
+test("openai-codex-responses rejects persistent even with an explicit compat declaration", {
+  timeout: 20_000,
+}, async (t) => {
   const fixture = await sessionFixture({
     api: "openai-codex-responses",
     extensions: [codexCompaction],
     models: (base) => {
       const model = astraModel(base);
-      const compat = { ...model.compat, supportsMidConvoEffort: true, persistentReasoning: { protocol: "codex" } };
+      const compat = {
+        ...model.compat,
+        supportsMidConvoEffort: true,
+        persistentReasoning: { protocol: "codex" },
+      };
       return [{ ...model, id: "custom-codex-astra", compat }];
     },
   });

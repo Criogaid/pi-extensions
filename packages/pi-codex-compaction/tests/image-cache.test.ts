@@ -8,9 +8,15 @@ import type { resizeImage } from "@earendil-works/pi-coding-agent";
 const mockFlag = "--experimental-test-module-mocks";
 if (!process.execArgv.includes(mockFlag)) {
   test("image decoder cache and cancellation contracts", () => {
-    const child = spawnSync(process.execPath, [mockFlag, "--test", fileURLToPath(import.meta.url)], {
-      encoding: "utf8", timeout: 30_000, maxBuffer: 1024 * 1024,
-    });
+    const child = spawnSync(
+      process.execPath,
+      [mockFlag, "--test", fileURLToPath(import.meta.url)],
+      {
+        encoding: "utf8",
+        timeout: 30_000,
+        maxBuffer: 1024 * 1024,
+      },
+    );
     assert.ifError(child.error);
     assert.equal(child.status, 0, `${child.stdout}\n${child.stderr}`);
   });
@@ -24,14 +30,25 @@ if (!process.execArgv.includes(mockFlag)) {
       if (id === 0) return null;
       if (id === 250) controller.abort(new Error("cancelled during decode"));
       const dimension = id === 249 ? 3_201 : 32;
-      return { data: "fixture", mimeType: "image/png", originalWidth: dimension, originalHeight: dimension,
-        width: dimension, height: dimension, wasResized: false };
+      return {
+        data: "fixture",
+        mimeType: "image/png",
+        originalWidth: dimension,
+        originalHeight: dimension,
+        width: dimension,
+        height: dimension,
+        wasResized: false,
+      };
     };
     t.mock.module("@earendil-works/pi-coding-agent", { namedExports: { resizeImage: resize } });
     const { estimateImages } = await import("../src/image-budget.js");
-    const image = (id: number) => ({ type: "input_image", detail: "original",
-      image_url: `data:image/png;base64,${Buffer.from([id]).toString("base64")}` });
-    const estimate = (ids: number[]) => estimateImages([{ content: ids.map(image) }], new AbortController().signal);
+    const image = (id: number) => ({
+      type: "input_image",
+      detail: "original",
+      image_url: `data:image/png;base64,${Buffer.from([id]).toString("base64")}`,
+    });
+    const estimate = (ids: number[]) =>
+      estimateImages([{ content: ids.map(image) }], new AbortController().signal);
 
     const first = await estimate([1, 1]);
     assert.equal(first.bytes(image(1)), 4);
@@ -39,7 +56,11 @@ if (!process.execArgv.includes(mockFlag)) {
     await estimate(Array.from({ length: 31 }, (_, index) => index + 2));
     assert.equal(decoded.length, 32);
     await estimate([1]);
-    assert.equal(decoded.length, 32, "a later request reuses the URL estimate and refreshes recency");
+    assert.equal(
+      decoded.length,
+      32,
+      "a later request reuses the URL estimate and refreshes recency",
+    );
     await estimate([33, 1]);
     assert.equal(decoded.length, 33, "the refreshed oldest image stays cached");
     await estimate([2]);
@@ -62,9 +83,16 @@ if (!process.execArgv.includes(mockFlag)) {
     const malformed = { ...image(1), image_url: "data:image/png;base64,AR==" };
     const fallback = await estimateImages([{ content: [malformed] }], new AbortController().signal);
     assert.equal(fallback.bytes(malformed), 7_373);
-    assert.equal(decoded.length, beforeMalformed, "noncanonical trailing bits never reach the decoder");
+    assert.equal(
+      decoded.length,
+      beforeMalformed,
+      "noncanonical trailing bits never reach the decoder",
+    );
 
-    await assert.rejects(estimateImages([{ content: [image(250), image(251)] }], controller.signal), (error) => error === controller.signal.reason);
+    await assert.rejects(
+      estimateImages([{ content: [image(250), image(251)] }], controller.signal),
+      (error) => error === controller.signal.reason,
+    );
     assert.equal(decoded.at(-1), 250);
     assert.ok(!decoded.includes(251), "cancellation stops before the next decode");
   });

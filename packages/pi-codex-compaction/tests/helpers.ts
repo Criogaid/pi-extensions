@@ -6,19 +6,53 @@ import { join } from "node:path";
 import { after } from "node:test";
 import { zstdDecompressSync } from "node:zlib";
 import assert from "node:assert/strict";
-import { InMemoryCredentialStore, InMemoryModelsStore, type Api, type AuthResult, type ImageContent, type Model, type Provider } from "@earendil-works/pi-ai";
+import {
+  InMemoryCredentialStore,
+  InMemoryModelsStore,
+  type Api,
+  type AuthResult,
+  type ImageContent,
+  type Model,
+  type Provider,
+} from "@earendil-works/pi-ai";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
-import { createAgentSession, createAgentSessionRuntime, DefaultResourceLoader, ModelRegistry, ModelRuntime, SessionManager, SettingsManager, type AgentSessionRuntime, type CreateAgentSessionRuntimeFactory, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { isObject, isObjectArray, type CompactionPayload, type JsonObject } from "../src/protocol.js";
+import {
+  createAgentSession,
+  createAgentSessionRuntime,
+  DefaultResourceLoader,
+  ModelRegistry,
+  ModelRuntime,
+  SessionManager,
+  SettingsManager,
+  type AgentSessionRuntime,
+  type CreateAgentSessionRuntimeFactory,
+  type ExtensionFactory,
+} from "@earendil-works/pi-coding-agent";
+import {
+  isObject,
+  isObjectArray,
+  type CompactionPayload,
+  type JsonObject,
+} from "../src/protocol.js";
 
-export const fixtureImage: ImageContent = { type: "image", mimeType: "image/png",
-  data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==" };
+export const fixtureImage: ImageContent = {
+  type: "image",
+  mimeType: "image/png",
+  data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+};
 
-export async function testRegistry(provider: Provider, resolve: () => Promise<AuthResult | undefined> = async () => ({ auth: { apiKey: "fixture-key" } })): Promise<ModelRegistry> {
+export async function testRegistry(
+  provider: Provider,
+  resolve: () => Promise<AuthResult | undefined> = async () => ({
+    auth: { apiKey: "fixture-key" },
+  }),
+): Promise<ModelRegistry> {
   const runtime = await ModelRuntime.create({
-    credentials: new InMemoryCredentialStore(), modelsStore: new InMemoryModelsStore(),
-    modelsPath: null, refreshOnCreate: false,
+    credentials: new InMemoryCredentialStore(),
+    modelsStore: new InMemoryModelsStore(),
+    modelsPath: null,
+    refreshOnCreate: false,
   });
   runtime.registerNativeProvider({ ...provider, auth: { apiKey: { name: "Fixture", resolve } } });
   return new ModelRegistry(runtime);
@@ -29,13 +63,15 @@ export function withResponsesPayloadHook(
   provider: Provider,
   transform: (payload: CompactionPayload) => CompactionPayload,
 ): Provider {
-  return { ...provider,
+  return {
+    ...provider,
     streamSimple(model, context, options) {
-      return provider.streamSimple(model, context, { ...options,
+      return provider.streamSimple(model, context, {
+        ...options,
         onPayload: async (payload, preparedModel) => {
           assert.ok(isObject(payload) && isObjectArray(payload.input));
           const transformed = transform({ ...payload, input: payload.input });
-          return await options?.onPayload?.(transformed, preparedModel) ?? transformed;
+          return (await options?.onPayload?.(transformed, preparedModel)) ?? transformed;
         },
       });
     },
@@ -44,7 +80,11 @@ export function withResponsesPayloadHook(
 
 export function midConversationEffortModel(base: Model<Api>): Model<Api> {
   // The official OpenAI endpoint treats the fixture JWT as ChatGPT sign-in, which disables effort updates.
-  return { ...base, baseUrl: "https://gateway.example/v1", compat: { ...base.compat, supportsMidConvoEffort: true } };
+  return {
+    ...base,
+    baseUrl: "https://gateway.example/v1",
+    compat: { ...base.compat, supportsMidConvoEffort: true },
+  };
 }
 
 export function publicAstraModel(base: Model<Api>): Model<Api> {
@@ -59,7 +99,11 @@ export function astraModel(base: Model<Api>): Model<Api> {
 export function mockFetch(fetch: typeof globalThis.fetch): Disposable {
   const original = globalThis.fetch;
   globalThis.fetch = fetch;
-  return { [Symbol.dispose]: () => { globalThis.fetch = original; } };
+  return {
+    [Symbol.dispose]: () => {
+      globalThis.fetch = original;
+    },
+  };
 }
 
 // Node's test runner isolates each test file in its own process.
@@ -83,10 +127,16 @@ export interface SessionRequest {
 }
 
 export function isCompactionRequest({ payload }: SessionRequest): boolean {
-  return Array.isArray(payload.input) && payload.input.some((item) => isObject(item) && item.type === "compaction_trigger");
+  return (
+    Array.isArray(payload.input) &&
+    payload.input.some((item) => isObject(item) && item.type === "compaction_trigger")
+  );
 }
 
-export function sseResponse(events: readonly JsonObject[], headers?: Record<string, string>): Response {
+export function sseResponse(
+  events: readonly JsonObject[],
+  headers?: Record<string, string>,
+): Response {
   return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), {
     headers: { "content-type": "text/event-stream", ...headers },
   });
@@ -94,17 +144,32 @@ export function sseResponse(events: readonly JsonObject[], headers?: Record<stri
 
 export function textEvents(requestNumber: number, text: string, inputTokens = 500): JsonObject[] {
   const item = {
-    type: "message", id: `msg_${requestNumber}`, role: "assistant", status: "completed",
+    type: "message",
+    id: `msg_${requestNumber}`,
+    role: "assistant",
+    status: "completed",
     content: [{ type: "output_text", text, annotations: [] }],
   };
   return [
     { type: "response.created", response: { id: `resp_${requestNumber}` } },
     { type: "response.output_item.added", output_index: 0, item: { ...item, content: [] } },
-    { type: "response.content_part.added", output_index: 0, content_index: 0, part: { type: "output_text", text: "" } },
+    {
+      type: "response.content_part.added",
+      output_index: 0,
+      content_index: 0,
+      part: { type: "output_text", text: "" },
+    },
     { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: text },
     { type: "response.output_item.done", output_index: 0, item },
-    { type: "response.completed", response: { id: `resp_${requestNumber}`, status: "completed", output: [item],
-      usage: { input_tokens: inputTokens, output_tokens: 20, total_tokens: inputTokens + 20 } } },
+    {
+      type: "response.completed",
+      response: {
+        id: `resp_${requestNumber}`,
+        status: "completed",
+        output: [item],
+        usage: { input_tokens: inputTokens, output_tokens: 20, total_tokens: inputTokens + 20 },
+      },
+    },
   ];
 }
 
@@ -115,7 +180,9 @@ export async function sessionFixture(options: {
   readonly serializePayload?: Parameters<typeof withResponsesPayloadHook>[1];
   readonly models?: (base: Model<Api>) => readonly Model<Api>[];
   readonly settings?: Parameters<typeof SettingsManager.inMemory>[0];
-  readonly respond?: (request: SessionRequest) => Response | undefined | Promise<Response | undefined>;
+  readonly respond?: (
+    request: SessionRequest,
+  ) => Response | undefined | Promise<Response | undefined>;
   readonly ordinaryInputTokens?: () => number | undefined;
 }) {
   const directory = await mkdtemp(join(tmpdir(), "pi-compaction-session-"));
@@ -125,8 +192,12 @@ export async function sessionFixture(options: {
   const provider: Provider = api === "openai-responses" ? openaiProvider() : openaiCodexProvider();
   const catalogModel = provider.getModels().find((model) => model.id === "gpt-6.1-sol");
   assert.ok(catalogModel);
-  const baseModel = { ...catalogModel, contextWindow: 32_000, maxTokens: 4_096,
-    compat: { ...catalogModel.compat, supportsStore: false, remoteCompaction: { protocol: "v2" } } };
+  const baseModel = {
+    ...catalogModel,
+    contextWindow: 32_000,
+    maxTokens: 4_096,
+    compat: { ...catalogModel.compat, supportsStore: false, remoteCompaction: { protocol: "v2" } },
+  };
   const models = options.models?.(baseModel) ?? [baseModel];
   const model = models[0];
   assert.ok(model);
@@ -135,7 +206,8 @@ export async function sessionFixture(options: {
     const request = new Request(input, init);
     request.signal.throwIfAborted();
     const bytes = Buffer.from(await request.arrayBuffer());
-    const body = request.headers.get("content-encoding") === "zstd" ? zstdDecompressSync(bytes) : bytes;
+    const body =
+      request.headers.get("content-encoding") === "zstd" ? zstdDecompressSync(bytes) : bytes;
     const payload: unknown = JSON.parse(body.toString("utf8"));
     assert.ok(isObject(payload));
     const recorded = { payload, bodyBytes: bytes, headers: request.headers, url: request.url };
@@ -144,24 +216,43 @@ export async function sessionFixture(options: {
     if (response) return response;
     const requestNumber = requests.length;
     if (!isCompactionRequest(recorded)) {
-      return sseResponse(textEvents(requestNumber, `Fixture reply ${requestNumber}.`, options.ordinaryInputTokens?.()));
+      return sseResponse(
+        textEvents(
+          requestNumber,
+          `Fixture reply ${requestNumber}.`,
+          options.ordinaryInputTokens?.(),
+        ),
+      );
     }
     const item = { type: "compaction", encrypted_content: `fixture-checkpoint-${requestNumber}` };
     return sseResponse([
       { type: "response.created", response: { id: `resp_${requestNumber}` } },
       { type: "response.output_item.done", output_index: 0, item },
-      { type: "response.completed", response: { id: `resp_${requestNumber}`, status: "completed", output: [item],
-        usage: { input_tokens: 500, output_tokens: 20, total_tokens: 520 } } },
+      {
+        type: "response.completed",
+        response: {
+          id: `resp_${requestNumber}`,
+          status: "completed",
+          output: [item],
+          usage: { input_tokens: 500, output_tokens: 20, total_tokens: 520 },
+        },
+      },
     ]);
   };
   const runtime = await ModelRuntime.create({
-    credentials: new InMemoryCredentialStore(), modelsStore: new InMemoryModelsStore(),
-    modelsPath: null, refreshOnCreate: false,
+    credentials: new InMemoryCredentialStore(),
+    modelsStore: new InMemoryModelsStore(),
+    modelsPath: null,
+    refreshOnCreate: false,
   });
   const accessToken = `fixture.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "fixture-account" } })).toString("base64url")}.signature`;
-  const adapter = options.serializePayload ? withResponsesPayloadHook(provider, options.serializePayload) : provider;
+  const adapter = options.serializePayload
+    ? withResponsesPayloadHook(provider, options.serializePayload)
+    : provider;
   runtime.registerNativeProvider({
-    ...adapter, getModels: () => [...models], getAllModels: () => [...models],
+    ...adapter,
+    getModels: () => [...models],
+    getAllModels: () => [...models],
     auth: { apiKey: { name: "Fixture", resolve: async () => ({ auth: { apiKey: accessToken } }) } },
   });
   const settingsManager = SettingsManager.inMemory({
@@ -170,27 +261,55 @@ export async function sessionFixture(options: {
     retry: { enabled: false, provider: { maxRetries: 0 } },
     ...options.settings,
   });
-  const start: CreateAgentSessionRuntimeFactory = async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
+  const start: CreateAgentSessionRuntimeFactory = async ({
+    cwd,
+    agentDir,
+    sessionManager,
+    sessionStartEvent,
+  }) => {
     const loader = new DefaultResourceLoader({
-      cwd, agentDir, settingsManager,
-      noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
+      cwd,
+      agentDir,
+      settingsManager,
+      noExtensions: true,
+      noSkills: true,
+      noPromptTemplates: true,
+      noThemes: true,
+      noContextFiles: true,
       systemPromptOverride: () => "You are a fixture assistant. Preserve the task's constraints.",
       extensionFactories: [...options.extensions],
     });
     await loader.reload();
-    const services = { cwd, agentDir, settingsManager, modelRuntime: runtime, resourceLoader: loader, diagnostics: [] };
+    const services = {
+      cwd,
+      agentDir,
+      settingsManager,
+      modelRuntime: runtime,
+      resourceLoader: loader,
+      diagnostics: [],
+    };
     const result = await createAgentSession({
-      ...services, model, sessionManager, sessionStartEvent, thinkingLevel: "low", noTools: "builtin",
+      ...services,
+      model,
+      sessionManager,
+      sessionStartEvent,
+      thinkingLevel: "low",
+      noTools: "builtin",
     });
     assert.deepEqual(result.extensionsResult.errors, []);
-    await result.session.bindExtensions({ mode: "print", onError: (error) => errors.push(error.error) });
+    await result.session.bindExtensions({
+      mode: "print",
+      onError: (error) => errors.push(error.error),
+    });
     return { ...result, services, diagnostics: services.diagnostics };
   };
   let sessionRuntime: AgentSessionRuntime;
   const fetchScope = mockFetch(fetch);
   try {
     sessionRuntime = await createAgentSessionRuntime(start, {
-      cwd: directory, agentDir: directory, sessionManager: SessionManager.create(directory, join(directory, "sessions")),
+      cwd: directory,
+      agentDir: directory,
+      sessionManager: SessionManager.create(directory, join(directory, "sessions")),
     });
   } catch (error) {
     fetchScope[Symbol.dispose]();
@@ -198,8 +317,15 @@ export async function sessionFixture(options: {
     throw error;
   }
   return {
-    get session() { return sessionRuntime.session; },
-    model, models, runtime, sessionRuntime, requests, errors,
+    get session() {
+      return sessionRuntime.session;
+    },
+    model,
+    models,
+    runtime,
+    sessionRuntime,
+    requests,
+    errors,
     async reopen() {
       const path = sessionRuntime.session.sessionManager.getSessionFile();
       assert.ok(path);
@@ -218,9 +344,11 @@ export async function sessionFixture(options: {
 
 /** Saved v1 input fixture; keep it independent of the current summary formatter. */
 export function legacyCheckpointSummary(checkpointId: string): string {
-  return `Codex Remote Compaction V2 checkpoint ${checkpointId} stores the older history opaquely. ` +
+  return (
+    `Codex Remote Compaction V2 checkpoint ${checkpointId} stores the older history opaquely. ` +
     "Full replay requires @oipsanthony/pi-codex-compaction and the original provider endpoint and model. " +
-    "Without them, only Pi's retained recent messages remain available.";
+    "Without them, only Pi's retained recent messages remain available."
+  );
 }
 
 export function assertTrimmedOutput(actual: JsonObject, original: JsonObject): JsonObject {

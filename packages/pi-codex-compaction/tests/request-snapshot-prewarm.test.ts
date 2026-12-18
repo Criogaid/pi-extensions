@@ -31,12 +31,19 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
       const compactionStarts: Pick<SessionBeforeCompactEvent, "reason" | "willRetry">[] = [];
       const fixture = await sessionFixture({
         api,
-        models: (base) => [{
-          ...base, contextWindow, promptCache: { short: 30, long: 30 },
-          cost: { input: 10, output: 10, cacheRead: 1, cacheWrite: 0 },
-        }],
-        settings: { cacheWarming: "streaming", compaction: { enabled: reason !== "manual", reserveTokens, keepRecentTokens: 128 } },
-        ordinaryInputTokens: () => targetTurn && !warming ? inputTokens : undefined,
+        models: (base) => [
+          {
+            ...base,
+            contextWindow,
+            promptCache: { short: 30, long: 30 },
+            cost: { input: 10, output: 10, cacheRead: 1, cacheWrite: 0 },
+          },
+        ],
+        settings: {
+          cacheWarming: "streaming",
+          compaction: { enabled: reason !== "manual", reserveTokens, keepRecentTokens: 128 },
+        },
+        ordinaryInputTokens: () => (targetTurn && !warming ? inputTokens : undefined),
         extensions: [
           (pi) => {
             pi.on("before_provider_request", ({ payload }) => {
@@ -57,9 +64,17 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
 
               const { promise, resolve, reject } = Promise.withResolvers<void>();
               const unsubscribe = fixture.session.subscribe((event) => {
-                if (event.type === "entry_appended" && event.entry.type === "usage" && event.entry.kind === "cache_warm") resolve();
+                if (
+                  event.type === "entry_appended" &&
+                  event.entry.type === "usage" &&
+                  event.entry.kind === "cache_warm"
+                )
+                  resolve();
               });
-              const deadline = realSetTimeout(() => reject(new Error("Pi did not record cache_warm usage")), 3_000);
+              const deadline = realSetTimeout(
+                () => reject(new Error("Pi did not record cache_warm usage")),
+                3_000,
+              );
               warming = true;
               try {
                 // Keep turn_end open so the streamer can refresh before Pi settles the run.
@@ -109,10 +124,16 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
       await fixture.session.prompt("Continue with the next task.");
       assert.equal(fixture.requests.length, 6);
       const nextOrdinary = fixture.requests[5].payload;
-      assert.ok(fixture.session.sessionManager.getBranch().some((entry) => entry.id === checkpoint.id));
+      assert.ok(
+        fixture.session.sessionManager.getBranch().some((entry) => entry.id === checkpoint.id),
+      );
       assert.equal(nextOrdinary.prompt_cache_key, ordinary.prompt_cache_key);
       assert.deepEqual(fixture.errors, []);
-      assert.equal(v2.prompt_cache_key, ordinary.prompt_cache_key, "V2 must keep the ordinary request's cache key");
+      assert.equal(
+        v2.prompt_cache_key,
+        ordinary.prompt_cache_key,
+        "V2 must keep the ordinary request's cache key",
+      );
     });
   }
 }

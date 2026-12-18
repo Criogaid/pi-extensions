@@ -22,10 +22,7 @@ import {
   REMOTE_COMPACTION_PROTOCOL,
   validateCompactionItem,
 } from "./protocol.ts";
-import {
-  normalizeUrl,
-  type ProviderIdentity,
-} from "./capability.ts";
+import { normalizeUrl, type ProviderIdentity } from "./capability.ts";
 
 const CHECKPOINT_KIND = "pi-codex-compaction";
 const CHECKPOINT_VERSION = 1;
@@ -40,12 +37,16 @@ interface CheckpointBase extends ProviderIdentity {
   createdAt: string;
 }
 
-export type CodexCheckpointDetails = CheckpointBase & (
-  | { version: typeof CHECKPOINT_VERSION; textSummary?: never }
-  | { version: 2; textSummary: string }
-);
+export type CodexCheckpointDetails = CheckpointBase &
+  (
+    | { version: typeof CHECKPOINT_VERSION; textSummary?: never }
+    | { version: 2; textSummary: string }
+  );
 
-function orderedValue(value: unknown, compareKeys: (left: string, right: string) => number): unknown {
+function orderedValue(
+  value: unknown,
+  compareKeys: (left: string, right: string) => number,
+): unknown {
   if (Array.isArray(value)) return value.map((item) => orderedValue(item, compareKeys));
   if (!isObject(value)) return value;
   return Object.fromEntries(
@@ -55,8 +56,13 @@ function orderedValue(value: unknown, compareKeys: (left: string, right: string)
   );
 }
 
-function digestMessage(message: AgentMessage, compareKeys: (left: string, right: string) => number): string {
-  return createHash("sha256").update(JSON.stringify(orderedValue(message, compareKeys))).digest("hex");
+function digestMessage(
+  message: AgentMessage,
+  compareKeys: (left: string, right: string) => number,
+): string {
+  return createHash("sha256")
+    .update(JSON.stringify(orderedValue(message, compareKeys)))
+    .digest("hex");
 }
 
 // Session and context messages are replaced rather than mutated, so object identity keys both caches.
@@ -67,7 +73,9 @@ export function fingerprintMessage(message: AgentMessage): string {
   let fingerprint = fingerprints.get(message);
   if (fingerprint === undefined) {
     // Compare UTF-16 code units; persisted hashes must not depend on the process locale or ICU collation.
-    fingerprint = digestMessage(message, (left, right) => left < right ? -1 : left > right ? 1 : 0);
+    fingerprint = digestMessage(message, (left, right) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    );
     fingerprints.set(message, fingerprint);
   }
   return fingerprint;
@@ -169,7 +177,9 @@ function sliceRetainedEntries(
 }
 
 /** Pi's context handlers see only non-system messages; Pi carries system messages separately. */
-export function withoutSystemMessages<T extends { readonly role: string }>(messages: readonly T[]): T[] {
+export function withoutSystemMessages<T extends { readonly role: string }>(
+  messages: readonly T[],
+): T[] {
   return messages.filter((message) => message.role !== "system");
 }
 
@@ -178,7 +188,10 @@ function conversationMessages(entries: readonly ProjectedSessionEntry[]): AgentM
   return withoutSystemMessages(entries.flatMap((entry) => entry.messages));
 }
 
-export function keptMessages(projection: SessionProjection, firstKeptEntryId: string): AgentMessage[] {
+export function keptMessages(
+  projection: SessionProjection,
+  firstKeptEntryId: string,
+): AgentMessage[] {
   const retained = sliceRetainedEntries(projection.entries, firstKeptEntryId);
   if (!retained) throw new Error("Pi compaction cut point is not present in the active context");
   return conversationMessages(retained);
@@ -197,12 +210,18 @@ function normalizeLegacyFingerprints(
   );
   if (!retained) return details;
   const canonical = conversationMessages(retained);
-  const matches = (messages: readonly AgentMessage[], fingerprint: (message: AgentMessage) => string) =>
+  const matches = (
+    messages: readonly AgentMessage[],
+    fingerprint: (message: AgentMessage) => string,
+  ) =>
     messages.length === details.keptMessageFingerprints.length &&
-    messages.every((message, index) => fingerprint(message) === details.keptMessageFingerprints[index]);
+    messages.every(
+      (message, index) => fingerprint(message) === details.keptMessageFingerprints[index],
+    );
   if (matches(canonical, fingerprintMessage)) return details;
   // V1 did not record its locale. Only normalize old hashes when the old ordering proves an exact match.
-  const legacyFingerprint = (message: AgentMessage) => digestMessage(message, (left, right) => left.localeCompare(right));
+  const legacyFingerprint = (message: AgentMessage) =>
+    digestMessage(message, (left, right) => left.localeCompare(right));
   const raw = retained.flatMap((item) => sessionEntryToContextMessages(item.sourceEntry));
   if (!matches(canonical, legacyFingerprint) && !matches(raw, legacyFingerprint)) return details;
   return { ...details, keptMessageFingerprints: canonical.map(fingerprintMessage) };
@@ -215,7 +234,8 @@ export type CheckpointResolution =
 
 export function resolveLatestCheckpoint(entries: SessionEntry[]): CheckpointResolution {
   const entry = getLatestCompactionEntry(entries);
-  if (!entry || !isObject(entry.details) || entry.details.kind !== CHECKPOINT_KIND) return { state: "none" };
+  if (!entry || !isObject(entry.details) || entry.details.kind !== CHECKPOINT_KIND)
+    return { state: "none" };
 
   // A checkpoint's ancestors are immutable, so its normalized details are stable per entry.
   let details = checkpoints.get(entry);
@@ -232,7 +252,10 @@ function checkpointRange(
   messages: readonly AgentMessage[],
   details: CodexCheckpointDetails,
 ): { readonly start: number; readonly end: number } | undefined {
-  const summaries = new Set([fallbackSummary(details.checkpointId), legacyFallbackSummary(details.checkpointId)]);
+  const summaries = new Set([
+    fallbackSummary(details.checkpointId),
+    legacyFallbackSummary(details.checkpointId),
+  ]);
   const start = messages.findIndex(
     (message) => message.role === "compactionSummary" && summaries.has(message.summary),
   );
@@ -240,7 +263,9 @@ function checkpointRange(
   const end = start + 1 + details.keptMessageFingerprints.length;
   if (end > messages.length) return undefined;
   for (let index = start + 1; index < end; index++) {
-    if (fingerprintMessage(messages[index]) !== details.keptMessageFingerprints[index - start - 1]) {
+    if (
+      fingerprintMessage(messages[index]) !== details.keptMessageFingerprints[index - start - 1]
+    ) {
       return undefined;
     }
   }
@@ -250,11 +275,21 @@ function checkpointRange(
 
 /** Expand the opaque base and each Pi-framed text layer once at the private marker; persisted textSummary stays raw. */
 export function checkpointHistory(details: CodexCheckpointDetails): JsonObject[] {
-  return details.version === 2 ? [...details.replacementHistory, {
-    type: "message",
-    role: "user",
-    content: [{ type: "input_text", text: `${PI_COMPACTION_SUMMARY_PREFIX}${details.textSummary}${PI_COMPACTION_SUMMARY_SUFFIX}` }],
-  }] : details.replacementHistory;
+  return details.version === 2
+    ? [
+        ...details.replacementHistory,
+        {
+          type: "message",
+          role: "user",
+          content: [
+            {
+              type: "input_text",
+              text: `${PI_COMPACTION_SUMMARY_PREFIX}${details.textSummary}${PI_COMPACTION_SUMMARY_SUFFIX}`,
+            },
+          ],
+        },
+      ]
+    : details.replacementHistory;
 }
 
 /** Validate the old coverage and the new cut against the same canonical projection; return the newly dropped messages. */
@@ -293,15 +328,24 @@ export function createLayeredCheckpointDetails(
 
 // Pi folds all system updates into the head when a context hook inserts a note.
 // Restore their original positions only for a verifiable, insertion-only projection.
-export function restoreSystemUpdates(request: AgentMessage[], canonical: readonly AgentMessage[]): AgentMessage[] {
-  if (request[0]?.role !== "system" || canonical[0]?.role !== "system" ||
-      !canonical.some((message, index) => index > 0 && message.role === "system") ||
-      request.some((message, index) => index > 0 && message.role === "system")) return request;
+export function restoreSystemUpdates(
+  request: AgentMessage[],
+  canonical: readonly AgentMessage[],
+): AgentMessage[] {
+  if (
+    request[0]?.role !== "system" ||
+    canonical[0]?.role !== "system" ||
+    !canonical.some((message, index) => index > 0 && message.role === "system") ||
+    request.some((message, index) => index > 0 && message.role === "system")
+  )
+    return request;
   // Section order affects the rendered prompt. An earlier context_with_system hook may have changed it.
-  if (JSON.stringify(getCurrentSystemMessage(canonical)) !== JSON.stringify(request[0])) return request;
+  if (JSON.stringify(getCurrentSystemMessage(canonical)) !== JSON.stringify(request[0]))
+    return request;
 
   const customSources = new Set<string>();
-  for (const message of canonical) if (message.role === "custom") customSources.add(provenance(message));
+  for (const message of canonical)
+    if (message.role === "custom") customSources.add(provenance(message));
   const restored: AgentMessage[] = [];
   let source = 0;
   let index = 1;
@@ -349,7 +393,11 @@ function provenance(message: AgentMessage): string {
   return JSON.stringify([
     message.role,
     message.timestamp,
-    message.role === "toolResult" ? message.toolCallId : message.role === "custom" ? message.customType : null,
+    message.role === "toolResult"
+      ? message.toolCallId
+      : message.role === "custom"
+        ? message.customType
+        : null,
   ]);
 }
 

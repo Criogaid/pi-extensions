@@ -1,9 +1,24 @@
 // Own the optional Codex reasoning-effort rewrite of a finished OpenAI Responses payload.
 import type { Api } from "@earendil-works/pi-ai";
-import { CODEX_API, isCompactionType, isObject, isObjectArray, type JsonObject, PI_COMPACTION_SUMMARY_PREFIX, PI_COMPACTION_SUMMARY_SUFFIX } from "./protocol.ts";
-import { applyPublicPersistentReasoning, codexInput, type PersistentRequest } from "./persistent.ts";
+import {
+  CODEX_API,
+  isCompactionType,
+  isObject,
+  isObjectArray,
+  type JsonObject,
+  PI_COMPACTION_SUMMARY_PREFIX,
+  PI_COMPACTION_SUMMARY_SUFFIX,
+} from "./protocol.ts";
+import {
+  applyPublicPersistentReasoning,
+  codexInput,
+  type PersistentRequest,
+} from "./persistent.ts";
 
-export function selectReasoningMode(persistent: PersistentRequest | undefined, codexUpdates: boolean) {
+export function selectReasoningMode(
+  persistent: PersistentRequest | undefined,
+  codexUpdates: boolean,
+) {
   if (persistent?.protocol === "codex") return { ...persistent, preservePiPrefix: !codexUpdates };
   return persistent ?? (codexUpdates ? "codex" : "pi");
 }
@@ -14,7 +29,11 @@ export type ReasoningMode = ReturnType<typeof selectReasoningMode>;
 // ordinary payload hook must not promote the next change to the baseline.
 const rewritten = new WeakSet<object>();
 
-export function applyRequestReasoning(payload: unknown, api: Api | undefined, mode: ReasoningMode): unknown {
+export function applyRequestReasoning(
+  payload: unknown,
+  api: Api | undefined,
+  mode: ReasoningMode,
+): unknown {
   if (mode === "pi" || api === CODEX_API) return payload;
   if (!isObject(payload)) return payload;
   if (mode === "codex") {
@@ -24,13 +43,17 @@ export function applyRequestReasoning(payload: unknown, api: Api | undefined, mo
     return result;
   }
   if (payload.model !== mode.modelId || !isObjectArray(payload.input)) return payload;
-  if (mode.protocol === "responses") return applyPublicPersistentReasoning(payload, payload.input, mode.history);
+  if (mode.protocol === "responses")
+    return applyPublicPersistentReasoning(payload, payload.input, mode.history);
   const { input, prefixLength } = codexInput(payload.input, mode);
-  const active = mode.sample?.mode === "on" || [...mode.history.values()].some(({ sample }) => sample.mode === "on");
+  const active =
+    mode.sample?.mode === "on" ||
+    [...mode.history.values()].some(({ sample }) => sample.mode === "on");
   const include: unknown[] = Array.isArray(payload.include) ? payload.include : [];
-  const withInclude = active && !include.includes("reasoning.encrypted_content")
-    ? { ...payload, input, include: [...include, "reasoning.encrypted_content"] }
-    : { ...payload, input };
+  const withInclude =
+    active && !include.includes("reasoning.encrypted_content")
+      ? { ...payload, input, include: [...include, "reasoning.encrypted_content"] }
+      : { ...payload, input };
   return applyCodexEffortUpdates(withInclude, mode.preservePiPrefix ? prefixLength : 0);
 }
 
@@ -48,7 +71,8 @@ export function selectedEffort(payload: unknown): string | undefined {
   if (!isObject(payload)) return;
   const last: unknown = Array.isArray(payload.input) ? payload.input.at(-1) : undefined;
   if (isObject(last) && last.type === "configuration_update") return updateEffort(last);
-  if (isObject(payload.reasoning) && typeof payload.reasoning.effort === "string") return payload.reasoning.effort;
+  if (isObject(payload.reasoning) && typeof payload.reasoning.effort === "string")
+    return payload.reasoning.effort;
 }
 
 /** Codex starts a fresh context window after any compaction, remote or local. */
@@ -61,8 +85,11 @@ function startsCompactedWindow(item: JsonObject): boolean {
   if (!isObject(part) || part.type !== "input_text" || typeof part.text !== "string") return false;
   const { text } = part;
   // A user pasting the exact summary as one text part is indistinguishable on the wire.
-  return text.length >= PI_COMPACTION_SUMMARY_PREFIX.length + PI_COMPACTION_SUMMARY_SUFFIX.length &&
-    text.startsWith(PI_COMPACTION_SUMMARY_PREFIX) && text.endsWith(PI_COMPACTION_SUMMARY_SUFFIX);
+  return (
+    text.length >= PI_COMPACTION_SUMMARY_PREFIX.length + PI_COMPACTION_SUMMARY_SUFFIX.length &&
+    text.startsWith(PI_COMPACTION_SUMMARY_PREFIX) &&
+    text.endsWith(PI_COMPACTION_SUMMARY_SUFFIX)
+  );
 }
 
 /**
@@ -119,11 +146,14 @@ function applyCodexEffortUpdates(payload: JsonObject, preserveUntil = 0): JsonOb
 
   const changed = kept.length !== input.length;
   const baseline = typeof windowState === "string" ? undefined : windowState.baseline;
-  const reasoning = baseline !== undefined && isObject(payload.reasoning)
-    ? payload.reasoning.effort !== baseline ? { ...payload.reasoning, effort: baseline } : payload.reasoning
-    : baseline !== undefined && droppedCompactedBaseline
-      ? { effort: baseline }
-      : payload.reasoning;
+  const reasoning =
+    baseline !== undefined && isObject(payload.reasoning)
+      ? payload.reasoning.effort !== baseline
+        ? { ...payload.reasoning, effort: baseline }
+        : payload.reasoning
+      : baseline !== undefined && droppedCompactedBaseline
+        ? { effort: baseline }
+        : payload.reasoning;
   if (!changed && reasoning === payload.reasoning) return payload;
   return { ...payload, input: changed ? kept : input, reasoning };
 }

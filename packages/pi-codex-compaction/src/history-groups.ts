@@ -17,14 +17,17 @@ export function trimWhiteSpace(text: string): string {
 /** Match Codex's ASCII case-insensitive start and end markers on already trimmed text. */
 export function matchesMarkedText(text: string, [open, close]: readonly [string, string]): boolean {
   const asciiLower = (value: string) => value.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
-  return asciiLower(text.slice(0, open.length)) === asciiLower(open) &&
-    asciiLower(text.slice(-close.length)) === asciiLower(close);
+  return (
+    asciiLower(text.slice(0, open.length)) === asciiLower(open) &&
+    asciiLower(text.slice(-close.length)) === asciiLower(close)
+  );
 }
 
 /** Trimmed text of an input_text part, or undefined for any other part. */
 export function inputText(value: unknown): string | undefined {
   return isObject(value) && value.type === "input_text" && typeof value.text === "string"
-    ? trimWhiteSpace(value.text) : undefined;
+    ? trimWhiteSpace(value.text)
+    : undefined;
 }
 
 export function isUserItem(item: JsonObject): boolean {
@@ -32,8 +35,13 @@ export function isUserItem(item: JsonObject): boolean {
 }
 
 function isResizeNotice(item: JsonObject): boolean {
-  if ((item.type !== undefined && item.type !== "message") || item.role !== "developer" ||
-    !Array.isArray(item.content) || item.content.length !== 1) return false;
+  if (
+    (item.type !== undefined && item.type !== "message") ||
+    item.role !== "developer" ||
+    !Array.isArray(item.content) ||
+    item.content.length !== 1
+  )
+    return false;
   const text = inputText(item.content[0]);
   return text !== undefined && matchesMarkedText(text, RESIZE_NOTICE_MARKERS);
 }
@@ -44,9 +52,14 @@ export function historyGroups(input: readonly JsonObject[]): HistoryGroup[] {
   for (let index = 0; index < input.length; index++) {
     const source = input[index];
     const next = input[index + 1];
-    const canHaveResizeNotice = source.type === "function_call_output" || source.type === "custom_tool_call_output" ||
+    const canHaveResizeNotice =
+      source.type === "function_call_output" ||
+      source.type === "custom_tool_call_output" ||
       isUserItem(source);
-    groups.push({ source, notice: canHaveResizeNotice && next && isResizeNotice(next) ? input[++index] : undefined });
+    groups.push({
+      source,
+      notice: canHaveResizeNotice && next && isResizeNotice(next) ? input[++index] : undefined,
+    });
   }
   return groups;
 }

@@ -13,11 +13,19 @@ import { isolateAgentConfig, testRegistry } from "./helpers.js";
 const settingsPath = join(isolateAgentConfig(), COMPACTION_SETTINGS_RELATIVE_PATH);
 const settingsDirectory = dirname(settingsPath);
 const model: Model<"openai-responses"> = {
-  id: "cheap/model", name: "Cheap model", provider: "cheap", api: "openai-responses",
-  baseUrl: "https://example.test/v1", reasoning: true, input: ["text"],
-  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200_000, maxTokens: 10_000,
+  id: "cheap/model",
+  name: "Cheap model",
+  provider: "cheap",
+  api: "openai-responses",
+  baseUrl: "https://example.test/v1",
+  reasoning: true,
+  input: ["text"],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: 200_000,
+  maxTokens: 10_000,
 };
-const currentSettings = '\uFEFF{\r\n  "version": 2,\r\n  "summaryModel": {"provider":"cheap","model":"cheap/model","thinkingLevel":"low"}\r\n}\r\n';
+const currentSettings =
+  '\uFEFF{\r\n  "version": 2,\r\n  "summaryModel": {"provider":"cheap","model":"cheap/model","thinkingLevel":"low"}\r\n}\r\n';
 type Command = Parameters<ExtensionAPI["registerCommand"]>[1];
 type Choice = string | undefined | ((options: readonly string[]) => Promise<string | undefined>);
 const firstChoice: Choice = async (options) => options[0];
@@ -31,18 +39,33 @@ async function writeSettings(text = currentSettings) {
   await writeFile(settingsPath, text);
 }
 
-async function fixture(choices: readonly Choice[], availableModel: Model<"openai-responses"> = model, hasUI = true, additionalModels: readonly Model<"openai-responses">[] = []) {
+async function fixture(
+  choices: readonly Choice[],
+  availableModel: Model<"openai-responses"> = model,
+  hasUI = true,
+  additionalModels: readonly Model<"openai-responses">[] = [],
+) {
   const commands = new Map<string, Command>();
   const effortChanges: boolean[] = [];
   const pi = {
-    registerCommand(name: string, command: Command) { commands.set(name, command); },
+    registerCommand(name: string, command: Command) {
+      commands.set(name, command);
+    },
   } as ExtensionAPI;
-  registerCompactionCommand(pi, settingsPath, ({ reasoningEffortUpdatesEnabled }) => effortChanges.push(reasoningEffortUpdatesEnabled));
-  const rejectCompletion = () => { throw new Error("The settings command must not request a completion"); };
+  registerCompactionCommand(pi, settingsPath, ({ reasoningEffortUpdatesEnabled }) =>
+    effortChanges.push(reasoningEffortUpdatesEnabled),
+  );
+  const rejectCompletion = () => {
+    throw new Error("The settings command must not request a completion");
+  };
   const provider: Provider<"openai-responses"> = {
-    id: "cheap", name: "Cheap provider", baseUrl: model.baseUrl, auth: {} as Provider["auth"],
+    id: "cheap",
+    name: "Cheap provider",
+    baseUrl: model.baseUrl,
+    auth: {} as Provider["auth"],
     getModels: () => [availableModel, ...additionalModels],
-    stream: rejectCompletion, streamSimple: rejectCompletion,
+    stream: rejectCompletion,
+    streamSimple: rejectCompletion,
   };
   const registry = await testRegistry(provider);
   await registry.refresh({ allowNetwork: false });
@@ -50,15 +73,22 @@ async function fixture(choices: readonly Choice[], availableModel: Model<"openai
   const notices: Array<{ message: string; level: string | undefined }> = [];
   const remaining = [...choices];
   const ctx = {
-    hasUI, modelRegistry: registry, model: { ...model, id: "chat-model" }, thinkingLevel: "off",
+    hasUI,
+    modelRegistry: registry,
+    model: { ...model, id: "chat-model" },
+    thinkingLevel: "off",
     ui: {
-      async input() { return ""; },
+      async input() {
+        return "";
+      },
       async select(title: string, options: string[]) {
         dialogs.push({ title, options });
         const choice = remaining.shift();
         return typeof choice === "function" ? choice(options) : choice;
       },
-      notify(message: string, level?: string) { notices.push({ message, level }); },
+      notify(message: string, level?: string) {
+        notices.push({ message, level });
+      },
     },
   } as unknown as ExtensionCommandContext;
   const command = commands.get("codex-compaction");
@@ -71,11 +101,16 @@ test("the command saves an available model and its supported thinking level with
   const chatModel = current.ctx.model;
   await current.run();
   assert.deepEqual(current.dialogs[0].options, [
-    "Remote Compaction V2: On", "Codex reasoning effort updates: Off", "Summary model: Chat model",
+    "Remote Compaction V2: On",
+    "Codex reasoning effort updates: Off",
+    "Summary model: Chat model",
   ]);
   assert.equal(current.dialogs[1].options[0], "Use the chat model");
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-    version: 2, remoteCompaction: { enabled: true }, reasoningEffortUpdates: { enabled: false }, summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "high" },
+    version: 2,
+    remoteCompaction: { enabled: true },
+    reasoningEffortUpdates: { enabled: false },
+    summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "high" },
   });
   assert.equal(current.ctx.model, chatModel);
   assert.equal(current.ctx.thinkingLevel, "off");
@@ -86,7 +121,12 @@ test("the command saves an available model and its supported thinking level with
 for (const stage of ["action", "model", "thinking"] as const) {
   test(`cancelling the ${stage} selector preserves existing settings byte for byte`, async () => {
     await writeSettings();
-    const choices = stage === "action" ? [undefined] : stage === "model" ? [modelChoice, undefined] : [modelChoice, availableModelChoice, undefined];
+    const choices =
+      stage === "action"
+        ? [undefined]
+        : stage === "model"
+          ? [modelChoice, undefined]
+          : [modelChoice, availableModelChoice, undefined];
     const current = await fixture(choices);
     await current.run();
     assert.equal(await readFile(settingsPath, "utf8"), currentSettings);
@@ -105,7 +145,9 @@ test("choosing the chat model clears the summary model without changing V2", asy
   const current = await fixture([modelChoice, firstChoice]);
   await current.run();
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-    version: 2, remoteCompaction: { enabled: true }, reasoningEffortUpdates: { enabled: false },
+    version: 2,
+    remoteCompaction: { enabled: true },
+    reasoningEffortUpdates: { enabled: false },
   });
   assert.equal(current.dialogs.length, 2);
 });
@@ -114,7 +156,9 @@ test("choosing the chat model without prior settings saves no separate summary m
   const current = await fixture([modelChoice, firstChoice]);
   await current.run();
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-    version: 2, remoteCompaction: { enabled: true }, reasoningEffortUpdates: { enabled: false },
+    version: 2,
+    remoteCompaction: { enabled: true },
+    reasoningEffortUpdates: { enabled: false },
   });
   assert.equal(current.dialogs.length, 2);
 });
@@ -124,16 +168,27 @@ test("configuring a summary model migrates an enabled model-less v1 configuratio
   const current = await fixture([modelChoice, availableModelChoice, "high"]);
   await current.run();
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-    version: 2, remoteCompaction: { enabled: true }, reasoningEffortUpdates: { enabled: false }, summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "high" },
+    version: 2,
+    remoteCompaction: { enabled: true },
+    reasoningEffortUpdates: { enabled: false },
+    summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "high" },
   });
 });
 
 test("choosing a summary model replaces a disabled legacy selection", async () => {
-  await writeSettings(JSON.stringify({ version: 1, fallback: { enabled: false, provider: "removed", model: "old", thinkingLevel: "low" } }));
+  await writeSettings(
+    JSON.stringify({
+      version: 1,
+      fallback: { enabled: false, provider: "removed", model: "old", thinkingLevel: "low" },
+    }),
+  );
   const current = await fixture([modelChoice, availableModelChoice, "high"]);
   await current.run();
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-    version: 2, remoteCompaction: { enabled: true }, reasoningEffortUpdates: { enabled: false }, summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "high" },
+    version: 2,
+    remoteCompaction: { enabled: true },
+    reasoningEffortUpdates: { enabled: false },
+    summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "high" },
   });
 });
 
@@ -146,14 +201,20 @@ test("a settings action outside the offered choices cannot be saved", async () =
 });
 
 test("only off is offered for a model without reasoning", async () => {
-  const current = await fixture([modelChoice, availableModelChoice, firstChoice], { ...model, reasoning: false });
+  const current = await fixture([modelChoice, availableModelChoice, firstChoice], {
+    ...model,
+    reasoning: false,
+  });
   await current.run();
   assert.deepEqual(current.dialogs[2].options, ["off"]);
   assert.equal(JSON.parse(await readFile(settingsPath, "utf8")).summaryModel.thinkingLevel, "off");
 });
 
 test("a thinking level outside the offered choices cannot be saved", async () => {
-  const current = await fixture([modelChoice, availableModelChoice, "high"], { ...model, reasoning: false });
+  const current = await fixture([modelChoice, availableModelChoice, "high"], {
+    ...model,
+    reasoning: false,
+  });
   await current.run();
   await assert.rejects(readFile(settingsPath), { code: "ENOENT" });
   assert.equal(current.notices[0].level, "error");
@@ -167,19 +228,34 @@ test("a model outside the offered choices cannot be saved", async () => {
 });
 
 test("an unavailable saved model can be replaced without being used for authentication or completion", async () => {
-  await writeSettings(JSON.stringify({ version: 2, summaryModel: { provider: "removed", model: "old", thinkingLevel: "high" } }));
+  await writeSettings(
+    JSON.stringify({
+      version: 2,
+      summaryModel: { provider: "removed", model: "old", thinkingLevel: "high" },
+    }),
+  );
   const current = await fixture([modelChoice, availableModelChoice, "off"]);
   await current.run();
-  assert.equal(JSON.parse(await readFile(settingsPath, "utf8")).summaryModel.provider, model.provider);
+  assert.equal(
+    JSON.parse(await readFile(settingsPath, "utf8")).summaryModel.provider,
+    model.provider,
+  );
 });
 
 test("external edits made during the menu are preserved and reported as a conflict", async () => {
   await writeSettings();
-  const replacement = JSON.stringify({ version: 2, summaryModel: { provider: "other", model: "changed", thinkingLevel: "off" } });
-  const current = await fixture([modelChoice, availableModelChoice, async () => {
-    await writeFile(settingsPath, replacement);
-    return "high";
-  }]);
+  const replacement = JSON.stringify({
+    version: 2,
+    summaryModel: { provider: "other", model: "changed", thinkingLevel: "off" },
+  });
+  const current = await fixture([
+    modelChoice,
+    availableModelChoice,
+    async () => {
+      await writeFile(settingsPath, replacement);
+      return "high";
+    },
+  ]);
   await current.run();
   assert.equal(await readFile(settingsPath, "utf8"), replacement);
 
@@ -188,10 +264,14 @@ test("external edits made during the menu are preserved and reported as a confli
 });
 
 test("a newly created configuration is not overwritten by an older unconfigured menu", async () => {
-  const current = await fixture([modelChoice, availableModelChoice, async () => {
-    await writeSettings();
-    return "high";
-  }]);
+  const current = await fixture([
+    modelChoice,
+    availableModelChoice,
+    async () => {
+      await writeSettings();
+      return "high";
+    },
+  ]);
   await current.run();
   assert.equal(await readFile(settingsPath, "utf8"), currentSettings);
   assert.equal(current.notices[0].level, "error");
@@ -246,11 +326,21 @@ test("an atomic settings update does not replace a symbolic link", async (t) => 
 
 type CustomFactory = Parameters<ExtensionCommandContext["ui"]["custom"]>[0];
 
-function driveTui(current: Awaited<ReturnType<typeof fixture>>, screens: readonly (readonly string[])[]) {
+function driveTui(
+  current: Awaited<ReturnType<typeof fixture>>,
+  screens: readonly (readonly string[])[],
+) {
   initTheme("dark", false);
   current.ctx.mode = "tui";
   const remaining = [...screens];
-  current.ctx.ui.custom = async <T>(factory: (tui: Parameters<CustomFactory>[0], theme: Parameters<CustomFactory>[1], keys: Parameters<CustomFactory>[2], done: (result: T) => void) => ReturnType<CustomFactory>): Promise<T> => {
+  current.ctx.ui.custom = async <T>(
+    factory: (
+      tui: Parameters<CustomFactory>[0],
+      theme: Parameters<CustomFactory>[1],
+      keys: Parameters<CustomFactory>[2],
+      done: (result: T) => void,
+    ) => ReturnType<CustomFactory>,
+  ): Promise<T> => {
     const result = Promise.withResolvers<T>();
     // Supply only the host surface used by these real Pi widgets; no terminal is started.
     const component = await factory(
@@ -275,21 +365,34 @@ function driveTui(current: Awaited<ReturnType<typeof fixture>>, screens: readonl
 test("TUI keeps the summary row selected after choosing a model and then the chat model", async () => {
   await writeSettings();
   const current = await fixture(["high"]);
-  driveTui(current, [["\u001b[B", "\u001b[B", "\r"], ["\u001b[B", "\r"], ["\r"], ["\r"], ["\u001b"]]);
+  driveTui(current, [
+    ["\u001b[B", "\u001b[B", "\r"],
+    ["\u001b[B", "\r"],
+    ["\r"],
+    ["\r"],
+    ["\u001b"],
+  ]);
   await current.run();
   assert.equal(current.notices.length, 2);
   assert.equal(current.dialogs.length, 1);
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-    version: 2, remoteCompaction: { enabled: true }, reasoningEffortUpdates: { enabled: false },
+    version: 2,
+    remoteCompaction: { enabled: true },
+    reasoningEffortUpdates: { enabled: false },
   });
 });
 
 test("TUI fuzzy search filters summary models by name", async () => {
-  const current = await fixture(["high"], model, true, [{ ...model, id: "aaa-unrelated", name: "Unrelated" }]);
+  const current = await fixture(["high"], model, true, [
+    { ...model, id: "aaa-unrelated", name: "Unrelated" },
+  ]);
   driveTui(current, [["\u001b[B", "\u001b[B", "\r"], ["CheapModel", "\u001b[B", "\r"], ["\u001b"]]);
   await current.run();
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-    version: 2, remoteCompaction: { enabled: true }, reasoningEffortUpdates: { enabled: false }, summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "high" },
+    version: 2,
+    remoteCompaction: { enabled: true },
+    reasoningEffortUpdates: { enabled: false },
+    summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "high" },
   });
 });
 
@@ -360,14 +463,18 @@ test("RPC V2 toggle saves the switch and preserves the summary model", async () 
   await current.run();
   assert.equal(current.dialogs.length, 1);
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-    version: 2, remoteCompaction: { enabled: false }, reasoningEffortUpdates: { enabled: false },
+    version: 2,
+    remoteCompaction: { enabled: false },
+    reasoningEffortUpdates: { enabled: false },
     summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "low" },
   });
 
   const enabled = await fixture([firstChoice]);
   await enabled.run();
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-    version: 2, remoteCompaction: { enabled: true }, reasoningEffortUpdates: { enabled: false },
+    version: 2,
+    remoteCompaction: { enabled: true },
+    reasoningEffortUpdates: { enabled: false },
     summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "low" },
   });
 });
@@ -379,10 +486,12 @@ test("TUI V2 Enter toggles twice on the same row without opening a secondary scr
   await current.run();
   assert.equal(current.notices.length, 2);
 
-
   assert.equal(current.dialogs.length, 0);
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-    version: 2, remoteCompaction: { enabled: true }, reasoningEffortUpdates: { enabled: false }, summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "low" },
+    version: 2,
+    remoteCompaction: { enabled: true },
+    reasoningEffortUpdates: { enabled: false },
+    summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "low" },
   });
 });
 
@@ -391,27 +500,43 @@ test("changing the summary model preserves the V2 off switch", async () => {
   const current = await fixture([modelChoice, availableModelChoice, "high"]);
   await current.run();
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-    version: 2, remoteCompaction: { enabled: false }, reasoningEffortUpdates: { enabled: false },
+    version: 2,
+    remoteCompaction: { enabled: false },
+    reasoningEffortUpdates: { enabled: false },
     summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "high" },
   });
 });
 
 test("choosing the chat model preserves the V2 off switch", async () => {
-  await writeSettings(JSON.stringify({ version: 2, remoteCompaction: { enabled: false }, summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "low" } }));
+  await writeSettings(
+    JSON.stringify({
+      version: 2,
+      remoteCompaction: { enabled: false },
+      summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "low" },
+    }),
+  );
   const current = await fixture([modelChoice, firstChoice]);
   await current.run();
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-    version: 2, remoteCompaction: { enabled: false }, reasoningEffortUpdates: { enabled: false },
+    version: 2,
+    remoteCompaction: { enabled: false },
+    reasoningEffortUpdates: { enabled: false },
   });
 });
 
 test("V2 switch saves reject intervening edits without replacing the new settings", async () => {
   await writeSettings();
-  const edited = JSON.stringify({ version: 2, remoteCompaction: { enabled: false }, summaryModel: { provider: "edited", model: "new-model", thinkingLevel: "off" } });
-  const current = await fixture([async (options) => {
-    await writeFile(settingsPath, edited);
-    return options[0];
-  }]);
+  const edited = JSON.stringify({
+    version: 2,
+    remoteCompaction: { enabled: false },
+    summaryModel: { provider: "edited", model: "new-model", thinkingLevel: "off" },
+  });
+  const current = await fixture([
+    async (options) => {
+      await writeFile(settingsPath, edited);
+      return options[0];
+    },
+  ]);
   await current.run();
   assert.equal(await readFile(settingsPath, "utf8"), edited);
   assert.equal(current.notices[0].level, "error");
@@ -420,7 +545,10 @@ test("V2 switch saves reject intervening edits without replacing the new setting
 });
 
 test("an invalid V2 switch prevents menu edits without exposing file contents", async () => {
-  const invalid = JSON.stringify({ version: 2, remoteCompaction: { enabled: "private-file-value" } });
+  const invalid = JSON.stringify({
+    version: 2,
+    remoteCompaction: { enabled: "private-file-value" },
+  });
   await writeSettings(invalid);
   const current = await fixture([modelChoice]);
   await current.run();
@@ -455,12 +583,17 @@ test("TUI opens an invalid summary-model menu and leaves cancellation unchanged"
 for (const mode of ["rpc", "tui"] as const) {
   for (const enabled of [true, false]) {
     test(`${mode} toggles V2 from ${enabled} while preserving the invalid summary model`, async () => {
-      await writeSettings(JSON.stringify({ version: 2, remoteCompaction: { enabled }, summaryModel: invalidSummary }));
+      await writeSettings(
+        JSON.stringify({ version: 2, remoteCompaction: { enabled }, summaryModel: invalidSummary }),
+      );
       const current = await fixture(mode === "rpc" ? [firstChoice] : []);
       if (mode === "tui") driveTui(current, [["\r"], ["\u001b[B", "\u001b"]]);
       await current.run();
       assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-        version: 2, remoteCompaction: { enabled: !enabled }, reasoningEffortUpdates: { enabled: false }, summaryModel: invalidSummary,
+        version: 2,
+        remoteCompaction: { enabled: !enabled },
+        reasoningEffortUpdates: { enabled: false },
+        summaryModel: invalidSummary,
       });
       assert.equal(current.notices.length, 1);
       assert.equal(current.notices[0].level, "info");
@@ -470,22 +603,43 @@ for (const mode of ["rpc", "tui"] as const) {
   test(`${mode} clears an invalid summary model and keeps the selected row open in TUI`, async () => {
     await writeSettings(invalidSummarySettings);
     const current = await fixture(mode === "rpc" ? [modelChoice, firstChoice] : []);
-    if (mode === "tui") driveTui(current, [["\u001b[B", "\u001b[B", "\r"], ["\r"], ["\r"], ["\u001b"], ["\u001b"]]);
+    if (mode === "tui")
+      driveTui(current, [["\u001b[B", "\u001b[B", "\r"], ["\r"], ["\r"], ["\u001b"], ["\u001b"]]);
     await current.run();
     assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-      version: 2, remoteCompaction: { enabled: true }, reasoningEffortUpdates: { enabled: false },
+      version: 2,
+      remoteCompaction: { enabled: true },
+      reasoningEffortUpdates: { enabled: false },
     });
     assert.deepEqual(await readdir(settingsDirectory), ["config.json"]);
-    assert.deepEqual(current.notices.map((notice) => notice.level), ["info"]);
+    assert.deepEqual(
+      current.notices.map((notice) => notice.level),
+      ["info"],
+    );
   });
 
   test(`${mode} replaces an invalid summary model while preserving V2 Off`, async () => {
-    await writeSettings(JSON.stringify({ version: 2, remoteCompaction: { enabled: false }, summaryModel: invalidSummary }));
-    const current = await fixture(mode === "rpc" ? [modelChoice, availableModelChoice, "high"] : ["high"]);
-    if (mode === "tui") driveTui(current, [["\u001b[B", "\u001b[B", "\r"], ["CheapModel", "\u001b[B", "\r"], ["\u001b"]]);
+    await writeSettings(
+      JSON.stringify({
+        version: 2,
+        remoteCompaction: { enabled: false },
+        summaryModel: invalidSummary,
+      }),
+    );
+    const current = await fixture(
+      mode === "rpc" ? [modelChoice, availableModelChoice, "high"] : ["high"],
+    );
+    if (mode === "tui")
+      driveTui(current, [
+        ["\u001b[B", "\u001b[B", "\r"],
+        ["CheapModel", "\u001b[B", "\r"],
+        ["\u001b"],
+      ]);
     await current.run();
     assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-      version: 2, remoteCompaction: { enabled: false }, reasoningEffortUpdates: { enabled: false },
+      version: 2,
+      remoteCompaction: { enabled: false },
+      reasoningEffortUpdates: { enabled: false },
       summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "high" },
     });
     assert.equal(current.notices.length, 1);
@@ -493,12 +647,24 @@ for (const mode of ["rpc", "tui"] as const) {
   });
 
   test(`${mode} toggling V2 migrates a valid legacy fallback to the summary model`, async () => {
-    await writeSettings(JSON.stringify({ version: 1, fallback: { enabled: true, provider: model.provider, model: model.id, thinkingLevel: "low" } }));
+    await writeSettings(
+      JSON.stringify({
+        version: 1,
+        fallback: {
+          enabled: true,
+          provider: model.provider,
+          model: model.id,
+          thinkingLevel: "low",
+        },
+      }),
+    );
     const current = await fixture(mode === "rpc" ? [firstChoice] : []);
     if (mode === "tui") driveTui(current, [["\r"], ["\u001b"]]);
     await current.run();
     assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-      version: 2, remoteCompaction: { enabled: false }, reasoningEffortUpdates: { enabled: false },
+      version: 2,
+      remoteCompaction: { enabled: false },
+      reasoningEffortUpdates: { enabled: false },
       summaryModel: { provider: model.provider, model: model.id, thinkingLevel: "low" },
     });
     assert.equal(current.notices[0].level, "info");
@@ -506,9 +672,13 @@ for (const mode of ["rpc", "tui"] as const) {
 }
 
 test("TUI effort switch toggles on the same row, preserves other settings, and reports each value", async () => {
-  await writeSettings(JSON.stringify({
-    version: 2, remoteCompaction: { enabled: false }, summaryModel: invalidSummary,
-  }));
+  await writeSettings(
+    JSON.stringify({
+      version: 2,
+      remoteCompaction: { enabled: false },
+      summaryModel: invalidSummary,
+    }),
+  );
   const current = await fixture([]);
   driveTui(current, [["\u001b[B", "\r"], ["\r"], ["\r"], ["\u001b"]]);
   await current.run();
@@ -519,7 +689,10 @@ test("TUI effort switch toggles on the same row, preserves other settings, and r
     { message: "Codex reasoning effort updates are On for chat requests and V2.", level: "info" },
   ]);
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-    version: 2, remoteCompaction: { enabled: false }, reasoningEffortUpdates: { enabled: true }, summaryModel: invalidSummary,
+    version: 2,
+    remoteCompaction: { enabled: false },
+    reasoningEffortUpdates: { enabled: true },
+    summaryModel: invalidSummary,
   });
 });
 
@@ -528,10 +701,14 @@ test("RPC V2 switch preserves enabled effort updates and reports the saved effor
   const current = await fixture([firstChoice]);
   await current.run();
   assert.deepEqual(current.dialogs[0]?.options, [
-    "Remote Compaction V2: On", "Codex reasoning effort updates: On", "Summary model: Chat model",
+    "Remote Compaction V2: On",
+    "Codex reasoning effort updates: On",
+    "Summary model: Chat model",
   ]);
   assert.deepEqual(current.effortChanges, [true]);
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-    version: 2, remoteCompaction: { enabled: false }, reasoningEffortUpdates: { enabled: true },
+    version: 2,
+    remoteCompaction: { enabled: false },
+    reasoningEffortUpdates: { enabled: true },
   });
 });

@@ -1,5 +1,11 @@
 import { FooterComponent, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Container, stripTerminalSequences, truncateToWidth, visibleWidth, type TUI } from "@earendil-works/pi-tui";
+import {
+  Container,
+  stripTerminalSequences,
+  truncateToWidth,
+  visibleWidth,
+  type TUI,
+} from "@earendil-works/pi-tui";
 
 const STATUS_KEY = "codex-persistent";
 const PROBE_KEY = `${STATUS_KEY}-footer-probe`;
@@ -14,7 +20,10 @@ function findNativeFooter(tui: TUI): FooterComponent | undefined {
   }
 }
 
-export function createPersistentFooter(ctx: ExtensionContext): { set(text: string): void; dispose(): void } {
+export function createPersistentFooter(ctx: ExtensionContext): {
+  set(text: string): void;
+  dispose(): void;
+} {
   const { ui, model } = ctx;
   let text: string | undefined;
   let nativeTui: TUI | undefined;

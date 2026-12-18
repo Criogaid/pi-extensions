@@ -5,7 +5,10 @@ import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path";
 import { beforeEach, test, type TestContext } from "node:test";
 import lockfile from "proper-lockfile";
-import { COMPACTION_SETTINGS_RELATIVE_PATH, loadCompactionSettings } from "../src/fallback-settings.js";
+import {
+  COMPACTION_SETTINGS_RELATIVE_PATH,
+  loadCompactionSettings,
+} from "../src/fallback-settings.js";
 import { isolateAgentConfig } from "./helpers.js";
 
 const settingsPath = join(isolateAgentConfig(), COMPACTION_SETTINGS_RELATIVE_PATH);
@@ -39,9 +42,18 @@ function nextMessage(child: ChildProcess): Promise<unknown> {
       child.off("error", onError);
       child.off("close", onClose);
     };
-    const onMessage = (message: unknown) => { cleanup(); resolve(message); };
-    const onError = (error: Error) => { cleanup(); reject(error); };
-    const onClose = () => { cleanup(); reject(new Error("Settings writer exited before replying")); };
+    const onMessage = (message: unknown) => {
+      cleanup();
+      resolve(message);
+    };
+    const onError = (error: Error) => {
+      cleanup();
+      reject(error);
+    };
+    const onClose = () => {
+      cleanup();
+      reject(new Error("Settings writer exited before replying"));
+    };
     child.once("message", onMessage);
     child.once("error", onError);
     child.once("close", onClose);
@@ -55,14 +67,22 @@ interface WriterResult {
 }
 
 async function startWriter(t: TestContext, model: string) {
-  const child = spawn(process.execPath, ["--input-type=module", "--eval", writerScript, settingsModule, settingsPath, model], {
-    stdio: ["ignore", "ignore", "pipe", "ipc"],
-  });
+  const child = spawn(
+    process.execPath,
+    ["--input-type=module", "--eval", writerScript, settingsModule, settingsPath, model],
+    {
+      stdio: ["ignore", "ignore", "pipe", "ipc"],
+    },
+  );
   let stderr = "";
-  child.stderr?.setEncoding("utf8").on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-2_000); });
+  child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr = (stderr + chunk).slice(-2_000);
+  });
   const finished = new Promise<void>((resolve, reject) => {
     child.once("error", reject);
-    child.once("close", (code) => code === 0 ? resolve() : reject(new Error(`Settings writer exited with ${code}: ${stderr}`)));
+    child.once("close", (code) =>
+      code === 0 ? resolve() : reject(new Error(`Settings writer exited with ${code}: ${stderr}`)),
+    );
   });
   // Register cleanup before waiting for startup, including failures to launch or import the module.
   void finished.catch(() => {});
@@ -84,7 +104,9 @@ async function startWriter(t: TestContext, model: string) {
 }
 
 for (const existing of [true, false]) {
-  test(`independent settings writers allow only one save from the same ${existing ? "existing" : "absent"} revision`, { timeout: 20_000 }, async (t) => {
+  test(`independent settings writers allow only one save from the same ${existing ? "existing" : "absent"} revision`, {
+    timeout: 20_000,
+  }, async (t) => {
     let originalMode = 0o600;
     if (existing) {
       await mkdir(settingsDirectory, { recursive: true });
@@ -100,15 +122,20 @@ for (const existing of [true, false]) {
     assert.equal(conflicted.length, 1, JSON.stringify(results));
     assert.match(conflicted[0].error ?? "", /changed while the menu was open/);
     assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
-      version: 2, remoteCompaction: { enabled: false }, reasoningEffortUpdates: { enabled: false },
+      version: 2,
+      remoteCompaction: { enabled: false },
+      reasoningEffortUpdates: { enabled: false },
       summaryModel: { provider: "fixture", model: saved[0].model, thinkingLevel: "off" },
     });
-    if (process.platform !== "win32") assert.equal((await stat(settingsPath)).mode & 0o777, originalMode);
+    if (process.platform !== "win32")
+      assert.equal((await stat(settingsPath)).mode & 0o777, originalMode);
     assert.deepEqual(await readdir(settingsDirectory), ["config.json"]);
   });
 }
 
-test("a lock held by another process makes saving fail without altering the file", { timeout: 20_000 }, async (t) => {
+test("a lock held by another process makes saving fail without altering the file", {
+  timeout: 20_000,
+}, async (t) => {
   await mkdir(settingsDirectory, { recursive: true });
   await writeFile(settingsPath, initialSettings);
   const release = await lockfile.lock(settingsPath, { realpath: false });
@@ -123,7 +150,13 @@ test("a lock held by another process makes saving fail without altering the file
     await release();
   }
   // A failed acquisition must neither remove someone else's lock nor prevent a later save.
-  await (await loadCompactionSettings(settingsPath)).save({ remoteCompactionEnabled: false, reasoningEffortUpdatesEnabled: false });
-  assert.equal((await loadCompactionSettings(settingsPath)).configuration.remoteCompactionEnabled, false);
+  await (await loadCompactionSettings(settingsPath)).save({
+    remoteCompactionEnabled: false,
+    reasoningEffortUpdatesEnabled: false,
+  });
+  assert.equal(
+    (await loadCompactionSettings(settingsPath)).configuration.remoteCompactionEnabled,
+    false,
+  );
   assert.deepEqual(await readdir(settingsDirectory), ["config.json"]);
 });
