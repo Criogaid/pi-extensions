@@ -10,9 +10,9 @@ import { cpus, tmpdir, version as osVersion } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Value } from "typebox/value";
-import type { makeEditOverride } from "../src/pi/edit-tool.ts";
+import type { makeEditOverride } from "../src/pi/tools/edit.ts";
 import { SCRIPT_OUTPUT_SCHEMAS } from "../src/pi/report-schema.ts";
-import type { makeReplaceTool } from "../src/pi/replace-tool.ts";
+import type { makeReplaceTool } from "../src/pi/tools/replace.ts";
 
 type EditArgs = Parameters<ReturnType<typeof makeEditOverride>["execute"]>[1];
 type ReplaceArgs = Parameters<ReturnType<typeof makeReplaceTool>["execute"]>[1];
@@ -28,8 +28,8 @@ export async function loadTools(root: string, cwd: string, actionFusion: boolean
     from<typeof import("../src/pi/config.ts")>("pi/config.ts"),
     from<typeof import("../src/pi/mutation-runner.ts")>("pi/mutation-runner.ts"),
     from<typeof import("../src/pi/action-fusion.ts")>("pi/action-fusion.ts"),
-    from<typeof import("../src/pi/edit-tool.ts")>("pi/edit-tool.ts"),
-    from<typeof import("../src/pi/replace-tool.ts")>("pi/replace-tool.ts"),
+    from<typeof import("../src/pi/tools/edit.ts")>("pi/edit-tool.ts"),
+    from<typeof import("../src/pi/tools/replace.ts")>("pi/replace-tool.ts"),
     from<typeof import("../src/pi/tool-call.testing.ts")>("pi/tool-call.testing.ts"),
   ]);
   const settings = { ...config.loadConfig(cwd), actionFusion };

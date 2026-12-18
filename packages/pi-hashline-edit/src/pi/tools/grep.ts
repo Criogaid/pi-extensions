@@ -18,27 +18,27 @@ import {
   renderUnverifiedOutput,
   reportLines,
   splitReport,
-} from "./render.ts";
-import { shortenHomePath } from "./path.ts";
-import { CONTEXT_SEPARATOR, createAnchorFormatter, ROW_SEPARATOR } from "./anchor-format.ts";
-import { CONTEXT_GAP, grepOutput } from "./grep-output.ts";
-import { filterExplicitFilesByGlob, resolveSearchPaths } from "./grep-scope.ts";
-import { searchFiles } from "./grep-search.ts";
-import { toDisplayLines } from "./grep-render.ts";
-import { smartIgnoreCase } from "../core/search-analysis.ts";
-import { GREP_FLAGS } from "../core/search.ts";
-import { GREP_CONTEXT_RANGE, POSITIVE_SAFE_INTEGER, STRICT_SAMPLING } from "./schema.ts";
-import { callSignal, throwIfCancelled } from "./error-text.ts";
-import { reportResult, runTool, type ReportDetails } from "./report.ts";
-import { SCRIPT_OUTPUT_SCHEMAS, type GrepScriptOutput } from "./report-schema.ts";
-import { MAX_UNNARROWED_SCAN_BYTES } from "./budgets.ts";
-import type { HashlineEditConfig, ToolEnvironment } from "./config.ts";
+} from "../render/cards.ts";
+import { shortenHomePath } from "../path.ts";
+import { CONTEXT_SEPARATOR, createAnchorFormatter, ROW_SEPARATOR } from "../anchor-format.ts";
+import { CONTEXT_GAP, grepOutput } from "../grep-output.ts";
+import { filterExplicitFilesByGlob, resolveSearchPaths } from "../grep-scope.ts";
+import { searchFiles } from "../grep-search.ts";
+import { toDisplayLines } from "../render/grep.ts";
+import { smartIgnoreCase } from "../../core/search-analysis.ts";
+import { GREP_FLAGS } from "../../core/search.ts";
+import { GREP_CONTEXT_RANGE, POSITIVE_SAFE_INTEGER, STRICT_SAMPLING } from "../schema.ts";
+import { callSignal, throwIfCancelled } from "../error-text.ts";
+import { reportResult, runTool, type ReportDetails } from "../report.ts";
+import { SCRIPT_OUTPUT_SCHEMAS, type GrepScriptOutput } from "../report-schema.ts";
+import { MAX_UNNARROWED_SCAN_BYTES } from "../budgets.ts";
+import type { HashlineEditConfig, ToolEnvironment } from "../config.ts";
 import {
   checkRegexArguments,
   createArgumentBoundary,
   noArgumentProduct,
   type ReportArgumentIssue,
-} from "./argument-validation.ts";
+} from "../argument-validation.ts";
 
 /** A list field: arrays only, because strict sampling cannot take a string-or-array union. */
 const nonEmptyStrings = (description: string) =>

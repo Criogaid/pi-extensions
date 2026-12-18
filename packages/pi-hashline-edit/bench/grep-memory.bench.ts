@@ -3,7 +3,7 @@ import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { makeGrepOverride } from "../src/pi/grep-tool.ts";
+import { makeGrepOverride } from "../src/pi/tools/grep.ts";
 import { outputBudgetsFor } from "../src/pi/budgets.ts";
 import { loadConfig } from "../src/pi/config.ts";
 

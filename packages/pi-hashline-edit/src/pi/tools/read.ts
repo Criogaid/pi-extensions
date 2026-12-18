@@ -23,15 +23,15 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { Text } from "@earendil-works/pi-tui";
 import { IsString, IsUnion, Type, type TSchema } from "typebox";
-import { readWindow } from "./read-window.ts";
+import { readWindow } from "../read-window.ts";
 import {
   createAnchorFormatter,
   CR_HINT,
   type HashlineRow,
   parseHashline,
   ROW_SEPARATOR,
-} from "./anchor-format.ts";
-import { serializePath } from "./path.ts";
+} from "../anchor-format.ts";
+import { serializePath } from "../path.ts";
 import {
   displayHash,
   escapeControls,
@@ -41,15 +41,15 @@ import {
   renderToolError,
   reportLines,
   splitReport,
-} from "./render.ts";
-import { POSITIVE_SAFE_INTEGER, STRICT_SAMPLING } from "./schema.ts";
-import { HashlineError } from "../core/errors.ts";
-import { requireRegularFile } from "./file-read.ts";
-import { callSignal, throwIfCancelled } from "./error-text.ts";
-import { reportResult, runTool, type ReportDetails } from "./report.ts";
-import { SCRIPT_OUTPUT_SCHEMAS } from "./report-schema.ts";
-import type { ToolEnvironment } from "./config.ts";
-import { createArgumentBoundary, noArgumentProduct } from "./argument-validation.ts";
+} from "../render/cards.ts";
+import { POSITIVE_SAFE_INTEGER, STRICT_SAMPLING } from "../schema.ts";
+import { HashlineError } from "../../core/errors.ts";
+import { requireRegularFile } from "../file-read.ts";
+import { callSignal, throwIfCancelled } from "../error-text.ts";
+import { reportResult, runTool, type ReportDetails } from "../report.ts";
+import { SCRIPT_OUTPUT_SCHEMAS } from "../report-schema.ts";
+import type { ToolEnvironment } from "../config.ts";
+import { createArgumentBoundary, noArgumentProduct } from "../argument-validation.ts";
 
 const DEFAULT_OFFSET = 1;
 

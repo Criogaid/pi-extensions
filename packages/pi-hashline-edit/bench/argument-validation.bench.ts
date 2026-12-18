@@ -6,10 +6,10 @@ import { compile } from "@earendil-works/pi-schema";
 import { formats } from "@earendil-works/pi-schema/formats";
 import { outputBudgetsFor } from "../src/pi/budgets.ts";
 import { loadConfig } from "../src/pi/config.ts";
-import { makeEditOverride } from "../src/pi/edit-tool.ts";
+import { makeEditOverride } from "../src/pi/tools/edit.ts";
 import { runAlone } from "../src/pi/mutation-runner.ts";
-import { makeReadOverride } from "../src/pi/read-tool.ts";
-import { makeWriteOverride } from "../src/pi/write-tool.ts";
+import { makeReadOverride } from "../src/pi/tools/read.ts";
+import { makeWriteOverride } from "../src/pi/tools/write.ts";
 
 const iterations = 250;
 const samples = 5;

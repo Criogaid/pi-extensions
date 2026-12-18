@@ -14,7 +14,7 @@ import {
   type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import { theme } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
-import { registerFusionCards } from "../src/pi/fusion-card.ts";
+import { registerFusionCards } from "../src/pi/render/fusion-card.ts";
 import type { ActionFusionProgress } from "../src/pi/report-schema.ts";
 
 const iterations = 4096;

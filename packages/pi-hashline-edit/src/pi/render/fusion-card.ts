@@ -25,11 +25,11 @@ import {
 } from "@earendil-works/pi-tui";
 import type { TSchema } from "typebox";
 import { Value } from "typebox/value";
-import { ACTION_FUSION_PROGRESS_SCHEMA, type ActionFusionProgress } from "./report-schema.ts";
-import { nativeBash } from "./native-bash.ts";
-import type { MutationRenderState } from "./render.ts";
-import type { ToolGuidelines } from "./schema.ts";
-import { CARD_TYPE, deferComponent } from "./replay.ts";
+import { ACTION_FUSION_PROGRESS_SCHEMA, type ActionFusionProgress } from "../report-schema.ts";
+import { nativeBash } from "../native-bash.ts";
+import type { MutationRenderState } from "./cards.ts";
+import type { ToolGuidelines } from "../schema.ts";
+import { CARD_TYPE, deferComponent } from "../replay.ts";
 
 const RESULT_TYPE = "hashline-then-run-result";
 

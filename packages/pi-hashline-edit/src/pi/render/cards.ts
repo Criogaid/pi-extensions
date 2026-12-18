@@ -22,11 +22,11 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { getCapabilities, hyperlink, Text, type Component } from "@earendil-works/pi-tui";
 import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
-import type { HashlineRow } from "./anchor-format.ts";
-import { canonicalPath, shortenHomePath } from "./path.ts";
-import type { MutationToolName, Report, ReportTool } from "./report-schema.ts";
-import { renderReport, reportEntries, reportOf, detailsReport } from "./report.ts";
-import { escapeControls } from "../generated/terminal-text.ts";
+import type { HashlineRow } from "../anchor-format.ts";
+import { canonicalPath, shortenHomePath } from "../path.ts";
+import type { MutationToolName, Report, ReportTool } from "../report-schema.ts";
+import { renderReport, reportEntries, reportOf, detailsReport } from "../report.ts";
+import { escapeControls } from "../../generated/terminal-text.ts";
 
 /** Max diff lines shown when a result is rendered collapsed. */
 const MAX_COLLAPSED_DIFF_LINES = 24;

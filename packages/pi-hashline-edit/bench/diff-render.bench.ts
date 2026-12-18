@@ -22,10 +22,10 @@ try {
   const { theme } = await import(
     "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"
   );
-  const base: typeof import("../src/pi/render.ts") = await import(
+  const base: typeof import("../src/pi/render/cards.ts") = await import(
     pathToFileURL(resolve(baseline, "src/pi/render.ts")).href
   );
-  const current = await import("../src/pi/render.ts");
+  const current = await import("../src/pi/render/cards.ts");
   const { generateMutationDetails } = await import("../src/pi/mutation-result.ts");
   initTheme("dark");
 

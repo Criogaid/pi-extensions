@@ -4,9 +4,9 @@
  * @module pi-hashline-edit/pi
  */
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { parseDisplayRow } from "./anchor-format.ts";
-import { CONTEXT_GAP, parseFileHeader } from "./grep-output.ts";
-import { escapeControls, renderCodeRows, renderPlainOutputLine } from "./render.ts";
+import { parseDisplayRow } from "../anchor-format.ts";
+import { CONTEXT_GAP, parseFileHeader } from "../grep-output.ts";
+import { escapeControls, renderCodeRows, renderPlainOutputLine } from "./cards.ts";
 
 /**
  * Render grouped grep results for the TUI. Anchored and plain preview rows render

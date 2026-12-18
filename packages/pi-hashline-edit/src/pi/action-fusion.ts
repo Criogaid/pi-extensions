@@ -34,7 +34,7 @@ import type {
 import type { ThenRunInput } from "./fusion-arguments.ts";
 import { MILLISECONDS_PER_SECOND, MAX_BASH_TIMEOUT_SECONDS } from "./fusion-arguments.ts";
 import { observeFreshness, type FreshnessObservation } from "./file-commit.ts";
-import { projectBashDetails } from "./fusion-card.ts";
+import { projectBashDetails } from "./render/fusion-card.ts";
 import { snapshotBashOutput } from "./native-bash.ts";
 import type {
   CommandFacts,

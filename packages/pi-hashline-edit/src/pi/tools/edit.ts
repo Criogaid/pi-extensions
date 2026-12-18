@@ -15,25 +15,25 @@
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
-import { applyEdits } from "../core/apply.ts";
-import { unwritableTextError } from "../core/text.ts";
-import type { EDIT_ANCHOR_FIELDS, Anchor, Edit } from "../core/types.ts";
-import { anchorPattern, createAnchorFormatter, parseAnchorToken } from "./anchor-format.ts";
+import { applyEdits } from "../../core/apply.ts";
+import { unwritableTextError } from "../../core/text.ts";
+import type { EDIT_ANCHOR_FIELDS, Anchor, Edit } from "../../core/types.ts";
+import { anchorPattern, createAnchorFormatter, parseAnchorToken } from "../anchor-format.ts";
 import {
   diffCardRenderers,
   formatDiffCounts,
   formatHeaderPath,
   type DiffCounts,
-} from "./render.ts";
-import { describeEditFailure } from "./failure-context.ts";
+} from "../render/cards.ts";
+import { describeEditFailure } from "../failure-context.ts";
 import {
   mutationToolBase,
   runTextMutation,
   type MutationTarget,
   type MutationToolEnvironment,
-} from "./mutation-runner.ts";
-import type { ReportArgumentIssue } from "./argument-validation.ts";
-import { filePathField, literalUnion } from "./schema.ts";
+} from "../mutation-runner.ts";
+import type { ReportArgumentIssue } from "../argument-validation.ts";
+import { filePathField, literalUnion } from "../schema.ts";
 
 /** Operation item fields besides `action`. */
 type EditItemField = (typeof EDIT_ANCHOR_FIELDS)[number] | "lines";

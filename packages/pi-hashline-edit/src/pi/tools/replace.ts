@@ -26,29 +26,29 @@
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
-import { applyReplacements } from "../core/replace.ts";
-import { REPLACEMENTS_SCHEMA } from "../core/replace-schema.ts";
-import { runRegexReplacements } from "./replace-regex.ts";
-import { unwritableTextError } from "../core/text.ts";
-import type { HashlineEditConfig } from "./config.ts";
+import { applyReplacements } from "../../core/replace.ts";
+import { REPLACEMENTS_SCHEMA } from "../../core/replace-schema.ts";
+import { runRegexReplacements } from "../replace-regex.ts";
+import { unwritableTextError } from "../../core/text.ts";
+import type { HashlineEditConfig } from "../config.ts";
 import {
   diffCardRenderers,
   formatDiffCounts,
   formatHeaderPath,
   type DiffCounts,
-} from "./render.ts";
+} from "../render/cards.ts";
 import {
   mutationToolBase,
   runTextMutation,
   type MutationTarget,
   type MutationToolEnvironment,
-} from "./mutation-runner.ts";
+} from "../mutation-runner.ts";
 import {
   checkRegexArguments,
   noArgumentProduct,
   type ReportArgumentIssue,
-} from "./argument-validation.ts";
-import { filePathField } from "./schema.ts";
+} from "../argument-validation.ts";
+import { filePathField } from "../schema.ts";
 
 const replaceSchema = Type.Object(
   {
