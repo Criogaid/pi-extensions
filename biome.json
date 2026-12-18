@@ -62,9 +62,21 @@
       }
     },
     {
-      "includes": ["**/*.test.ts", "**/*.testing.ts", "**/*.test.mjs", "**/tests/**", "**/test/**", "**/bench/**"],
+      "includes": [
+        "**/*.test.ts",
+        "**/*.testing.ts",
+        "**/*.test.mjs",
+        "**/tests/**",
+        "**/test/**",
+        "**/bench/**",
+        "**/src/testing/**",
+        "**/src/integration/**"
+      ],
       "linter": {
         "rules": {
+          "complexity": {
+            "noBannedTypes": "off"
+          },
           "correctness": {
             "noUndeclaredDependencies": "off",
             "noUnsafeOptionalChaining": "off"
@@ -72,6 +84,7 @@
           "suspicious": {
             "noAssignInExpressions": "off",
             "noExplicitAny": "off",
+            "noSparseArray": "off",
             "noImplicitAnyLet": "off",
             "noTemplateCurlyInString": "off",
             "useIterableCallbackReturn": "off"
