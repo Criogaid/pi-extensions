@@ -118,6 +118,21 @@ function describeRemaining(
   ].join("; ");
 }
 
+/**
+ * A prefix of `line`, ending in `…`, whose displayed form fits `maxBytes`. Display shows each CR
+ * as `␍`, which takes three bytes where the CR took one.
+ */
+function clampDisplayed(line: string, maxBytes: number): string {
+  let budget = maxBytes;
+  let preview = clampText(line, budget);
+  for (let over = utf8Bytes(formatLineContent(preview)) - maxBytes; over > 0; ) {
+    budget -= over;
+    preview = clampText(line, budget);
+    over = utf8Bytes(formatLineContent(preview)) - maxBytes;
+  }
+  return preview;
+}
+
 /** Offsets in the output's UTF-16 code units, for slicing the text in JavaScript. */
 function layoutOf(chunks: readonly Chunk[]): Pick<SliceText, "shownRanges" | "spans"> {
   const shownRanges: Array<{ start: number; end: number }> = [];
@@ -250,9 +265,9 @@ export function renderSlices(source: SliceSource, { maxBytes, pageBytes }: Slice
     if (baseBytes + noteBytes + 1 > room) continue;
     const prefix = `${first.line} [preview] `;
     const previewBytes = room - baseBytes - noteBytes - 2 - prefix.length;
-    let preview = previewBytes < utf8Bytes(line) ? clampText(line, previewBytes) : "";
+    let preview = previewBytes < utf8Bytes(line) ? clampDisplayed(line, previewBytes) : "";
     if (preview.includes("\r"))
-      preview = clampText(line, previewBytes - utf8Bytes(CR_DISPLAY_NOTE));
+      preview = clampDisplayed(line, previewBytes - utf8Bytes(CR_DISPLAY_NOTE));
     if (utf8Bytes(preview) < MIN_PREVIEW_BYTES) preview = "";
     const displayHeader = preview.includes("\r") ? header + CR_DISPLAY_NOTE : header;
     return finish(
