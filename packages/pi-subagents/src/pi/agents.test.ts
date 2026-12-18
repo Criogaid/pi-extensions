@@ -509,7 +509,7 @@ describe("agent files", () => {
         const projectDir = join(project, CONFIG_DIR_NAME, "agents");
         const file =
           scope === "bundled"
-            ? fileURLToPath(new URL("../agents/scout.md", import.meta.url))
+            ? fileURLToPath(new URL("../../agents/scout.md", import.meta.url))
             : join(scope === "project" ? projectDir : userDir, "scout.md");
         const fixture = join(root, "invalid-scout.md");
         writeFixture(fixture, markdown("scout", "Invalid scout", "thinking: hihg"));

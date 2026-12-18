@@ -11,11 +11,11 @@ import {
   formatToolCall,
   renderResultCard,
   renderRuns,
-} from "./render.ts";
-import type { RunRecord } from "./runner.ts";
-import { emptyUsage } from "./usage.ts";
-import { stub, usage } from "./fixtures.testing.ts";
-import "./setup.testing.ts";
+} from "./cards.ts";
+import type { RunRecord } from "../runner.ts";
+import { emptyUsage } from "../usage.ts";
+import { stub, usage } from "../../fixtures.testing.ts";
+import "../../setup.testing.ts";
 
 before(() => initTheme("dark", false));
 beforeEach(() => {

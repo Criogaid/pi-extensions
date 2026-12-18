@@ -15,8 +15,8 @@ import {
 } from "./report.ts";
 import { type ActiveRun, MAX_CONCURRENT_RUNS, type SubagentRegistry } from "./runner.ts";
 import { emptyUsage } from "./usage.ts";
-import { spec, stub } from "./fixtures.testing.ts";
-import "./setup.testing.ts";
+import { spec, stub } from "../fixtures.testing.ts";
+import "../setup.testing.ts";
 
 function run(overrides: Partial<ActiveRun["run"]> = {}): ActiveRun["run"] {
   return {

@@ -19,7 +19,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it, mock } from "node:test";
-import { CONTROL_TOOL, SUBAGENT_TOOL } from "../names.ts";
+import { CONTROL_TOOL, SUBAGENT_TOOL } from "../pi/names.ts";
 import { launchedSessions } from "./fixtures/launch-receipt.ts";
 
 const originalDir = process.env.PI_CODING_AGENT_DIR;

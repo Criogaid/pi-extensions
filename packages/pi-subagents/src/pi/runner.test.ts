@@ -1,4 +1,4 @@
-import { waitFor } from "./setup.testing.ts";
+import { waitFor } from "../setup.testing.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
@@ -21,8 +21,8 @@ import {
   parentContext,
   spec,
   usage,
-} from "./fixtures.testing.ts";
-import { MockAgentSession, loaders, sdk, sessions, trustGet } from "./sdk-mock.testing.ts";
+} from "../fixtures.testing.ts";
+import { MockAgentSession, loaders, sdk, sessions, trustGet } from "../sdk-mock.testing.ts";
 
 function setupGate() {
   // Promise executors run synchronously, so release is assigned before this function returns.

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it, type Mock, mock } from "node:test";
 import { Delivery } from "./delivery.ts";
 import type { ActiveRun, RunRecord } from "./runner.ts";
-import { usage } from "./fixtures.testing.ts";
+import { usage } from "../fixtures.testing.ts";
 
 function run(overrides: Partial<RunRecord> = {}): RunRecord {
   return {

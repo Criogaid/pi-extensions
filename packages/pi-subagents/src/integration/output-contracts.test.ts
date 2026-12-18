@@ -20,7 +20,7 @@ import type {
 import { Check } from "typebox/value";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
-import { CONTROL_TOOL, RESULT_MESSAGE_TYPE, SUBAGENT_TOOL } from "../names.ts";
+import { CONTROL_TOOL, RESULT_MESSAGE_TYPE, SUBAGENT_TOOL } from "../pi/names.ts";
 
 const originalDir = process.env.PI_CODING_AGENT_DIR;
 const injected = {
@@ -74,7 +74,7 @@ mock.module("@earendil-works/pi-coding-agent", {
     },
   },
 });
-const { ControlOutputSchema, SubagentOutputSchema } = await import("../output.ts");
+const { ControlOutputSchema, SubagentOutputSchema } = await import("../pi/output.ts");
 const { default: subagent } = await import("../index.ts");
 
 describe("subagent structured and direct-call output contracts", () => {

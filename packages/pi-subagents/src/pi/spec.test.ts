@@ -1,9 +1,9 @@
-import "./setup.testing.ts";
+import "../setup.testing.ts";
 import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
 import { beforeEach, describe, it, mock } from "node:test";
 import type { AgentDefinition } from "./agents.ts";
-import { model, modelRegistry } from "./fixtures.testing.ts";
+import { model, modelRegistry } from "../fixtures.testing.ts";
 
 const readModelChoices = mock.fn<typeof import("./models.ts").readModelChoices>(() => []);
 mock.module("./models.ts", { namedExports: { readModelChoices } });

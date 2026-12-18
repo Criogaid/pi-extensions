@@ -3,12 +3,12 @@ import { isDeepStrictEqual } from "node:util";
 import type { ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, type TUI, visibleWidth } from "@earendil-works/pi-tui";
 import { beforeEach, describe, it, type Mock, mock } from "node:test";
-import { UI_KEY } from "./names.ts";
-import type { ActiveRun, SubagentRegistry } from "./runner.ts";
+import { UI_KEY } from "../names.ts";
+import type { ActiveRun, SubagentRegistry } from "../runner.ts";
 import { StatusDisplay } from "./status.ts";
-import { emptyUsage } from "./usage.ts";
-import { stub, usage } from "./fixtures.testing.ts";
-import "./setup.testing.ts";
+import { emptyUsage } from "../usage.ts";
+import { stub, usage } from "../../fixtures.testing.ts";
+import "../../setup.testing.ts";
 
 function active(overrides: Partial<ActiveRun["run"]> = {}): ActiveRun {
   return stub<ActiveRun>({

@@ -24,7 +24,7 @@ import { Type } from "typebox";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock, type TestContext } from "node:test";
 import * as sdk from "@earendil-works/pi-coding-agent";
-import type { NewRun } from "../spec.ts";
+import type { NewRun } from "../pi/spec.ts";
 import { usage } from "../fixtures.testing.ts";
 import { launchedSessions } from "./fixtures/launch-receipt.ts";
 

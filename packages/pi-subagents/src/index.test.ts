@@ -33,11 +33,11 @@ import { type Component, type TUI, visibleWidth } from "@earendil-works/pi-tui";
 import type { TSchema } from "typebox";
 import { Check } from "typebox/value";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
-import type { AgentDefinition } from "./agents.ts";
-import * as agentDefinitions from "./agents.ts";
+import type { AgentDefinition } from "./pi/agents.ts";
+import * as agentDefinitions from "./pi/agents.ts";
 import { pluginConfigPath } from "./generated/config.ts";
 
-import * as modelChoices from "./models.ts";
+import * as modelChoices from "./pi/models.ts";
 import {
   CONTROL_TOOL,
   MODELS_SECTION,
@@ -46,17 +46,17 @@ import {
   SUBAGENT_TOOL,
   THINKING_LEVELS,
   UI_KEY,
-} from "./names.ts";
-import type { RunRecord } from "./runner.ts";
-import type { NewRun, SessionSpec } from "./spec.ts";
+} from "./pi/names.ts";
+import type { RunRecord } from "./pi/runner.ts";
+import type { NewRun, SessionSpec } from "./pi/spec.ts";
 import { assistant, model, modelRegistry, spec, stub, usage } from "./fixtures.testing.ts";
 import { loaders, sdk, sessions, trustGet } from "./sdk-mock.testing.ts";
 
 const discoverAgents = mock.fn(agentDefinitions.discoverAgents);
 const readChoices = mock.fn(modelChoices.readModelChoices);
-mock.module("./agents.ts", { namedExports: { ...agentDefinitions, discoverAgents } });
-mock.module("./models.ts", { namedExports: { ...modelChoices, readModelChoices: readChoices } });
-const { SubagentRegistry } = await import("./runner.ts");
+mock.module("./pi/agents.ts", { namedExports: { ...agentDefinitions, discoverAgents } });
+mock.module("./pi/models.ts", { namedExports: { ...modelChoices, readModelChoices: readChoices } });
+const { SubagentRegistry } = await import("./pi/runner.ts");
 const { default: extension } = await import("./index.ts");
 const hints: KeybindingHints = { keyHint: () => "", keyText: () => "" };
 const oldDir = process.env.PI_CODING_AGENT_DIR;

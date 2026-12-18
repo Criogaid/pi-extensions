@@ -18,7 +18,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
-import { Delivery } from "../delivery.ts";
+import { Delivery } from "../pi/delivery.ts";
 import { host, spec } from "../fixtures.testing.ts";
 
 const originalDir = process.env.PI_CODING_AGENT_DIR;
@@ -63,7 +63,7 @@ mock.module("@earendil-works/pi-coding-agent", {
     },
   },
 });
-const { isFinished, SubagentRegistry } = await import("../runner.ts");
+const { isFinished, SubagentRegistry } = await import("../pi/runner.ts");
 
 function gate() {
   // The executor assigns release before the returned gate can be used.

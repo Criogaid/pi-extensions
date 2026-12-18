@@ -19,7 +19,7 @@ import type {
 import assert from "node:assert/strict";
 import { it, mock } from "node:test";
 import * as sdk from "@earendil-works/pi-coding-agent";
-import { RESULT_MESSAGE_TYPE } from "../names.ts";
+import { RESULT_MESSAGE_TYPE } from "../pi/names.ts";
 import { launchedSessions } from "./fixtures/launch-receipt.ts";
 
 const injected = {

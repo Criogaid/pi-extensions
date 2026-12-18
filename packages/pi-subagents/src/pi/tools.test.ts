@@ -1,4 +1,4 @@
-import { waitFor } from "./setup.testing.ts";
+import { waitFor } from "../setup.testing.ts";
 import assert from "node:assert/strict";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -7,8 +7,8 @@ import { Delivery } from "./delivery.ts";
 import { isMcpTool } from "./mcp.ts";
 import type { SubagentRegistry as Registry } from "./runner.ts";
 const { SubagentRegistry } = await import("./runner.ts");
-import { host, parentContext, spec, usage } from "./fixtures.testing.ts";
-import { sessions } from "./sdk-mock.testing.ts";
+import { host, parentContext, spec, usage } from "../fixtures.testing.ts";
+import { sessions } from "../sdk-mock.testing.ts";
 
 describe("isMcpTool", () => {
   for (const name of [

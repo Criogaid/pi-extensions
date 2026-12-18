@@ -18,7 +18,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
-import { CONTROL_TOOL, SESSION_ENTRY_TYPE, SUBAGENT_TOOL, UI_KEY } from "../names.ts";
+import { CONTROL_TOOL, SESSION_ENTRY_TYPE, SUBAGENT_TOOL, UI_KEY } from "../pi/names.ts";
 import { spec } from "../fixtures.testing.ts";
 import { launchedSessions } from "./fixtures/launch-receipt.ts";
 
