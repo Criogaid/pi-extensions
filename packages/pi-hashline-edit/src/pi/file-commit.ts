@@ -19,6 +19,7 @@ import {
   link,
   unlink,
 } from "node:fs/promises";
+import type { Stats } from "node:fs";
 import { dirname, join } from "node:path";
 import { byteRevision } from "./file-revision.ts";
 import { unwritableTextError } from "../core/text.ts";
@@ -129,7 +130,7 @@ interface TargetInfo {
 
 /** Resolve existing targets so staging and cleanup stay beside the inspected file. */
 async function inspectTarget(path: string): Promise<TargetInfo | undefined> {
-  let entry;
+  let entry: Stats;
   try {
     entry = await lstat(path);
   } catch (error) {
@@ -147,7 +148,7 @@ async function inspectTarget(path: string): Promise<TargetInfo | undefined> {
     });
   }
 
-  let target;
+  let target: Stats;
   try {
     target = await stat(publishPath);
   } catch (error) {

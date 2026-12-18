@@ -155,10 +155,8 @@ function createLineConsumer(
           const end = lf === -1 ? text.length : lf;
           const fragment = text.slice(start, end);
           byteLength += Buffer.byteLength(fragment);
-          let cr = 0;
-          while ((cr = fragment.indexOf("\r", cr)) !== -1) {
+          for (let cr = fragment.indexOf("\r"); cr !== -1; cr = fragment.indexOf("\r", cr + 1)) {
             carriageReturns++;
-            cr++;
           }
           if (fragment) lastChar = fragment[fragment.length - 1];
           // Keep one extra byte until the terminator decides whether a final CR is content.

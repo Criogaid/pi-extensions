@@ -87,7 +87,7 @@ function distinct<T>(values: readonly T[]): T[] {
 }
 
 function literalFilter(values: readonly Literal[]): Prefilter {
-  let literals = distinct(values);
+  const literals = distinct(values);
   if (!literals.length) return ALL;
   if (literals.length <= MAX_LITERALS) return { kind: "literals", literals };
   // Keep every branch while shortening its necessary prefix or suffix.

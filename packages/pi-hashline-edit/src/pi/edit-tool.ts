@@ -17,7 +17,7 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import { applyEdits } from "../core/apply.ts";
 import { unwritableTextError } from "../core/text.ts";
-import { EDIT_ANCHOR_FIELDS, type Anchor, type Edit } from "../core/types.ts";
+import type { EDIT_ANCHOR_FIELDS, Anchor, Edit } from "../core/types.ts";
 import { anchorPattern, createAnchorFormatter, parseAnchorToken } from "./anchor-format.ts";
 import {
   diffCardRenderers,

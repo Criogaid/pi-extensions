@@ -327,7 +327,8 @@ export function withMutationStatus<TParams extends TSchema, TDetails>(
     ...tool,
     renderShell: "self",
     renderCall(args, theme, context) {
-      const shell = (context.state.mutationShell ??= { box: new Box(context.outputPad, 1) });
+      context.state.mutationShell ??= { box: new Box(context.outputPad, 1) };
+      const shell = context.state.mutationShell;
       shell.box.setPaddingX(context.outputPad);
       shell.call = tool.renderCall!(args, theme, { ...context, lastComponent: shell.call });
       shell.box.clear();
@@ -345,7 +346,8 @@ export function withMutationStatus<TParams extends TSchema, TDetails>(
       return shell.box;
     },
     renderResult(result, options, theme, context) {
-      const shell = (context.state.mutationShell ??= { box: new Box(context.outputPad, 1) });
+      context.state.mutationShell ??= { box: new Box(context.outputPad, 1) };
+      const shell = context.state.mutationShell;
       // Fusion updates carry progress alongside TDetails; final results carry only the outcome.
       const details = result.details as { actionFusion?: MutationCardProgress } | undefined;
       const file = details?.actionFusion ?? shell.fileState;

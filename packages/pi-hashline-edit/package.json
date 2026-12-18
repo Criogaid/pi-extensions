@@ -35,16 +35,14 @@
   "scripts": {
     "build": "node scripts/build.ts",
     "prepack": "npm run build",
-    "format": "biome format --write src/ bench/ scripts/",
-    "format:check": "biome format src/ bench/ scripts/",
-    "lint": "biome lint src/ bench/ scripts/",
+    "lint": "biome check .",
     "typecheck": "tsc --noEmit",
     "test": "node src/testing/run-tests.ts unit",
     "test:integration": "node src/testing/run-tests.ts integration",
     "test:all": "npm test && npm run test:integration",
     "test:cartesian": "node src/testing/run-tests.ts cartesian",
     "bench": "node bench/throughput.bench.ts",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run test:all"
+    "check": "npm run lint && npm run typecheck && npm run build && npm run test:all"
   },
   "dependencies": {
     "@earendil-works/pi-schema": "1.10.0",

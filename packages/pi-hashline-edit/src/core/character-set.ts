@@ -123,7 +123,7 @@ export function nativeCharacterRanges(source: string, flags: string): Ranges {
 /** Close intervals under V8 case equivalence without shipping a second Unicode version. */
 export function foldRanges(ranges: Ranges): Ranges {
   if (!ranges.length) return ranges;
-  const escape = (point: number) => `\\u${point.toString(16).padStart(4, "0")}`;
-  const source = `[${ranges.map(([low, high]) => (low === high ? escape(low) : `${escape(low)}-${escape(high)}`)).join("")}]`;
+  const escapePoint = (point: number) => `\\u${point.toString(16).padStart(4, "0")}`;
+  const source = `[${ranges.map(([low, high]) => (low === high ? escapePoint(low) : `${escapePoint(low)}-${escapePoint(high)}`)).join("")}]`;
   return nativeCharacterRanges(source, "i");
 }

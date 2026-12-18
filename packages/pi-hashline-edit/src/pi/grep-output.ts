@@ -359,7 +359,8 @@ export async function grepOutput(
       file.lines.push(line);
       if (match) matchIndices.push(i);
       if (previewUnits !== undefined) {
-        (file.previewIndices ??= []).push(i);
+        file.previewIndices ??= [];
+        file.previewIndices.push(i);
         previewLimit = Math.min(previewLimit, previewUnits);
       }
     }

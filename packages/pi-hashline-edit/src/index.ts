@@ -40,11 +40,12 @@ export default function hashlineEdit(pi: ExtensionAPI) {
     event: SessionStartEvent | InputEvent | BeforeAgentStartEvent,
     ctx: ExtensionContext,
   ) => {
-    const registration = await (activation ??= activate(pi, ctx).then((result) => {
+    activation ??= activate(pi, ctx).then((result) => {
       for (const stop of subscriptions) stop();
       finishReplay(result?.render);
       return result;
-    }));
+    });
+    const registration = await activation;
     // A custom message can skip input. Pi already copied the prompt options for this turn.
     if (event.type !== "before_agent_start" || !registration) return;
     const { toolSnippets, toolGuidelines } = event.systemPromptOptions;

@@ -42,9 +42,11 @@ export interface Candidate {
 
 /** A literal's characters as one rg pattern. */
 function literalPattern(literal: Literal): string {
-  const escape = (char: string) => rgCodePoint(char.codePointAt(0)!);
+  const escapeChar = (char: string) => rgCodePoint(char.codePointAt(0)!);
   return literal
-    .map((chars) => (chars.length === 1 ? escape(chars[0]) : `[${chars.map(escape).join("")}]`))
+    .map((chars) =>
+      chars.length === 1 ? escapeChar(chars[0]) : `[${chars.map(escapeChar).join("")}]`,
+    )
     .join("");
 }
 

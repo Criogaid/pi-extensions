@@ -85,8 +85,9 @@ function parsePathArguments(args: unknown, report: ReportArgumentIssue) {
       report(field, errorMessage(error));
     }
   };
-  if (Array.isArray(path)) path.forEach((spelling, index) => parse(spelling, `path[${index}]`));
-  else parse(path, "path");
+  if (Array.isArray(path)) {
+    for (const [index, spelling] of path.entries()) parse(spelling, `path[${index}]`);
+  } else parse(path, "path");
   return locals;
 }
 
@@ -149,7 +150,10 @@ function reportSuppliedBooleans(
   report: ReportArgumentIssue,
 ): void {
   if (IsArray(schema)) {
-    if (!Array.isArray(value)) return reportSuppliedBooleans(schema.items, value, path, report);
+    if (!Array.isArray(value)) {
+      reportSuppliedBooleans(schema.items, value, path, report);
+      return;
+    }
     for (const [index, item] of value.entries())
       reportSuppliedBooleans(schema.items, item, `${path}[${index}]`, report);
     return;

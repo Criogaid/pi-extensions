@@ -111,7 +111,10 @@ async function consumeFile(
               signal,
               consumer
                 ? Buffer.allocUnsafe
-                : (length) => (scratch ??= Buffer.allocUnsafe(length)).subarray(0, length),
+                : (length) => {
+                    scratch ??= Buffer.allocUnsafe(length);
+                    return scratch.subarray(0, length);
+                  },
             );
       for await (const chunk of chunks) {
         // Keep cancellation in the consumer so it cannot emit a stream error during teardown.

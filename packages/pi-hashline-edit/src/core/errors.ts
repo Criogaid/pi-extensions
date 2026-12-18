@@ -14,11 +14,13 @@ export type HashlineErrorOptions<C extends ErrorCode> = {
   readonly cause?: unknown;
   /** One of the code's recovery alternatives; otherwise its default applies. */
   readonly next?: NextVariant<C>;
+  // biome-ignore lint/complexity/noBannedTypes: `{} extends T` asks whether every field of T is optional.
 } & ({} extends ErrorFacts<C>
   ? { readonly facts?: ErrorFacts<C> }
   : { readonly facts: ErrorFacts<C> });
 
 export type HashlineErrorArguments<C extends ErrorCode> =
+  // biome-ignore lint/complexity/noBannedTypes: `{} extends T` asks whether every field of T is optional.
   {} extends HashlineErrorOptions<C>
     ? [options?: HashlineErrorOptions<C>]
     : [options: HashlineErrorOptions<C>];

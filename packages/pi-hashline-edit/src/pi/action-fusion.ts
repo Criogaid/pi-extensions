@@ -236,8 +236,8 @@ function createBashCallCoordinator<TDetails extends object>({
     signal: AbortSignal,
     ctx: ExtensionToolContext,
   ): Promise<CommandFacts> {
-    let completion;
-    let hookInput;
+    let completion: Awaited<ReturnType<ExtensionToolContext["executeTool"]>>;
+    let hookInput: BashCallScope["input"];
     try {
       completion = await bashCallScope.run(bashCall, () =>
         ctx.executeTool("bash", thenRun, { onUpdate: followCommand }),

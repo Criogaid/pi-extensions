@@ -16,13 +16,7 @@
     "allowImportingTsExtensions": true,
     "declaration": false
   },
-  "include": [
-    "src/**/*.ts",
-    "bench/**/*.ts",
-    "scripts/**/*.ts"
-  ],
-  "exclude": [
-    "node_modules"
-  ],
+  "include": ["src/**/*.ts", "bench/**/*.ts", "scripts/**/*.ts"],
+  "exclude": ["node_modules"],
   "extends": "../../tsconfig.base.json"
 }

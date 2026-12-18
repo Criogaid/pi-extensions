@@ -1,56 +1,8 @@
 {
-  "root": false,
   "$schema": "https://biomejs.dev/schemas/2.5.14/schema.json",
-  "vcs": {
-    "enabled": true,
-    "clientKind": "git",
-    "useIgnoreFile": true
-  },
-  "files": {
-    "includes": ["**", "!src/generated"],
-    "ignoreUnknown": false
-  },
-  "formatter": {
-    "enabled": true,
-    "indentStyle": "space",
-    "indentWidth": 2,
-    "lineEnding": "lf",
-    "lineWidth": 100
-  },
-  "linter": {
-    "enabled": true,
-    "rules": {
-      "preset": "none",
-      "correctness": {
-        "noUnusedImports": "error",
-        "noUndeclaredDependencies": "error"
-      },
-      "complexity": {
-        "noUselessCatch": "error"
-      }
-    }
-  },
+  "root": false,
+  "extends": "//",
   "overrides": [
-    {
-      "includes": [
-        "src/**",
-        "!src/**/*.test.ts",
-        "!src/**/*.testing.ts",
-        "!src/integration/**",
-        "!src/testing/**"
-      ],
-      "linter": {
-        "rules": {
-          "correctness": {
-            "noUnusedVariables": "error"
-          },
-          "suspicious": {
-            "noExplicitAny": "error",
-            "noEmptyBlockStatements": "error"
-          }
-        }
-      }
-    },
     {
       "includes": ["src/core/**", "!**/*.test.ts", "!**/*.testing.ts"],
       "linter": {
@@ -124,14 +76,10 @@
       }
     }
   ],
-  "plugins": [{ "path": "./src/testing/regex-flags.grit", "includes": ["**/src/core/regex.ts"] }],
-  "javascript": {
-    "formatter": {
-      "quoteStyle": "double",
-      "semicolons": "always"
+  "plugins": [
+    {
+      "path": "./src/testing/regex-flags.grit",
+      "includes": ["**/src/core/regex.ts"]
     }
-  },
-  "assist": {
-    "enabled": false
-  }
+  ]
 }

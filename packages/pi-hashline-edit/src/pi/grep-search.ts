@@ -354,6 +354,7 @@ export async function searchFiles(options: {
     releaseAll();
     await Promise.all(workers);
     throwIfCancelled(signal);
+    // biome-ignore lint/correctness/noUnsafeFinally: a worker's failure outranks the error that stopped the listing.
     if (failure) throw failure.error;
   }
   // After every file's warning, so their order does not depend on when the listing ends.
