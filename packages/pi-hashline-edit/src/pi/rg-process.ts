@@ -175,7 +175,7 @@ async function runRg(
 
 /** Read NUL-delimited UTF-8 paths from an owned rg process. */
 export function runRgPaths(
-  args: string[],
+  args: readonly string[],
   cwd: string,
   signal: AbortSignal,
   onPath: (path: string) => boolean | Promise<boolean>,
@@ -253,7 +253,7 @@ function collectCandidateLine(file: CandidateFile, record: Buffer, maxLines: num
  * numbers, or "all" once there are more than maxLines.
  */
 export function runRgLines(
-  args: string[],
+  args: readonly string[],
   cwd: string,
   signal: AbortSignal,
   maxLines: number,
