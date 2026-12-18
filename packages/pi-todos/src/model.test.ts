@@ -344,6 +344,44 @@ describe("bounded shared views", () => {
     assert.deepEqual(cjk.nextIds, ids.slice(1));
     assert.ok(Buffer.byteLength(JSON.stringify(cjk)) <= LIMITS.outputBytes);
   });
+  it("returns an oversized CJK detail record in full on a single-task page", () => {
+    const task = makeTask("1", { description: "界".repeat(LIMITS.descriptionChars) });
+    const page = readTasks(makeState([task]), { view: "details", ids: [task.id] });
+    assert.deepEqual(page, {
+      view: "details",
+      tasks: [{ ...task, blockedBy: [] }],
+      nextIds: [],
+    });
+    assert.ok(Buffer.byteLength(JSON.stringify(page)) > LIMITS.outputBytes);
+  });
+  it("advances past oversized CJK detail records until no tasks remain", () => {
+    const a = makeTask("1", { description: "界".repeat(LIMITS.descriptionChars) });
+    const b = makeTask("2", { description: "文".repeat(LIMITS.descriptionChars) });
+    const state = makeState([a, b]);
+    const first = readTasks(state, { view: "details", ids: [a.id, b.id] });
+    assert.equal(first.view, "details");
+    assert.deepEqual(first.tasks, [{ ...a, blockedBy: [] }]);
+    assert.deepEqual(first.nextIds, [b.id]);
+    const second = readTasks(state, { view: "details", ids: first.nextIds });
+    assert.deepEqual(second, {
+      view: "details",
+      tasks: [{ ...b, blockedBy: [] }],
+      nextIds: [],
+    });
+  });
+  it("packs small ASCII detail records into one page within the output budget", () => {
+    const tasks = Array.from({ length: LIMITS.selectedIds }, (_, i) => makeTask(String(i + 1)));
+    const page = readTasks(makeState(tasks), {
+      view: "details",
+      ids: tasks.map((task) => task.id),
+    });
+    assert.deepEqual(page, {
+      view: "details",
+      tasks: tasks.map((task) => ({ ...task, blockedBy: [] })),
+      nextIds: [],
+    });
+    assert.ok(Buffer.byteLength(JSON.stringify(page)) <= LIMITS.outputBytes);
+  });
   for (const scope of ["active", "all"] as const) {
     it(`includes a continuation only when ${scope} tasks remain`, () => {
       for (const count of [0, 1, LIMITS.summaryItems, LIMITS.summaryItems + 1]) {
