@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { setup, user } from "./setup.testing.ts";
+import { setup, user } from "../../setup.testing.ts";
 import type {
   ProviderResponse,
   SimpleStreamOptions,
   TextContent,
   ToolCall,
 } from "@earendil-works/pi-ai";
-import { events, type WireObject } from "./server.testing.ts";
+import { events, type WireObject } from "../../server.testing.ts";
 
 const lookup = {
   name: "lookup",

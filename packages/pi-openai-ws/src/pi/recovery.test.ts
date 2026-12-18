@@ -2,8 +2,8 @@ import type { WebSocket } from "ws";
 import test, { type TestContext } from "node:test";
 import { getCacheWarmingRequestOptions, isRetryableAssistantError } from "@earendil-works/pi-ai";
 import assert from "node:assert/strict";
-import { events, connectionLimit } from "./server.testing.ts";
-import { setup, user } from "./setup.testing.ts";
+import { events, connectionLimit } from "../server.testing.ts";
+import { setup, user } from "../setup.testing.ts";
 
 const empty = [
   events(0)[0],
