@@ -62,14 +62,7 @@
       }
     },
     {
-      "includes": [
-        "**/*.test.ts",
-        "**/*.testing.ts",
-        "**/*.test.mjs",
-        "**/vitest.config.ts",
-        "**/tests/**",
-        "**/test/**"
-      ],
+      "includes": ["**/*.test.ts", "**/*.testing.ts", "**/*.test.mjs", "**/tests/**", "**/test/**"],
       "linter": {
         "rules": {
           "correctness": {
