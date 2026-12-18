@@ -30,7 +30,7 @@ npm 版 0.6.0 需要 Pi 1.5.0 或更新版本。要使用 `/persistent` 或让 V
 <details>
 <summary>从源码安装</summary>
 
-使用 Node.js 24 和 npm 11。
+使用 Node.js 24 和 npm 11。扩展本身可在 Node.js 22.19 或更新版本上运行。
 
 ```sh
 git clone https://github.com/Criogaid/pi-extensions.git

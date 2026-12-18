@@ -241,10 +241,13 @@ class SseEvidenceObserver {
   private event = "";
   private skipLf = false;
   private oversized = false;
-  constructor(
-    private readonly attempt: CompactionAttempt,
-    private readonly api: Api,
-  ) {}
+  private readonly attempt: CompactionAttempt;
+  private readonly api: Api;
+
+  constructor(attempt: CompactionAttempt, api: Api) {
+    this.attempt = attempt;
+    this.api = api;
+  }
 
   recordEnd(bytes: Uint8Array, offset: number): number {
     let start = offset;
@@ -344,7 +347,11 @@ export class CompactionAttempt {
   private eof = false;
   fatal?: { error: unknown };
 
-  constructor(private readonly api: Api) {}
+  private readonly api: Api;
+
+  constructor(api: Api) {
+    this.api = api;
+  }
 
   blockRetry(error?: unknown): void {
     this.blocked = true;

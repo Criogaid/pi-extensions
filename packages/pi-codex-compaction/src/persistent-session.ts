@@ -191,12 +191,14 @@ class PersistentSession {
   private sample?: CodexSample;
   requesting = false;
 
-  constructor(
-    pi: ExtensionAPI,
-    private readonly ctx: ExtensionContext,
-    private readonly model: Model<Api>,
-    private route: PersistentRoute,
-  ) {
+  private readonly ctx: ExtensionContext;
+  private readonly model: Model<Api>;
+  private route: PersistentRoute;
+
+  constructor(pi: ExtensionAPI, ctx: ExtensionContext, model: Model<Api>, route: PersistentRoute) {
+    this.ctx = ctx;
+    this.model = model;
+    this.route = route;
     this.sessionId = ctx.sessionManager.getSessionId();
     this.unsubscribe = pi.on("provider_stream_event", (event) => this.observe(event));
     this.showFooter();

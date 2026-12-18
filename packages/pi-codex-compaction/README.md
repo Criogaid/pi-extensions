@@ -30,7 +30,7 @@ The npm release (0.6.0) requires Pi 1.5.0 or later. Install the current workspac
 <details>
 <summary>Install from source</summary>
 
-Use Node.js 24 and npm 11.
+Use Node.js 24 and npm 11. The extension itself runs on Node.js 22.19 or later.
 
 ```sh
 git clone https://github.com/Criogaid/pi-extensions.git

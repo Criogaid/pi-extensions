@@ -96,6 +96,7 @@ export function createClockTools(pi: ExtensionAPI) {
   const currTime = defineTool({
     ...CURRENT_TIME,
     exposure: "model-only",
+    annotations: { readOnlyHint: true, openWorldHint: false },
     outputSchema: {
       type: "object",
       properties: {
@@ -127,6 +128,7 @@ export function createClockTools(pi: ExtensionAPI) {
       additionalProperties: false,
     },
     exposure: "model-only",
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     defaultActive: false,
     prepareLoadout() {
       return { hiddenDeclarations: [this.name] };

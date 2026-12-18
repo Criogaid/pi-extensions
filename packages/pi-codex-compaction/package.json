@@ -21,8 +21,13 @@
     "compaction",
     "remote-compaction"
   ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "files": [
     "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.testing.ts",
     "docs/protocols.md",
     "docs/protocols.zh-CN.md",
     "CHANGELOG.md",
