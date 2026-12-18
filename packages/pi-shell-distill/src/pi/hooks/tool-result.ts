@@ -16,11 +16,11 @@ import {
   planSpillPath,
   writePlannedSpill,
 } from "../../core/spill.ts";
+import { isRecord } from "../../core/text.ts";
 import type { ShellDistillConfig } from "../config.ts";
 import { type DistillState, recordToolStat } from "../session-state.ts";
 import {
   extractFullOutputPath,
-  isRecord,
   isTextBlock,
   transformContiguousTextRuns,
 } from "../tool-content.ts";

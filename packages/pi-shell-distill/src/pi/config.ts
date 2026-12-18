@@ -6,7 +6,7 @@ import {
   DEFAULT_MAX_GREP_CHARS,
   DEFAULT_MAX_LINE_CHARS,
 } from "../core/shell-distill.ts";
-import { isRecord } from "./tool-content.ts";
+import { isRecord } from "../core/text.ts";
 
 export interface ShellDistillConfig {
   readonly enabled: boolean;

@@ -178,20 +178,6 @@ export function writePlannedSpill(
 }
 
 /**
- * Persist original pre-distillation output to a temp file (0700 dir / 0600 wx file on POSIX;
- * on Windows permissions inherit from the parent temp directory ACL) for lossless drill-down.
- * Returns a forward-slash path, or undefined if writing failed.
- */
-export function spillRawOutput(
-  prefix: string,
-  content: string,
-  spillDir = DEFAULT_SPILL_DIR,
-): string | undefined {
-  const planned = planSpillPath(prefix, spillDir);
-  return writePlannedSpill(planned, content, spillDir) ? planned : undefined;
-}
-
-/**
  * Read at most `maxBytes` from a spill file without TOCTOU race: reads in bounded chunks
  * and aborts immediately if the file exceeds `maxBytes`.
  */

@@ -1,11 +1,8 @@
 import type { ToolResultEvent } from "@earendil-works/pi-coding-agent";
+import { isRecord } from "../core/text.ts";
 
 export type ToolContentBlock = ToolResultEvent["content"][number];
 export type TextContentBlock = Extract<ToolContentBlock, { type: "text" }>;
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 export function isTextBlock(block: ToolContentBlock): block is TextContentBlock {
   return block.type === "text" && typeof block.text === "string";

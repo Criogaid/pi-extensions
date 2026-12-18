@@ -48,7 +48,7 @@ export const CR_ERROR_SIGNAL_RE = new RegExp(
   `(?:^|\\b)(?:error|err|warning|warn|fatal|panic|crit|critical|emerg|emergency|alert|severe|failed|exception|traceback)\\b(?=$|[:!\\s\\]\\[]|[+-]\\d+\\b)|${LOGFMT_ERROR_KEY_SOURCE}|(?:Error|Exception)\\s*:|^--- FAIL:`,
   "i",
 );
-export const SEVERE_LOG_LEVELS = new Set([
+const SEVERE_LOG_LEVELS = new Set([
   "error",
   "err",
   "fatal",
@@ -73,7 +73,7 @@ function isPopulatedErrorValue(val: unknown): boolean {
   return Boolean(val);
 }
 
-export const LOW_LOG_LEVELS = new Set([
+const LOW_LOG_LEVELS = new Set([
   "debug",
   "dbg",
   "trace",
