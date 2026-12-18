@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { parseCheckpointDetails } from "./checkpoint.ts";
+import { parseCheckpointDetails } from "./pi/checkpoint.ts";
 import codexCompaction from "./index.ts";
-import { isObject } from "./protocol.ts";
+import { isObject } from "./pi/protocol.ts";
 import { fixtureImage, isolateAgentConfig, sessionFixture } from "./helpers.testing.ts";
 
 isolateAgentConfig();

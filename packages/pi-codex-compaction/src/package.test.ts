@@ -80,9 +80,9 @@ test("npm package includes every declared entrypoint and runtime module without 
       `Package is missing ${entrypoint}`,
     );
   }
-  const sources = (await readdir(new URL("src/", repository)))
+  const sources = (await readdir(new URL("src/", repository), { recursive: true }))
     .filter((name) => name.endsWith(".ts") && !/\.(test|testing)\.ts$/.test(name))
-    .map((name) => `src/${name}`);
+    .map((name) => `src/${name.replaceAll("\\", "/")}`);
   assert.deepEqual(
     [...paths].sort(),
     [

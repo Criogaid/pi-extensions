@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionBeforeCompactEvent } from "@earendil-works/pi-coding-agent";
 import { parseCheckpointDetails } from "./checkpoint.ts";
-import codexCompaction from "./index.ts";
+import codexCompaction from "../index.ts";
 import { isObject, isObjectArray } from "./protocol.ts";
-import { isolateAgentConfig, sessionFixture } from "./helpers.testing.ts";
+import { isolateAgentConfig, sessionFixture } from "../helpers.testing.ts";
 
 isolateAgentConfig();
 

@@ -29,7 +29,7 @@ import {
   type CreateAgentSessionRuntimeFactory,
   type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
-import { isObject, isObjectArray, type CompactionPayload, type JsonObject } from "./protocol.ts";
+import { isObject, isObjectArray, type CompactionPayload, type JsonObject } from "./pi/protocol.ts";
 
 export const fixtureImage: ImageContent = {
   type: "image",

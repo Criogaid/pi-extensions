@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { COMPACTION_SETTINGS_RELATIVE_PATH } from "./fallback-settings.ts";
+import { COMPACTION_SETTINGS_RELATIVE_PATH } from "./pi/fallback-settings.ts";
 import codexCompaction from "./index.ts";
-import { isObject, type JsonObject } from "./protocol.ts";
+import { isObject, type JsonObject } from "./pi/protocol.ts";
 import { isolateAgentConfig, sessionFixture, type SessionRequest } from "./helpers.testing.ts";
 
 const configPath = join(isolateAgentConfig(), COMPACTION_SETTINGS_RELATIVE_PATH);

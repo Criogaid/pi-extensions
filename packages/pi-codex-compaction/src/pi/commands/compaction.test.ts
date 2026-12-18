@@ -6,9 +6,9 @@ import type { Model, Provider } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { getKeybindings } from "@earendil-works/pi-tui";
-import { registerCompactionCommand } from "./fallback-command.ts";
-import { COMPACTION_SETTINGS_RELATIVE_PATH } from "./fallback-settings.ts";
-import { isolateAgentConfig, testRegistry } from "./helpers.testing.ts";
+import { registerCompactionCommand } from "./compaction.ts";
+import { COMPACTION_SETTINGS_RELATIVE_PATH } from "../fallback-settings.ts";
+import { isolateAgentConfig, testRegistry } from "../../helpers.testing.ts";
 
 const settingsPath = join(isolateAgentConfig(), COMPACTION_SETTINGS_RELATIVE_PATH);
 const settingsDirectory = dirname(settingsPath);

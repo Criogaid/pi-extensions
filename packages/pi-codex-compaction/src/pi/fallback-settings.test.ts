@@ -3,7 +3,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { COMPACTION_SETTINGS_RELATIVE_PATH, loadCompactionSettings } from "./fallback-settings.ts";
-import { isolateAgentConfig } from "./helpers.testing.ts";
+import { isolateAgentConfig } from "../helpers.testing.ts";
 
 const settingsPath = join(isolateAgentConfig(), COMPACTION_SETTINGS_RELATIVE_PATH);
 const summaryModel = { provider: "cheap", model: "summary", thinkingLevel: "low" };

@@ -3,9 +3,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { COMPACTION_SETTINGS_RELATIVE_PATH } from "./fallback-settings.ts";
+import { COMPACTION_SETTINGS_RELATIVE_PATH } from "./pi/fallback-settings.ts";
 import codexCompaction from "./index.ts";
-import { isObject, isObjectArray, type JsonObject } from "./protocol.ts";
+import { isObject, isObjectArray, type JsonObject } from "./pi/protocol.ts";
 import {
   astraModel,
   isolateAgentConfig,

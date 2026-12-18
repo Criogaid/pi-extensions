@@ -9,12 +9,12 @@ import {
   type ExtensionFactory,
   type ExtensionUIContext,
 } from "@earendil-works/pi-coding-agent";
-import { parseCheckpointDetails } from "./checkpoint.ts";
-import { COMPACTION_SETTINGS_RELATIVE_PATH } from "./fallback-settings.ts";
+import { parseCheckpointDetails } from "./pi/checkpoint.ts";
+import { COMPACTION_SETTINGS_RELATIVE_PATH } from "./pi/fallback-settings.ts";
 import codexCompaction from "./index.ts";
-import { isObject, isObjectArray } from "./protocol.ts";
-import { requestRemoteCompaction } from "./remote.ts";
-import { TurnStateSlot } from "./turn-state.ts";
+import { isObject, isObjectArray } from "./pi/protocol.ts";
+import { requestRemoteCompaction } from "./pi/remote.ts";
+import { TurnStateSlot } from "./pi/turn-state.ts";
 import {
   isolateAgentConfig,
   midConversationEffortModel,

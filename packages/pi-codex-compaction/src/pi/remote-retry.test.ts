@@ -20,7 +20,7 @@ import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-code
 import { getLatestCompactionEntry } from "@earendil-works/pi-coding-agent";
 import { parseCheckpointDetails } from "./checkpoint.ts";
 import { COMPACTION_SETTINGS_RELATIVE_PATH } from "./fallback-settings.ts";
-import codexCompaction from "./index.ts";
+import codexCompaction from "../index.ts";
 import {
   RemoteCompactionTransientError,
   requestRemoteCompaction,
@@ -29,7 +29,7 @@ import {
 import { compactionRetryLimit } from "./remote-retry.ts";
 import { TurnStateSlot } from "./turn-state.ts";
 import { CodexCompactionProtocolError, isObject, type JsonObject } from "./protocol.ts";
-import { isolateAgentConfig, mockFetch, sessionFixture, testRegistry } from "./helpers.testing.ts";
+import { isolateAgentConfig, mockFetch, sessionFixture, testRegistry } from "../helpers.testing.ts";
 
 type ResponsesApi = "openai-responses" | "openai-codex-responses";
 const token = `fixture.${Buffer.from(

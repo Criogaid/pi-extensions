@@ -4,7 +4,7 @@ import { estimateImages } from "./image-budget.ts";
 import { buildReplacementHistory, RETAINED_MESSAGE_TOKEN_BUDGET } from "./retention.ts";
 import type { JsonObject } from "./protocol.ts";
 import { prepareRetention } from "./retention-input.ts";
-import { truncateTextToTokenBudget } from "./text-budget.ts";
+import { truncateTextToTokenBudget } from "../core/text-budget.ts";
 
 async function retain(input: readonly JsonObject[]) {
   const signal = new AbortController().signal;

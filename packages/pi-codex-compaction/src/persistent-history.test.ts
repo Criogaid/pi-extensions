@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import codexCompaction from "./index.ts";
-import { isObject, isObjectArray, type JsonObject } from "./protocol.ts";
+import { isObject, isObjectArray, type JsonObject } from "./pi/protocol.ts";
 import {
   astraModel,
   isolateAgentConfig,

@@ -3,9 +3,9 @@ import { setImmediate } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 import { describeToolOutput, renderToolOutputType } from "@earendil-works/pi-codemode/declarations";
 import { Value } from "typebox/value";
-import codexCompaction from "./index.ts";
+import codexCompaction from "../index.ts";
 import { isObject, isObjectArray } from "./protocol.ts";
-import { astraModel, isolateAgentConfig, sessionFixture, sseResponse } from "./helpers.testing.ts";
+import { astraModel, isolateAgentConfig, sessionFixture, sseResponse } from "../helpers.testing.ts";
 
 isolateAgentConfig();
 

@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { getLatestCompactionEntry, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { resolveLatestCheckpoint } from "./checkpoint.ts";
+import { resolveLatestCheckpoint } from "./pi/checkpoint.ts";
 import codexCompaction from "./index.ts";
-import { isObject, type JsonObject } from "./protocol.ts";
+import { isObject, type JsonObject } from "./pi/protocol.ts";
 import { isolateAgentConfig, sessionFixture } from "./helpers.testing.ts";
 
 isolateAgentConfig();

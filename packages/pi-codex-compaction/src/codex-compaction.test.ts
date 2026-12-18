@@ -30,10 +30,10 @@ import {
   createCheckpointDetails,
   fallbackSummary,
   parseCheckpointDetails,
-} from "./checkpoint.ts";
+} from "./pi/checkpoint.ts";
 import codexCompaction from "./index.ts";
 import { isolateAgentConfig, mockFetch, sessionFixture, testRegistry } from "./helpers.testing.ts";
-import { isObject, type JsonObject } from "./protocol.ts";
+import { isObject, type JsonObject } from "./pi/protocol.ts";
 
 const fallbackSettingsPath = join(
   isolateAgentConfig(),

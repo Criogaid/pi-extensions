@@ -11,7 +11,7 @@ import {
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { requestRemoteCompaction } from "./remote.ts";
 import { TurnStateSlot } from "./turn-state.ts";
-import { assertTrimmedOutput, mockFetch, testRegistry } from "./helpers.testing.ts";
+import { assertTrimmedOutput, mockFetch, testRegistry } from "../helpers.testing.ts";
 import { CodexCompactionProtocolError, isObject, type JsonObject } from "./protocol.ts";
 import { prepareRetention } from "./retention-input.ts";
 import { buildReplacementHistory } from "./retention.ts";

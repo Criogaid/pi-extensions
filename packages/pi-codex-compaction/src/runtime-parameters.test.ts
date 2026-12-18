@@ -9,15 +9,15 @@ import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-code
 import { closeOpenAICodexWebSocketSessions } from "@earendil-works/pi-ai/api/openai-codex-responses";
 import { convertResponsesMessages } from "@earendil-works/pi-ai/api/openai-responses-shared";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
-import { capableModel } from "./capability.ts";
-import { isObject, isObjectArray, type JsonObject } from "./protocol.ts";
+import { capableModel } from "./pi/capability.ts";
+import { isObject, isObjectArray, type JsonObject } from "./pi/protocol.ts";
 import {
   compactionRequest,
   RequestSnapshotTracker,
   type ProviderRequestInputs,
-} from "./request-snapshot.ts";
-import { requestRemoteCompaction } from "./remote.ts";
-import { TurnStateSlot } from "./turn-state.ts";
+} from "./pi/request-snapshot.ts";
+import { requestRemoteCompaction } from "./pi/remote.ts";
+import { TurnStateSlot } from "./pi/turn-state.ts";
 import {
   assertTrimmedOutput,
   mockFetch,

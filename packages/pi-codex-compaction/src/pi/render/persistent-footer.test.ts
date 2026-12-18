@@ -15,14 +15,14 @@ import {
   visibleWidth,
   type Component,
 } from "@earendil-works/pi-tui";
-import codexCompaction from "./index.ts";
+import codexCompaction from "../../index.ts";
 import {
   isolateAgentConfig,
   publicAstraModel,
   sessionFixture,
   sseResponse,
   textEvents,
-} from "./helpers.testing.ts";
+} from "../../helpers.testing.ts";
 
 isolateAgentConfig();
 initTheme("dark");

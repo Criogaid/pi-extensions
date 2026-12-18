@@ -9,8 +9,8 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { readFile, writeFile } from "node:fs/promises";
 import codexCompaction from "./index.ts";
-import { parseCheckpointDetails } from "./checkpoint.ts";
-import { isObject } from "./protocol.ts";
+import { parseCheckpointDetails } from "./pi/checkpoint.ts";
+import { isObject } from "./pi/protocol.ts";
 import { isolateAgentConfig, legacyCheckpointSummary, sessionFixture } from "./helpers.testing.ts";
 
 isolateAgentConfig();

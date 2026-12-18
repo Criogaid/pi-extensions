@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { itemTokenCount, trimToolOutputsToContextWindow } from "./context-window.ts";
 import type { ImageEstimates } from "./image-budget.ts";
 import type { JsonObject } from "./protocol.ts";
-import { assertTrimmedOutput } from "./helpers.testing.ts";
+import { assertTrimmedOutput } from "../helpers.testing.ts";
 
 const images: ImageEstimates = { bytes: () => 7_373 };
 const notice = {

@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { beforeEach, test, type TestContext } from "node:test";
 import lockfile from "proper-lockfile";
 import { COMPACTION_SETTINGS_RELATIVE_PATH, loadCompactionSettings } from "./fallback-settings.ts";
-import { isolateAgentConfig } from "./helpers.testing.ts";
+import { isolateAgentConfig } from "../helpers.testing.ts";
 
 const settingsPath = join(isolateAgentConfig(), COMPACTION_SETTINGS_RELATIVE_PATH);
 const settingsDirectory = dirname(settingsPath);

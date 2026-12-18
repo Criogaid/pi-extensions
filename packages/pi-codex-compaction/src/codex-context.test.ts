@@ -12,7 +12,7 @@ import {
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { capableModel } from "./capability.ts";
+import { capableModel } from "./pi/capability.ts";
 import { isolateAgentConfig } from "./helpers.testing.ts";
 
 const mockFlag = "--experimental-test-module-mocks";
@@ -38,12 +38,12 @@ if (!process.execArgv.includes(mockFlag)) {
 } else {
   isolateAgentConfig();
   test("context hook capability gating preserves supported snapshots and clears unsupported requests", async (t) => {
-    const checkpoint = await import("./checkpoint.ts");
+    const checkpoint = await import("./pi/checkpoint.ts");
     const fingerprint = t.mock.fn(checkpoint.fingerprintMessage);
-    t.mock.module(new URL("./checkpoint.ts", import.meta.url).href, {
+    t.mock.module(new URL("./pi/checkpoint.ts", import.meta.url).href, {
       namedExports: { ...checkpoint, fingerprintMessage: fingerprint },
     });
-    const snapshots = await import("./request-snapshot.ts");
+    const snapshots = await import("./pi/request-snapshot.ts");
     let latestTracker: InstanceType<typeof snapshots.RequestSnapshotTracker> | undefined;
     class ObservedTracker extends snapshots.RequestSnapshotTracker {
       constructor() {
@@ -51,7 +51,7 @@ if (!process.execArgv.includes(mockFlag)) {
         latestTracker = this;
       }
     }
-    t.mock.module(new URL("./request-snapshot.ts", import.meta.url).href, {
+    t.mock.module(new URL("./pi/request-snapshot.ts", import.meta.url).href, {
       namedExports: { ...snapshots, RequestSnapshotTracker: ObservedTracker },
     });
     const { default: codexCompaction } = await import("./index.ts");

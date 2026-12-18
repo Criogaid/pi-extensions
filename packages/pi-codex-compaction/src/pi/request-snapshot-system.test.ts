@@ -8,9 +8,9 @@ import {
 } from "@earendil-works/pi-ai";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { parseCheckpointDetails } from "./checkpoint.ts";
-import codexCompaction from "./index.ts";
+import codexCompaction from "../index.ts";
 import { isObject, isObjectArray, type JsonObject } from "./protocol.ts";
-import { isolateAgentConfig, sessionFixture } from "./helpers.testing.ts";
+import { isolateAgentConfig, sessionFixture } from "../helpers.testing.ts";
 
 isolateAgentConfig();
 

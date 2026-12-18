@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import codexCompaction from "./index.ts";
+import codexCompaction from "../index.ts";
 import { checkpointMarker, parseCheckpointDetails } from "./checkpoint.ts";
 import { hasCheckpointMarker, isObject, type JsonObject } from "./protocol.ts";
-import { isolateAgentConfig, sessionFixture } from "./helpers.testing.ts";
+import { isolateAgentConfig, sessionFixture } from "../helpers.testing.ts";
 
 isolateAgentConfig();
 

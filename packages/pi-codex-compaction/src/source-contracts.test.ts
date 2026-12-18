@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -24,7 +24,7 @@ test("local imports resolve in the published sources and TypeScript tests withou
     assert.ok(project);
     const srcDir = resolve(root, "src");
     const sources = new Set(
-      readdirSync(srcDir)
+      readdirSync(srcDir, { recursive: true, encoding: "utf8" })
         .filter((name) => name.endsWith(".ts"))
         .map((name) => resolve(srcDir, name)),
     );
@@ -48,7 +48,7 @@ test("local imports resolve in the published sources and TypeScript tests withou
         if (specifier && isStringLiteralLikeNode(specifier) && specifier.text.startsWith(".")) {
           const target = specifier.text;
           assert.ok(
-            target.endsWith(".ts") && allowed.has(resolve(srcDir, target)),
+            target.endsWith(".ts") && allowed.has(resolve(dirname(file), target)),
             `${file}: ${target} must name a ${shipped.has(file) ? "shipped " : ""}.ts file`,
           );
         }

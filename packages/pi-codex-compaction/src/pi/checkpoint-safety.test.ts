@@ -10,9 +10,9 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { resolveLatestCheckpoint } from "./checkpoint.ts";
 import { COMPACTION_SETTINGS_RELATIVE_PATH } from "./fallback-settings.ts";
-import codexCompaction from "./index.ts";
+import codexCompaction from "../index.ts";
 import { isObject, type JsonObject } from "./protocol.ts";
-import { fixtureImage as image, isolateAgentConfig, sessionFixture } from "./helpers.testing.ts";
+import { fixtureImage as image, isolateAgentConfig, sessionFixture } from "../helpers.testing.ts";
 
 const configPath = join(isolateAgentConfig(), COMPACTION_SETTINGS_RELATIVE_PATH);
 const originalFact = "The approved project color is cerulean.";

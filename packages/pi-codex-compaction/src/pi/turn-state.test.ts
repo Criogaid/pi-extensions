@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import codexCompaction from "./index.ts";
+import codexCompaction from "../index.ts";
 import { isObject } from "./protocol.ts";
 import {
   isCompactionRequest,
@@ -9,7 +9,7 @@ import {
   sessionFixture,
   sseResponse,
   textEvents,
-} from "./helpers.testing.ts";
+} from "../helpers.testing.ts";
 
 isolateAgentConfig();
 

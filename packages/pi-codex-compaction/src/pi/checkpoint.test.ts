@@ -26,7 +26,7 @@ import {
   resolveLatestCheckpoint,
   withoutSystemMessages,
 } from "./checkpoint.ts";
-import { legacyCheckpointSummary } from "./helpers.testing.ts";
+import { legacyCheckpointSummary } from "../helpers.testing.ts";
 
 const identity: ProviderIdentity = {
   provider: "custom-codex",
