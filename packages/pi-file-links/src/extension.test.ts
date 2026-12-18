@@ -8,7 +8,7 @@ import type {
   MarkdownTransformer,
 } from "@earendil-works/pi-coding-agent";
 import { Markdown, setCapabilityOverrides } from "@earendil-works/pi-tui";
-import extension from "../extensions/file-links.ts";
+import extension from "./index.ts";
 
 type Handler = (event: unknown, ctx: { cwd: string }) => void;
 
