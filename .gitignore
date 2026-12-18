@@ -10,5 +10,5 @@ dist/
 .serena/
 .pi/
 coverage/
-packages/*/src/generated/config.ts
+packages/*/src/generated/
 *.tgz

@@ -1,0 +1,20 @@
+// npm tarballs must work on their own, without another published runtime package.
+import { copyFileSync, mkdirSync } from "node:fs";
+
+/** The shared modules each package imports from its `src/generated/` copy. */
+const SHARED_MODULES: Readonly<Record<string, readonly string[]>> = {
+  "pi-code-map": ["config.ts"],
+  "pi-hashline-edit": ["config.ts"],
+  "pi-model-catalog": ["config.ts"],
+  "pi-shell-distill": ["config.ts"],
+  "pi-subagents": ["config.ts"],
+  "pi-todos": ["config.ts"],
+};
+
+for (const [name, modules] of Object.entries(SHARED_MODULES)) {
+  const dir = new URL(`../packages/${name}/src/generated/`, import.meta.url);
+  mkdirSync(dir, { recursive: true });
+  for (const file of modules) {
+    copyFileSync(new URL(`../shared/${file}`, import.meta.url), new URL(file, dir));
+  }
+}

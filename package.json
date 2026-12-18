@@ -10,7 +10,7 @@
     "npm": ">=11.0.0"
   },
   "scripts": {
-    "prepare": "node scripts/prepare.mjs",
+    "prepare": "node scripts/prepare.ts",
     "build": "npm run build --workspaces --if-present",
     "test": "npm test --workspaces",
     "typecheck": "npm run typecheck --workspaces",
