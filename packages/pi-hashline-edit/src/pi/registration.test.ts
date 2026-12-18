@@ -61,6 +61,19 @@ test("registered tools with or without Fusion → expose prompt rules and conver
       );
       for (const tool of tools) {
         const { name } = tool;
+        await t.test(`${name}/Fusion ${actionFusion} → declares permission annotations`, () => {
+          assert.deepEqual(
+            tool.annotations,
+            name === "read" || name === "grep"
+              ? { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+              : {
+                  readOnlyHint: false,
+                  destructiveHint: true,
+                  idempotentHint: false,
+                  openWorldHint: actionFusion,
+                },
+          );
+        });
         if (name === "read" || name === "edit" || name === "grep") {
           await t.test(`${name}/Fusion ${actionFusion} → registers the tool's prompt rules`, () => {
             assert.deepEqual(tool.promptGuidelines, [

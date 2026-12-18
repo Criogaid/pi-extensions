@@ -758,12 +758,16 @@ test("read accepts safe offsets and limits whose sum exceeds the safe integer ra
     }
   }));
 
-test("Unicode line separators in a read path or middle row → renders every following row", async (t) => {
+test("Unicode line separators or bidi overrides in a read path or middle row → escape controls without losing following rows", async (t) => {
   const tool = makeReadOverride(process.cwd(), DEFAULT_CONFIG);
   const render = tool.renderResult;
   assert.ok(render);
   const formatter = createAnchorFormatter(DEFAULT_CONFIG.hashLen);
-  for (const separator of ["\u2028", "\u2029"]) {
+  for (const [separator, escaped] of [
+    ["\u2028", String.raw`\u2028`],
+    ["\u2029", String.raw`\u2029`],
+    ["\u202e", String.raw`\u202e`],
+  ]) {
     for (const location of ["path", "middle row"]) {
       await t.test(`${location} ${JSON.stringify(separator)}`, () => {
         const path = location === "path" ? `before${separator}after.txt` : "read.txt";
@@ -803,8 +807,8 @@ test("Unicode line separators in a read path or middle row → renders every fol
           .render(120)
           .map((line) => line.trimEnd());
         assert.deepEqual(rendered, [
-          header,
-          ...lines.map((line, index) => `   ${index + 1}: ${line}`),
+          header.replace(separator, escaped),
+          ...lines.map((line, index) => `   ${index + 1}: ${line.replace(separator, escaped)}`),
         ]);
       });
     }
@@ -915,6 +919,7 @@ test("raw read rendering with an offset → numbers every source line from the h
     const render = tool.renderResult;
     assert.ok(render);
     const lines = ["12#ABCD§│|literal", "", "before\u2028middle\u2029after", "last"];
+    const escapedLines = [lines[0], lines[1], String.raw`before\u2028middle\u2029after`, lines[3]];
     await writeFile(join(dir, "raw.txt"), lines.join("\n"));
     for (const offset of [1, 2]) {
       const args = { path: "raw.txt", anchors: false, offset };
@@ -943,7 +948,7 @@ test("raw read rendering with an offset → numbers every source line from the h
       const rendered = show(result);
       assert.deepEqual(rendered, [
         `raw.txt · 4 lines${offset > 1 ? ` (from line ${offset})` : ""} · no trailing newline`,
-        ...lines
+        ...escapedLines
           .slice(offset - 1)
           .map((line, index) => `   ${offset + index}:${line ? ` ${line}` : ""}`),
       ]);
@@ -952,7 +957,7 @@ test("raw read rendering with an offset → numbers every source line from the h
         assert.equal(first.type, "text");
         const changed = first.text.replace("last", "edit");
         const raw = show({ ...result, content: [{ type: "text", text: changed }] });
-        assert.deepEqual(raw, changed.split("\n"));
+        assert.deepEqual(raw, changed.replace(lines[2], escapedLines[2]).split("\n"));
         const legacy = show({
           content: [{ type: "text", text: "[read 1-1/1]" }],
           details: { header: "raw.txt · 1 line" },

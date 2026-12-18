@@ -1337,6 +1337,69 @@ test("aligns TUI line numbers across files to the widest result", () => {
   );
 });
 
+test("grep card groups only verified or legacy payloads and escapes bidi overrides in paths", async (t) => {
+  await withDir(async (dir) => {
+    initTheme("dark");
+    const path = "before\u202eafter.txt";
+    const escapedPath = String.raw`before\u202eafter.txt`;
+    const file = join(dir, path);
+    await writeFile(file, "  needle one\n    needle two\n");
+    const tool = makeMockGrep(dir, DEFAULT_CONFIG, fakeBackend({ paths: [file] }).backend);
+    const args = { pattern: ["needle"], literal: true, anchors: true };
+    const result = await callTool(tool, args);
+    const payload = result.content[0];
+    assert.equal(payload.type, "text");
+    assert.ok(result.details && "textHash" in result.details);
+    const { textHash, ...legacyDetails } = result.details;
+    assert.ok(typeof textHash === "string" && textHash.length > 0);
+    const render = (output: Parameters<typeof tool.renderResult>[0]) =>
+      tool
+        .renderResult(output, { isPartial: false, expanded: true }, theme, {
+          args,
+          toolCallId: "grep-hash",
+          cwd: dir,
+          state: {},
+          lastComponent: undefined,
+          durationMs: undefined,
+          invalidate() {},
+          executionStarted: true,
+          argsComplete: true,
+          isPartial: false,
+          expanded: true,
+          isError: false,
+          showImages: false,
+          outputPad: 0,
+          keyText: () => "",
+          keyHint: (_key, description) => description,
+        })
+        .render(120)
+        .map((line) => line.trimEnd());
+    const groupedHeader = `${escapedPath} · 2 matches`;
+    const groupedRows = [groupedHeader, "   1: › needle one", "   2: ›   needle two"];
+    for (const [label, output] of [
+      ["untouched payload", result],
+      ["legacy details without textHash", { ...result, details: legacyDetails }],
+    ] as const) {
+      await t.test(label, () => {
+        const lines = render(output);
+        assert.deepEqual(lines.slice(0, 3).map(stripVTControlCharacters), groupedRows);
+        assert.ok(lines[0].includes(theme.fg("success", escapedPath)));
+        assert.ok(!lines.join("\n").includes("\u202e"));
+      });
+    }
+    await t.test("hook rewrites a still-groupable payload", () => {
+      const changed = payload.text.replace("needle two", "needle NEW");
+      assert.notEqual(changed, payload.text);
+      const lines = render({ ...result, content: [{ type: "text", text: changed }] });
+      const expected = changed.replace(path, escapedPath).split("\n");
+      assert.deepEqual(lines.slice(0, expected.length).map(stripVTControlCharacters), expected);
+      assert.ok(lines[0].includes(theme.fg("toolOutput", groupedHeader)));
+      assert.ok(!lines[0].includes(theme.fg("success", escapedPath)));
+      assert.ok(!lines.join("\n").includes("\u202e"));
+    });
+  });
+});
+
 test("collapsed and expanded cards retain report facts for limited and empty searches", async () => {
   await withDir(async (dir) => {
     const file = join(dir, "a.ts");

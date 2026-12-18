@@ -10,7 +10,7 @@ import {
 } from "./errors.ts";
 
 // npm run typecheck checks these invalid callers; they must never run.
-function invalidErrorConstruction() {
+function _invalidErrorConstruction() {
   // @ts-expect-error NO_MATCH requires its unmatched fact.
   new HashlineError("NO_MATCH", "missing");
   // @ts-expect-error NO_MATCH facts cannot contain unrelated fields.

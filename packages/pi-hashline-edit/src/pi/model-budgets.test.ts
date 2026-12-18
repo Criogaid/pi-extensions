@@ -47,6 +47,36 @@ test("unknown or invalid model capacity → bounded defaults are used", () => {
   }
 });
 
+test("shared sizing preserves the previous output budget formula", async (t) => {
+  for (const capacity of [undefined, 0, 2_000, 128_000, 1_000_000, 10_000_000]) {
+    await t.test(`contextWindow=${capacity}`, () => {
+      // One byte per context token, capped before taking each tool's share.
+      const bytes = Math.min(capacity ?? 0, 4096 * 1024);
+      const grepBytes = Math.max(512, Math.floor(bytes / 8));
+      const blockBytes = Math.max(512, Math.floor(bytes / 4));
+      const expected =
+        bytes === 0
+          ? {
+              readBytes: 64 * 1024,
+              grepBytes: 50 * 1024,
+              blockBytes: 16 * 1024,
+              fieldBytes: 4 * 1024,
+              grepPreviewUnits: 500,
+            }
+          : {
+              readBytes: Math.max(512, Math.floor(bytes / 4)),
+              grepBytes,
+              blockBytes,
+              fieldBytes: Math.max(128, Math.floor(blockBytes / 4)),
+              grepPreviewUnits: Math.max(500, Math.floor(grepBytes / 100)),
+            };
+      const budget = outputBudgetsFor(capacity);
+      assert.deepEqual(budget, expected);
+      assert.ok(Object.isFrozen(budget));
+    });
+  }
+});
+
 test("declared model capacity → read and grep shares have independent byte minimums and scaled previews", () => {
   for (const [capacity, readBytes, grepBytes, grepPreviewUnits] of [
     [1, 512, 512, 500],

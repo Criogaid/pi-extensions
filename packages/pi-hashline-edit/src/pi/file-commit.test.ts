@@ -33,20 +33,20 @@ import { expectToolFailure } from "./report-failure.testing.ts";
 // Checked by tsc; this state cannot be returned by the commit layer.
 const signal = new AbortController().signal;
 
-function invalidCommitStates() {
+function _invalidCommitStates() {
   // @ts-expect-error A no-op has a confirmed observed revision.
-  const unobservedNoop: CommitResult = {
+  const _unobservedNoop: CommitResult = {
     publication: "NOT_PUBLISHED",
     publishedRevision: "r",
   };
 
   // @ts-expect-error A known freshness state cannot carry a read error.
-  const knownError: FreshnessObservation = {
+  const _knownError: FreshnessObservation = {
     freshness: "changed",
     error: new Error("read failed"),
   };
   // @ts-expect-error Unknown freshness records the error that prevented observation.
-  const unexplainedUnknown: FreshnessObservation = { freshness: "unknown" };
+  const _unexplainedUnknown: FreshnessObservation = { freshness: "unknown" };
 }
 
 async function withTemp<T>(run: (dir: string) => Promise<T>): Promise<T> {

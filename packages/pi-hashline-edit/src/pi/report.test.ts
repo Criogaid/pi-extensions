@@ -28,7 +28,7 @@ import {
 // npm run typecheck checks these invalid callers; they must never run.
 const signal = new AbortController().signal;
 
-function invalidSuccessProducers() {
+function _invalidSuccessProducers() {
   // @ts-expect-error A successful edit requires its publication status.
   reportResult({ tool: "edit" }, [], DEFAULT_OUTPUT_BUDGETS);
   // @ts-expect-error A successful write requires its publication status.
@@ -50,21 +50,21 @@ function invalidSuccessProducers() {
   reportResult({ tool: "read", payloadShowsCounts: true }, [], DEFAULT_OUTPUT_BUDGETS);
 }
 
-function invalidReportConstruction(report: Report) {
+function _invalidReportConstruction(report: Report) {
   // @ts-expect-error Removed facts cannot be supplied to a report.
-  const removedFact: Report = { tool: "grep", created: true };
+  const _removedFact: Report = { tool: "grep", created: true };
   // @ts-expect-error NO_MATCH requires its unmatched facts.
-  const failure: import("./report-schema.ts").FailureReport = {
+  const _failure: import("./report-schema.ts").FailureReport = {
     tool: "replace",
     error: "NO_MATCH",
     message: "No replacement matched.",
   };
   if (report.error === "NO_MATCH") {
-    const unmatched: string[] = report.unmatched;
+    const _unmatched: string[] = report.unmatched;
     // @ts-expect-error NO_MATCH no longer carries a single rule.
-    const rule: number = report.rule;
+    const _rule: number = report.rule;
     // @ts-expect-error NO_MATCH cannot carry a search-total fact.
-    const matches: number = report.matches;
+    const _matches: number = report.matches;
   }
 }
 

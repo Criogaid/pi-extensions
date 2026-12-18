@@ -16,18 +16,18 @@ import { callTool, createToolContext } from "./tool-call.testing.ts";
 import { reportOf } from "./report.ts";
 
 // Checked by tsc at the report and tool boundaries; these callers must never run.
-function invalidMutationResults(
+function _invalidMutationResults(
   replacement: Extract<SuccessReport, { tool: "replace" }>,
   result: Awaited<ReturnType<ReturnType<typeof makeReplaceTool>["execute"]>>,
 ) {
   // @ts-expect-error A replacement transform must supply the actual count before commit.
-  const missingMatches: MutationFacts<"replace"> = { tool: "replace" };
+  const _missingMatches: MutationFacts<"replace"> = { tool: "replace" };
   // @ts-expect-error Edit reports cannot carry replacement counts.
-  const countedEdit: Extract<SuccessReport, { tool: "edit" }> = { tool: "edit", matches: 1 };
+  const _countedEdit: Extract<SuccessReport, { tool: "edit" }> = { tool: "edit", matches: 1 };
   // @ts-expect-error A replacement report cannot be used as an edit report.
-  const edit: Extract<SuccessReport, { tool: "edit" }> = replacement;
+  const _edit: Extract<SuccessReport, { tool: "edit" }> = replacement;
   // @ts-expect-error A possibly failed tool result has no guaranteed diff.
-  const diff: string = result.details.diff;
+  const _diff: string = result.details.diff;
 }
 
 test("Bash override supplies only display content → scripts get the command status alone", async (t) => {
