@@ -16,17 +16,17 @@
 
 Commands, status messages, errors and changelogs are in English. Each plugin has English and Simplified Chinese documentation.
 
-| Extension | What it does | npm version |
-| --- | --- | --- |
-| [`pi-hashline-edit`](packages/pi-hashline-edit/README.md) | Read and edit files with verified line anchors. Search and replace across files. | [![npm](https://img.shields.io/npm/v/@criogaid/pi-hashline-edit)](https://www.npmjs.com/package/@criogaid/pi-hashline-edit) |
-| [`pi-code-map`](packages/pi-code-map/README.md) | Explore outlines, locate symbols and read selected ranges with compatible anchors. | Source only |
-| [`pi-shell-distill`](packages/pi-shell-distill/README.md) | Trim repetitive command output and recover the full text from local files. | Source only |
-| [`pi-subagents`](packages/pi-subagents/README.md) | Delegate work to parallel or background agents and resume their sessions. | Source only |
-| [`pi-todos`](packages/pi-todos/README.md) | Manage session tasks, dependencies and progress in an interactive panel. | Source only |
-| [`pi-file-links`](packages/pi-file-links/README.md) | Open local paths in assistant messages from a compatible terminal. | Source only |
-| [`pi-codex-compaction`](packages/pi-codex-compaction/README.md) | Use Codex remote compaction, checkpoint replay and optional reasoning effort updates. | [![npm](https://img.shields.io/npm/v/@criogaid/pi-codex-compaction)](https://www.npmjs.com/package/@criogaid/pi-codex-compaction) |
-| [`pi-openai-ws`](packages/pi-openai-ws/README.md) | Reuse a WebSocket connection to a Responses gateway with SSE fallback. | Source only |
-| [`pi-model-catalog`](packages/pi-model-catalog/README.md) | Refresh the model picker from provider catalogs, inherited models or endpoints. | Source only |
+| Extension | What it does | npm version | Monthly downloads |
+| --- | --- | --- | --- |
+| [`pi-hashline-edit`](packages/pi-hashline-edit/README.md) | Read and edit files with verified line anchors. Search and replace across files. | [![npm](https://img.shields.io/npm/v/@criogaid/pi-hashline-edit)](https://www.npmjs.com/package/@criogaid/pi-hashline-edit) | [![Monthly downloads](https://img.shields.io/npm/dm/@criogaid/pi-hashline-edit)](https://www.npmjs.com/package/@criogaid/pi-hashline-edit) |
+| [`pi-code-map`](packages/pi-code-map/README.md) | Explore outlines, locate symbols and read selected ranges with compatible anchors. | Source only | — |
+| [`pi-shell-distill`](packages/pi-shell-distill/README.md) | Trim repetitive command output and recover the full text from local files. | Source only | — |
+| [`pi-subagents`](packages/pi-subagents/README.md) | Delegate work to parallel or background agents and resume their sessions. | Source only | — |
+| [`pi-todos`](packages/pi-todos/README.md) | Manage session tasks, dependencies and progress in an interactive panel. | Source only | — |
+| [`pi-file-links`](packages/pi-file-links/README.md) | Open local paths in assistant messages from a compatible terminal. | Source only | — |
+| [`pi-codex-compaction`](packages/pi-codex-compaction/README.md) | Use Codex remote compaction, checkpoint replay and optional reasoning effort updates. | [![npm](https://img.shields.io/npm/v/@criogaid/pi-codex-compaction)](https://www.npmjs.com/package/@criogaid/pi-codex-compaction) | [![Monthly downloads](https://img.shields.io/npm/dm/@criogaid/pi-codex-compaction)](https://www.npmjs.com/package/@criogaid/pi-codex-compaction) |
+| [`pi-openai-ws`](packages/pi-openai-ws/README.md) | Reuse a WebSocket connection to a Responses gateway with SSE fallback. | Source only | — |
+| [`pi-model-catalog`](packages/pi-model-catalog/README.md) | Refresh the model picker from provider catalogs, inherited models or endpoints. | Source only | — |
 
 ## Installation
 

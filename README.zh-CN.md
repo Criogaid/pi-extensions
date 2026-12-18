@@ -16,17 +16,17 @@
 
 插件的命令说明、状态提示、报错和更新日志使用英文。每个插件都有中英文使用说明。
 
-| 插件 | 用途 | npm 版本 |
-| --- | --- | --- |
-| [`pi-hashline-edit`](packages/pi-hashline-edit/README.zh-CN.md) | 通过行锚点校验读写位置，支持跨文件搜索和替换。 | [![npm](https://img.shields.io/npm/v/@criogaid/pi-hashline-edit)](https://www.npmjs.com/package/@criogaid/pi-hashline-edit) |
-| [`pi-code-map`](packages/pi-code-map/README.zh-CN.md) | 查看代码大纲、定位符号，按范围读取与 Hashline 兼容的行锚点。 | 仅源码 |
-| [`pi-shell-distill`](packages/pi-shell-distill/README.zh-CN.md) | 精简重复的命令输出，保留完整原文供查阅。 | 仅源码 |
-| [`pi-subagents`](packages/pi-subagents/README.zh-CN.md) | 把任务交给并行或后台子代理，按需恢复会话。 | 仅源码 |
-| [`pi-todos`](packages/pi-todos/README.zh-CN.md) | 在交互面板中管理会话任务、依赖关系和进度。 | 仅源码 |
-| [`pi-file-links`](packages/pi-file-links/README.zh-CN.md) | 在支持本地链接的终端里点击助手回复中的文件路径。 | 仅源码 |
-| [`pi-codex-compaction`](packages/pi-codex-compaction/README.zh-CN.md) | 使用 Codex 远程压缩、检查点回放和可选的推理强度更新。 | [![npm](https://img.shields.io/npm/v/@criogaid/pi-codex-compaction)](https://www.npmjs.com/package/@criogaid/pi-codex-compaction) |
-| [`pi-openai-ws`](packages/pi-openai-ws/README.zh-CN.md) | 复用 Responses 网关的 WebSocket 连接，必要时切回 SSE。 | 仅源码 |
-| [`pi-model-catalog`](packages/pi-model-catalog/README.zh-CN.md) | 通过模型目录、继承或端点探测刷新模型选择器。 | 仅源码 |
+| 插件 | 用途 | npm 版本 | 月下载量 |
+| --- | --- | --- | --- |
+| [`pi-hashline-edit`](packages/pi-hashline-edit/README.zh-CN.md) | 通过行锚点校验读写位置，支持跨文件搜索和替换。 | [![npm](https://img.shields.io/npm/v/@criogaid/pi-hashline-edit)](https://www.npmjs.com/package/@criogaid/pi-hashline-edit) | [![月下载量](https://img.shields.io/npm/dm/@criogaid/pi-hashline-edit)](https://www.npmjs.com/package/@criogaid/pi-hashline-edit) |
+| [`pi-code-map`](packages/pi-code-map/README.zh-CN.md) | 查看代码大纲、定位符号，按范围读取与 Hashline 兼容的行锚点。 | 仅源码 | — |
+| [`pi-shell-distill`](packages/pi-shell-distill/README.zh-CN.md) | 精简重复的命令输出，保留完整原文供查阅。 | 仅源码 | — |
+| [`pi-subagents`](packages/pi-subagents/README.zh-CN.md) | 把任务交给并行或后台子代理，按需恢复会话。 | 仅源码 | — |
+| [`pi-todos`](packages/pi-todos/README.zh-CN.md) | 在交互面板中管理会话任务、依赖关系和进度。 | 仅源码 | — |
+| [`pi-file-links`](packages/pi-file-links/README.zh-CN.md) | 在支持本地链接的终端里点击助手回复中的文件路径。 | 仅源码 | — |
+| [`pi-codex-compaction`](packages/pi-codex-compaction/README.zh-CN.md) | 使用 Codex 远程压缩、检查点回放和可选的推理强度更新。 | [![npm](https://img.shields.io/npm/v/@criogaid/pi-codex-compaction)](https://www.npmjs.com/package/@criogaid/pi-codex-compaction) | [![月下载量](https://img.shields.io/npm/dm/@criogaid/pi-codex-compaction)](https://www.npmjs.com/package/@criogaid/pi-codex-compaction) |
+| [`pi-openai-ws`](packages/pi-openai-ws/README.zh-CN.md) | 复用 Responses 网关的 WebSocket 连接，必要时切回 SSE。 | 仅源码 | — |
+| [`pi-model-catalog`](packages/pi-model-catalog/README.zh-CN.md) | 通过模型目录、继承或端点探测刷新模型选择器。 | 仅源码 | — |
 
 ## 安装
 
