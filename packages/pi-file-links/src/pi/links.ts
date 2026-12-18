@@ -179,7 +179,11 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Leave link labels and image descriptions intact, even when they contain code spans. */
+/**
+ * Leave link labels and image descriptions intact, even when they contain code spans.
+ * marked's Token union includes Tokens.Generic, whose `type` is any string, so checking `type`
+ * cannot narrow it; the casts below follow those checks.
+ */
 function* leafTokens(token: Token): Generator<Token> {
   if (token.type === "link" || token.type === "image") {
     yield token;
