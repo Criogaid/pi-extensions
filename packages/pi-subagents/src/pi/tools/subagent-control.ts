@@ -151,7 +151,7 @@ export function registerSubagentControlTool(pi: ExtensionAPI, runtime: SubagentR
           if (steered.length === 0) {
             return errorToolResult(
               "STEER_FAILED",
-              `Steering runtime.delivery failed and could not be confirmed: ${unconfirmed}.${skippedText}`,
+              `Steering delivery failed and could not be confirmed: ${unconfirmed}.${skippedText}`,
               { runs: [] },
               facts,
             );
