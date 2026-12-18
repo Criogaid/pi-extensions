@@ -49,7 +49,8 @@ export function patternPair(source: string): PatternPair {
 /** `S::r#match`, `S :: r#match`. */
 function rustPattern(query: string): string | null {
   const parts = query.split("::").map((p) => p.replace(/^r#/, ""));
-  if (parts.length < 2 || !parts.every((p) => /^[\p{ID_Start}_][\p{ID_Continue}]*$/u.test(p))) return null;
+  if (parts.length < 2 || !parts.every((p) => /^[\p{ID_Start}_][\p{ID_Continue}]*$/u.test(p)))
+    return null;
   return `${ID_START}${parts.map((p) => `(?:r#)?${escapeRegex(p)}`).join("\\s*::\\s*")}${ID_END}`;
 }
 
@@ -58,7 +59,12 @@ function cppPattern(query: string): string | null {
   const parts = query.split("::");
   const owners = parts.slice(0, -1);
   const isName = (p: string) => /^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u.test(p);
-  if (owners.length === 0 || !owners.every(isName) || !isName(parts[parts.length - 1].replace(/^~/, ""))) return null;
+  if (
+    owners.length === 0 ||
+    !owners.every(isName) ||
+    !isName(parts[parts.length - 1].replace(/^~/, ""))
+  )
+    return null;
   return `${ID_START}${parts.map(escapeRegex).join("\\s*::\\s*")}${ID_END}`;
 }
 
@@ -71,7 +77,9 @@ function csharpPattern(query: string): string | null {
   ) {
     return null;
   }
-  const names = parts.map((p) => (p.startsWith("~") ? `~@?${escapeRegex(p.slice(1))}` : `@?${escapeRegex(p)}`));
+  const names = parts.map((p) =>
+    p.startsWith("~") ? `~@?${escapeRegex(p.slice(1))}` : `@?${escapeRegex(p)}`,
+  );
   return `${ID_START}${names.join("\\s*\\??\\.\\s*")}${CS_IDENTIFIER_END}`;
 }
 

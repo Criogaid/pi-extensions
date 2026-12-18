@@ -73,7 +73,9 @@ function fixture(t: TestContext) {
     async call(name: string, args: Record<string, unknown>) {
       const tool = tools.get(name);
       assert.ok(tool?.renderCall && tool.renderResult);
-      const result = await tool.execute(name, args, undefined, undefined, { cwd } as ExtensionToolContext);
+      const result = await tool.execute(name, args, undefined, undefined, {
+        cwd,
+      } as ExtensionToolContext);
       const payload = result.content[0];
       assert.equal(payload?.type, "text");
       return {
@@ -126,26 +128,39 @@ it("renders numbered source rows for a file URI with an inherited extension name
   const { write, call } = fixture(t);
   const url = pathToFileURL(write("demo.ts", "function demo() {\n  return 42;\n}\n"));
   url.hash = ".constructor";
-  const slice = await call("read_slice", { path: url.href, ranges: [{ start: 2, end: 2 }], anchors: true });
+  const slice = await call("read_slice", {
+    path: url.href,
+    ranges: [{ start: 2, end: 2 }],
+    anchors: true,
+  });
   assert.match(slice.text, /^2#[0-9A-HJKMNP-TV-Z]+§  return 42;$/m);
   assert.ok(slice.render(true).body.includes("   2: › return 42;"));
 });
 
 it("renders anchored and plain slices alike, with syntax highlighting reset between ranges", async (t) => {
   const { write, call } = fixture(t);
-  write("demo.ts", [
-    "function demo() {",
-    "\t/* comment starts",
-    "\t--- L90-L91 ---",
-    "\t   comment continues",
-    "",
-    "\t*/",
-    "\tconst value = 1;",
-    "\t\tconsole.log(value);",
-    "\treturn value;",
-    "}",
-  ].join("\n"));
-  const args = { path: "demo.ts", ranges: [{ start: 2, end: 5 }, { start: 7, end: 9 }] };
+  write(
+    "demo.ts",
+    [
+      "function demo() {",
+      "\t/* comment starts",
+      "\t--- L90-L91 ---",
+      "\t   comment continues",
+      "",
+      "\t*/",
+      "\tconst value = 1;",
+      "\t\tconsole.log(value);",
+      "\treturn value;",
+      "}",
+    ].join("\n"),
+  );
+  const args = {
+    path: "demo.ts",
+    ranges: [
+      { start: 2, end: 5 },
+      { start: 7, end: 9 },
+    ],
+  };
   const unanchored = await call("read_slice", { ...args, anchors: false });
   const anchored = await call("read_slice", { ...args, anchors: true });
   assert.match(unanchored.text, /^\t--- L90-L91 ---$/m);
@@ -168,9 +183,18 @@ it("renders anchored and plain slices alike, with syntax highlighting reset betw
   assert.deepEqual(unanchored.render(false).call, ["read_slice demo.ts"]);
   assert.deepEqual(unanchored.render(false).body, []);
 
-  const comment = highlightCode("/* comment starts\n--- L90-L91 ---\n   comment continues", "typescript");
-  const code = highlightCode("const value = 1;\n   console.log(value);\nreturn value;", "typescript");
-  assert.ok(expanded.styled[3].includes(comment[1]), "the second line is still part of the comment");
+  const comment = highlightCode(
+    "/* comment starts\n--- L90-L91 ---\n   comment continues",
+    "typescript",
+  );
+  const code = highlightCode(
+    "const value = 1;\n   console.log(value);\nreturn value;",
+    "typescript",
+  );
+  assert.ok(
+    expanded.styled[3].includes(comment[1]),
+    "the second line is still part of the comment",
+  );
   assert.ok(expanded.styled[7].includes(code[0]), "a later range starts a fresh highlighting run");
 });
 
@@ -197,22 +221,28 @@ it("aligns file groups and keeps literal separators, blank lines, and read error
 it("replays the displayed batch with the right source positions when script slices are longer", async (t) => {
   const { write, call } = fixture(t);
   for (const name of ["left", "right"]) {
-    const rows = Array.from({ length: 300 }, (_, i) => name + String(i + 1).padStart(3, "0") + "x".repeat(60));
+    const rows = Array.from(
+      { length: 300 },
+      (_, i) => name + String(i + 1).padStart(3, "0") + "x".repeat(60),
+    );
     write(name + ".txt", rows.join("\n"));
   }
-  const batch = await call("read_slice", { files: [{ path: "left.txt" }, { path: "right.txt" }], anchors: true });
+  const batch = await call("read_slice", {
+    files: [{ path: "left.txt" }, { path: "right.txt" }],
+    anchors: true,
+  });
   assert.doesNotMatch(batch.text, /left300|right300/);
   const expanded = batch.render(true, structuredClone(batch.result)).body;
   for (const name of ["left", "right"]) {
-    const visible = batch.text.split("\n").filter(line => line.includes("§" + name));
+    const visible = batch.text.split("\n").filter((line) => line.includes("§" + name));
     assert.ok(visible.length > 0 && visible.length < 300);
-    const rows = expanded.filter(line => line.includes(": " + name));
+    const rows = expanded.filter((line) => line.includes(": " + name));
     assert.equal(rows.length, visible.length);
     for (const [i, row] of rows.entries()) {
-      assert.equal(row.trim(), (i + 1) + ": " + visible[i].split("§")[1]);
+      assert.equal(row.trim(), i + 1 + ": " + visible[i].split("§")[1]);
     }
   }
-  assert.ok(batch.render(false).body.some(row => row.includes("1: left001")));
+  assert.ok(batch.render(false).body.some((row) => row.includes("1: left001")));
   const rewritten = batch.text.replace("right001", "other001");
   const hooked = { ...batch.result, content: [{ type: "text" as const, text: rewritten }] };
   assert.deepEqual(batch.render(true, hooked).body, rewritten.split("\n"));
@@ -222,7 +252,11 @@ it("uses source rows only for inline locate bodies and falls back for rewritten 
   const { write, call } = fixture(t);
   write("demo.ts", "namespace Demo {\n  export function rooted() {\n    return 7;\n  }\n}\n");
   const locate = await call("locate", {
-    path: "demo.ts", queries: ["rooted"], include: "defs", readDefs: true, anchors: true,
+    path: "demo.ts",
+    queries: ["rooted"],
+    include: "defs",
+    readDefs: true,
+    anchors: true,
   });
   const rendered = locate.render(true);
   assert.deepEqual(rendered.call, ["locate rooted in demo.ts"]);
@@ -240,7 +274,10 @@ it("uses source rows only for inline locate bodies and falls back for rewritten 
 
 it("shows a compact outline preview and uses Pi's configured expand hint", async (t) => {
   const { write, call } = fixture(t);
-  write("demo.ts", Array.from({ length: 20 }, (_, i) => `export const value${i} = ${i};`).join("\n"));
+  write(
+    "demo.ts",
+    Array.from({ length: 20 }, (_, i) => `export const value${i} = ${i};`).join("\n"),
+  );
   const outline = await call("outline", { paths: ["demo.ts"] });
   const expanded = outline.render(true);
   const collapsed = outline.render(false);
@@ -255,8 +292,16 @@ it("preserves TUI card offsets and strips the anchored header tag when the CR di
   const { write, call } = fixture(t);
   write("cr-demo.ts", "export function crDemo() {\r\r\n  return 'a\rb';\r\n}\r\n");
 
-  const plainSlice = await call("read_slice", { path: "cr-demo.ts", ranges: [{ start: 1, end: 3 }], anchors: false });
-  const anchoredSlice = await call("read_slice", { path: "cr-demo.ts", ranges: [{ start: 1, end: 3 }], anchors: true });
+  const plainSlice = await call("read_slice", {
+    path: "cr-demo.ts",
+    ranges: [{ start: 1, end: 3 }],
+    anchors: false,
+  });
+  const anchoredSlice = await call("read_slice", {
+    path: "cr-demo.ts",
+    ranges: [{ start: 1, end: 3 }],
+    anchors: true,
+  });
   const plainCard = plainSlice.render(true);
   const anchoredCard = anchoredSlice.render(true);
 

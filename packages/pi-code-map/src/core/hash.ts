@@ -32,7 +32,12 @@ export const HASH_LEN_MAX = 8;
 export const DEFAULT_HASH_LEN = 4;
 
 export function isHashLen(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= HASH_LEN_MIN && value <= HASH_LEN_MAX;
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= HASH_LEN_MIN &&
+    value <= HASH_LEN_MAX
+  );
 }
 
 export function computeLineHash(line: number, content: string, len = DEFAULT_HASH_LEN): string {
@@ -52,6 +57,10 @@ export function formatLineContent(content: string): string {
   return content.includes("\r") ? content.replace(/\r/g, "␍") : content;
 }
 
-export function formatAnchoredLine(line: number, content: string, hashLen = DEFAULT_HASH_LEN): string {
+export function formatAnchoredLine(
+  line: number,
+  content: string,
+  hashLen = DEFAULT_HASH_LEN,
+): string {
   return `${formatAnchor(line, content, hashLen)}${ROW_SEPARATOR}${formatLineContent(content)}`;
 }

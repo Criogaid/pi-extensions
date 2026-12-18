@@ -45,7 +45,10 @@ export function readSourceSnapshot(filePath: string, displayPath = filePath): So
   return { source, fingerprint };
 }
 
-export function getCachedOutline(filePath: string, current: FileFingerprint | null): CachedFileOutline | null {
+export function getCachedOutline(
+  filePath: string,
+  current: FileFingerprint | null,
+): CachedFileOutline | null {
   const hit = outlineCache.get(filePath);
   if (!hit) return null;
   if (current && sameFingerprint(hit, current)) {

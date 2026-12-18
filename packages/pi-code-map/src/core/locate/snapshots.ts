@@ -27,7 +27,12 @@ export class SnapshotLoader {
   readonly #signal: AbortSignal | undefined;
   #hitCap = false;
 
-  constructor(queries: readonly string[], plan: ScanPlan, needs: SnapshotNeeds, signal: AbortSignal | undefined) {
+  constructor(
+    queries: readonly string[],
+    plan: ScanPlan,
+    needs: SnapshotNeeds,
+    signal: AbortSignal | undefined,
+  ) {
     this.#needs = needs;
     this.#hasOperatorQuery = queries.some((q) => buildOperatorFlexPattern(q) !== null);
     this.#matchesLine = createLineMatcher(plan);
@@ -135,7 +140,12 @@ export class SnapshotLoader {
   #shouldRetain(file: CandidateFile, source: string): boolean {
     if (this.#needs.bodies && file.outline) return true;
     // A long line can have both commented and live mentions. Mask the same snapshot that supplied its columns.
-    if (this.#needs.refs && file.outline && file.hits.some((hit) => hit.text.length > MAX_REF_SNIPPET_CHARS)) return true;
+    if (
+      this.#needs.refs &&
+      file.outline &&
+      file.hits.some((hit) => hit.text.length > MAX_REF_SNIPPET_CHARS)
+    )
+      return true;
     return (
       this.#hasOperatorQuery &&
       !isMarkdownPath(file.absPath) &&

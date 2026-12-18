@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, type Stats, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { abortError, throwIfAborted } from "../abort.ts";
@@ -139,7 +139,7 @@ async function scanWithRg(
     return { matches: [], hitCap: false };
   }
   // Ripgrep ignores `--glob` for an explicitly named positional file.
-  let targetStat;
+  let targetStat: Stats | undefined;
   try {
     targetStat = statSync(targetPath);
   } catch {
@@ -188,6 +188,8 @@ async function scanWithRg(
   const matches: RawMatch[] = [];
   const perFileCount = new Map<string, number>();
   for (const line of scan.lines) {
+    // Ripgrep's JSON events are probed field by field below.
+    // biome-ignore lint/suspicious/noExplicitAny: an untyped parse result, checked before each use.
     let ev: any;
     try {
       ev = JSON.parse(line);
@@ -213,7 +215,11 @@ async function scanWithRg(
         continue;
       }
     }
-    if (typeof rawFile !== "string" || typeof lineNum !== "number" || typeof rawLineText !== "string") {
+    if (
+      typeof rawFile !== "string" ||
+      typeof lineNum !== "number" ||
+      typeof rawLineText !== "string"
+    ) {
       continue;
     }
     const absPath = resolve(cwd, rawFile);
@@ -231,7 +237,9 @@ async function scanWithRg(
 }
 
 /** Scan with ripgrep, or with Node when no ripgrep binary can be started. */
-export async function scanCandidates(request: ScanRequest): Promise<ScanResult & { readonly usedRipgrep: boolean }> {
+export async function scanCandidates(
+  request: ScanRequest,
+): Promise<ScanResult & { readonly usedRipgrep: boolean }> {
   for (let rgBin = resolveRgBinary(); rgBin !== null; rgBin = resolveRgBinary()) {
     try {
       return { ...(await scanWithRg(rgBin, request)), usedRipgrep: true };

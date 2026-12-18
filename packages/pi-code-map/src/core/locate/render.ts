@@ -54,7 +54,10 @@ export function renderDefs({ matched, shown }: QueryDefs): string[] {
   return [
     `DEFS (${shown.length}${omitted > 0 ? ` (+${omitted} related/substring)` : ""}):`,
     ...shown.map(({ file, entry }) => {
-      const span = entry.startLine === entry.endLine ? `L${entry.startLine}` : `L${entry.startLine}-${entry.endLine}`;
+      const span =
+        entry.startLine === entry.endLine
+          ? `L${entry.startLine}`
+          : `L${entry.startLine}-${entry.endLine}`;
       return `  ${file.relPath} [${span}] ${entry.signature}`;
     }),
   ];
@@ -103,13 +106,21 @@ function groupRefs(hits: readonly RefHit[]): RefGroup[] {
   const groupsPerLabel = new Map<string, number>();
   for (const hit of hits) {
     const { file, enclosing, line } = hit;
-    const symbol = enclosing ? `${enclosing.qualifiedName} [${enclosing.startLine}-${enclosing.endLine}]` : "";
+    const symbol = enclosing
+      ? `${enclosing.qualifiedName} [${enclosing.startLine}-${enclosing.endLine}]`
+      : "";
     const label = `${file.relPath} :: ${symbol}`;
     const firstCol = enclosing?.startCol ?? 0;
     const key = `${label}:${firstCol}`;
     let group = groups.get(key);
     if (!group) {
-      group = { first: hit, label, firstLine: enclosing?.startLine ?? line.line, firstCol, hits: [] };
+      group = {
+        first: hit,
+        label,
+        firstLine: enclosing?.startLine ?? line.line,
+        firstCol,
+        hits: [],
+      };
       groups.set(key, group);
       groupsPerLabel.set(label, (groupsPerLabel.get(label) ?? 0) + 1);
     }
@@ -131,7 +142,10 @@ function groupRefs(hits: readonly RefHit[]): RefGroup[] {
   }));
 }
 
-export function selectRefs({ hits, looserCount, looserNote }: RankedRefs, maxRefs: number): SelectedRefs {
+export function selectRefs(
+  { hits, looserCount, looserNote }: RankedRefs,
+  maxRefs: number,
+): SelectedRefs {
   const all = groupRefs(hits);
   const groups: RefGroup[] = [];
   let shownCount = 0;
@@ -155,7 +169,9 @@ export function selectRefs({ hits, looserCount, looserNote }: RankedRefs, maxRef
 export function renderRefs(refs: SelectedRefs): string[] {
   const { groups, totalCount, fileCount, omittedCount, omittedGroupCount, looserNote } = refs;
   if (totalCount === 0) return [EMPTY_REFS];
-  const out = [`REFS (${totalCount} in ${fileCount} file${fileCount === 1 ? "" : "s"}${looserNote}):`];
+  const out = [
+    `REFS (${totalCount} in ${fileCount} file${fileCount === 1 ? "" : "s"}${looserNote}):`,
+  ];
   let warned = false;
   for (const { path, enclosing, isOverloaded, lines } of groups) {
     const symbol = enclosing

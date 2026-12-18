@@ -111,31 +111,50 @@ describe("registerCodeMap Pi adapter validation", () => {
       registerCodeMap(pi);
       const outline = tools.get("outline");
       const mixed = await outline.execute(
-        "mixed-outline", { paths: ["auth", "auth/sessions.ts"] }, undefined, undefined, { cwd: dir },
+        "mixed-outline",
+        { paths: ["auth", "auth/sessions.ts"] },
+        undefined,
+        undefined,
+        { cwd: dir },
       );
       assert.equal(mixed.isError, false);
       const [directory, file] = mixed.content[0].text.split("\n\n");
-      assert.equal(directory, "auth · 2 source files\nlogin.ts  handleLogin [L1-L1]\nsessions.ts  Session [L1-L1]");
+      assert.equal(
+        directory,
+        "auth · 2 source files\nlogin.ts  handleLogin [L1-L1]\nsessions.ts  Session [L1-L1]",
+      );
       assert.match(file, /class Session\n  \[L1\] close\(\)/);
       assert.ok(Value.Check(outline.outputSchema, mixed.structuredContent));
       assert.deepEqual(mixed.structuredContent, {
         results: [
-          { path: "auth", files: [
-            { path: "auth/login.ts", symbols: [["handleLogin", 1, 1, "function"]] },
-            { path: "auth/sessions.ts", symbols: [["Session", 1, 1, "class"]] },
-          ] },
-          { path: "auth/sessions.ts", symbols: [
-            ["Session", 1, 1, "class", "class Session"],
-            ["Session.close", 1, 1, "method", "close()", 1],
-          ] },
+          {
+            path: "auth",
+            files: [
+              { path: "auth/login.ts", symbols: [["handleLogin", 1, 1, "function"]] },
+              { path: "auth/sessions.ts", symbols: [["Session", 1, 1, "class"]] },
+            ],
+          },
+          {
+            path: "auth/sessions.ts",
+            symbols: [
+              ["Session", 1, 1, "class", "class Session"],
+              ["Session.close", 1, 1, "method", "close()", 1],
+            ],
+          },
         ],
       });
       const filtered = await outline.execute(
-        "filtered-outline", { paths: ["auth"], filter: "handleLogin" }, undefined, undefined, { cwd: dir },
+        "filtered-outline",
+        { paths: ["auth"], filter: "handleLogin" },
+        undefined,
+        undefined,
+        { cwd: dir },
       );
       assert.match(filtered.content[0].text, /login\.ts  handleLogin/);
       assert.doesNotMatch(filtered.content[0].text, /sessions\.ts/);
-      assert.deepEqual(filtered.structuredContent.results[0].files, [mixed.structuredContent.results[0].files[0]]);
+      assert.deepEqual(filtered.structuredContent.results[0].files, [
+        mixed.structuredContent.results[0].files[0],
+      ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -150,7 +169,9 @@ describe("registerCodeMap Pi adapter validation", () => {
       writeFileSync(join(dir, `file${suffix}.ts`), `const symbol${suffix} = 0;\n`);
     }
     registerCodeMap(pi);
-    const result = await tools.get("outline").execute("outline-cap", { paths: ["."] }, undefined, undefined, { cwd: dir });
+    const result = await tools
+      .get("outline")
+      .execute("outline-cap", { paths: ["."] }, undefined, undefined, { cwd: dir });
 
     assert.equal(result.isError, false);
     const text = result.content[0].text;
@@ -169,28 +190,42 @@ describe("registerCodeMap Pi adapter validation", () => {
     const { pi, tools } = createMockPi();
     const dir = mkdtempSync(join(tmpdir(), "pi-code-map-local-"));
     try {
-      writeFileSync(join(dir, "login.ts"), [
-        "type RequestOptions = { id: string };",
-        "",
-        "function parseBody(input: RequestOptions) { return validate(input.id); }",
-        "",
-        "function validate(id: string) { return id; }",
-        "",
-        "function shadowed() { return 1; }",
-        "",
-        "export function handleLogin(input: RequestOptions, shadowed: () => number) {",
-        "  return { id: parseBody(input), local: shadowed() };",
-        "}",
-        "",
-        "export function handleSignup(input: RequestOptions) { return parseBody(input); }",
-        "",
-      ].join("\r\n"));
+      writeFileSync(
+        join(dir, "login.ts"),
+        [
+          "type RequestOptions = { id: string };",
+          "",
+          "function parseBody(input: RequestOptions) { return validate(input.id); }",
+          "",
+          "function validate(id: string) { return id; }",
+          "",
+          "function shadowed() { return 1; }",
+          "",
+          "export function handleLogin(input: RequestOptions, shadowed: () => number) {",
+          "  return { id: parseBody(input), local: shadowed() };",
+          "}",
+          "",
+          "export function handleSignup(input: RequestOptions) { return parseBody(input); }",
+          "",
+        ].join("\r\n"),
+      );
       registerCodeMap(pi);
       const read = tools.get("read_slice");
       const result = await read.execute(
         "local-bundle",
-        { files: [{ path: "login.ts", symbols: ["handleSignup", "handleLogin"], bundle: "local", anchors: true }] },
-        undefined, undefined, { cwd: dir },
+        {
+          files: [
+            {
+              path: "login.ts",
+              symbols: ["handleSignup", "handleLogin"],
+              bundle: "local",
+              anchors: true,
+            },
+          ],
+        },
+        undefined,
+        undefined,
+        { cwd: dir },
       );
       assert.equal(result.isError, false);
       const [primary, local] = result.content[0].text.split("=== LOCAL DEPENDENCIES ===");
@@ -202,17 +237,30 @@ describe("registerCodeMap Pi adapter validation", () => {
       assert.doesNotMatch(local, /function validate|function shadowed/);
       const direct = await read.execute(
         "local-overlap",
-        { path: "login.ts", symbols: ["handleLogin"], ranges: [{ start: 3, end: 3 }], bundle: "local" },
-        undefined, undefined, { cwd: dir },
+        {
+          path: "login.ts",
+          symbols: ["handleLogin"],
+          ranges: [{ start: 3, end: 3 }],
+          bundle: "local",
+        },
+        undefined,
+        undefined,
+        { cwd: dir },
       );
       assert.equal(direct.content[0].text.match(/function parseBody/g)?.length, 1);
-      assert.deepEqual(direct.structuredContent.files[0].dependencies, [{
-        start: 1, text: "type RequestOptions = { id: string };", symbols: [["RequestOptions", 1, 1]],
-      }]);
+      assert.deepEqual(direct.structuredContent.files[0].dependencies, [
+        {
+          start: 1,
+          text: "type RequestOptions = { id: string };",
+          symbols: [["RequestOptions", 1, 1]],
+        },
+      ]);
       const invalid = await read.execute(
         "local-without-symbols",
         { path: "login.ts", ranges: [{ start: 3, end: 3 }], bundle: "local" },
-        undefined, undefined, { cwd: dir },
+        undefined,
+        undefined,
+        { cwd: dir },
       );
       assert.equal(invalid.isError, true);
       assert.match(invalid.content[0].text, /requires a non-empty symbols array/);
@@ -227,7 +275,10 @@ describe("registerCodeMap Pi adapter validation", () => {
     const dir = mkdtempSync(join(tmpdir(), "pi-code-map-batch-"));
     try {
       writeFileSync(join(dir, "a.ts"), "export function alpha() {\n  return 1;\n}\n");
-      writeFileSync(join(dir, "b.ts"), 'import { alpha } from "./a.ts";\nexport function beta() {\n  return alpha();\n}\n');
+      writeFileSync(
+        join(dir, "b.ts"),
+        'import { alpha } from "./a.ts";\nexport function beta() {\n  return alpha();\n}\n',
+      );
       registerCodeMap(pi);
 
       const readSliceTool = tools.get("read_slice");
@@ -249,13 +300,29 @@ describe("registerCodeMap Pi adapter validation", () => {
       assert.ok(Value.Check(readSliceTool.outputSchema, batchRes.structuredContent));
       assert.deepEqual(batchRes.structuredContent, {
         files: [
-          { path: "a.ts", slices: [{
-            lines: [["1#RSCJ", "export function alpha() {"], ["2#TKWD", "  return 1;"], ["3#FNSZ", "}"]],
-            symbols: [["alpha", 1, 3]],
-          }] },
-          { path: "b.ts", slices: [{
-            start: 2, text: "export function beta() {\n  return alpha();\n}", symbols: [["beta", 2, 4]],
-          }] },
+          {
+            path: "a.ts",
+            slices: [
+              {
+                lines: [
+                  ["1#RSCJ", "export function alpha() {"],
+                  ["2#TKWD", "  return 1;"],
+                  ["3#FNSZ", "}"],
+                ],
+                symbols: [["alpha", 1, 3]],
+              },
+            ],
+          },
+          {
+            path: "b.ts",
+            slices: [
+              {
+                start: 2,
+                text: "export function beta() {\n  return alpha();\n}",
+                symbols: [["beta", 2, 4]],
+              },
+            ],
+          },
         ],
       });
 
@@ -297,7 +364,12 @@ describe("registerCodeMap Pi adapter validation", () => {
       assert.ok(locRes.content[0].text.includes("b.ts :: beta [L2-4]"));
       assert.ok(locRes.content[0].text.includes("=== DEFINITION BODIES ==="));
       assert.ok(Value.Check(locateTool.outputSchema, locRes.structuredContent));
-      assert.partialDeepStrictEqual(locRes.details, { totalDefs: 1, totalRefs: 2, omittedBodies: 0, candidateFiles: 2 });
+      assert.partialDeepStrictEqual(locRes.details, {
+        totalDefs: 1,
+        totalRefs: 2,
+        omittedBodies: 0,
+        candidateFiles: 2,
+      });
       assert.deepEqual(locRes.structuredContent.results[0].defs, [
         ["a.ts", ["alpha", 1, 3, "function", "function alpha()"], 0],
       ]);
@@ -318,17 +390,31 @@ describe("registerCodeMap Pi adapter validation", () => {
       writeFileSync(binPath, Buffer.from([0x61, 0x00, 0x62]));
 
       const readSliceTool = tools.get("read_slice");
-      const missingRes = await readSliceTool.execute("1", { path: "nope.ts", ranges: [{ start: 1, end: 2 }] }, undefined, undefined, { cwd: dir });
+      const missingRes = await readSliceTool.execute(
+        "1",
+        { path: "nope.ts", ranges: [{ start: 1, end: 2 }] },
+        undefined,
+        undefined,
+        { cwd: dir },
+      );
       assert.equal(missingRes.isError, true);
       assert.ok(missingRes.content[0].text.includes("nope.ts"));
       checkError(missingRes.structuredContent, "PATH_NOT_FOUND");
 
-      const binRes = await readSliceTool.execute("2", { path: "bin.dat", ranges: [{ start: 1, end: 2 }] }, undefined, undefined, { cwd: dir });
+      const binRes = await readSliceTool.execute(
+        "2",
+        { path: "bin.dat", ranges: [{ start: 1, end: 2 }] },
+        undefined,
+        undefined,
+        { cwd: dir },
+      );
       assert.equal(binRes.isError, true);
       assert.ok(/binary|NUL/i.test(binRes.content[0].text));
       checkError(binRes.structuredContent, "UNSUPPORTED_TEXT");
 
-      const emptyRes = await readSliceTool.execute("3", { path: "nope.ts" }, undefined, undefined, { cwd: dir });
+      const emptyRes = await readSliceTool.execute("3", { path: "nope.ts" }, undefined, undefined, {
+        cwd: dir,
+      });
       assert.equal(emptyRes.isError, true);
       checkError(emptyRes.structuredContent, "INVALID_ARGUMENTS");
 
@@ -353,7 +439,10 @@ describe("registerCodeMap Pi adapter validation", () => {
       const freshDir = mkdtempSync(join(tmpdir(), "pi-code-map-cfg-"));
       try {
         mkdirSync(join(freshDir, ".pi"), { recursive: true });
-        writeFileSync(join(freshDir, ".pi", "settings.json"), JSON.stringify({ hashlineEdit: { hashLen: 6 } }));
+        writeFileSync(
+          join(freshDir, ".pi", "settings.json"),
+          JSON.stringify({ hashlineEdit: { hashLen: 6 } }),
+        );
         const spaced = join(freshDir, "alpha beta.md");
         writeFileSync(spaced, "# Hello World\nbody\n");
         const leadingSpace = join(freshDir, " leading.md");
@@ -390,7 +479,10 @@ describe("registerCodeMap Pi adapter validation", () => {
           hashlineEdit: { hashLen: 6 },
         });
         // Mid-session edits must not desync the snapshotted hashLen.
-        writeFileSync(join(freshDir, ".pi", "settings.json"), JSON.stringify({ hashlineEdit: { hashLen: 2 } }));
+        writeFileSync(
+          join(freshDir, ".pi", "settings.json"),
+          JSON.stringify({ hashlineEdit: { hashLen: 2 } }),
+        );
         const afterEditRes = await readSlice2.execute(
           "7",
           { path: " leading.md", ranges: [{ start: 1, end: 1 }], anchors: true },
@@ -437,7 +529,10 @@ describe("registerCodeMap Pi adapter validation", () => {
       // Project hashlineEdit: null replaces global config wholesale and falls back to default 4.
       const projNullCfg = join(fakeHome, "proj-null");
       mkdirSync(join(projNullCfg, ".pi"), { recursive: true });
-      writeFileSync(join(projNullCfg, ".pi", "settings.json"), JSON.stringify({ hashlineEdit: null }));
+      writeFileSync(
+        join(projNullCfg, ".pi", "settings.json"),
+        JSON.stringify({ hashlineEdit: null }),
+      );
       assert.equal(resolveEffectiveHashLen(projNullCfg), 4);
 
       // Default extension entry registers synchronously (zero startup exec subprocess) and snapshots
@@ -468,7 +563,13 @@ describe("registerCodeMap Pi adapter validation", () => {
         },
         async exec() {
           execCalls++;
-          return { code: 0, killed: false, truncated: false, stdout: `${extWorkspace}\n`, stderr: "" };
+          return {
+            code: 0,
+            killed: false,
+            truncated: false,
+            stdout: `${extWorkspace}\n`,
+            stderr: "",
+          };
         },
       };
       loadCodeMap(mockPi);
@@ -479,13 +580,15 @@ describe("registerCodeMap Pi adapter validation", () => {
 
       // Snapshot the new config before the first call even when the legacy file conflicts.
       writeFileSync(configFile, JSON.stringify({ hashLen: 2 }));
-      const sliceRes = await tools.get("read_slice").execute(
-        "snap-1",
-        { path: "sample.txt", ranges: [{ start: 1, end: 1 }], anchors: true },
-        undefined,
-        undefined,
-        trusted,
-      );
+      const sliceRes = await tools
+        .get("read_slice")
+        .execute(
+          "snap-1",
+          { path: "sample.txt", ranges: [{ start: 1, end: 1 }], anchors: true },
+          undefined,
+          undefined,
+          trusted,
+        );
       assert.equal(sliceRes.isError, undefined);
       assert.match(sliceRes.content[0].text, /1#[0-9A-HJKMNP-TV-Z]{8}§hello world/);
 
@@ -493,13 +596,15 @@ describe("registerCodeMap Pi adapter validation", () => {
       for (const fn of handlers.get("session_start") ?? []) {
         fn({ type: "session_start", reason: "new" }, trusted);
       }
-      const nextSessionRes = await tools.get("read_slice").execute(
-        "snap-2",
-        { path: "sample.txt", ranges: [{ start: 1, end: 1 }], anchors: true },
-        undefined,
-        undefined,
-        trusted,
-      );
+      const nextSessionRes = await tools
+        .get("read_slice")
+        .execute(
+          "snap-2",
+          { path: "sample.txt", ranges: [{ start: 1, end: 1 }], anchors: true },
+          undefined,
+          undefined,
+          trusted,
+        );
       assert.equal(nextSessionRes.isError, undefined);
       assert.match(nextSessionRes.content[0].text, /1#[0-9A-HJKMNP-TV-Z]{2}§hello world/);
       assert.equal(readFileSync(legacyFile, "utf8"), legacy);
@@ -507,13 +612,15 @@ describe("registerCodeMap Pi adapter validation", () => {
 
       writeFileSync(configFile, "{");
       const untrusted = { cwd: extWorkspace, isProjectTrusted: () => false };
-      const globalSlice = await tools.get("read_slice").execute(
-        "untrusted",
-        { path: "sample.txt", ranges: [{ start: 1, end: 1 }], anchors: true },
-        undefined,
-        undefined,
-        untrusted,
-      );
+      const globalSlice = await tools
+        .get("read_slice")
+        .execute(
+          "untrusted",
+          { path: "sample.txt", ranges: [{ start: 1, end: 1 }], anchors: true },
+          undefined,
+          undefined,
+          untrusted,
+        );
       assert.match(globalSlice.content[0].text, /1#[0-9A-HJKMNP-TV-Z]{5}§hello world/);
       assert.throws(() => resolveEffectiveHashLen(extWorkspace));
       writeFileSync(configFile, JSON.stringify({ hashLen: 2.5 }));
@@ -524,25 +631,35 @@ describe("registerCodeMap Pi adapter validation", () => {
       writeFileSync(join(extWorkspace, "w.ts"), "const work = 1;\n");
       const aborted = AbortSignal.abort();
       await assert.rejects(
-        () => tools.get("locate").execute("ab-1", { queries: ["work"] }, aborted, undefined, { cwd: extWorkspace }),
+        () =>
+          tools
+            .get("locate")
+            .execute("ab-1", { queries: ["work"] }, aborted, undefined, { cwd: extWorkspace }),
         /aborted/i,
       );
       await assert.rejects(
-        () => tools.get("outline").execute("ab-2", { paths: ["w.ts"] }, aborted, undefined, { cwd: extWorkspace }),
+        () =>
+          tools
+            .get("outline")
+            .execute("ab-2", { paths: ["w.ts"] }, aborted, undefined, { cwd: extWorkspace }),
         /aborted/i,
       );
       await assert.rejects(
         () =>
           tools
             .get("read_slice")
-            .execute("ab-3", { path: "w.ts", symbols: ["work"] }, aborted, undefined, { cwd: extWorkspace }),
+            .execute("ab-3", { path: "w.ts", symbols: ["work"] }, aborted, undefined, {
+              cwd: extWorkspace,
+            }),
         /aborted/i,
       );
       await assert.rejects(
         () =>
           tools
             .get("read_slice")
-            .execute("ab-4", { files: [{ path: "w.ts", symbols: ["work"] }] }, aborted, undefined, { cwd: extWorkspace }),
+            .execute("ab-4", { files: [{ path: "w.ts", symbols: ["work"] }] }, aborted, undefined, {
+              cwd: extWorkspace,
+            }),
         /aborted/i,
       );
     } finally {
@@ -560,14 +677,24 @@ describe("registerCodeMap Pi adapter validation", () => {
 it("rejects shifted tuple slots, invalid source positions and negative body indices in registered schemas", () => {
   const { pi, tools } = createMockPi();
   registerCodeMap(pi);
-  const file = (symbol: readonly unknown[]) => ({ results: [{ path: "file.ts", symbols: [symbol] }] });
-  const slice = (line: readonly unknown[]) => ({ files: [{ path: "file.ts", slices: [{ lines: [line] }] }] });
+  const file = (symbol: readonly unknown[]) => ({
+    results: [{ path: "file.ts", symbols: [symbol] }],
+  });
+  const slice = (line: readonly unknown[]) => ({
+    files: [{ path: "file.ts", slices: [{ lines: [line] }] }],
+  });
   const def = (index: number) => ({
-    results: [{ query: "go", defs: [["file.ts", ["go", 1, 1, "function", "function go()"], index]] }],
+    results: [
+      { query: "go", defs: [["file.ts", ["go", 1, 1, "function", "function go()"], index]] },
+    ],
     bodies: [{ path: "file.ts", start: 1, text: "function go() {}" }],
   });
   for (const [name, valid, invalid] of [
-    ["outline", file(["go", 1, 1, "function", "function go()"]), file(["go", 0, 1, "function", "function go()"])],
+    [
+      "outline",
+      file(["go", 1, 1, "function", "function go()"]),
+      file(["go", 0, 1, "function", "function go()"]),
+    ],
     ["outline", file(["C.go", 1, 1, "method", "go()", 1]), file(["C.go", 1, 1, "method", 1])],
     ["read_slice", slice(["1#15NH", "function go() {}"]), slice([1, "function go() {}"])],
     ["locate", def(0), def(-1)],

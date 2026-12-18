@@ -23,13 +23,19 @@ export function buildDefShapeRegExp(term: string, caseInsensitive: boolean): Reg
   );
 }
 
-export function scoreDefinition(entry: OutlineEntry, query: string, isMarkdown: boolean): number | null {
+export function scoreDefinition(
+  entry: OutlineEntry,
+  query: string,
+  isMarkdown: boolean,
+): number | null {
   if (entry.name === query || entry.qualifiedName === query) return 0;
   const normQuery = isMarkdown ? query : normalizeOperatorSpelling(query);
   const queryFold = foldCase(query);
   const normQueryFold = foldCase(normQuery);
   const normName = isMarkdown ? entry.name : normalizeOperatorSpelling(entry.name);
-  const normQualified = isMarkdown ? entry.qualifiedName : normalizeOperatorSpelling(entry.qualifiedName);
+  const normQualified = isMarkdown
+    ? entry.qualifiedName
+    : normalizeOperatorSpelling(entry.qualifiedName);
   const nameFold = foldCase(entry.name);
   const qualifiedFold = foldCase(entry.qualifiedName);
   const normNameFold = foldCase(normName);
@@ -55,7 +61,8 @@ export function scoreDefinition(entry: OutlineEntry, query: string, isMarkdown: 
   if (
     nameFold.includes(queryFold) ||
     qualifiedFold.includes(queryFold) ||
-    (!isMarkdown && (normNameFold.includes(normQueryFold) || normQualifiedFold.includes(normQueryFold)))
+    (!isMarkdown &&
+      (normNameFold.includes(normQueryFold) || normQualifiedFold.includes(normQueryFold)))
   ) {
     return 3;
   }
@@ -89,7 +96,11 @@ function isExact(def: LocatedDef): boolean {
  * Match every outline against `query`. `pinned` holds the exact definitions of the first collection: in a file outlined
  * again since then, the same qualified names must survive, so `Outer.A.save` never stands in for a removed `A.save`.
  */
-export function collectDefs(files: readonly CandidateFile[], query: string, pinned: ExactNames): QueryDefs {
+export function collectDefs(
+  files: readonly CandidateFile[],
+  query: string,
+  pinned: ExactNames,
+): QueryDefs {
   const matched: LocatedDef[] = [];
   for (const file of files) {
     if (!file.outline) continue;
@@ -99,7 +110,8 @@ export function collectDefs(files: readonly CandidateFile[], query: string, pinn
     for (const entry of file.outline.entries) {
       const score = scoreDefinition(entry, query, isMarkdown);
       if (score === null) continue;
-      if (isPinned && !(requiredNames ? requiredNames.has(entry.qualifiedName) : score <= 1)) continue;
+      if (isPinned && !(requiredNames ? requiredNames.has(entry.qualifiedName) : score <= 1))
+        continue;
       matched.push({ file, entry, score });
     }
   }
@@ -131,5 +143,8 @@ export function pickInlineDefs({ shown }: QueryDefs): readonly LocatedDef[] {
   const production = pool.filter((d) => !d.file.isTest);
   const picked = production.length > 0 ? production : pool;
   if (exact.length > 0) return picked;
-  return picked.slice(0, production.length > 0 ? MAX_LOOSE_INLINE_DEFS : MAX_LOOSE_INLINE_TEST_DEFS);
+  return picked.slice(
+    0,
+    production.length > 0 ? MAX_LOOSE_INLINE_DEFS : MAX_LOOSE_INLINE_TEST_DEFS,
+  );
 }

@@ -2,11 +2,16 @@ import type { Node as SyntaxNode } from "web-tree-sitter";
 import { namedChildrenOf, textWithoutComments } from "./ast.ts";
 
 export function compactCppScope(scopeNode: SyntaxNode): string {
-  return textWithoutComments(scopeNode).replace(/\s*::\s*/g, "::").replace(/\s+/g, " ").trim();
+  return textWithoutComments(scopeNode)
+    .replace(/\s*::\s*/g, "::")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /** Peel qualified scopes off a conversion operator such as `A::B::operator bool`; null when `node` is not one. */
-export function unwrapOperatorCast(node: SyntaxNode): { scopes: string[]; cast: SyntaxNode } | null {
+export function unwrapOperatorCast(
+  node: SyntaxNode,
+): { scopes: string[]; cast: SyntaxNode } | null {
   const scopes: string[] = [];
   let cur: SyntaxNode | null = node;
   while (cur && cur.type === "qualified_identifier") {
@@ -22,7 +27,12 @@ export function unwrapOperatorCast(node: SyntaxNode): { scopes: string[]; cast: 
 export function unwrapDeclaratorChild(node: SyntaxNode): SyntaxNode | null {
   if (node.type === "qualified_identifier") {
     const qName = node.childForFieldName("name");
-    if (qName && (qName.type === "pointer_type_declarator" || qName.type === "pointer_declarator" || qName.type === "reference_declarator")) {
+    if (
+      qName &&
+      (qName.type === "pointer_type_declarator" ||
+        qName.type === "pointer_declarator" ||
+        qName.type === "reference_declarator")
+    ) {
       return qName;
     }
     return null;
@@ -30,7 +40,9 @@ export function unwrapDeclaratorChild(node: SyntaxNode): SyntaxNode | null {
   const byField = node.childForFieldName("declarator");
   if (byField) return byField;
   if (node.type === "parenthesized_declarator" || node.type === "reference_declarator") {
-    return namedChildrenOf(node).find((c) => c.type !== "type_qualifier" && c.type !== "comment") ?? null;
+    return (
+      namedChildrenOf(node).find((c) => c.type !== "type_qualifier" && c.type !== "comment") ?? null
+    );
   }
   return null;
 }

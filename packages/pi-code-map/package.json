@@ -23,7 +23,8 @@
     "test": "node --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "bench": "node dist/bench/outline-bench.js",
-    "check": "npm run typecheck && npm test && npm run build"
+    "lint": "biome check .",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
     "@repomix/tree-sitter-wasms": "^0.1.17",

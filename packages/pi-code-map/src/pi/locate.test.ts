@@ -11,21 +11,32 @@ import { checkError, record, setup } from "../../tests/tool-fixture.ts";
 it("groups trimmed unique queries in first-seen order and preserves requested empty results", async (t) => {
   const { write, run } = setup(t);
   write("sample.ts", "function go() {}\ngo();\nfunction use() {\ngo();\ngo();\n}\n");
-  const { data, text } = await run("locate", { queries: [" \tmissing\n", "go", " ", "missing", "\rgo "] });
+  const { data, text } = await run("locate", {
+    queries: [" \tmissing\n", "go", " ", "missing", "\rgo "],
+  });
   assert.match(text, /=== locate: missing ===[\s\S]+=== locate: go ===/);
   assert.equal(text.match(/=== locate:/g)?.length, 2);
   assert.match(text, /sample\.ts :: \(top-level\)[\s\S]+sample\.ts :: use \[L3-6\]/);
-  assert.deepEqual(data, { results: [
-    { query: "missing", defs: [], refs: [] },
-    {
-      query: "go",
-      defs: [["sample.ts", ["go", 1, 1, "function", "function go()"]]],
-      refs: [
-        ["sample.ts", null, [[2, "go();"]]],
-        ["sample.ts", ["use", 3, 6, "function"], [[4, "go();"], [5, "go();"]]],
-      ],
-    },
-  ] });
+  assert.deepEqual(data, {
+    results: [
+      { query: "missing", defs: [], refs: [] },
+      {
+        query: "go",
+        defs: [["sample.ts", ["go", 1, 1, "function", "function go()"]]],
+        refs: [
+          ["sample.ts", null, [[2, "go();"]]],
+          [
+            "sample.ts",
+            ["use", 3, 6, "function"],
+            [
+              [4, "go();"],
+              [5, "go();"],
+            ],
+          ],
+        ],
+      },
+    ],
+  });
   const empty = await run("locate", { queries: ["absent"], include: "refs" });
   assert.ok(!empty.isError);
   assert.deepEqual(empty.data, { results: [{ query: "absent", refs: [] }] });
@@ -37,7 +48,17 @@ it("ranks production files first and reports only known omitted definitions and 
   write("z.ts", "function same() {}\nsame();\nsame();");
   const defs = await run("locate", { queries: ["same"], include: "defs" });
   const symbol = ["same", 1, 1, "function", "function same()"];
-  assert.deepEqual(defs.data, { results: [{ query: "same", defs: [["z.ts", symbol], ["a.test.ts", symbol]] }] });
+  assert.deepEqual(defs.data, {
+    results: [
+      {
+        query: "same",
+        defs: [
+          ["z.ts", symbol],
+          ["a.test.ts", symbol],
+        ],
+      },
+    ],
+  });
   const refs = await run("locate", { queries: ["same"], include: "refs", maxRefsPerQuery: 1 });
   assert.match(refs.text, /z\.ts :: \(top-level\)[\s\S]+\+2 more refs/);
   assert.partialDeepStrictEqual(refs.data, {
@@ -55,24 +76,41 @@ it("disambiguates enclosing overloads on the same source line with their signatu
   write(path, "void work();\n" + line);
   const { data, text } = await run("locate", { path, queries: ["work"], include: "refs" });
   assert.match(text, /void f\(int\) \[L2-2\][\s\S]+void f\(char\) \[L2-2\]/);
-  assert.deepEqual(data, { results: [{ query: "work", refs: [
-    [path, ["f", 2, 2, "function", "void f(int)"], [[2, line]]],
-    [path, ["f", 2, 2, "function", "void f(char)"], [[2, line]]],
-  ] }] });
+  assert.deepEqual(data, {
+    results: [
+      {
+        query: "work",
+        refs: [
+          [path, ["f", 2, 2, "function", "void f(int)"], [[2, line]]],
+          [path, ["f", 2, 2, "function", "void f(char)"], [[2, line]]],
+        ],
+      },
+    ],
+  });
 });
 
 it("centers both snippets on the live hit at the end of a long line without splitting emoji", async (t) => {
   const { write, run } = setup(t);
   const path = "long.ts";
   write(path, "function wrap() {\n  /* target() " + "😀".repeat(200) + " */ target(42);\n}");
-  const { data, text } = await run("locate", { path, queries: ["target"], include: "refs", anchors: true });
+  const { data, text } = await run("locate", {
+    path,
+    queries: ["target"],
+    include: "refs",
+    anchors: true,
+  });
   const snippet = text.match(/^\s*L2: (.+)$/m)?.[1];
   assert.ok(snippet && snippet.length <= 140 && snippet.isWellFormed());
   assert.match(snippet, /target\(42\);/);
   assert.doesNotMatch(text, /2#[0-9A-Z]+|target\(\)/);
-  assert.deepEqual(data, { results: [{
-    query: "target", refs: [[path, ["wrap", 1, 3, "function"], [[2, snippet]]]],
-  }] });
+  assert.deepEqual(data, {
+    results: [
+      {
+        query: "target",
+        refs: [[path, ["wrap", 1, 3, "function"], [[2, snippet]]]],
+      },
+    ],
+  });
 });
 
 it("selects a live escaped reference without reusing its declaration or a neighboring caller's hit", async (t) => {
@@ -83,14 +121,21 @@ it("selects a live escaped reference without reusing its declaration or a neighb
   const second = "function other() { /* " + gap + " */ target(2); }";
   write(path, first + " " + second);
   const { data, text } = await run("locate", { queries: ["target"], include: "refs" });
-  const snippets = [...text.matchAll(/^    L1: (.+)$/gm)].map(match => match[1]);
+  const snippets = [...text.matchAll(/^    L1: (.+)$/gm)].map((match) => match[1]);
   assert.equal(snippets.length, 2);
   assert.match(snippets[0], /t\\u0061rget\(1\)/);
   assert.match(snippets[1], /target\(2\)/);
-  assert.deepEqual(data, { results: [{ query: "target", refs: [
-    [path, ["target", 1, 1, "function"], [[1, snippets[0]]]],
-    [path, ["other", 1, 1, "function"], [[1, snippets[1]]]],
-  ] }] });
+  assert.deepEqual(data, {
+    results: [
+      {
+        query: "target",
+        refs: [
+          [path, ["target", 1, 1, "function"], [[1, snippets[0]]]],
+          [path, ["other", 1, 1, "function"], [[1, snippets[1]]]],
+        ],
+      },
+    ],
+  });
 });
 
 it("shares overlapping anchored bodies but gives adjacent declarations separate indices", async (t) => {
@@ -98,7 +143,11 @@ it("shares overlapping anchored bodies but gives adjacent declarations separate 
   const path = "box.ts";
   write(path, "class Box {\n  run() {}\n}\nfunction next() {}");
   const { data, text } = await run("locate", {
-    path, queries: ["Box", "Box.run", "next"], include: "defs", readDefs: true, anchors: true,
+    path,
+    queries: ["Box", "Box.run", "next"],
+    include: "defs",
+    readDefs: true,
+    anchors: true,
   });
   assert.equal(text.match(/2#47EV§  run\(\) \{\}/g)?.length, 1);
   assert.deepEqual(data, {
@@ -108,7 +157,14 @@ it("shares overlapping anchored bodies but gives adjacent declarations separate 
       { query: "next", defs: [[path, ["next", 4, 4, "function", "function next()"], 1]] },
     ],
     bodies: [
-      { path, lines: [["1#QK66", "class Box {"], ["2#47EV", "  run() {}"], ["3#FNSZ", "}"]] },
+      {
+        path,
+        lines: [
+          ["1#QK66", "class Box {"],
+          ["2#47EV", "  run() {}"],
+          ["3#FNSZ", "}"],
+        ],
+      },
       { path, lines: [["4#NW6X", "function next() {}"]] },
     ],
   });
@@ -119,7 +175,12 @@ it("keeps only bodies referenced by the budgeted definitions and renumbers later
   const path = "long-module-name.ts";
   const count = 420;
   write(path, "function same() {}\n".repeat(count) + "function tail() {}");
-  const { data } = await run("locate", { path, queries: ["same", "tail"], include: "defs", readDefs: true });
+  const { data } = await run("locate", {
+    path,
+    queries: ["same", "tail"],
+    include: "defs",
+    readDefs: true,
+  });
   record(data);
   assert.ok(Array.isArray(data.results) && Array.isArray(data.bodies));
   const [same, tail] = data.results;
@@ -138,9 +199,18 @@ it("marks only the unfinished body when the next adjacent definition runs out of
   const { write, run } = setup(t);
   const path = "partial.ts";
   const first = "function small() {}";
-  const second = ["function large() {", ...Array.from({ length: 400 }, (_, i) => "  // " + i + "x".repeat(90)), "}"];
+  const second = [
+    "function large() {",
+    ...Array.from({ length: 400 }, (_, i) => "  // " + i + "x".repeat(90)),
+    "}",
+  ];
   write(path, [first, ...second].join("\n"));
-  const { text, data } = await run("locate", { path, queries: ["small", "large"], include: "defs", readDefs: true });
+  const { text, data } = await run("locate", {
+    path,
+    queries: ["small", "large"],
+    include: "defs",
+    readDefs: true,
+  });
   assert.ok(text.length <= 24_000);
   assert.match(text, /L2-403[\s\S]+(?:truncated|remaining)/i);
   record(data);
@@ -165,20 +235,38 @@ it("does not index or anchor a body with only a preview", async (t) => {
   const { write, run } = setup(t);
   const path = "huge.ts";
   write(path, "function huge() { /* " + "😀".repeat(18_000) + " */ }");
-  const { data, text } = await run("locate", { path, queries: ["huge"], include: "defs", readDefs: true, anchors: true });
+  const { data, text } = await run("locate", {
+    path,
+    queries: ["huge"],
+    include: "defs",
+    readDefs: true,
+    anchors: true,
+  });
   assert.ok(text.length <= 24_000 && text.isWellFormed());
   assert.doesNotMatch(text, /1#[0-9A-Z]+/);
   assert.match(text, /omitted|not shown/i);
   record(data);
-  assert.deepEqual(data.results, [{ query: "huge", defs: [[path, ["huge", 1, 1, "function", "function huge()"]]] }]);
+  assert.deepEqual(data.results, [
+    { query: "huge", defs: [[path, ["huge", 1, 1, "function", "function huge()"]]] },
+  ]);
   assert.deepEqual(data.bodies ?? [], []);
   assert.equal(data.omittedBodies, 1);
   assert.equal(data.truncated, true);
 });
 
 it("keeps the same path and line from different search passes in separate snapshots", async (t) => {
-  const bundled = join(homedir(), ".pi", "agent", "bin", process.platform === "win32" ? "rg.exe" : "rg");
-  if (!["rg", bundled].some(bin => childProcess.spawnSync(bin, ["--version"], { stdio: "ignore" }).status === 0)) {
+  const bundled = join(
+    homedir(),
+    ".pi",
+    "agent",
+    "bin",
+    process.platform === "win32" ? "rg.exe" : "rg",
+  );
+  if (
+    !["rg", bundled].some(
+      (bin) => childProcess.spawnSync(bin, ["--version"], { stdio: "ignore" }).status === 0,
+    )
+  ) {
     return t.skip("requires ripgrep to change the file between scans");
   }
   const { write, run } = setup(t);
@@ -195,15 +283,27 @@ it("keeps the same path and line from different search passes in separate snapsh
   syncBuiltinESMExports();
   try {
     const { text, data } = await run("locate", {
-      path, queries: ["original", "replacement"], readDefs: true, include: "defs",
+      path,
+      queries: ["original", "replacement"],
+      readDefs: true,
+      include: "defs",
     });
     assert.ok(text.includes(before) && text.includes(after));
     assert.deepEqual(data, {
       results: [
-        { query: "original", defs: [[path, ["original", 1, 1, "function", "function original()"], 0]] },
-        { query: "replacement", defs: [[path, ["replacement", 1, 1, "function", "function replacement()"], 1]] },
+        {
+          query: "original",
+          defs: [[path, ["original", 1, 1, "function", "function original()"], 0]],
+        },
+        {
+          query: "replacement",
+          defs: [[path, ["replacement", 1, 1, "function", "function replacement()"], 1]],
+        },
       ],
-      bodies: [{ path, start: 1, text: before }, { path, start: 1, text: after }],
+      bodies: [
+        { path, start: 1, text: before },
+        { path, start: 1, text: after },
+      ],
     });
   } finally {
     probe.mock.restore();
@@ -280,14 +380,16 @@ it("preserves CRCRLF boundaries in plain locate bodies, budgets internal CR join
     anchors: true,
   });
   record(anchored.data);
-  assert.deepEqual(anchored.data.bodies, [{
-    path: "funcs.ts",
-    lines: [
-      [formatAnchor(1, "export function first() {\r"), "export function first() {\r"],
-      [formatAnchor(2, "  return 1;"), "  return 1;"],
-      [formatAnchor(3, "}"), "}"],
-    ],
-  }]);
+  assert.deepEqual(anchored.data.bodies, [
+    {
+      path: "funcs.ts",
+      lines: [
+        [formatAnchor(1, "export function first() {\r"), "export function first() {\r"],
+        [formatAnchor(2, "  return 1;"), "  return 1;"],
+        [formatAnchor(3, "}"), "}"],
+      ],
+    },
+  ]);
 
   // Single-line body ending in CR with exact LOCATE_MAX_CHARS length must fit without false omission.
   const prefix = "export function exactFit() { return '";
@@ -319,7 +421,9 @@ it("preserves CRCRLF boundaries in plain locate bodies, budgets internal CR join
     anchors: false,
   });
   record(splitRes.data);
-  assert.deepEqual(splitRes.data.bodies, [{ path: "split-cr.ts", start: 1, text: head, truncated: true }]);
+  assert.deepEqual(splitRes.data.bodies, [
+    { path: "split-cr.ts", start: 1, text: head, truncated: true },
+  ]);
 });
 
 it("warns on displayed CR in locate refs while preserving raw snippets and literal ␍", async (t) => {
@@ -336,24 +440,34 @@ it("warns on displayed CR in locate refs while preserving raw snippets and liter
 
   const crRef = await run("locate", { path: "refs.ts", queries: ["target"], include: "refs" });
   assert.ok(crRef.text.includes(`left␍right"); }${CR_DISPLAY_NOTE}`));
-  assert.ok(crRef.text.includes('    L3: export function callerA() { return target("left␍right"); }'));
+  assert.ok(
+    crRef.text.includes('    L3: export function callerA() { return target("left␍right"); }'),
+  );
   assert.ok(!crRef.text.includes("\r"));
   write("tiny.ts", 'target("\r");');
   const clipped = await locateSymbols({
-    cwd, path: "tiny.ts", queries: ["target"], include: "refs", maxChars: 74,
+    cwd,
+    path: "tiny.ts",
+    queries: ["target"],
+    include: "refs",
+    maxChars: 74,
   });
   assert.ok(clipped.text.length <= 96);
   assert.equal(clipped.truncated, true);
   assert.ok(!clipped.text.includes("␍"), clipped.text);
   assert.deepEqual(crRef.data, {
-    results: [{
-      query: "target",
-      refs: [[
-        "refs.ts",
-        ["callerA", 3, 3, "function"],
-        [[3, 'export function callerA() { return target("left\rright"); }']],
-      ]],
-    }],
+    results: [
+      {
+        query: "target",
+        refs: [
+          [
+            "refs.ts",
+            ["callerA", 3, 3, "function"],
+            [[3, 'export function callerA() { return target("left\rright"); }']],
+          ],
+        ],
+      },
+    ],
   });
 
   const glyphOnly = await run("locate", {
@@ -362,17 +476,24 @@ it("warns on displayed CR in locate refs while preserving raw snippets and liter
     include: "both",
     readDefs: true,
   });
-  assert.ok(glyphOnly.text.includes('only ␍ here'));
+  assert.ok(glyphOnly.text.includes("only ␍ here"));
   assert.ok(!glyphOnly.text.includes(CR_DISPLAY_NOTE), "literal U+240D must never trigger CR note");
 
-  const both = await run("locate", { path: "refs.ts", queries: ["literalGlyph", "target"], include: "refs" });
+  const both = await run("locate", {
+    path: "refs.ts",
+    queries: ["literalGlyph", "target"],
+    include: "refs",
+  });
   assert.ok(both.text.includes("REFS (1 in 1 file):\n  refs.ts :: callerB"));
   assert.equal(both.text.split(CR_DISPLAY_NOTE).length, 2);
 
   // Truncated locate index that cuts before a late CR ref must omit CR_DISPLAY_NOTE and obey maxChars.
   const manyCallers = [
     "export function mark(s: string) { return s; }",
-    ...Array.from({ length: 12 }, (_, i) => `export function c${String(i).padStart(2, "0")}() { return mark("clean_${i}"); }`),
+    ...Array.from(
+      { length: 12 },
+      (_, i) => `export function c${String(i).padStart(2, "0")}() { return mark("clean_${i}"); }`,
+    ),
     'export function zLast() { return mark("late\rcr"); }',
   ].join("\n");
   write("many-refs.ts", manyCallers);

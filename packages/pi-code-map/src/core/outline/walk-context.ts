@@ -111,7 +111,11 @@ export function nodeSpan(node: SyntaxNode): EntrySpan {
 
 /** Pull `baseLine` up to the decorators, attributes, or wrapper that begin the declaration. */
 export function effectiveStartLine(site: DeclSite, baseLine: number): number {
-  return Math.min(baseLine, site.attrStart?.line ?? baseLine, site.inherited.outerStartLine ?? baseLine);
+  return Math.min(
+    baseLine,
+    site.attrStart?.line ?? baseLine,
+    site.inherited.outerStartLine ?? baseLine,
+  );
 }
 
 export function siteSpan(site: DeclSite): EntrySpan {
@@ -124,7 +128,9 @@ export function wrapperInherited(site: DeclSite): Inherited {
   const childStartLine = site.child.startPosition.row + 1;
   return {
     outerStartLine: effectiveStartLine(site, childStartLine),
-    ...(site.docStartLine !== undefined ? { docStartLine: site.docStartLine, docEndLine: childStartLine } : {}),
+    ...(site.docStartLine !== undefined
+      ? { docStartLine: site.docStartLine, docEndLine: childStartLine }
+      : {}),
   };
 }
 

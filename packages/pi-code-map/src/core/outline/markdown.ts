@@ -98,7 +98,9 @@ function parseMarkdownDocument(
   maxDepth: number,
   collectMaskedLines: boolean,
 ): { outline: FileOutline; maskedLines?: string[] } {
-  type MdContainer = { readonly kind: "bq" } | { readonly kind: "list"; readonly contentIndent: number; emptySoFar: boolean };
+  type MdContainer =
+    | { readonly kind: "bq" }
+    | { readonly kind: "list"; readonly contentIndent: number; emptySoFar: boolean };
 
   const lines = splitLines(source);
   const outLines = collectMaskedLines ? [...lines] : null;
@@ -134,7 +136,12 @@ function parseMarkdownDocument(
   };
   const sameContainers = (a: readonly MdContainer[], b: readonly MdContainer[]): boolean =>
     a.length === b.length &&
-    a.every((c, idx) => c.kind === b[idx].kind && (c.kind === "bq" || c.contentIndent === (b[idx] as { contentIndent: number }).contentIndent));
+    a.every(
+      (c, idx) =>
+        c.kind === b[idx].kind &&
+        (c.kind === "bq" ||
+          c.contentIndent === (b[idx] as { contentIndent: number }).contentIndent),
+    );
 
   const THEMATIC_BREAK_RE = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
   const HTML_TYPE1_START_RE = /^ {0,3}<(?:pre|script|style|textarea)(?:[ \t>]|$)/i;
@@ -199,7 +206,10 @@ function parseMarkdownDocument(
     return s.slice(idx);
   };
 
-  const peelOneBlockquote = (s: string, startCol = 0): { matched: boolean; rest: string; nextCol: number } => {
+  const peelOneBlockquote = (
+    s: string,
+    startCol = 0,
+  ): { matched: boolean; rest: string; nextCol: number } => {
     const m = /^ {0,3}>/.exec(s);
     if (!m) return { matched: false, rest: s, nextCol: startCol };
     const afterGtCol = startCol + m[0].length;
@@ -217,7 +227,10 @@ function parseMarkdownDocument(
   };
 
   /** Match `line` against an ordered stack of open `bq`/`list` containers, returning how many matched, remaining text, and physical column. */
-  const matchStack = (line: string, stack: readonly MdContainer[]): { matched: number; rest: string; col: number } => {
+  const matchStack = (
+    line: string,
+    stack: readonly MdContainer[],
+  ): { matched: number; rest: string; col: number } => {
     let rest = line;
     let colOffset = 0;
     for (let k = 0; k < stack.length; k++) {
@@ -325,7 +338,9 @@ function parseMarkdownDocument(
    * Consume leading CommonMark §4.7 link-reference definitions (`[label]: dest [title]`)
    * from a paragraph buffer before checking whether a Setext underline turns the remaining lines into a heading.
    */
-  const stripLeadingLinkRefDefs = (pLines: readonly string[]): { remaining: string[]; consumedLines: number } => {
+  const stripLeadingLinkRefDefs = (
+    pLines: readonly string[],
+  ): { remaining: string[]; consumedLines: number } => {
     let idx = 0;
     const isValidDest = (tok: string): boolean => {
       if (tok.startsWith("<")) {
@@ -723,7 +738,10 @@ function parseMarkdownDocument(
         const closeIdx = cur.indexOf("-->", openIdx + 4);
         if (closeIdx !== -1) {
           const end = closeIdx + 3;
-          outLines[i] = cur.slice(0, openIdx) + " ".repeat(end - openIdx) + maskInlineMdHtmlComments(cur.slice(end));
+          outLines[i] =
+            cur.slice(0, openIdx) +
+            " ".repeat(end - openIdx) +
+            maskInlineMdHtmlComments(cur.slice(end));
         } else {
           outLines[i] = cur.slice(0, openIdx) + " ".repeat(cur.length - openIdx);
         }

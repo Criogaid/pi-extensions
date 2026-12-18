@@ -61,7 +61,8 @@ function listRanges(ranges: readonly SourceRange[], maxChars: number): string {
   let text = "";
   for (const [i, range] of ranges.entries()) {
     const piece = i === 0 ? formatRange(range) : `, ${formatRange(range)}`;
-    if (i > 0 && text.length + piece.length > maxChars) return `${text}, +${ranges.length - i} more`;
+    if (i > 0 && text.length + piece.length > maxChars)
+      return `${text}, +${ranges.length - i} more`;
     text += piece;
   }
   return text;
@@ -72,7 +73,8 @@ function fitMissingSymbols(names: readonly string[], maxChars: number): string {
   const full = `[missing symbols: ${names.join(", ")}]`;
   if (full.length <= maxChars) return full;
   const compact = `[missing: ${names.length}]`;
-  if (maxChars < `[missing symbols: … (+${names.length} more)]`.length) return compact.length <= maxChars ? compact : "";
+  if (maxChars < `[missing symbols: … (+${names.length} more)]`.length)
+    return compact.length <= maxChars ? compact : "";
 
   const prefix = "[missing symbols: ";
   const shown: string[] = [];
@@ -104,7 +106,9 @@ function describeRemaining(
   const listChars = Math.floor(maxChars / 8);
   return [
     ...(primary.length > 0 ? [`remaining: ${listRanges(primary, listChars)}`] : []),
-    ...(dependencies.length > 0 ? [`remainingDependencies: ${listRanges(dependencies, listChars)}`] : []),
+    ...(dependencies.length > 0
+      ? [`remainingDependencies: ${listRanges(dependencies, listChars)}`]
+      : []),
   ].join("; ");
 }
 
@@ -172,7 +176,8 @@ export function renderSlices(source: SliceSource, { maxChars, pageChars }: Slice
     }
   }
 
-  const missing = missingSymbols.length > 0 ? `[missing symbols: ${missingSymbols.join(", ")}]` : "";
+  const missing =
+    missingSymbols.length > 0 ? `[missing symbols: ${missingSymbols.join(", ")}]` : "";
   const missingChars = missing ? missing.length + 1 : 0;
   const finish = (kept: readonly Chunk[], isCut: boolean): SliceText => {
     if (firstCrChunk !== undefined && kept[firstCrChunk]?.line !== undefined) {
@@ -186,7 +191,8 @@ export function renderSlices(source: SliceSource, { maxChars, pageChars }: Slice
       truncated: isCut || note !== missing,
     };
   };
-  if (!overflowed && (used + missingChars <= maxChars || rows.length === 0)) return finish(chunks, false);
+  if (!overflowed && (used + missingChars <= maxChars || rows.length === 0))
+    return finish(chunks, false);
 
   const room = maxChars - Math.min(missingChars, MISSING_RESERVE_CHARS);
   if (!overflowed && used <= room) return finish(chunks, false);
@@ -200,12 +206,14 @@ export function renderSlices(source: SliceSource, { maxChars, pageChars }: Slice
       const { endChars, chunkCount } = rows[next - 1];
       if (endChars > room) continue;
       const text = note(rows[next]);
-      if (endChars + text.length + 1 <= room) return finish([...chunks.slice(0, chunkCount), { text }], true);
+      if (endChars + text.length + 1 <= room)
+        return finish([...chunks.slice(0, chunkCount), { text }], true);
     }
   }
 
   // Not even the first line fits beside the notice.
-  if (slices.length === 0) return { text: clampText(header, maxChars), shownRanges: [], spans: [], truncated: true };
+  if (slices.length === 0)
+    return { text: clampText(header, maxChars), shownRanges: [], spans: [], truncated: true };
   const first = rows[0] ?? { sliceIndex: 0, line: slices[0].start, chunkCount: 0, endChars: 0 };
   const firstHeader = sliceHeader(first.sliceIndex);
   const line = source.rawLine(first.line);
@@ -214,17 +222,22 @@ export function renderSlices(source: SliceSource, { maxChars, pageChars }: Slice
   const available = Math.max(0, room - base.length - 1);
   const remaining = describeRemaining(slices, primary.length, first, maxChars);
   const size = `single line L${first.line} is ${line.length} chars`;
-  const reason = formattedChars > available
-    ? `${size} (${formattedChars}c formatted, exceeds ${available}c remaining in ${maxChars}c budget)`
-    : `${size} and leaves no space for the continuation`;
+  const reason =
+    formattedChars > available
+      ? `${size} (${formattedChars}c formatted, exceeds ${available}c remaining in ${maxChars}c budget)`
+      : `${size} and leaves no space for the continuation`;
   // Only the formatted line itself can exceed a full page. A long path, labels or a
   // small batch share can crowd it out of this display without making the line too long.
-  const advice = formattedChars > pageChars
-    ? "use bash/python to inspect the full line"
-    : base.length + 1 + formattedChars > pageChars
-      ? "use read for this line"
-      : "read just this range in a separate call";
-  for (const note of [`[... ${reason}; ${advice}; ${remaining}]`, `[... truncated at L${first.line}, ${size}]`]) {
+  const advice =
+    formattedChars > pageChars
+      ? "use bash/python to inspect the full line"
+      : base.length + 1 + formattedChars > pageChars
+        ? "use read for this line"
+        : "read just this range in a separate call";
+  for (const note of [
+    `[... ${reason}; ${advice}; ${remaining}]`,
+    `[... truncated at L${first.line}, ${size}]`,
+  ]) {
     if (base.length + note.length + 1 > room) continue;
     const prefix = `${first.line} [preview] `;
     const previewChars = room - base.length - note.length - 2 - prefix.length;
@@ -232,15 +245,23 @@ export function renderSlices(source: SliceSource, { maxChars, pageChars }: Slice
     if (preview.includes("\r")) preview = clampText(line, previewChars - CR_DISPLAY_NOTE.length);
     if (preview.length < MIN_PREVIEW_CHARS) preview = "";
     const displayHeader = preview.includes("\r") ? header + CR_DISPLAY_NOTE : header;
-    return finish([
-      { text: displayHeader }, { text: firstHeader },
-      ...(preview ? [{ text: prefix + formatLineContent(preview) }] : []),
-      { text: note },
-    ], true);
+    return finish(
+      [
+        { text: displayHeader },
+        { text: firstHeader },
+        ...(preview ? [{ text: prefix + formatLineContent(preview) }] : []),
+        { text: note },
+      ],
+      true,
+    );
   }
   // A long path or range label can crowd out the resume point.
   const note = shortNote(first);
-  if (note.length > maxChars) return { text: clampText(header, maxChars), shownRanges: [], spans: [], truncated: true };
+  if (note.length > maxChars)
+    return { text: clampText(header, maxChars), shownRanges: [], spans: [], truncated: true };
   const headerChars = maxChars - note.length - 1;
-  return finish([...(headerChars > 0 ? [{ text: clampText(header, headerChars) }] : []), { text: note }], true);
+  return finish(
+    [...(headerChars > 0 ? [{ text: clampText(header, headerChars) }] : []), { text: note }],
+    true,
+  );
 }

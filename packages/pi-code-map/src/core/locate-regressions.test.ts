@@ -7,8 +7,18 @@ import { it } from "node:test";
 import { locateSymbols } from "./locate.ts";
 
 it("reports the ripgrep match-event cap and returns the same path-ordered partial scan", async (t) => {
-  const bundledRg = join(homedir(), ".pi", "agent", "bin", process.platform === "win32" ? "rg.exe" : "rg");
-  if (!["rg", bundledRg].some((bin) => spawnSync(bin, ["--version"], { stdio: "ignore", windowsHide: true }).status === 0)) {
+  const bundledRg = join(
+    homedir(),
+    ".pi",
+    "agent",
+    "bin",
+    process.platform === "win32" ? "rg.exe" : "rg",
+  );
+  if (
+    !["rg", bundledRg].some(
+      (bin) => spawnSync(bin, ["--version"], { stdio: "ignore", windowsHide: true }).status === 0,
+    )
+  ) {
     t.skip("requires ripgrep JSON events");
     return;
   }
@@ -21,7 +31,8 @@ it("reports the ripgrep match-event cap and returns the same path-ordered partia
     writeFileSync(join(cwd, `${name}.txt`), line.repeat(190));
   }
 
-  const scan = () => locateSymbols({ cwd, queries: ["OverflowNeedle"], include: "refs", maxRefsPerQuery: 1 });
+  const scan = () =>
+    locateSymbols({ cwd, queries: ["OverflowNeedle"], include: "refs", maxRefsPerQuery: 1 });
   const first = await scan();
   assert.match(first.text, /partial scan: per-file\/scan match cap reached/);
   assert.match(first.text, /\ba\.txt :: \(top-level\)/);
@@ -31,10 +42,15 @@ it("reports the ripgrep match-event cap and returns the same path-ordered partia
 
 const referenceCases = [
   {
-    title: "promotes a live case-insensitive word above an exact comment and reports omitted substring hits",
+    title:
+      "promotes a live case-insensitive word above an exact comment and reports omitted substring hits",
     source: "// Needle\nneedle();\nneedleSuffix();\n",
     query: "Needle",
-    expected: ["REFS (1 in 1 file (+1 substring)):", "  sample.js :: (top-level)", "    L2: needle();"],
+    expected: [
+      "REFS (1 in 1 file (+1 substring)):",
+      "  sample.js :: (top-level)",
+      "    L2: needle();",
+    ],
   },
   {
     title: "promotes a live substring when the exact word appears only in a comment",
@@ -46,7 +62,11 @@ const referenceCases = [
     title: "keeps the exact tier and reports two looser matches when every hit is in a comment",
     source: "// Needle\n// needle\n// needleSuffix\n",
     query: "Needle",
-    expected: ["REFS (1 in 1 file (+2 case-insensitive/substring)):", "  sample.js :: (top-level)", "    L1: // Needle"],
+    expected: [
+      "REFS (1 in 1 file (+2 case-insensitive/substring)):",
+      "  sample.js :: (top-level)",
+      "    L1: // Needle",
+    ],
   },
   {
     title: "finds a qualified member call split across lines",
@@ -64,7 +84,11 @@ const referenceCases = [
     title: "finds a qualified JavaScript reference with a Unicode escape in the owner",
     source: String.raw`\u004fwner.member();` + "\n",
     query: "Owner.member",
-    expected: ["REFS (1 in 1 file):", "  sample.js :: (top-level)", String.raw`    L1: \u004fwner.member();`],
+    expected: [
+      "REFS (1 in 1 file):",
+      "  sample.js :: (top-level)",
+      String.raw`    L1: \u004fwner.member();`,
+    ],
   },
 ];
 
@@ -83,7 +107,10 @@ for (const { title, source, query, expected } of referenceCases) {
 it("places the size notice after the first requested empty kind in a batch", async (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "pi-locate-empty-kind-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  writeFileSync(join(cwd, "sample.js"), "function Defined() {}\nCalled();\nfunction Used() {}\nUsed();\n");
+  writeFileSync(
+    join(cwd, "sample.js"),
+    "function Defined() {}\nCalled();\nfunction Used() {}\nUsed();\n",
+  );
   const notice = "Files over 2 MiB are not searched.";
 
   for (const [queries, emptyKind] of [
@@ -137,11 +164,19 @@ it("uses the index budget first and counts definitions with no source line shown
   // A long query header leaves room for a body when the index stops at the preceding line.
   const third = `Third${"x".repeat(partialBodyChars)}`;
   const thirdSource = `function ${third}() { return 3; }`;
-  writeFileSync(join(cwd, "sample.ts"), [
-    "function First() {",
-    ...Array.from({ length: 20 }, (_, i) => `  // step ${i + 1}`),
-    "}", "", "function Second() { return 2; }", "", thirdSource, "",
-  ].join("\n"));
+  writeFileSync(
+    join(cwd, "sample.ts"),
+    [
+      "function First() {",
+      ...Array.from({ length: 20 }, (_, i) => `  // step ${i + 1}`),
+      "}",
+      "",
+      "function Second() { return 2; }",
+      "",
+      thirdSource,
+      "",
+    ].join("\n"),
+  );
   const options = { cwd, queries: ["First", "Second", third], include: "defs" } as const;
   const index = await locateSymbols(options);
   assert.equal(index.totalDefs, 3);
@@ -177,7 +212,10 @@ it("uses the index budget first and counts definitions with no source line shown
   const partialIndex = `${beforeThird}\n${indexCutNote}`;
   const maxChars = partialIndex.length + partialBodyChars;
   const partial = await locateSymbols({ ...options, readDefs: true, maxChars });
-  assert.ok(partial.text.startsWith(`${partialIndex}\n\n=== DEFINITION BODIES ===\n`), partial.text);
+  assert.ok(
+    partial.text.startsWith(`${partialIndex}\n\n=== DEFINITION BODIES ===\n`),
+    partial.text,
+  );
   assert.ok(partial.text.length <= maxChars, partial.text);
   assert.equal(partial.truncated, true);
   const body = partial.text.slice(partialIndex.length);

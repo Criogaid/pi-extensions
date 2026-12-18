@@ -24,7 +24,12 @@ export type ColumnSpan = readonly [number, number];
 export function buildLineProbe(line: string, language: QualifiedLanguage | null): LineProbe {
   if (language === "js" && hasJsEscape(line)) {
     const { decoded, origStart, origEnd } = decodeJsUnicodeEscapesWithMap(line);
-    return { text: decoded, lineStart: 0, lineEnd: decoded.length, columns: { start: origStart, end: origEnd } };
+    return {
+      text: decoded,
+      lineStart: 0,
+      lineEnd: decoded.length,
+      columns: { start: origStart, end: origEnd },
+    };
   }
   return { text: line, lineStart: 0, lineEnd: line.length, columns: null };
 }
@@ -50,9 +55,17 @@ export function buildQualifiedProbe(
     nonEmpty++;
     if (/[;{}]/.test(text)) break;
   }
-  const prefix = prevLines.reverse().map((l) => `${l}\n`).join("");
+  const prefix = prevLines
+    .reverse()
+    .map((l) => `${l}\n`)
+    .join("");
   return withTemplatesStripped(
-    { ...current, text: prefix + current.text, lineStart: prefix.length, lineEnd: prefix.length + current.lineEnd },
+    {
+      ...current,
+      text: prefix + current.text,
+      lineStart: prefix.length,
+      lineEnd: prefix.length + current.lineEnd,
+    },
     language,
   );
 }
@@ -69,13 +82,24 @@ export function withTemplatesStripped(probe: LineProbe, language: QualifiedLangu
  * non-empty code lines across any number of intervening blank/comment lines.
  */
 export function buildOperatorProbe(maskedLines: readonly string[], startIdx: number): LineProbe {
-  const isSpliced = (idx: number) => idx + 1 < maskedLines.length && maskedLines[idx].endsWith("\\");
-  const content = (idx: number) => (isSpliced(idx) ? maskedLines[idx].slice(0, -1) : maskedLines[idx]);
+  const isSpliced = (idx: number) =>
+    idx + 1 < maskedLines.length && maskedLines[idx].endsWith("\\");
+  const content = (idx: number) =>
+    isSpliced(idx) ? maskedLines[idx].slice(0, -1) : maskedLines[idx];
   const head = content(startIdx);
-  const probe = (text: string): LineProbe => ({ text, lineStart: 0, lineEnd: head.length, columns: null });
+  const probe = (text: string): LineProbe => ({
+    text,
+    lineStart: 0,
+    lineEnd: head.length,
+    columns: null,
+  });
   // If a terminator (`;`, `{`, `}`) already appears after the last `operator` on `head`, no continuation needed.
   const lastOpIdx = head.search(/\boperator\b(?![\s\S]*\boperator\b)/);
-  if (!isSpliced(startIdx) && lastOpIdx !== -1 && /[;{}]/.test(head.slice(lastOpIdx + "operator".length))) {
+  if (
+    !isSpliced(startIdx) &&
+    lastOpIdx !== -1 &&
+    /[;{}]/.test(head.slice(lastOpIdx + "operator".length))
+  ) {
     return probe(head);
   }
   let text = head;
@@ -90,7 +114,12 @@ export function buildOperatorProbe(maskedLines: readonly string[], startIdx: num
     if (trimmed.length > 0) nonEmpty++;
     if (isSpliced(idx)) continue;
     const tailChars = text.length - head.length;
-    if (/[;{}]/.test(piece) || nonEmpty >= MAX_OPERATOR_TAIL_LINES || tailChars >= MAX_OPERATOR_TAIL_CHARS) break;
+    if (
+      /[;{}]/.test(piece) ||
+      nonEmpty >= MAX_OPERATOR_TAIL_LINES ||
+      tailChars >= MAX_OPERATOR_TAIL_CHARS
+    )
+      break;
   }
   return probe(text);
 }
@@ -106,11 +135,17 @@ function unboundColumns(
   const to = end - probe.lineStart;
   const colStart = probe.columns?.start[from] ?? from;
   const colEnd = probe.columns?.end[to - 1] ?? to;
-  return bindings.some(([bStart, bEnd]) => colStart < bEnd && bStart < colEnd) ? null : [colStart, colEnd];
+  return bindings.some(([bStart, bEnd]) => colStart < bEnd && bStart < colEnd)
+    ? null
+    : [colStart, colEnd];
 }
 
 /** Start columns where `re` (global) matches on the probed line outside `bindings`. */
-export function collectOccurrences(re: RegExp, probe: LineProbe, bindings: readonly ColumnSpan[]): number[] {
+export function collectOccurrences(
+  re: RegExp,
+  probe: LineProbe,
+  bindings: readonly ColumnSpan[],
+): number[] {
   return collectOccurrenceSpans(re, probe, bindings).map(([start]) => start);
 }
 
@@ -122,7 +157,11 @@ export function collectOccurrenceSpans(
 ): ColumnSpan[] {
   const spans: ColumnSpan[] = [];
   re.lastIndex = 0;
-  for (let m = re.exec(probe.text); m !== null && m.index < probe.lineEnd; m = re.exec(probe.text)) {
+  for (
+    let m = re.exec(probe.text);
+    m !== null && m.index < probe.lineEnd;
+    m = re.exec(probe.text)
+  ) {
     const end = m.index + m[0].length;
     if (end <= probe.lineStart) continue;
     const span = unboundColumns(probe, m.index, end, bindings);
@@ -154,7 +193,11 @@ export function collectSubstringSpans(
     }
   }
   const spans: ColumnSpan[] = [];
-  for (let at = lower.indexOf(needleLower); at !== -1; at = lower.indexOf(needleLower, at + needleLower.length)) {
+  for (
+    let at = lower.indexOf(needleLower);
+    at !== -1;
+    at = lower.indexOf(needleLower, at + needleLower.length)
+  ) {
     const last = at + needleLower.length - 1;
     const span = unboundColumns(probe, starts[at] ?? at, ends[last] ?? last + 1, bindings);
     if (span !== null) spans.push(span);

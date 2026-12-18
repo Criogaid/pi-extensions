@@ -20,7 +20,13 @@ export function blankAnonymousDefaultAbstractFromTree(
     let done = false;
     while (!done) {
       const t = cursor.nodeType;
-      if (t === "comment" || t === "string" || t === "template_string" || t === "regex" || t === "jsx_text") {
+      if (
+        t === "comment" ||
+        t === "string" ||
+        t === "template_string" ||
+        t === "regex" ||
+        t === "jsx_text"
+      ) {
         // Skip entire literal/comment/JSX-text subtree.
       } else if (cursor.gotoFirstChild()) {
         continue;

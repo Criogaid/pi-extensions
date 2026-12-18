@@ -17,7 +17,10 @@ const MAX_BODYLESS_SIGNATURE_LINES = 24;
 export function compactSignature(
   ctx: WalkContext,
   node: SyntaxNode,
-  { bodyOwner = node, startIndex = node.startIndex }: { readonly bodyOwner?: SyntaxNode; readonly startIndex?: number } = {},
+  {
+    bodyOwner = node,
+    startIndex = node.startIndex,
+  }: { readonly bodyOwner?: SyntaxNode; readonly startIndex?: number } = {},
 ): string {
   const bodyNode =
     bodyOwner.type === "object"
@@ -26,7 +29,8 @@ export function compactSignature(
         namedChildrenOf(bodyOwner).find((c) => BODY_NODE_TYPES.has(c.type)));
 
   const start = Math.min(startIndex, node.startIndex);
-  const rawText = ctx.originalSource !== null ? ctx.originalSource.slice(start, node.endIndex) : node.text;
+  const rawText =
+    ctx.originalSource !== null ? ctx.originalSource.slice(start, node.endIndex) : node.text;
   const headerText =
     bodyNode && bodyNode.startIndex > start
       ? rawText.slice(0, bodyNode.startIndex - start)

@@ -1,5 +1,10 @@
 import { readUtf8TextFile, splitLines } from "./lines.ts";
-import { type FileFingerprint, getCachedOutline, setCachedOutline, statFingerprint } from "./outline/cache.ts";
+import {
+  type FileFingerprint,
+  getCachedOutline,
+  setCachedOutline,
+  statFingerprint,
+} from "./outline/cache.ts";
 import { EXT_TO_KEY, LANG_SPECS, normalizeOutlineExt } from "./outline/languages.ts";
 import { outlineMarkdown } from "./outline/markdown.ts";
 import { parseEntries } from "./outline/parse.ts";
@@ -15,7 +20,10 @@ export function getOutlineFingerprint(outline: FileOutline | undefined): FileFin
   return outline ? (outlineFingerprints.get(outline) ?? null) : null;
 }
 
-function applySymbolFilter(entries: readonly OutlineEntry[], filter?: string): readonly OutlineEntry[] {
+function applySymbolFilter(
+  entries: readonly OutlineEntry[],
+  filter?: string,
+): readonly OutlineEntry[] {
   const needle = filter?.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");
   if (!needle) return entries;
   const lower = needle.toLowerCase();
@@ -64,10 +72,15 @@ export async function outlineFile(
   const maxDepth = options.maxDepth ?? 2;
 
   // Capture file identity BEFORE reading (or reuse caller's verified pre/post fingerprint for disk-read source).
-  const preStat = options.source === undefined ? statFingerprint(filePath) : (options.fingerprint ?? null);
+  const preStat =
+    options.source === undefined ? statFingerprint(filePath) : (options.fingerprint ?? null);
   const canUseCache = options.source === undefined || preStat !== null;
 
-  const present = (parsed: ParsedOutline, fingerprint: FileFingerprint | null, readSource?: string): FileOutline => {
+  const present = (
+    parsed: ParsedOutline,
+    fingerprint: FileFingerprint | null,
+    readSource?: string,
+  ): FileOutline => {
     const depthLimit = parsed.language === "markdown" ? maxDepth + 1 : maxDepth;
     const depthAllowed = parsed.entries.filter((e) => e.depth <= depthLimit);
     const outline: FileOutline = {
@@ -88,7 +101,12 @@ export async function outlineFile(
 
   const source = options.source ?? readUtf8TextFile(filePath, displayPath);
   // The cache holds full-depth outlines so that a later call may ask for any depth.
-  const parsed = await parseOutline(filePath, displayPath, source, canUseCache ? MAX_OUTLINE_DEPTH : maxDepth);
+  const parsed = await parseOutline(
+    filePath,
+    displayPath,
+    source,
+    canUseCache ? MAX_OUTLINE_DEPTH : maxDepth,
+  );
   const verified =
     canUseCache &&
     setCachedOutline(filePath, preStat, {

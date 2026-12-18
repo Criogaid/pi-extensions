@@ -27,7 +27,10 @@ export interface OutputBlock {
 export const FILE_BLOCK_SEPARATOR = "\n\n";
 
 /** Keep file positions alongside the exact text assembled for the model. */
-export function joinFileBlocks(blocks: readonly OutputBlock[], prefix = ""): {
+export function joinFileBlocks(
+  blocks: readonly OutputBlock[],
+  prefix = "",
+): {
   readonly text: string;
   readonly files: readonly FilePlacement[];
 } {

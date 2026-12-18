@@ -1,4 +1,4 @@
-import { Parser } from "web-tree-sitter";
+import type { Parser } from "web-tree-sitter";
 import type { RestoredKeyword } from "./walk-context.ts";
 
 /**
@@ -15,7 +15,8 @@ export function isCppNumericDigitSep(text: string, quoteIdx: number): boolean {
     // Allow hex digits (`0xAB.CD'EFp0`), decimal digits (`1.5'2`), and hex prefix (`0x.AB'CDp0`) immediately before `.`.
     if (text[k - 1] === ".") {
       const prevHex = k >= 2 && /[0-9A-Fa-f]/.test(text[k - 2]);
-      const prevHexPrefix = k >= 3 && (text[k - 2] === "x" || text[k - 2] === "X") && text[k - 3] === "0";
+      const prevHexPrefix =
+        k >= 3 && (text[k - 2] === "x" || text[k - 2] === "X") && text[k - 3] === "0";
       if (!prevHex && !prevHexPrefix) break;
     }
     k--;
@@ -61,7 +62,10 @@ export function normalizeCppSpacedOperators(source: string): string {
         p++;
         continue;
       }
-      if (c === "\\" && (source[p + 1] === "\n" || (source[p + 1] === "\r" && source[p + 2] === "\n"))) {
+      if (
+        c === "\\" &&
+        (source[p + 1] === "\n" || (source[p + 1] === "\r" && source[p + 2] === "\n"))
+      ) {
         p += source[p + 1] === "\r" ? 3 : 2;
         continue;
       }
@@ -115,7 +119,10 @@ export function normalizeCppSpacedOperators(source: string): string {
     }
     if (ch === "o" && (i === 0 || !/[A-Za-z0-9_$]/.test(source[i - 1]))) {
       let opEnd = -1;
-      if (source.startsWith("operator", i) && (i + 8 >= n || !/[A-Za-z0-9_$]/.test(source[i + 8]))) {
+      if (
+        source.startsWith("operator", i) &&
+        (i + 8 >= n || !/[A-Za-z0-9_$]/.test(source[i + 8]))
+      ) {
         opEnd = i + 8;
       } else {
         // Reconstruct C++ Phase-2 backslash-newline spliced `operator` keyword (`operat\\\nor int();`)
@@ -130,7 +137,10 @@ export function normalizeCppSpacedOperators(source: string): string {
           if (source[k] === targetKw[matched]) {
             k++;
             matched++;
-          } else if (source[k] === "\\" && (source[k + 1] === "\n" || (source[k + 1] === "\r" && source[k + 2] === "\n"))) {
+          } else if (
+            source[k] === "\\" &&
+            (source[k + 1] === "\n" || (source[k + 1] === "\r" && source[k + 2] === "\n"))
+          ) {
             hadSplice = true;
             const nlLen = source[k + 1] === "\r" ? 2 : 1;
             if (firstNlPos === -1) {
@@ -142,7 +152,11 @@ export function normalizeCppSpacedOperators(source: string): string {
             break;
           }
         }
-        if (hadSplice && matched === targetKw.length && (k >= n || !/[A-Za-z0-9_$]/.test(source[k]))) {
+        if (
+          hadSplice &&
+          matched === targetKw.length &&
+          (k >= n || !/[A-Za-z0-9_$]/.test(source[k]))
+        ) {
           let repl = "operator" + firstNlText;
           for (let p = firstNlPos + 1 + firstNlText.length; p < k; p++) {
             const sc = source[p];
@@ -158,7 +172,10 @@ export function normalizeCppSpacedOperators(source: string): string {
         if (source.startsWith("new", p) && (p + 3 >= n || !/[A-Za-z0-9_$]/.test(source[p + 3]))) {
           isAlloc = true;
           p = skipWsAndComments(p + 3);
-        } else if (source.startsWith("delete", p) && (p + 6 >= n || !/[A-Za-z0-9_$]/.test(source[p + 6]))) {
+        } else if (
+          source.startsWith("delete", p) &&
+          (p + 6 >= n || !/[A-Za-z0-9_$]/.test(source[p + 6]))
+        ) {
           isAlloc = true;
           p = skipWsAndComments(p + 6);
         }
@@ -170,7 +187,11 @@ export function normalizeCppSpacedOperators(source: string): string {
             const span = source.slice(p, closePos + 1);
             const pair = `${openCh}${closeCh}`;
             if (!/[\r\n]/.test(span)) {
-              edits.push({ start: p, end: closePos + 1, replacement: pair + " ".repeat(span.length - 2) });
+              edits.push({
+                start: p,
+                end: closePos + 1,
+                replacement: pair + " ".repeat(span.length - 2),
+              });
             } else {
               const firstNl = span.search(/[\r\n]/);
               const headLen = firstNl;
@@ -215,7 +236,10 @@ export function normalizeCppSpacedOperators(source: string): string {
           let q = p;
           let crossedSplice = false;
           while (q < n && opChars.length < 3) {
-            if (source[q] === "\\" && (source[q + 1] === "\n" || (source[q + 1] === "\r" && source[q + 2] === "\n"))) {
+            if (
+              source[q] === "\\" &&
+              (source[q + 1] === "\n" || (source[q + 1] === "\r" && source[q + 2] === "\n"))
+            ) {
               crossedSplice = true;
               q += source[q + 1] === "\r" ? 3 : 2;
               continue;
@@ -324,7 +348,11 @@ export function blankCpp20ModuleExportFromTree(
         const field = cursor.currentFieldName;
         if (field === "name" || field === "condition") {
           const parentType = cursor.currentNode.parent?.type;
-          if (parentType === "preproc_ifdef" || parentType === "preproc_if" || parentType === "preproc_elif") {
+          if (
+            parentType === "preproc_ifdef" ||
+            parentType === "preproc_if" ||
+            parentType === "preproc_elif"
+          ) {
             skipPreprocHeaderChild = true;
           }
         }
@@ -532,7 +560,10 @@ export function collectPreprocArgCommentRanges(
  * Tracks comments (`//`, `/* ... *\/`) and ordinary string/char literals so `R"(` inside comments or
  * normal strings is never mistaken for a raw string opener.
  */
-export function spliceCppPhase2(source: string, allowRawStrings: boolean): { logical: string; origIdx: number[] } {
+export function spliceCppPhase2(
+  source: string,
+  allowRawStrings: boolean,
+): { logical: string; origIdx: number[] } {
   const n = source.length;
   let logical = "";
   const origIdx: number[] = [];

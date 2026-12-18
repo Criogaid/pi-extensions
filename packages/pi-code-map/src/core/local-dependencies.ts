@@ -23,18 +23,22 @@ export async function findLocalDependencies(
   const target = ts.ScriptTarget.Latest;
   const file = ts.createSourceFile(fileName, source, target, true);
   const host: CompilerHost = {
-    getSourceFile: (name) => name === fileName ? file : undefined,
+    getSourceFile: (name) => (name === fileName ? file : undefined),
     fileExists: (name) => name === fileName,
-    readFile: (name) => name === fileName ? source : undefined,
+    readFile: (name) => (name === fileName ? source : undefined),
     getCurrentDirectory: () => "/",
     getCanonicalFileName: (name) => name,
     getDefaultLibFileName: () => "",
     getNewLine: () => "\n",
     useCaseSensitiveFileNames: () => true,
-    writeFile: () => {},
+    writeFile: () => undefined,
   };
   // Bind only the current snapshot so we never read another file or resolve declarations from a different version on disk.
-  const program = ts.createProgram([fileName], { target, allowJs: true, noLib: true, noResolve: true, types: [] }, host);
+  const program = ts.createProgram(
+    [fileName],
+    { target, allowJs: true, noLib: true, noResolve: true, types: [] },
+    host,
+  );
   const checker = program.getTypeChecker();
   const lineStarts = [0];
   for (let index = source.indexOf("\n"); index !== -1; index = source.indexOf("\n", index + 1)) {
@@ -42,9 +46,10 @@ export async function findLocalDependencies(
   }
   const spans = selections.map((entry) => ({
     start: lineStarts[entry.startLine - 1] + (entry.startCol ?? 0),
-    end: entry.endCol === undefined
-      ? (lineStarts[entry.endLine] ?? source.length)
-      : lineStarts[entry.endLine - 1] + entry.endCol,
+    end:
+      entry.endCol === undefined
+        ? (lineStarts[entry.endLine] ?? source.length)
+        : lineStarts[entry.endLine - 1] + entry.endCol,
   }));
   const byNamePosition = new Map<number, OutlineEntry[]>();
   for (const entry of entries) {
@@ -79,5 +84,7 @@ export async function findLocalDependencies(
     ts.forEachChild(node, visit);
   }
   visit(file);
-  return [...dependencies].sort((a, b) => a.startLine - b.startLine || (a.startCol ?? 0) - (b.startCol ?? 0));
+  return [...dependencies].sort(
+    (a, b) => a.startLine - b.startLine || (a.startCol ?? 0) - (b.startCol ?? 0),
+  );
 }

@@ -9,7 +9,9 @@ import { pythonRules } from "./python.ts";
 const csharpRules: LanguageRules = {
   /** `void IStore.Save()` belongs to `IStore`. */
   ownerOf: (target) => {
-    const specifier = namedChildrenOf(target).find((c) => c.type === "explicit_interface_specifier");
+    const specifier = namedChildrenOf(target).find(
+      (c) => c.type === "explicit_interface_specifier",
+    );
     if (!specifier) return "";
     return textWithoutComments(specifier)
       .replace(/\s*\.\s*/g, ".")
@@ -30,7 +32,10 @@ const rustRules: LanguageRules = {
       name = name.slice("super::".length);
       levels++;
     }
-    return { scopePath: scopePath.slice(0, Math.max(0, scopePath.length - levels)), fullName: name };
+    return {
+      scopePath: scopePath.slice(0, Math.max(0, scopePath.length - levels)),
+      fullName: name,
+    };
   },
 };
 
@@ -40,7 +45,8 @@ const javaRules: LanguageRules = {
     if (site.target.type !== "enum_constant") return null;
     const children = namedChildrenOf(site.target);
     const body = children.find((c) => c.type === "class_body");
-    const name = site.target.childForFieldName("name") ?? children.find((c) => c.type === "identifier");
+    const name =
+      site.target.childForFieldName("name") ?? children.find((c) => c.type === "identifier");
     if (body && name) ctx.walkChildren(body, site.depth + 1, [...site.scopePath, name.text]);
     return site.index;
   },

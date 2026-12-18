@@ -110,7 +110,9 @@ export async function outlineDirectory(
 
 function formatFileRow(file: DirectoryFile): string {
   if ("failure" in file) return `${file.name}: ${formatFailure(file.failure)}`;
-  const symbols = file.entries.map((entry) => `${entry.qualifiedName} [L${entry.startLine}-L${entry.endLine}]`);
+  const symbols = file.entries.map(
+    (entry) => `${entry.qualifiedName} [L${entry.startLine}-L${entry.endLine}]`,
+  );
   if (file.omittedSymbols > 0) symbols.push(`+${file.omittedSymbols} more`);
   return `${file.name}  ${symbols.join(" · ") || "(no symbols)"}`;
 }
@@ -121,9 +123,12 @@ export function formatDirectoryOutline(outline: DirectoryOutline, maxChars = Inf
   const { files, unscannedFiles } = outline;
   const header = `${outline.path} · ${outline.fileCount} source file${outline.fileCount === 1 ? "" : "s"}`;
   const rows = files.map(formatFileRow);
-  if (rows.length === 0) rows.push(outline.filter ? "(no matching symbols)" : "(no supported files)");
+  if (rows.length === 0)
+    rows.push(outline.filter ? "(no matching symbols)" : "(no supported files)");
   const unscanned = unscannedFiles > 0 ? `${unscannedFiles} files not scanned` : "";
-  const full = [header, ...rows, ...(unscanned ? [`[... ${unscanned}; ${NEXT_STEP}`] : [])].join("\n");
+  const full = [header, ...rows, ...(unscanned ? [`[... ${unscanned}; ${NEXT_STEP}`] : [])].join(
+    "\n",
+  );
   if (full.length <= maxChars) return full;
 
   const cutNote = (hiddenFiles: number) =>
@@ -139,5 +144,8 @@ export function formatDirectoryOutline(outline: DirectoryOutline, maxChars = Inf
     remaining -= row.length + 1;
     shownFiles++;
   }
-  return clampText([...lines, cutNote(Math.max(0, files.length - shownFiles))].join("\n"), maxChars);
+  return clampText(
+    [...lines, cutNote(Math.max(0, files.length - shownFiles))].join("\n"),
+    maxChars,
+  );
 }

@@ -43,6 +43,7 @@ function commentsBeforeBody(definition: SyntaxNode, body: SyntaxNode): Inherited
 }
 
 export const pythonRules: LanguageRules = {
-  isTransparent: (child) => TRANSPARENT_WRAPPERS.has(child.type) || TRANSPARENT_STATEMENTS.has(child.type),
+  isTransparent: (child) =>
+    TRANSPARENT_WRAPPERS.has(child.type) || TRANSPARENT_STATEMENTS.has(child.type),
   bodyInherited: (site, body) => commentsBeforeBody(site.target, body),
 };

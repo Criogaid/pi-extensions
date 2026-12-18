@@ -1,4 +1,3 @@
-
 /** Extract terminal identifier from a qualified symbol query (`Repo.save` -> `save`, `ns::Foo` -> `Foo`). */
 export function terminalIdentifier(query: string): string {
   const parts = query.split(/::|\./).filter((p) => p.length > 0);
@@ -18,7 +17,8 @@ export function ownerIdentifier(query: string): string | null {
  */
 export function buildOperatorFlexPattern(term: string): string | null {
   if (/[\r\n\0]/.test(term)) return null;
-  const m = /^((?:.*?(?:::|\.))?)operator(?:[ \t]+(.+)|([^\p{ID_Start}\p{ID_Continue}\s].*))$/iu.exec(term);
+  const m =
+    /^((?:.*?(?:::|\.))?)operator(?:[ \t]+(.+)|([^\p{ID_Start}\p{ID_Continue}\s].*))$/iu.exec(term);
   if (!m) return null;
   const prefix = m[1] ? escapeRegex(m[1]) : "";
   const rawTail = (m[2] ?? m[3] ?? "").trim();

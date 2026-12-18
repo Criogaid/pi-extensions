@@ -49,7 +49,8 @@ export function groupByText(defs: readonly InlineDef[]): FileBodies[] {
     }
     const range = { start: entry.startLine, end: entry.endLine, label: entry.qualifiedName };
     const isKnown = group.ranges.some(
-      ({ start, end, label }) => start === range.start && end === range.end && label === range.label,
+      ({ start, end, label }) =>
+        start === range.start && end === range.end && label === range.label,
     );
     if (!isKnown) group.ranges.push(range);
   }
@@ -60,7 +61,10 @@ function overlaps(a: SourceRange, b: SourceRange): boolean {
   return a.start <= b.end && b.start <= a.end;
 }
 
-function countOmitted(files: readonly FileBodies[], shownOf: (index: number) => readonly SourceRange[]): number {
+function countOmitted(
+  files: readonly FileBodies[],
+  shownOf: (index: number) => readonly SourceRange[],
+): number {
   return files.reduce((total, { ranges }, i) => {
     const shown = shownOf(i);
     return total + ranges.filter((range) => !shown.some((lines) => overlaps(lines, range))).length;
@@ -103,10 +107,14 @@ export async function renderBodies(
     let remaining = available - omittedBodiesNote(count).length;
     const sharedBudget = remaining - separators;
     if (sharedBudget >= files.length * MIN_FILE_CHARS) {
-      for (const [i, share] of splitBudget(lengths, sharedBudget).entries()) blocks.push(await refit(i, share));
+      for (const [i, share] of splitBudget(lengths, sharedBudget).entries())
+        blocks.push(await refit(i, share));
     } else {
       for (let i = 0; i < files.length && remaining >= MIN_FILE_CHARS; i++) {
-        const block = await refit(i, Math.max(MIN_FILE_CHARS, Math.floor(remaining / (files.length - i))));
+        const block = await refit(
+          i,
+          Math.max(MIN_FILE_CHARS, Math.floor(remaining / (files.length - i))),
+        );
         blocks.push(block);
         remaining -= block.text.length + FILE_BLOCK_SEPARATOR.length;
       }
@@ -117,7 +125,8 @@ export async function renderBodies(
   const note = omitted > 0 ? omittedBodiesNote(omitted) : "";
   const room = maxChars - bodies.text.length;
   const compact = "\n[bodies…]";
-  const suffix = note.length <= room ? note : compact.length <= room ? compact : room > 0 ? "…" : "";
+  const suffix =
+    note.length <= room ? note : compact.length <= room ? compact : room > 0 ? "…" : "";
   return {
     text: `${bodies.text}${suffix}`,
     files: bodies.files,
@@ -151,7 +160,8 @@ function mergeOverlapping(ranges: readonly SourceRange[]): SourceRange[] {
   const merged: SourceRange[] = [];
   for (const { start, end } of [...ranges].sort((a, b) => a.start - b.start || a.end - b.end)) {
     const last = merged.at(-1);
-    if (last && start <= last.end) merged[merged.length - 1] = { start: last.start, end: Math.max(last.end, end) };
+    if (last && start <= last.end)
+      merged[merged.length - 1] = { start: last.start, end: Math.max(last.end, end) };
     else merged.push({ start, end });
   }
   return merged;
@@ -161,15 +171,26 @@ function mergeOverlapping(ranges: readonly SourceRange[]): SourceRange[] {
  * The same bodies as records, charging internal separators to the budget. Files share the budget, and a
  * definition that does not fit leaves the rest of its file's share to the ones after it.
  */
-export function pageBodies(files: readonly FileBodies[], format: BodyFormat, maxChars: number): PagedBodies {
+export function pageBodies(
+  files: readonly FileBodies[],
+  format: BodyFormat,
+  maxChars: number,
+): PagedBodies {
   const sources = files.map(({ source, ranges }) => {
     const lines = splitLines(source);
     const lineChars = (line: number) =>
-      format.anchors ? formatAnchoredLine(line, lines[line - 1], format.hashLen).length : lines[line - 1].length;
-    const joinChars = (prevLine: number) => format.anchors ? 1 : logicalSeparator(lines[prevLine - 1]).length;
-    const merged = mergeOverlapping(ranges).map(({ start, end }) => ({ start, end: Math.min(end, lines.length) }));
+      format.anchors
+        ? formatAnchoredLine(line, lines[line - 1], format.hashLen).length
+        : lines[line - 1].length;
+    const joinChars = (prevLine: number) =>
+      format.anchors ? 1 : logicalSeparator(lines[prevLine - 1]).length;
+    const merged = mergeOverlapping(ranges).map(({ start, end }) => ({
+      start,
+      end: Math.min(end, lines.length),
+    }));
     const chars = merged.reduce(
-      (total, range, i) => total + (i > 0 ? 1 : 0) + fitLines(range, lineChars, Infinity, joinChars).used,
+      (total, range, i) =>
+        total + (i > 0 ? 1 : 0) + fitLines(range, lineChars, Infinity, joinChars).used,
       0,
     );
     return { lines, lineChars, joinChars, merged, chars };
@@ -178,7 +199,10 @@ export function pageBodies(files: readonly FileBodies[], format: BodyFormat, max
   const bodies: BodyPage[] = [];
   const shown: Array<SourceRange & { readonly fileIndex: number; readonly bodyIndex: number }> = [];
   let omitted = files.reduce((total, file) => total + file.ranges.length, 0);
-  const shares = splitBudget(sources.map(({ chars }) => chars), maxChars);
+  const shares = splitBudget(
+    sources.map(({ chars }) => chars),
+    maxChars,
+  );
   for (const [fileIndex, { lines, lineChars, joinChars, merged }] of sources.entries()) {
     let remaining = shares[fileIndex];
     let shownInFile = 0;
@@ -189,7 +213,9 @@ export function pageBodies(files: readonly FileBodies[], format: BodyFormat, max
       remaining -= gap + used;
       shownInFile++;
       const span = { start, end: last };
-      const definitionCount = files[fileIndex].ranges.filter((range) => overlaps(range, span)).length;
+      const definitionCount = files[fileIndex].ranges.filter((range) =>
+        overlaps(range, span),
+      ).length;
       omitted -= definitionCount;
       shown.push({ ...span, fileIndex, bodyIndex: bodies.length });
       bodies.push({

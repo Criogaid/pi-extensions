@@ -34,7 +34,9 @@ async function loadTokenCounter(): Promise<TokenCounter> {
 
   for (const cand of candidates) {
     try {
-      const tokMod = (await import(cand.pkg)) as { Tokenizer?: new (enc: unknown) => { count(s: string): number } };
+      const tokMod = (await import(cand.pkg)) as {
+        Tokenizer?: new (enc: unknown) => { count(s: string): number };
+      };
       const encMod = (await import(cand.enc)) as { default?: unknown };
       if (typeof tokMod.Tokenizer === "function") {
         const tok = new tokMod.Tokenizer(encMod.default ?? encMod);
@@ -44,11 +46,15 @@ async function loadTokenCounter(): Promise<TokenCounter> {
       // try next tokenizer candidate
     }
   }
-  return { label: "approx chars/4 tokens (install ai-tokenizer for exact o200k_base)", count: (s) => Math.ceil(s.length / 4) };
+  return {
+    label: "approx chars/4 tokens (install ai-tokenizer for exact o200k_base)",
+    count: (s) => Math.ceil(s.length / 4),
+  };
 }
 
 const benchDir = resolve(fileURLToPath(new URL(".", import.meta.url)));
-const pkgRoot = basename(dirname(benchDir)) === "dist" ? resolve(benchDir, "../..") : resolve(benchDir, "..");
+const pkgRoot =
+  basename(dirname(benchDir)) === "dist" ? resolve(benchDir, "../..") : resolve(benchDir, "..");
 const repoRoot = resolve(pkgRoot, "../..");
 const cliTargets = process.argv.slice(2).map((p) => resolve(p));
 const defaultTargets = [
@@ -108,9 +114,10 @@ for (const file of targets) {
     .filter((e) => e.endLine - e.startLine >= 4 && e.endLine - e.startLine <= 120)
     .slice(0, 2)
     .map((e) => e.qualifiedName);
-  const sliceRes = sampleSyms.length > 0
-    ? await readSlice(file, { source: raw, symbols: sampleSyms, anchors: true, hashLen })
-    : { text: "" };
+  const sliceRes =
+    sampleSyms.length > 0
+      ? await readSlice(file, { source: raw, symbols: sampleSyms, anchors: true, hashLen })
+      : { text: "" };
 
   const tokAnchored = tok.count(anchoredText);
   const tokPlain = tok.count(plainText);
@@ -134,5 +141,9 @@ for (const file of targets) {
 console.log(`\nAGGREGATE ACROSS ${targets.length} FILES:`);
 console.log(`  full(anchors:true) : ${totAnchored} tok`);
 console.log(`  full(anchors:false): ${totPlain} tok (${formatPctDelta(totPlain, totAnchored)})`);
-console.log(`  outline only       : ${totOutline} tok (${formatPctDelta(totOutline, totAnchored)})`);
-console.log(`  outline + up to 2 symbols: ${totOutlinePlus2} tok (${formatPctDelta(totOutlinePlus2, totAnchored)})`);
+console.log(
+  `  outline only       : ${totOutline} tok (${formatPctDelta(totOutline, totAnchored)})`,
+);
+console.log(
+  `  outline + up to 2 symbols: ${totOutlinePlus2} tok (${formatPctDelta(totOutlinePlus2, totAnchored)})`,
+);

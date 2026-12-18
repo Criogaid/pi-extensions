@@ -33,11 +33,16 @@ const ERROR = {
 };
 const REQUEST_ERROR = { error: Type.Optional(ERROR.error), message: Type.Optional(ERROR.message) };
 const FAILED_ITEM_SCHEMA = Type.Object({ path: Type.String(), ...ERROR }, EXACT);
-const FAILED_REQUEST_SCHEMA = Type.Object({
-  ...ERROR,
-  path: Type.Optional(Type.String()),
-  maxBytes: Type.Optional(Type.Integer({ minimum: 0, description: "Largest file searched, in bytes" })),
-}, EXACT);
+const FAILED_REQUEST_SCHEMA = Type.Object(
+  {
+    ...ERROR,
+    path: Type.Optional(Type.String()),
+    maxBytes: Type.Optional(
+      Type.Integer({ minimum: 0, description: "Largest file searched, in bytes" }),
+    ),
+  },
+  EXACT,
+);
 const TRUNCATED = Type.Optional(Type.Literal(true, { description: "Cut by the output budget" }));
 
 const ANCHORED_LINES = Type.Array(Type.Tuple([Type.String(), Type.String()]), {
@@ -54,29 +59,40 @@ const PLAIN_ROWS = {
 const SYMBOL_SPANS = Type.Array(Type.Tuple([NAME, LINE, LINE]), {
   description: "[qualifiedName, start, end], the full source span even when the slice is cut",
 });
-const SLICES = Type.Array(Type.Union([
-  Type.Object({ ...PLAIN_ROWS, symbols: Type.Optional(SYMBOL_SPANS) }, EXACT),
-  Type.Object({ lines: ANCHORED_LINES, symbols: Type.Optional(SYMBOL_SPANS) }, EXACT),
-]));
+const SLICES = Type.Array(
+  Type.Union([
+    Type.Object({ ...PLAIN_ROWS, symbols: Type.Optional(SYMBOL_SPANS) }, EXACT),
+    Type.Object({ lines: ANCHORED_LINES, symbols: Type.Optional(SYMBOL_SPANS) }, EXACT),
+  ]),
+);
 const RANGES = Type.Array(LINE_RANGE_SCHEMA, {
-  description: "Unread lines. Pass as ranges with the same anchors and contextLines 0, at most 32 per call",
+  description:
+    "Unread lines. Pass as ranges with the same anchors and contextLines 0, at most 32 per call",
 });
 
-const SLICE_FILE_SCHEMA = Type.Object({
-  path: Type.String(),
-  slices: SLICES,
-  dependencies: Type.Optional(SLICES),
-  missingSymbols: Type.Optional(Type.Array(Type.String())),
-  truncated: TRUNCATED,
-  remaining: Type.Optional(RANGES),
-  remainingDependencies: Type.Optional(RANGES),
-  pendingSymbols: Type.Optional(Type.Array(Type.Tuple([NAME, LINE, LINE]), {
-    description: "[qualifiedName, start, end] of symbols without any returned line",
-  })),
-  lineTooLong: Type.Optional(Type.Literal(true, {
-    description: "The first unread line alone exceeds the budget, so reading it again cannot succeed",
-  })),
-}, EXACT);
+const SLICE_FILE_SCHEMA = Type.Object(
+  {
+    path: Type.String(),
+    slices: SLICES,
+    dependencies: Type.Optional(SLICES),
+    missingSymbols: Type.Optional(Type.Array(Type.String())),
+    truncated: TRUNCATED,
+    remaining: Type.Optional(RANGES),
+    remainingDependencies: Type.Optional(RANGES),
+    pendingSymbols: Type.Optional(
+      Type.Array(Type.Tuple([NAME, LINE, LINE]), {
+        description: "[qualifiedName, start, end] of symbols without any returned line",
+      }),
+    ),
+    lineTooLong: Type.Optional(
+      Type.Literal(true, {
+        description:
+          "The first unread line alone exceeds the budget, so reading it again cannot succeed",
+      }),
+    ),
+  },
+  EXACT,
+);
 
 const OUTLINE_SYMBOL = [NAME, LINE, LINE, KIND, Type.String()] as const;
 const OUTLINE_SYMBOL_SCHEMA = Type.Union([
@@ -85,100 +101,151 @@ const OUTLINE_SYMBOL_SCHEMA = Type.Union([
 ]);
 const OMITTED_SYMBOLS = Type.Optional(COUNT);
 
-const FILE_OUTLINE_SCHEMA = Type.Object({
-  path: Type.String(),
-  symbols: Type.Array(OUTLINE_SYMBOL_SCHEMA, {
-    description: "[qualifiedName, start, end, kind, signature, depth?], depth omitted when 0",
-  }),
-  omittedSymbols: OMITTED_SYMBOLS,
-  unsupported: Type.Optional(Type.Literal(true, { description: "No parser for this file type" })),
-  truncated: TRUNCATED,
-}, EXACT);
+const FILE_OUTLINE_SCHEMA = Type.Object(
+  {
+    path: Type.String(),
+    symbols: Type.Array(OUTLINE_SYMBOL_SCHEMA, {
+      description: "[qualifiedName, start, end, kind, signature, depth?], depth omitted when 0",
+    }),
+    omittedSymbols: OMITTED_SYMBOLS,
+    unsupported: Type.Optional(Type.Literal(true, { description: "No parser for this file type" })),
+    truncated: TRUNCATED,
+  },
+  EXACT,
+);
 
-const DIRECTORY_FILE_SCHEMA = Type.Object({
-  path: Type.String(),
-  symbols: Type.Array(
-    Type.Union([
-      Type.Tuple([NAME, LINE, LINE, KIND]),
-      Type.Tuple([NAME, LINE, LINE, KIND, Type.Null(), COUNT]),
-    ]),
-    { description: "[qualifiedName, start, end, kind, null?, depth?], first 6 symbols" },
-  ),
-  omittedSymbols: OMITTED_SYMBOLS,
-}, EXACT);
+const DIRECTORY_FILE_SCHEMA = Type.Object(
+  {
+    path: Type.String(),
+    symbols: Type.Array(
+      Type.Union([
+        Type.Tuple([NAME, LINE, LINE, KIND]),
+        Type.Tuple([NAME, LINE, LINE, KIND, Type.Null(), COUNT]),
+      ]),
+      { description: "[qualifiedName, start, end, kind, null?, depth?], first 6 symbols" },
+    ),
+    omittedSymbols: OMITTED_SYMBOLS,
+  },
+  EXACT,
+);
 
-const DIRECTORY_OUTLINE_SCHEMA = Type.Object({
-  path: Type.String(),
-  files: Type.Array(Type.Union([DIRECTORY_FILE_SCHEMA, FAILED_ITEM_SCHEMA])),
-  unscannedFiles: Type.Optional(Type.Integer({ minimum: 1, description: "Source files past the 60-file scan limit" })),
-  omittedFiles: Type.Optional(Type.Integer({ minimum: 1, description: "Scanned files left out by the output budget" })),
-  truncated: TRUNCATED,
-}, EXACT);
+const DIRECTORY_OUTLINE_SCHEMA = Type.Object(
+  {
+    path: Type.String(),
+    files: Type.Array(Type.Union([DIRECTORY_FILE_SCHEMA, FAILED_ITEM_SCHEMA])),
+    unscannedFiles: Type.Optional(
+      Type.Integer({ minimum: 1, description: "Source files past the 60-file scan limit" }),
+    ),
+    omittedFiles: Type.Optional(
+      Type.Integer({ minimum: 1, description: "Scanned files left out by the output budget" }),
+    ),
+    truncated: TRUNCATED,
+  },
+  EXACT,
+);
 
 const DEF_FIELDS = [Type.String(), OUTLINE_SYMBOL_SCHEMA] as const;
 const ENCLOSING_FIELDS = [NAME, LINE, LINE, KIND] as const;
-const QUERY_SCHEMA = Type.Object({
-  query: Type.String(),
-  defs: Type.Optional(Type.Array(Type.Union([Type.Tuple([...DEF_FIELDS]), Type.Tuple([...DEF_FIELDS, COUNT])]), {
-    description:
-      "[path, [qualifiedName, start, end, kind, signature, depth?], bodyIndex?], best match first, bodyIndex is a 0-based index in bodies",
-  })),
-  refs: Type.Optional(Type.Array(
-    Type.Tuple([
-      Type.String(),
-      Type.Union([
-        Type.Null(),
-        Type.Tuple([...ENCLOSING_FIELDS]),
-        Type.Tuple([...ENCLOSING_FIELDS, Type.String()]),
-      ]),
-      Type.Array(Type.Tuple([LINE, Type.String()])),
-    ]),
-    {
-      description:
-        "[path, enclosing, [[line, snippet], ...]], enclosing is [qualifiedName, start, end, kind, signature?] or null at top level",
-    },
-  )),
-  omittedDefs: Type.Optional(Type.Integer({ minimum: 1, description: "Known definitions not returned" })),
-  omittedRefs: Type.Optional(Type.Integer({ minimum: 1, description: "Known reference lines not returned" })),
-}, EXACT);
+const QUERY_SCHEMA = Type.Object(
+  {
+    query: Type.String(),
+    defs: Type.Optional(
+      Type.Array(Type.Union([Type.Tuple([...DEF_FIELDS]), Type.Tuple([...DEF_FIELDS, COUNT])]), {
+        description:
+          "[path, [qualifiedName, start, end, kind, signature, depth?], bodyIndex?], best match first, bodyIndex is a 0-based index in bodies",
+      }),
+    ),
+    refs: Type.Optional(
+      Type.Array(
+        Type.Tuple([
+          Type.String(),
+          Type.Union([
+            Type.Null(),
+            Type.Tuple([...ENCLOSING_FIELDS]),
+            Type.Tuple([...ENCLOSING_FIELDS, Type.String()]),
+          ]),
+          Type.Array(Type.Tuple([LINE, Type.String()])),
+        ]),
+        {
+          description:
+            "[path, enclosing, [[line, snippet], ...]], enclosing is [qualifiedName, start, end, kind, signature?] or null at top level",
+        },
+      ),
+    ),
+    omittedDefs: Type.Optional(
+      Type.Integer({ minimum: 1, description: "Known definitions not returned" }),
+    ),
+    omittedRefs: Type.Optional(
+      Type.Integer({ minimum: 1, description: "Known reference lines not returned" }),
+    ),
+  },
+  EXACT,
+);
 
-const BODIES_SCHEMA = Type.Array(Type.Union([
-  Type.Object({ path: Type.String(), ...PLAIN_ROWS, truncated: TRUNCATED }, EXACT),
-  Type.Object({ path: Type.String(), lines: ANCHORED_LINES, truncated: TRUNCATED }, EXACT),
-]));
+const BODIES_SCHEMA = Type.Array(
+  Type.Union([
+    Type.Object({ path: Type.String(), ...PLAIN_ROWS, truncated: TRUNCATED }, EXACT),
+    Type.Object({ path: Type.String(), lines: ANCHORED_LINES, truncated: TRUNCATED }, EXACT),
+  ]),
+);
 
 export const SCRIPT_OUTPUT_SCHEMAS = {
   locate: Type.Union([
-    Type.Object({
-      results: Type.Array(QUERY_SCHEMA),
-      bodies: Type.Optional(BODIES_SCHEMA),
-      omittedBodies: Type.Optional(Type.Integer({ minimum: 1, description: "Selected definitions without any returned line" })),
-      scanLimit: Type.Optional(Type.Integer({ minimum: 1, description: "Scan stopped at this many files per pass" })),
-      parseLimit: Type.Optional(Type.Integer({ minimum: 1, description: "Parsing stopped at this many files per pass" })),
-      matchLimit: Type.Optional(Type.Literal(true, { description: "Stopped at the matches allowed per file or scan" })),
-      failedFiles: Type.Optional(Type.Array(FAILED_ITEM_SCHEMA)),
-      truncated: TRUNCATED,
-    }, EXACT),
+    Type.Object(
+      {
+        results: Type.Array(QUERY_SCHEMA),
+        bodies: Type.Optional(BODIES_SCHEMA),
+        omittedBodies: Type.Optional(
+          Type.Integer({
+            minimum: 1,
+            description: "Selected definitions without any returned line",
+          }),
+        ),
+        scanLimit: Type.Optional(
+          Type.Integer({ minimum: 1, description: "Scan stopped at this many files per pass" }),
+        ),
+        parseLimit: Type.Optional(
+          Type.Integer({ minimum: 1, description: "Parsing stopped at this many files per pass" }),
+        ),
+        matchLimit: Type.Optional(
+          Type.Literal(true, { description: "Stopped at the matches allowed per file or scan" }),
+        ),
+        failedFiles: Type.Optional(Type.Array(FAILED_ITEM_SCHEMA)),
+        truncated: TRUNCATED,
+      },
+      EXACT,
+    ),
     FAILED_REQUEST_SCHEMA,
   ]),
-  outline: Type.Object({
-    results: Type.Array(Type.Union([FILE_OUTLINE_SCHEMA, DIRECTORY_OUTLINE_SCHEMA, FAILED_ITEM_SCHEMA]), {
-      description: "One per requested path, in order",
-    }),
-    ...REQUEST_ERROR,
-  }, EXACT),
-  read_slice: Type.Union([
-    Type.Object({
-      files: Type.Array(Type.Union([SLICE_FILE_SCHEMA, FAILED_ITEM_SCHEMA]), {
-        description: "One per requested file, in order",
-      }),
+  outline: Type.Object(
+    {
+      results: Type.Array(
+        Type.Union([FILE_OUTLINE_SCHEMA, DIRECTORY_OUTLINE_SCHEMA, FAILED_ITEM_SCHEMA]),
+        {
+          description: "One per requested path, in order",
+        },
+      ),
       ...REQUEST_ERROR,
-    }, EXACT),
+    },
+    EXACT,
+  ),
+  read_slice: Type.Union([
+    Type.Object(
+      {
+        files: Type.Array(Type.Union([SLICE_FILE_SCHEMA, FAILED_ITEM_SCHEMA]), {
+          description: "One per requested file, in order",
+        }),
+        ...REQUEST_ERROR,
+      },
+      EXACT,
+    ),
     FAILED_REQUEST_SCHEMA,
   ]),
 };
 
-export type ScriptOutput<T extends keyof typeof SCRIPT_OUTPUT_SCHEMAS> = Static<(typeof SCRIPT_OUTPUT_SCHEMAS)[T]>;
+export type ScriptOutput<T extends keyof typeof SCRIPT_OUTPUT_SCHEMAS> = Static<
+  (typeof SCRIPT_OUTPUT_SCHEMAS)[T]
+>;
 type FailedItem = Static<typeof FAILED_ITEM_SCHEMA>;
 type OutlineSymbol = Static<typeof OUTLINE_SYMBOL_SCHEMA>;
 type SliceOutput = Static<typeof SLICES>[number];
@@ -258,7 +325,10 @@ function plainRanges(ranges: readonly SourceRange[]): { start: number; end: numb
   return ranges.map(({ start, end }) => ({ start, end }));
 }
 
-export function sliceFileOutput(plan: SlicePlan, page: SlicePage): Static<typeof SLICE_FILE_SCHEMA> {
+export function sliceFileOutput(
+  plan: SlicePlan,
+  page: SlicePage,
+): Static<typeof SLICE_FILE_SCHEMA> {
   const toSlice = ({ start, end, symbols }: DeliveredSlice): SliceOutput => ({
     ...sourceRows(plan.lines.slice(start - 1, end), start, plan),
     ...(symbols.length > 0 ? { symbols: symbolSpans(symbols) } : {}),
@@ -271,19 +341,32 @@ export function sliceFileOutput(plan: SlicePlan, page: SlicePage): Static<typeof
     ...(plan.missingSymbols.length > 0 ? { missingSymbols: [...plan.missingSymbols] } : {}),
     ...(remaining.length + remainingDependencies.length > 0 ? CUT : {}),
     ...(remaining.length > 0 ? { remaining: plainRanges(remaining) } : {}),
-    ...(remainingDependencies.length > 0 ? { remainingDependencies: plainRanges(remainingDependencies) } : {}),
+    ...(remainingDependencies.length > 0
+      ? { remainingDependencies: plainRanges(remainingDependencies) }
+      : {}),
     ...(pendingSymbols.length > 0 ? { pendingSymbols: symbolSpans(pendingSymbols) } : {}),
     ...(page.lineTooLong ? { lineTooLong: true } : {}),
   };
 }
 
-function outlineSymbol({ qualifiedName, startLine, endLine, kind, signature, depth }: OutlineEntry): OutlineSymbol {
+function outlineSymbol({
+  qualifiedName,
+  startLine,
+  endLine,
+  kind,
+  signature,
+  depth,
+}: OutlineEntry): OutlineSymbol {
   return depth > 0
     ? [qualifiedName, startLine, endLine, kind, signature, depth]
     : [qualifiedName, startLine, endLine, kind, signature];
 }
 
-export function fileOutlineOutput({ path, language, entries }: FileOutline): Static<typeof FILE_OUTLINE_SCHEMA> {
+export function fileOutlineOutput({
+  path,
+  language,
+  entries,
+}: FileOutline): Static<typeof FILE_OUTLINE_SCHEMA> {
   const symbols = takeRecords(entries.map(outlineSymbol), OUTLINE_PATH_CHARS);
   const omitted = entries.length - symbols.length;
   return {
@@ -300,13 +383,17 @@ function directoryFile(file: DirectoryFile): Static<typeof DIRECTORY_FILE_SCHEMA
   return {
     path: file.path,
     symbols: file.entries.map(({ qualifiedName, startLine, endLine, kind, depth }) =>
-      depth > 0 ? [qualifiedName, startLine, endLine, kind, null, depth] : [qualifiedName, startLine, endLine, kind],
+      depth > 0
+        ? [qualifiedName, startLine, endLine, kind, null, depth]
+        : [qualifiedName, startLine, endLine, kind],
     ),
     ...countField("omittedSymbols", file.omittedSymbols),
   };
 }
 
-export function directoryOutput(directory: DirectoryOutline): Static<typeof DIRECTORY_OUTLINE_SCHEMA> {
+export function directoryOutput(
+  directory: DirectoryOutline,
+): Static<typeof DIRECTORY_OUTLINE_SCHEMA> {
   const files = takeRecords(directory.files.map(directoryFile), OUTLINE_PATH_CHARS);
   const omitted = directory.files.length - files.length;
   return {
@@ -338,7 +425,10 @@ function takeRefs(refs: readonly RefOutput[], maxChars: number): RefOutput[] {
   const next = refs[taken.length];
   if (next) {
     const [path, enclosing, rows] = next;
-    const used = taken.reduce((total, ref) => total + recordChars(ref), recordChars([path, enclosing, []]));
+    const used = taken.reduce(
+      (total, ref) => total + recordChars(ref),
+      recordChars([path, enclosing, []]),
+    );
     const fitting = takeRecords(rows, maxChars - used);
     if (fitting.length > 0) taken.push([path, enclosing, fitting]);
   }
@@ -349,10 +439,20 @@ function countRefLines(refs: readonly RefOutput[]): number {
   return refs.reduce((total, [, , rows]) => total + rows.length, 0);
 }
 
-function queryOutputs(queries: readonly QueryReport[]): { readonly results: QueryOutput[]; readonly truncated: boolean } {
-  const records = queries.map(({ defs, refs }) => ({ defs: defs?.map(defOutput), refs: refs?.map(refOutput) }));
-  const sizeOf = (list: readonly unknown[] = []) => list.reduce<number>((total, record) => total + recordChars(record), 0);
-  const budgets = splitBudget(records.flatMap(({ defs, refs }) => [sizeOf(defs), sizeOf(refs)]), LOCATE_INDEX_CHARS);
+function queryOutputs(queries: readonly QueryReport[]): {
+  readonly results: QueryOutput[];
+  readonly truncated: boolean;
+} {
+  const records = queries.map(({ defs, refs }) => ({
+    defs: defs?.map(defOutput),
+    refs: refs?.map(refOutput),
+  }));
+  const sizeOf = (list: readonly unknown[] = []) =>
+    list.reduce<number>((total, record) => total + recordChars(record), 0);
+  const budgets = splitBudget(
+    records.flatMap(({ defs, refs }) => [sizeOf(defs), sizeOf(refs)]),
+    LOCATE_INDEX_CHARS,
+  );
   let truncated = false;
   const results = queries.map((report, i): QueryOutput => {
     const all = records[i];
@@ -376,7 +476,10 @@ export function locateOutput(report: LocateReport, format: RowFormat): ScriptOut
   const { results, truncated } = queryOutputs(report.queries);
   // Index and body budgets are independent. If a definition was cut, keep its body only when
   // another returned definition points to it. The tuples here belong to this result.
-  const byBody = Map.groupBy(results.flatMap((query) => query.defs ?? []), (def) => def[2]);
+  const byBody = Map.groupBy(
+    results.flatMap((query) => query.defs ?? []),
+    (def) => def[2],
+  );
   let nextIndex = 0;
   let omittedBodies = report.omittedBodies;
   const bodies = report.bodies?.flatMap((body, index) => {
@@ -387,7 +490,13 @@ export function locateOutput(report: LocateReport, format: RowFormat): ScriptOut
     }
     for (const def of defs) def[2] = nextIndex;
     nextIndex++;
-    return [{ path: body.path, ...sourceRows(body.lines, body.start, format), ...(body.truncated ? CUT : {}) }];
+    return [
+      {
+        path: body.path,
+        ...sourceRows(body.lines, body.start, format),
+        ...(body.truncated ? CUT : {}),
+      },
+    ];
   });
   const isCut = truncated || omittedBodies > 0 || bodies?.some((body) => body.truncated);
   return {
@@ -398,7 +507,9 @@ export function locateOutput(report: LocateReport, format: RowFormat): ScriptOut
     ...(report.parseLimit !== undefined ? { parseLimit: report.parseLimit } : {}),
     ...(report.matchLimit ? { matchLimit: true } : {}),
     ...(report.failedFiles.length > 0
-      ? { failedFiles: report.failedFiles.map((failure) => failedItem(failure.path ?? "", failure)) }
+      ? {
+          failedFiles: report.failedFiles.map((failure) => failedItem(failure.path ?? "", failure)),
+        }
       : {}),
     ...(isCut ? CUT : {}),
   };

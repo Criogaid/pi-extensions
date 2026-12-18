@@ -3,7 +3,9 @@ const LOW_SURROGATE_START_RE = /^[\uDC00-\uDFFF]/;
 
 /** The first `maxChars` UTF-16 code units of `text`, one fewer where the cut would split a surrogate pair. */
 export function sliceHeadSafe(text: string, maxChars: number): string {
-  return text.length <= maxChars ? text : text.slice(0, maxChars).replace(HIGH_SURROGATE_END_RE, "");
+  return text.length <= maxChars
+    ? text
+    : text.slice(0, maxChars).replace(HIGH_SURROGATE_END_RE, "");
 }
 
 export function clampText(text: string, maxChars: number): string {

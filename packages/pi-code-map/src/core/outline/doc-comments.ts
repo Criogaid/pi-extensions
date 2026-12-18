@@ -9,7 +9,10 @@ export class DocCommentTracker {
   #block: { readonly startLine: number; endLine: number } | null;
   #lastCodeEndLine: number;
 
-  constructor(lastCodeEndLine: number, block: { readonly startLine: number; readonly endLine: number } | null = null) {
+  constructor(
+    lastCodeEndLine: number,
+    block: { readonly startLine: number; readonly endLine: number } | null = null,
+  ) {
     this.#lastCodeEndLine = lastCodeEndLine;
     this.#block = block === null ? null : { ...block };
   }

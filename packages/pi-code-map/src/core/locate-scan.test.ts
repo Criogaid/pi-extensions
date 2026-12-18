@@ -10,9 +10,16 @@ import { buildScanPlan } from "./locate/scan-plan.ts";
 import { scanWithNode } from "./locate/scan-node.ts";
 import { scanCandidates } from "./locate/scan-rg.ts";
 
-const bundledRg = join(homedir(), ".pi", "agent", "bin", process.platform === "win32" ? "rg.exe" : "rg");
+const bundledRg = join(
+  homedir(),
+  ".pi",
+  "agent",
+  "bin",
+  process.platform === "win32" ? "rg.exe" : "rg",
+);
 const rg = ["rg", bundledRg].find(
-  (bin) => childProcess.spawnSync(bin, ["--version"], { stdio: "ignore", windowsHide: true }).status === 0,
+  (bin) =>
+    childProcess.spawnSync(bin, ["--version"], { stdio: "ignore", windowsHide: true }).status === 0,
 );
 
 it("reports a partial scan when only 200 matching lines per file can be returned", async (t) => {
@@ -20,7 +27,12 @@ it("reports a partial scan when only 200 matching lines per file can be returned
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   writeFileSync(join(cwd, "capped.txt"), "CappedNeedle\n".repeat(201));
 
-  const result = await locateSymbols({ cwd, queries: ["CappedNeedle"], include: "refs", maxRefsPerQuery: 1 });
+  const result = await locateSymbols({
+    cwd,
+    queries: ["CappedNeedle"],
+    include: "refs",
+    maxRefsPerQuery: 1,
+  });
   assert.equal(result.totalRefs, 200);
   assert.equal(result.truncated, true);
   assert.match(result.text, /partial scan: per-file\/scan match cap reached/);
@@ -50,7 +62,10 @@ it("rejects when aborted after the ripgrep scan has started", async (t) => {
   });
   syncBuiltinESMExports();
   try {
-    await assert.rejects(locateSymbols({ cwd, queries: ["StopScan"], signal: controller.signal }), /Operation aborted/);
+    await assert.rejects(
+      locateSymbols({ cwd, queries: ["StopScan"], signal: controller.signal }),
+      /Operation aborted/,
+    );
     assert.equal(controller.signal.aborted, true);
   } finally {
     probe.mock.restore();
@@ -67,18 +82,26 @@ it("includes ignored files only for unresolved queries in a scoped lookup", asyn
   writeFileSync(join(scoped, "visible.js"), "FoundVisible();\n");
   writeFileSync(join(scoped, "hidden.js"), "FoundVisible();\nFoundIgnored();\n");
 
-  const result = await locateSymbols({ cwd, path: "src", queries: ["FoundVisible", "FoundIgnored"], include: "refs" });
-  assert.equal(result.text, [
-    "=== locate: FoundVisible ===",
-    "REFS (1 in 1 file):",
-    "  src/visible.js :: (top-level)",
-    "    L1: FoundVisible();",
-    "",
-    "=== locate: FoundIgnored ===",
-    "REFS (1 in 1 file):",
-    "  src/hidden.js :: (top-level)",
-    "    L2: FoundIgnored();",
-  ].join("\n"));
+  const result = await locateSymbols({
+    cwd,
+    path: "src",
+    queries: ["FoundVisible", "FoundIgnored"],
+    include: "refs",
+  });
+  assert.equal(
+    result.text,
+    [
+      "=== locate: FoundVisible ===",
+      "REFS (1 in 1 file):",
+      "  src/visible.js :: (top-level)",
+      "    L1: FoundVisible();",
+      "",
+      "=== locate: FoundIgnored ===",
+      "REFS (1 in 1 file):",
+      "  src/hidden.js :: (top-level)",
+      "    L2: FoundIgnored();",
+    ].join("\n"),
+  );
 });
 
 it("reports no matches when ripgrep skips an unreadable file", async (t) => {
@@ -105,11 +128,15 @@ it("reports no matches when ripgrep skips an unreadable file", async (t) => {
   }
 
   const query = "MissingSymbol";
-  const probe = childProcess.spawnSync(rg, ["--json", "--max-filesize", "2M", "-e", query, "--", cwd], {
-    cwd,
-    encoding: "utf8",
-    windowsHide: true,
-  });
+  const probe = childProcess.spawnSync(
+    rg,
+    ["--json", "--max-filesize", "2M", "-e", query, "--", cwd],
+    {
+      cwd,
+      encoding: "utf8",
+      windowsHide: true,
+    },
+  );
   assert.ifError(probe.error);
   if (probe.status !== 2 || !probe.stderr.includes("unreadable.js")) {
     t.skip(`ripgrep did not report the unreadable file (exit ${probe.status})`);
@@ -148,12 +175,15 @@ function locateWithoutRipgrep(options: LocateOptions): unknown {
       console.log(JSON.stringify({ ...error, message: error.message }));
     }
   `;
-  const result: unknown = JSON.parse(childProcess.execFileSync(process.execPath, ["--input-type=module", "-e", code], {
-    encoding: "utf8",
-    env: { ...process.env, PATH: "", Path: "", HOME: cwd, USERPROFILE: cwd },
-    windowsHide: true,
-  }));
-  if (result && typeof result === "object" && "code" in result) throw Object.assign(new Error(), result);
+  const result: unknown = JSON.parse(
+    childProcess.execFileSync(process.execPath, ["--input-type=module", "-e", code], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: "", Path: "", HOME: cwd, USERPROFILE: cwd },
+      windowsHide: true,
+    }),
+  );
+  if (result && typeof result === "object" && "code" in result)
+    throw Object.assign(new Error(), result);
   return result;
 }
 
@@ -168,19 +198,24 @@ for (const scanner of ["ripgrep", "Node fallback"]) {
     writeFileSync(join(cwd, "at.txt"), atLimit.padEnd(limitBytes));
     writeFileSync(join(cwd, "over.txt"), overLimit.padEnd(limitBytes + 1));
 
-    const locate = async (options: LocateOptions) => scanner === "ripgrep"
-      ? locateSymbols(options)
-      : locateWithoutRipgrep(options);
-    assert.partialDeepStrictEqual(await locate({ cwd, queries: ["AtLimitNeedle"], include: "refs" }), {
-      totalRefs: 1,
-      candidateFiles: 1,
-      truncated: false,
-    });
-    assert.partialDeepStrictEqual(await locate({ cwd, path: "at.txt", queries: ["AtLimitNeedle"], include: "refs" }), {
-      totalRefs: 1,
-      candidateFiles: 1,
-      truncated: false,
-    });
+    const locate = async (options: LocateOptions) =>
+      scanner === "ripgrep" ? locateSymbols(options) : locateWithoutRipgrep(options);
+    assert.partialDeepStrictEqual(
+      await locate({ cwd, queries: ["AtLimitNeedle"], include: "refs" }),
+      {
+        totalRefs: 1,
+        candidateFiles: 1,
+        truncated: false,
+      },
+    );
+    assert.partialDeepStrictEqual(
+      await locate({ cwd, path: "at.txt", queries: ["AtLimitNeedle"], include: "refs" }),
+      {
+        totalRefs: 1,
+        candidateFiles: 1,
+        truncated: false,
+      },
+    );
     assert.partialDeepStrictEqual(await locate({ cwd, queries: ["OverLimitNeedle"] }), {
       text: "No matches found for: OverLimitNeedle\nFiles over 2 MiB are not searched.",
       totalRefs: 0,
@@ -208,7 +243,8 @@ for (const scanner of ["ripgrep", "Node fallback"]) {
     }
 
     const options = { cwd, queries: ["IgnoreNeedle"], include: "refs" } as const;
-    const result = scanner === "ripgrep" ? await locateSymbols(options) : locateWithoutRipgrep(options);
+    const result =
+      scanner === "ripgrep" ? await locateSymbols(options) : locateWithoutRipgrep(options);
     assert.partialDeepStrictEqual(result, {
       totalRefs: 1,
       candidateFiles: 1,
@@ -223,7 +259,8 @@ for (const scanner of ["ripgrep", "Node fallback"]) {
     writeFileSync(join(cwd, "[id.ts"), "const BracketNeedle = 1;\n");
     writeFileSync(join(cwd, "id.ts"), "const BracketNeedle = 2;\nBracketNeedle;\n");
     const options = { cwd, queries: ["BracketNeedle"], glob: ["[[]id.ts"] };
-    const result = scanner === "ripgrep" ? await locateSymbols(options) : locateWithoutRipgrep(options);
+    const result =
+      scanner === "ripgrep" ? await locateSymbols(options) : locateWithoutRipgrep(options);
     assert.partialDeepStrictEqual(result, { totalDefs: 1, totalRefs: 0, candidateFiles: 1 });
   });
 }
@@ -250,11 +287,13 @@ it("drops stale scan hits in SnapshotLoader.parse when a file turns binary or in
       syncBuiltinESMExports();
       console.log(JSON.stringify(await locateSymbols({ cwd: ${JSON.stringify(cwd)}, queries: ["RaceNeedle"] })));
     `;
-    const result = JSON.parse(childProcess.execFileSync(process.execPath, ["--input-type=module", "-e", code], {
-      encoding: "utf8",
-      env: { ...process.env, PATH: "", Path: "", HOME: cwd, USERPROFILE: cwd },
-      windowsHide: true,
-    })) as { totalDefs: number; totalRefs: number };
+    const result = JSON.parse(
+      childProcess.execFileSync(process.execPath, ["--input-type=module", "-e", code], {
+        encoding: "utf8",
+        env: { ...process.env, PATH: "", Path: "", HOME: cwd, USERPROFILE: cwd },
+        windowsHide: true,
+      }),
+    ) as { totalDefs: number; totalRefs: number };
     assert.equal(result.totalDefs, 0);
     assert.equal(result.totalRefs, 0);
   }

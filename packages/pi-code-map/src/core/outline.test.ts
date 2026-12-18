@@ -17,13 +17,19 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     });
   }
 
-  for (const [prefix, emojiCount] of [["", 67], ["a", 66]] as const) {
+  for (const [prefix, emojiCount] of [
+    ["", 67],
+    ["a", 66],
+  ] as const) {
     it(`keeps whole emoji in a long TypeScript signature with ${prefix.length} extra ASCII characters`, async () => {
       const parameterStart = 'function sample(value: "';
       const source = `${parameterStart}${prefix}${"🙂".repeat(100)}") { return value; }`;
       const out = await outlineFile("long.ts", { source });
       assert.equal(out.entries[0].name, "sample");
-      assert.equal(out.entries[0].signature, `${parameterStart}${prefix}${"🙂".repeat(emojiCount)}, …)`);
+      assert.equal(
+        out.entries[0].signature,
+        `${parameterStart}${prefix}${"🙂".repeat(emojiCount)}, …)`,
+      );
     });
   }
 
@@ -149,7 +155,10 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
   });
 
   it("enforces maxChars budget on formatOutline without truncating mid-line", async () => {
-    const funcs = Array.from({ length: 40 }, (_, i) => `export function fnNumber${i}(arg: string) {\n  return arg;\n}`).join("\n");
+    const funcs = Array.from(
+      { length: 40 },
+      (_, i) => `export function fnNumber${i}(arg: string) {\n  return arg;\n}`,
+    ).join("\n");
     const out = await outlineFile("many.ts", { source: funcs });
     const text = formatOutline(out, { maxChars: 420 });
     assert.ok(text.length <= 420, `expected <= 420 chars, got ${text.length}`);
@@ -173,7 +182,9 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     ].join("\n");
     const out = await outlineFile("HashTable.h", { source: src });
     assert.ok(out.entries.some((e) => e.name === "HashTable"));
-    assert.ok(out.entries.some((e) => e.name === "Lookup" && e.qualifiedName === "lep::HashTable::Lookup"));
+    assert.ok(
+      out.entries.some((e) => e.name === "Lookup" && e.qualifiedName === "lep::HashTable::Lookup"),
+    );
   });
 
   it("uses AST body boundary so destructured params with { are never truncated", async () => {
@@ -188,11 +199,13 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
   });
 
   it("covers TS .d.mts overloads, Go grouped type(), Rust trait methods, and Java compact constructors", async () => {
-    const tsDts = "export declare function Compile(schema: unknown): void;\nexport declare function Compile(schema: unknown, refs: unknown[]): void;\n";
+    const tsDts =
+      "export declare function Compile(schema: unknown): void;\nexport declare function Compile(schema: unknown, refs: unknown[]): void;\n";
     const tsOut = await outlineFile("compile.d.mts", { source: tsDts });
     assert.equal(tsOut.entries.filter((e) => e.name === "Compile").length, 2);
 
-    const goSrc = "package cfg\ntype (\n  ClientConfig struct { Host string }\n  ServerConfig struct { Port int }\n)\n";
+    const goSrc =
+      "package cfg\ntype (\n  ClientConfig struct { Host string }\n  ServerConfig struct { Port int }\n)\n";
     const goOut = await outlineFile("config.go", { source: goSrc });
     assert.ok(goOut.entries.some((e) => e.name === "ServerConfig"));
 
@@ -204,12 +217,14 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     assert.equal(fooEntry.startLine, 2);
     assert.equal(fooEntry.endLine, 5);
 
-    const rsSrc = "pub trait AgentGraphStore {\n  fn get(&self, id: &str) -> Option<String>;\n  fn put(&mut self, id: &str);\n}\n";
+    const rsSrc =
+      "pub trait AgentGraphStore {\n  fn get(&self, id: &str) -> Option<String>;\n  fn put(&mut self, id: &str);\n}\n";
     const rsOut = await outlineFile("store.rs", { source: rsSrc });
     assert.ok(rsOut.entries.some((e) => e.name === "get"));
     assert.ok(rsOut.entries.some((e) => e.name === "put"));
 
-    const javaSrc = "public record Pair(int a, int b) {\n  public Pair {\n    if (a < 0) throw new IllegalArgumentException();\n  }\n}\n";
+    const javaSrc =
+      "public record Pair(int a, int b) {\n  public Pair {\n    if (a < 0) throw new IllegalArgumentException();\n  }\n}\n";
     const javaOut = await outlineFile("Pair.java", { source: javaSrc });
     assert.ok(javaOut.entries.some((e) => e.name === "Pair" && e.kind === "constructor"));
   });
@@ -356,7 +371,9 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
   });
 
   it("extracts Go multiple constants", async () => {
-    const goConstOut = await outlineFile("consts.go", { source: "package p\nconst Max = 1\nconst A, B = 1, 2\n" });
+    const goConstOut = await outlineFile("consts.go", {
+      source: "package p\nconst Max = 1\nconst A, B = 1, 2\n",
+    });
     assert.deepEqual(
       goConstOut.entries.map((e) => e.name),
       ["Max", "A", "B"],
@@ -384,7 +401,10 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
   });
 
   it("bounds the formatted header of an empty file", async () => {
-    assert.equal(formatOutline(await outlineFile("empty.bin", { source: "" }), { maxChars: 10 }).length, 10);
+    assert.equal(
+      formatOutline(await outlineFile("empty.bin", { source: "" }), { maxChars: 10 }).length,
+      10,
+    );
   });
 
   it("extracts C++ prototypes, unions, and qualified methods", async () => {
@@ -401,10 +421,19 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     assert.ok(cOut.entries.some((e) => e.qualifiedName === "Foo::save"));
     assert.ok(cOut.entries.some((e) => e.name === "Value"));
     assert.ok(cOut.entries.some((e) => e.qualifiedName === "Value::clear"));
-    const saveEntries = cOut.entries.filter((e) => e.name === "save" && e.qualifiedName === "Foo::save");
-    assert.equal(saveEntries.length, 2, "expected both prototype and out-of-line Foo::save to have short name 'save'");
+    const saveEntries = cOut.entries.filter(
+      (e) => e.name === "save" && e.qualifiedName === "Foo::save",
+    );
+    assert.equal(
+      saveEntries.length,
+      2,
+      "expected both prototype and out-of-line Foo::save to have short name 'save'",
+    );
 
-    const sliceC = await readSlice("header.cpp", { source: cSrc, symbols: ["table", "worker", "Foo::save", "Value::clear", "save"] });
+    const sliceC = await readSlice("header.cpp", {
+      source: cSrc,
+      symbols: ["table", "worker", "Foo::save", "Value::clear", "save"],
+    });
     assert.deepEqual(sliceC.missingSymbols, []);
   });
 
@@ -423,10 +452,15 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     const jsOut = await outlineFile("mod.js", { source: jsSrc, maxDepth: 4 });
     assert.ok(jsOut.entries.some((e) => e.qualifiedName === "A.bar"));
     assert.ok(jsOut.entries.some((e) => e.qualifiedName === "Repo.save"));
-    assert.ok(jsOut.entries.some((e) => e.name === "method" && e.qualifiedName === "default.method"));
+    assert.ok(
+      jsOut.entries.some((e) => e.name === "method" && e.qualifiedName === "default.method"),
+    );
   });
 
-  for (const [maxDepth, expected] of [[0, ["a", "d"]], [1, ["a", "a.b", "a.run", "d"]]] as const) {
+  for (const [maxDepth, expected] of [
+    [0, ["a", "d"]],
+    [1, ["a", "a.b", "a.run", "d"]],
+  ] as const) {
     it(`lists CommonJS exports at depth ${maxDepth} with disk and supplied source`, async (t) => {
       const dir = mkdtempSync(join(tmpdir(), "pi-outline-cjs-depth-"));
       t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -436,23 +470,43 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
 
       const disk = await outlineFile(path, { maxDepth });
       const supplied = await outlineFile(path, { maxDepth, source });
-      assert.deepEqual(disk.entries.map((entry) => entry.qualifiedName), expected);
-      assert.deepEqual(supplied.entries.map((entry) => entry.qualifiedName), expected);
+      assert.deepEqual(
+        disk.entries.map((entry) => entry.qualifiedName),
+        expected,
+      );
+      assert.deepEqual(
+        supplied.entries.map((entry) => entry.qualifiedName),
+        expected,
+      );
     });
   }
 
   it("handles Markdown list and blockquote fences", async () => {
     const md1 = await outlineFile("list-fence.md", { source: "# A\n- ```\n  # inside\n\n# B\n" });
-    assert.deepEqual(md1.entries.map((e) => e.name), ["A", "B"]);
+    assert.deepEqual(
+      md1.entries.map((e) => e.name),
+      ["A", "B"],
+    );
 
     const md2 = await outlineFile("ordered.md", { source: "123. item\n     ## Child\n# End\n" });
-    assert.deepEqual(md2.entries.map((e) => e.name), ["Child", "End"]);
+    assert.deepEqual(
+      md2.entries.map((e) => e.name),
+      ["Child", "End"],
+    );
 
     const md3 = await outlineFile("indented-code.md", { source: "-     # literal\n" });
-    assert.deepEqual(md3.entries.map((e) => e.name), []);
+    assert.deepEqual(
+      md3.entries.map((e) => e.name),
+      [],
+    );
 
-    const md4 = await outlineFile("bq-indented-close.md", { source: "> ````\n>     ````\n> # hidden\n> ````\n# visible\n" });
-    assert.deepEqual(md4.entries.map((e) => e.name), ["visible"]);
+    const md4 = await outlineFile("bq-indented-close.md", {
+      source: "> ````\n>     ````\n> # hidden\n> ````\n# visible\n",
+    });
+    assert.deepEqual(
+      md4.entries.map((e) => e.name),
+      ["visible"],
+    );
   });
 
   it("extracts C++ function pointer declarations and reference-returning functions", async () => {
@@ -462,7 +516,10 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
       "int &get();",
       "int &get() { return x; }",
     ].join("\n");
-    const cR4Slice = await readSlice("r4.cpp", { source: cR4, symbols: ["table", "factory", "get"] });
+    const cR4Slice = await readSlice("r4.cpp", {
+      source: cR4,
+      symbols: ["table", "factory", "get"],
+    });
     assert.deepEqual(cR4Slice.missingSymbols, []);
     const cR4Out = await outlineFile("r4.cpp", { source: cR4 });
     assert.equal(cR4Out.entries.filter((e) => e.name === "get").length, 2);
@@ -480,17 +537,33 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
   });
 
   it("handles nested Markdown containers and HTML blocks", async () => {
-    const md5 = await outlineFile("list-bq-fence.md", { source: "123. > ````\n     > # hidden\n     > ````\n# End\n" });
-    assert.deepEqual(md5.entries.map((e) => e.name), ["End"]);
+    const md5 = await outlineFile("list-bq-fence.md", {
+      source: "123. > ````\n     > # hidden\n     > ````\n# End\n",
+    });
+    assert.deepEqual(
+      md5.entries.map((e) => e.name),
+      ["End"],
+    );
 
     const md6 = await outlineFile("list-bq-dedent.md", { source: "- > ````\n> # visible\n" });
-    assert.deepEqual(md6.entries.map((e) => e.name), ["visible"]);
+    assert.deepEqual(
+      md6.entries.map((e) => e.name),
+      ["visible"],
+    );
 
-    const md7 = await outlineFile("para-interrupt.md", { source: "paragraph\n2. # fake\n# Real\n" });
-    assert.deepEqual(md7.entries.map((e) => e.name), ["Real"]);
+    const md7 = await outlineFile("para-interrupt.md", {
+      source: "paragraph\n2. # fake\n# Real\n",
+    });
+    assert.deepEqual(
+      md7.entries.map((e) => e.name),
+      ["Real"],
+    );
 
     const md8 = await outlineFile("html-block.md", { source: "<pre>\n# hidden\n</pre>\n# Real\n" });
-    assert.deepEqual(md8.entries.map((e) => e.name), ["Real"]);
+    assert.deepEqual(
+      md8.entries.map((e) => e.name),
+      ["Real"],
+    );
   });
 
   it("distinguishes C++ function declarations and pointer bindings", async () => {
@@ -514,16 +587,27 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
   });
 
   it("resolves parenthesized default exports", async () => {
-    const parenDef = await readSlice("paren.js", { source: "export default (((function () {})));\n", symbols: ["default"] });
+    const parenDef = await readSlice("paren.js", {
+      source: "export default (((function () {})));\n",
+      symbols: ["default"],
+    });
     assert.deepEqual(parenDef.missingSymbols, []);
   });
 
   it("handles Markdown HTML tag boundaries", async () => {
     const md9 = await outlineFile("div-slash.md", { source: "<div/foo\n# Visible\n" });
-    assert.deepEqual(md9.entries.map((e) => e.name), ["Visible"]);
+    assert.deepEqual(
+      md9.entries.map((e) => e.name),
+      ["Visible"],
+    );
 
-    const md10 = await outlineFile("nbsp-html.md", { source: "<div>\n\u00a0\n# hidden\n\n# Real\n" });
-    assert.deepEqual(md10.entries.map((e) => e.name), ["Real"]);
+    const md10 = await outlineFile("nbsp-html.md", {
+      source: "<div>\n\u00a0\n# hidden\n\n# Real\n",
+    });
+    assert.deepEqual(
+      md10.entries.map((e) => e.name),
+      ["Real"],
+    );
   });
 
   it("extracts C++ constexpr and deeply parenthesized declarations", async () => {
@@ -537,8 +621,14 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     const cR6Out = await outlineFile("r6.cpp", { source: cR6 });
     const r6Names = cR6Out.entries.map((e) => e.name);
     assert.ok(r6Names.includes("cePtr"), `expected constexpr pointer:\n${r6Names.join(", ")}`);
-    assert.ok(r6Names.includes("mpCb"), `expected clean member-pointer name:\n${r6Names.join(", ")}`);
-    assert.ok(!r6Names.some((n) => n.includes("Foo::")), `must not include Foo:: in name:\n${r6Names.join(", ")}`);
+    assert.ok(
+      r6Names.includes("mpCb"),
+      `expected clean member-pointer name:\n${r6Names.join(", ")}`,
+    );
+    assert.ok(
+      !r6Names.some((n) => n.includes("Foo::")),
+      `must not include Foo:: in name:\n${r6Names.join(", ")}`,
+    );
     assert.ok(r6Names.includes("commentFactory"));
     assert.ok(r6Names.includes("deepFactory"));
     assert.ok(!r6Names.includes("deepPtr"));
@@ -548,7 +638,10 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     const jsCommentDef = await outlineFile("r6-comment.js", {
       source: `export default ${"(".repeat(18)}/* doc */ function () {}${")".repeat(18)};\n`,
     });
-    assert.deepEqual(jsCommentDef.entries.map((e) => e.name), ["default"]);
+    assert.deepEqual(
+      jsCommentDef.entries.map((e) => e.name),
+      ["default"],
+    );
 
     const tsExportEq = await outlineFile("r6-eq.ts", { source: "export = (function () {});\n" });
     assert.deepEqual(tsExportEq.entries, []);
@@ -565,11 +658,16 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     const mdNbspTag = await outlineFile("nbsp-tag.md", {
       source: "<div\u00a0x\n# VisibleDiv\n\n<pre\u00a0x\n# VisiblePre\n",
     });
-    assert.deepEqual(mdNbspTag.entries.map((e) => e.name), ["VisibleDiv", "VisiblePre"]);
+    assert.deepEqual(
+      mdNbspTag.entries.map((e) => e.name),
+      ["VisibleDiv", "VisiblePre"],
+    );
   });
 
   it("extracts TSX default arrow functions", async () => {
-    const tsxArrow = await outlineFile("r7-arrow.tsx", { source: "export default () => <div/>;\n" });
+    const tsxArrow = await outlineFile("r7-arrow.tsx", {
+      source: "export default () => <div/>;\n",
+    });
     assert.equal(tsxArrow.entries.length, 1);
     assert.equal(tsxArrow.entries[0].name, "default");
     assert.equal(tsxArrow.entries[0].nameLine, 1);
@@ -587,15 +685,27 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
       ].join("\n"),
     });
     assert.equal(pyCond.entries.length, 2);
-    assert.deepEqual(pyCond.entries.map((e) => e.name), ["platform_name", "platform_name"]);
-    assert.deepEqual(pyCond.entries.map((e) => [e.startLine, e.endLine]), [[2, 3], [5, 6]]);
+    assert.deepEqual(
+      pyCond.entries.map((e) => e.name),
+      ["platform_name", "platform_name"],
+    );
+    assert.deepEqual(
+      pyCond.entries.map((e) => [e.startLine, e.endLine]),
+      [
+        [2, 3],
+        [5, 6],
+      ],
+    );
   });
 
   it("extracts and resolves Java enum methods", async () => {
     const javaEnum = await outlineFile("r7-enum.java", {
       source: "enum Kind { A; public int code(){return 1;} }\n",
     });
-    assert.deepEqual(javaEnum.entries.map((e) => e.qualifiedName), ["Kind", "Kind.code"]);
+    assert.deepEqual(
+      javaEnum.entries.map((e) => e.qualifiedName),
+      ["Kind", "Kind.code"],
+    );
     const javaSlice = await readSlice("r7-enum.java", {
       source: "enum Kind { A; public int code(){return 1;} }\n",
       symbols: ["Kind.code"],
@@ -616,35 +726,52 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     const parenCls = await outlineFile("r8-paren-cls.ts", {
       source: "export const Service = (class { run(){} });\n",
     });
-    assert.deepEqual(parenCls.entries.map((e) => e.qualifiedName), ["Service", "Service.run"]);
+    assert.deepEqual(
+      parenCls.entries.map((e) => e.qualifiedName),
+      ["Service", "Service.run"],
+    );
   });
 
   it("extracts Python loop definitions", async () => {
     const pyLoops = await outlineFile("r8-loops.py", {
-      source: "for attempt in range(1):\n    def retry():\n        return attempt\nwhile True:\n    def stop():\n        return 0\n    break\n",
+      source:
+        "for attempt in range(1):\n    def retry():\n        return attempt\nwhile True:\n    def stop():\n        return 0\n    break\n",
     });
-    assert.deepEqual(pyLoops.entries.map((e) => e.name), ["retry", "stop"]);
+    assert.deepEqual(
+      pyLoops.entries.map((e) => e.name),
+      ["retry", "stop"],
+    );
   });
 
   it("extracts Go interface methods", async () => {
     const goIface = await outlineFile("r8-iface.go", {
       source: "package p\ntype Store interface {\n\tSave() error\n}\n",
     });
-    assert.deepEqual(goIface.entries.map((e) => e.qualifiedName), ["Store", "Store.Save"]);
+    assert.deepEqual(
+      goIface.entries.map((e) => e.qualifiedName),
+      ["Store", "Store.Save"],
+    );
   });
 
   it("extracts Java annotation elements", async () => {
     const javaAnno = await outlineFile("r8-anno.java", {
       source: '@interface Mark {\n  String value() default "";\n}\n',
     });
-    assert.deepEqual(javaAnno.entries.map((e) => e.qualifiedName), ["Mark", "Mark.value"]);
+    assert.deepEqual(
+      javaAnno.entries.map((e) => e.qualifiedName),
+      ["Mark", "Mark.value"],
+    );
   });
 
   it("extracts C# operators", async () => {
     const csOp = await outlineFile("r8-op.cs", {
-      source: "class Calculator {\n  public static Calculator operator +(Calculator a, Calculator b) => a;\n}\n",
+      source:
+        "class Calculator {\n  public static Calculator operator +(Calculator a, Calculator b) => a;\n}\n",
     });
-    assert.deepEqual(csOp.entries.map((e) => e.qualifiedName), ["Calculator", "Calculator.operator +"]);
+    assert.deepEqual(
+      csOp.entries.map((e) => e.qualifiedName),
+      ["Calculator", "Calculator.operator +"],
+    );
   });
 
   it("extracts TypeScript class expressions with type operators", async () => {
@@ -653,7 +780,10 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
       "export const S = class { run(){} } as unknown;\n",
     ]) {
       const satOut = await outlineFile("r9-sat.ts", { source: src });
-      assert.deepEqual(satOut.entries.map((e) => e.qualifiedName), ["S", "S.run"]);
+      assert.deepEqual(
+        satOut.entries.map((e) => e.qualifiedName),
+        ["S", "S.run"],
+      );
     }
   });
 
@@ -671,14 +801,20 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     const goParenIface = await outlineFile("r9-paren-iface.go", {
       source: "package p\ntype Store (interface {\n\tSave() error\n})\n",
     });
-    assert.deepEqual(goParenIface.entries.map((e) => e.qualifiedName), ["Store", "Store.Save"]);
+    assert.deepEqual(
+      goParenIface.entries.map((e) => e.qualifiedName),
+      ["Store", "Store.Save"],
+    );
   });
 
   it("extracts C# destructors", async () => {
     const csDtor = await outlineFile("r9-dtor.cs", {
       source: "class Socket {\n  public Socket() {}\n  ~Socket() {}\n}\n",
     });
-    assert.deepEqual(csDtor.entries.map((e) => e.qualifiedName), ["Socket", "Socket.Socket", "Socket.~Socket"]);
+    assert.deepEqual(
+      csDtor.entries.map((e) => e.qualifiedName),
+      ["Socket", "Socket.Socket", "Socket.~Socket"],
+    );
   });
 
   it("extracts Markdown Setext headings", async () => {
@@ -717,10 +853,15 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
 
   it("qualifies C# explicit interface implementations", async () => {
     const csExpIface = await outlineFile("r11-exp-iface.cs", {
-      source: "interface IA { void Run(); }\ninterface IB { void Run(); }\nclass Impl : IA, IB {\n  void IA.Run() {}\n  void IB.Run() {}\n}\n",
+      source:
+        "interface IA { void Run(); }\ninterface IB { void Run(); }\nclass Impl : IA, IB {\n  void IA.Run() {}\n  void IB.Run() {}\n}\n",
     });
-    assert.ok(csExpIface.entries.some((e) => e.qualifiedName === "Impl.IA.Run" && e.startLine === 4));
-    assert.ok(csExpIface.entries.some((e) => e.qualifiedName === "Impl.IB.Run" && e.startLine === 5));
+    assert.ok(
+      csExpIface.entries.some((e) => e.qualifiedName === "Impl.IA.Run" && e.startLine === 4),
+    );
+    assert.ok(
+      csExpIface.entries.some((e) => e.qualifiedName === "Impl.IB.Run" && e.startLine === 5),
+    );
   });
 
   it("extracts Rust associated types", async () => {
@@ -766,21 +907,30 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     const tsObjAlias = await outlineFile("r13-type-obj.ts", {
       source: "type Store = {\n  save(): void;\n};\n",
     });
-    assert.deepEqual(tsObjAlias.entries.map((e) => e.qualifiedName), ["Store", "Store.save"]);
+    assert.deepEqual(
+      tsObjAlias.entries.map((e) => e.qualifiedName),
+      ["Store", "Store.save"],
+    );
   });
 
   it("extracts Python type aliases", async () => {
     const pyTypeAlias = await outlineFile("r13-type.py", {
       source: "type UserId = int\ntype Box[T] = list[T]\n",
     });
-    assert.deepEqual(pyTypeAlias.entries.map((e) => e.name), ["UserId", "Box"]);
+    assert.deepEqual(
+      pyTypeAlias.entries.map((e) => e.name),
+      ["UserId", "Box"],
+    );
   });
 
   it("extracts Rust unions", async () => {
     const rsUnion = await outlineFile("r13-union.rs", {
       source: "pub union Word {\n  pub bits: u32,\n  pub value: f32,\n}\n",
     });
-    assert.deepEqual(rsUnion.entries.map((e) => e.name), ["Word"]);
+    assert.deepEqual(
+      rsUnion.entries.map((e) => e.name),
+      ["Word"],
+    );
   });
 
   it("handles ordered lists closing blockquotes before Setext underlines", async () => {
@@ -792,63 +942,105 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     const tsIntersect = await outlineFile("r14-intersect.ts", {
       source: "interface Base {}\ntype Store = Base & {\n  save(): void;\n};\n",
     });
-    assert.deepEqual(tsIntersect.entries.map((e) => e.qualifiedName), ["Base", "Store", "Store.save"]);
+    assert.deepEqual(
+      tsIntersect.entries.map((e) => e.qualifiedName),
+      ["Base", "Store", "Store.save"],
+    );
   });
 
   it("extracts object literal methods", async () => {
     const jsObjLit = await outlineFile("r14-objlit.ts", {
       source: "export const Store = {\n  save() {}\n};\n",
     });
-    assert.deepEqual(jsObjLit.entries.map((e) => e.qualifiedName), ["Store", "Store.save"]);
+    assert.deepEqual(
+      jsObjLit.entries.map((e) => e.qualifiedName),
+      ["Store", "Store.save"],
+    );
   });
 
   it("extracts hoisted JavaScript variables", async () => {
     const jsVarHoist = await outlineFile("r14-var-hoist.js", {
-      source: "if (true) {\n  var calculate = () => 7;\n  const hidden = () => 8;\n}\nexport { calculate };\n",
+      source:
+        "if (true) {\n  var calculate = () => 7;\n  const hidden = () => 8;\n}\nexport { calculate };\n",
     });
-    assert.deepEqual(jsVarHoist.entries.map((e) => e.name), ["calculate"]);
+    assert.deepEqual(
+      jsVarHoist.entries.map((e) => e.name),
+      ["calculate"],
+    );
   });
 
   it("extracts nested C++ template methods and conversion operators", async () => {
     const cppNestedTempl = await outlineFile("r14-nested-templ.cpp", {
-      source: "template<class T> struct Outer { template<class U> void save(U); };\ntemplate<class T>\ntemplate<class U>\nvoid Outer<T>::save(U x) {}\n",
+      source:
+        "template<class T> struct Outer { template<class U> void save(U); };\ntemplate<class T>\ntemplate<class U>\nvoid Outer<T>::save(U x) {}\n",
     });
-    assert.ok(cppNestedTempl.entries.some((e) => e.qualifiedName === "Outer<T>::save" && e.startLine === 2 && e.endLine === 4));
+    assert.ok(
+      cppNestedTempl.entries.some(
+        (e) => e.qualifiedName === "Outer<T>::save" && e.startLine === 2 && e.endLine === 4,
+      ),
+    );
 
     const cppOpCast = await outlineFile("r14-op-cast.cpp", {
-      source: "struct Counter {\n  operator bool() const;\n  operator int() const { return 1; }\n};\n",
+      source:
+        "struct Counter {\n  operator bool() const;\n  operator int() const { return 1; }\n};\n",
     });
-    assert.ok(cppOpCast.entries.some((e) => e.qualifiedName === "Counter::operator bool" && e.startLine === 2));
-    assert.ok(cppOpCast.entries.some((e) => e.qualifiedName === "Counter::operator int" && e.startLine === 3));
+    assert.ok(
+      cppOpCast.entries.some(
+        (e) => e.qualifiedName === "Counter::operator bool" && e.startLine === 2,
+      ),
+    );
+    assert.ok(
+      cppOpCast.entries.some(
+        (e) => e.qualifiedName === "Counter::operator int" && e.startLine === 3,
+      ),
+    );
   });
 
   it("extracts Java enum constant methods", async () => {
     const javaEnumBody = await outlineFile("r14-enum-body.java", {
-      source: 'enum Result {\n  GOOD {\n    public String label() { return "ok"; }\n  };\n  public abstract String label();\n}\n',
+      source:
+        'enum Result {\n  GOOD {\n    public String label() { return "ok"; }\n  };\n  public abstract String label();\n}\n',
     });
-    assert.ok(javaEnumBody.entries.some((e) => e.qualifiedName === "Result.GOOD.label" && e.startLine === 3));
+    assert.ok(
+      javaEnumBody.entries.some(
+        (e) => e.qualifiedName === "Result.GOOD.label" && e.startLine === 3,
+      ),
+    );
   });
 
   it("handles JavaScript bindings, hoisting, and default objects", async () => {
     const jsDestructObj = await outlineFile("r15-destruct.js", {
       source: "export const { value } = { value: 1,\n  save() {}\n};\n",
     });
-    assert.deepEqual(jsDestructObj.entries.map((e) => e.qualifiedName), ["value"]);
+    assert.deepEqual(
+      jsDestructObj.entries.map((e) => e.qualifiedName),
+      ["value"],
+    );
 
     const jsStandaloneBlock = await outlineFile("r15-block.js", {
-      source: "{\n  const hidden = 1;\n  let alsoHidden = () => 2;\n  var init = () => 3;\n}\nexport { init };\n",
+      source:
+        "{\n  const hidden = 1;\n  let alsoHidden = () => 2;\n  var init = () => 3;\n}\nexport { init };\n",
     });
-    assert.deepEqual(jsStandaloneBlock.entries.map((e) => e.name), ["init"]);
+    assert.deepEqual(
+      jsStandaloneBlock.entries.map((e) => e.name),
+      ["init"],
+    );
 
     const jsHoistClass = await outlineFile("r15-hoist-class.js", {
       source: "if (true) {\n  var Worker = class {\n    run() {}\n  };\n}\nexport { Worker };\n",
     });
-    assert.deepEqual(jsHoistClass.entries.map((e) => e.qualifiedName), ["Worker", "Worker.run"]);
+    assert.deepEqual(
+      jsHoistClass.entries.map((e) => e.qualifiedName),
+      ["Worker", "Worker.run"],
+    );
 
     const jsDefaultObj = await outlineFile("r15-default-obj.js", {
       source: "export default {\n  save() {}\n};\n",
     });
-    assert.deepEqual(jsDefaultObj.entries.map((e) => e.qualifiedName), ["default", "default.save"]);
+    assert.deepEqual(
+      jsDefaultObj.entries.map((e) => e.qualifiedName),
+      ["default", "default.save"],
+    );
   });
 
   it("handles C++ qualified declarations, operators, and uppercase extensions", async () => {
@@ -857,34 +1049,59 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     });
     assert.ok(
       cppMultilineQual.entries.some(
-        (e) => e.qualifiedName === "N::C::run" && e.startLine === 2 && e.endLine === 3 && e.nameLine === 3,
+        (e) =>
+          e.qualifiedName === "N::C::run" &&
+          e.startLine === 2 &&
+          e.endLine === 3 &&
+          e.nameLine === 3,
       ),
     );
 
     const cppCommentCast = await outlineFile("r15-comment-cast.cpp", {
       source: "struct X {\n  operator /* note */ bool() const;\n};\n",
     });
-    assert.ok(cppCommentCast.entries.some((e) => e.qualifiedName === "X::operator bool" && e.startLine === 2));
+    assert.ok(
+      cppCommentCast.entries.some(
+        (e) => e.qualifiedName === "X::operator bool" && e.startLine === 2,
+      ),
+    );
 
     const cppUpperC = await outlineFile("big.C", {
       source: "class Widget { public: void run(); };\n",
     });
-    assert.deepEqual(cppUpperC.entries.map((e) => e.qualifiedName), ["Widget", "Widget::run"]);
+    assert.deepEqual(
+      cppUpperC.entries.map((e) => e.qualifiedName),
+      ["Widget", "Widget::run"],
+    );
   });
 
   it("handles Markdown tabs and Unicode whitespace", async () => {
     const mdTabCode = await outlineFile("r15-tab-code.md", { source: "> - \t# x\n" });
     assert.deepEqual(mdTabCode.entries, []);
     const mdTabHead = await outlineFile("r15-tab-head.md", { source: "> -\t  # x\n" });
-    assert.deepEqual(mdTabHead.entries.map((e) => e.name), ["x"]);
+    assert.deepEqual(
+      mdTabHead.entries.map((e) => e.name),
+      ["x"],
+    );
 
     const mdU2028 = await outlineFile("r15-u2028.md", { source: "# Alpha\u2028Beta\n" });
-    assert.deepEqual(mdU2028.entries.map((e) => e.name), ["Alpha\u2028Beta"]);
+    assert.deepEqual(
+      mdU2028.entries.map((e) => e.name),
+      ["Alpha\u2028Beta"],
+    );
 
     const mdNbspAtx = await outlineFile("r15-nbsp-atx.md", { source: "# ##\u00a0\n" });
-    assert.deepEqual(mdNbspAtx.entries.map((e) => e.name), ["##\u00a0"]);
-    const mdNbspRef = await outlineFile("r15-nbsp-ref.md", { source: "[x]: <a>\u00a0\nTitle\n===\n" });
-    assert.deepEqual(mdNbspRef.entries.map((e) => e.name), ["[x]: <a>\u00a0 Title"]);
+    assert.deepEqual(
+      mdNbspAtx.entries.map((e) => e.name),
+      ["##\u00a0"],
+    );
+    const mdNbspRef = await outlineFile("r15-nbsp-ref.md", {
+      source: "[x]: <a>\u00a0\nTitle\n===\n",
+    });
+    assert.deepEqual(
+      mdNbspRef.entries.map((e) => e.name),
+      ["[x]: <a>\u00a0 Title"],
+    );
     assert.equal(mdNbspRef.entries[0].startLine, 1);
   });
 
@@ -902,7 +1119,10 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     const jsParenHoistObj = await outlineFile("r16-paren-hoist.js", {
       source: "if (1) { var W = ({ run() {} }); }\n",
     });
-    assert.deepEqual(jsParenHoistObj.entries.map((e) => e.qualifiedName), ["W", "W.run"]);
+    assert.deepEqual(
+      jsParenHoistObj.entries.map((e) => e.qualifiedName),
+      ["W", "W.run"],
+    );
 
     const jsHoistDoc = await outlineFile("r16-hoist-doc.js", {
       source: "if (1) {\n// init entry\nvar init = () => 3;\n}\n",
@@ -912,7 +1132,8 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
 
   it("extracts C++ template and commented operator names", async () => {
     const cppUnsignedLong = await outlineFile("r16-ulong.cpp", {
-      source: "template<typename T> struct C { void f(); };\ntemplate<> void C<unsigned long>::f() {}\n",
+      source:
+        "template<typename T> struct C { void f(); };\ntemplate<> void C<unsigned long>::f() {}\n",
     });
     assert.ok(cppUnsignedLong.entries.some((e) => e.qualifiedName === "C<unsigned long>::f"));
 
@@ -924,12 +1145,20 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
 
   it("handles Markdown blockquote tabs and nonbreaking spaces", async () => {
     const mdBqTabHead = await outlineFile("r16-bq-tab.md", { source: "> \t# x\n" });
-    assert.deepEqual(mdBqTabHead.entries.map((e) => e.name), ["x"]);
-    const mdBqTabFence = await outlineFile("r16-bq-tab-fence.md", { source: "> \t```\n> # inside\n> \t```\n" });
+    assert.deepEqual(
+      mdBqTabHead.entries.map((e) => e.name),
+      ["x"],
+    );
+    const mdBqTabFence = await outlineFile("r16-bq-tab-fence.md", {
+      source: "> \t```\n> # inside\n> \t```\n",
+    });
     assert.deepEqual(mdBqTabFence.entries, []);
 
     const mdNbspHtml = await outlineFile("r16-nbsp-html.md", { source: "<x\u00a0a>\n# Visible\n" });
-    assert.deepEqual(mdNbspHtml.entries.map((e) => e.name), ["Visible"]);
+    assert.deepEqual(
+      mdNbspHtml.entries.map((e) => e.name),
+      ["Visible"],
+    );
   });
 
   it("resolves exact Markdown operator headings", async () => {
@@ -946,7 +1175,10 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
   it("resolves deeply nested TypeScript namespaces", async () => {
     const deepNsSrc =
       "namespace A { namespace B { namespace C { namespace D { namespace E { namespace F { namespace G {\n  export function run() {}\n}}}}}}}\n";
-    const deepSlice = await readSlice("r16-deep.ts", { source: deepNsSrc, symbols: ["A.B.C.D.E.F.G.run"] });
+    const deepSlice = await readSlice("r16-deep.ts", {
+      source: deepNsSrc,
+      symbols: ["A.B.C.D.E.F.G.run"],
+    });
     assert.deepEqual(
       deepSlice.resolvedRanges.map(({ start, end }) => ({ start, end })),
       [{ start: 2, end: 2 }],
@@ -968,9 +1200,16 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
   });
 
   it("normalizes spaced TypeScript and C# namespaces", async () => {
-    const tsSpacedNs = await outlineFile("r17-spaced.ts", { source: "namespace A . B { export function run() {} }\n" });
-    assert.deepEqual(tsSpacedNs.entries.map((e) => e.qualifiedName), ["A.B", "A.B.run"]);
-    const csSpacedNs = await outlineFile("r17-spaced.cs", { source: "namespace A . B { class C { void Run() {} } }\n" });
+    const tsSpacedNs = await outlineFile("r17-spaced.ts", {
+      source: "namespace A . B { export function run() {} }\n",
+    });
+    assert.deepEqual(
+      tsSpacedNs.entries.map((e) => e.qualifiedName),
+      ["A.B", "A.B.run"],
+    );
+    const csSpacedNs = await outlineFile("r17-spaced.cs", {
+      source: "namespace A . B { class C { void Run() {} } }\n",
+    });
     assert.ok(csSpacedNs.entries.some((e) => e.qualifiedName === "A.B.C.Run"));
   });
 
@@ -992,7 +1231,8 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
 
   it("attaches documentation to Go constants and interface methods", async () => {
     const goOneSpec = await outlineFile("r18-one-spec.go", {
-      source: "package p\nconst (\n  // Score first\n  Score = 1\n)\ntype I interface {\n  // Run returns zero\n  Run() int\n}\n",
+      source:
+        "package p\nconst (\n  // Score first\n  Score = 1\n)\ntype I interface {\n  // Run returns zero\n  Run() int\n}\n",
     });
     const scoreEntry = goOneSpec.entries.find((e) => e.name === "Score");
     assert.equal(scoreEntry?.startLine, 4);
@@ -1008,14 +1248,22 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
   });
 
   it("rejects partial dotted Markdown symbol names", async () => {
-    const mdDotMiss = await readSlice("r18-md-dot.md", { source: "# Root.A.B\n", symbols: ["A.B"] });
+    const mdDotMiss = await readSlice("r18-md-dot.md", {
+      source: "# Root.A.B\n",
+      symbols: ["A.B"],
+    });
     assert.deepEqual(mdDotMiss.resolvedRanges, []);
     assert.deepEqual(mdDotMiss.missingSymbols, ["A.B"]);
   });
 
   it("handles Unicode link reference labels", async () => {
-    const mdEmojiRef = await outlineFile("r18-emoji-ref.md", { source: `[${"😀".repeat(500)}]: /a\nTitle\n---\n` });
-    assert.deepEqual(mdEmojiRef.entries.map((e) => [e.name, e.startLine]), [["Title", 2]]);
+    const mdEmojiRef = await outlineFile("r18-emoji-ref.md", {
+      source: `[${"😀".repeat(500)}]: /a\nTitle\n---\n`,
+    });
+    assert.deepEqual(
+      mdEmojiRef.entries.map((e) => [e.name, e.startLine]),
+      [["Title", 2]],
+    );
   });
 
   it("resolves spaced C++ new operators", async () => {
@@ -1042,10 +1290,14 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
 
   it("keeps Python method documentation on its own method", async () => {
     const pyTwoMethods = await outlineFile("r19-py-two.py", {
-      source: "class C:\n    # init docs\n    def init(self):\n        return self.run()\n    def run(self): pass\n",
+      source:
+        "class C:\n    # init docs\n    def init(self):\n        return self.run()\n    def run(self): pass\n",
     });
     assert.equal(pyTwoMethods.entries.find((e) => e.qualifiedName === "C.init")?.docStartLine, 2);
-    assert.equal(pyTwoMethods.entries.find((e) => e.qualifiedName === "C.run")?.docStartLine, undefined);
+    assert.equal(
+      pyTwoMethods.entries.find((e) => e.qualifiedName === "C.run")?.docStartLine,
+      undefined,
+    );
   });
 
   it("handles comments and line breaks in Rust impl paths", async () => {
@@ -1064,21 +1316,35 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     const csVerbatim = await outlineFile("r19-cs-verbatim.cs", {
       source: "class C {\n  public void @Work() {}\n  void Call() { Work(); }\n}\n",
     });
-    assert.ok(csVerbatim.entries.some((e) => e.qualifiedName === "C.Work" && e.signature.includes("@Work")));
+    assert.ok(
+      csVerbatim.entries.some((e) => e.qualifiedName === "C.Work" && e.signature.includes("@Work")),
+    );
   });
 
   it("handles empty Markdown lists and nonbreaking-space labels", async () => {
     const mdEmptyList = await outlineFile("r19-empty-list.md", { source: "-\n\n    # H\n" });
     assert.deepEqual(mdEmptyList.entries, []);
 
-    const mdNbspLabel = await outlineFile("r19-nbsp-label.md", { source: "[\u00a0]: /u\nH\n---\n" });
-    assert.deepEqual(mdNbspLabel.entries.map((e) => [e.name, e.startLine]), [["[\u00a0]: /u H", 1]]);
+    const mdNbspLabel = await outlineFile("r19-nbsp-label.md", {
+      source: "[\u00a0]: /u\nH\n---\n",
+    });
+    assert.deepEqual(
+      mdNbspLabel.entries.map((e) => [e.name, e.startLine]),
+      [["[\u00a0]: /u H", 1]],
+    );
   });
 
   it("reports the remaining budget for a giant line", async () => {
-    const giantSlice = await readSlice("x.txt", { source: "x".repeat(31980), wholeFile: true, maxChars: 32000 });
+    const giantSlice = await readSlice("x.txt", {
+      source: "x".repeat(31980),
+      wholeFile: true,
+      maxChars: 32000,
+    });
     assert.equal(giantSlice.truncated, true);
-    assert.ok(giantSlice.text.includes("remaining in 32000c budget"), `expected truthful remaining note:\n${giantSlice.text}`);
+    assert.ok(
+      giantSlice.text.includes("remaining in 32000c budget"),
+      `expected truthful remaining note:\n${giantSlice.text}`,
+    );
   });
 
   it("resolves C++ conversion operators with pointer spacing", async () => {
@@ -1114,11 +1380,21 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
   });
 
   it("handles nested empty Markdown lists and BOM link labels", async () => {
-    const mdNestedEmptyList = await outlineFile("r20-md-nested-empty.md", { source: "-\n  -\n\n    # H\n" });
-    assert.deepEqual(mdNestedEmptyList.entries.map((e) => e.name), ["H"]);
+    const mdNestedEmptyList = await outlineFile("r20-md-nested-empty.md", {
+      source: "-\n  -\n\n    # H\n",
+    });
+    assert.deepEqual(
+      mdNestedEmptyList.entries.map((e) => e.name),
+      ["H"],
+    );
 
-    const mdBomLabel = await outlineFile("r20-md-bom-label.md", { source: "[\ufeff]: /u\nH\n---\n" });
-    assert.deepEqual(mdBomLabel.entries.map((e) => [e.name, e.startLine]), [["H", 2]]);
+    const mdBomLabel = await outlineFile("r20-md-bom-label.md", {
+      source: "[\ufeff]: /u\nH\n---\n",
+    });
+    assert.deepEqual(
+      mdBomLabel.entries.map((e) => [e.name, e.startLine]),
+      [["H", 2]],
+    );
   });
 
   it("reports formatted length when truncating an anchored giant line", async () => {
@@ -1129,7 +1405,10 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
       maxChars: 32000,
     });
     assert.equal(anchoredGiant.truncated, true);
-    assert.ok(anchoredGiant.text.includes("formatted, exceeds"), `expected formatted-length note:\n${anchoredGiant.text}`);
+    assert.ok(
+      anchoredGiant.text.includes("formatted, exceeds"),
+      `expected formatted-length note:\n${anchoredGiant.text}`,
+    );
   });
 
   it("resolves C# escaped destructors", async () => {
@@ -1145,7 +1424,10 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     const mdIndentedSecondLinkDef = await outlineFile("r21-md-indented-linkdef.md", {
       source: "[a]: /u\n    [b]: /v\nH\n---\n",
     });
-    assert.deepEqual(mdIndentedSecondLinkDef.entries.map((e) => [e.name, e.startLine]), [["H", 3]]);
+    assert.deepEqual(
+      mdIndentedSecondLinkDef.entries.map((e) => [e.name, e.startLine]),
+      [["H", 3]],
+    );
   });
 
   it("preserves the first line with a compact truncation notice", async () => {
@@ -1155,8 +1437,14 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
       maxChars: 32000,
     });
     assert.equal(compactNoticeSlice.truncated, true);
-    assert.ok(compactNoticeSlice.text.includes("x".repeat(31940)), "must preserve L1 instead of popping for verbose note");
-    assert.ok(compactNoticeSlice.text.includes("[... truncated at L2]"), `expected compact L2 note:\n${compactNoticeSlice.text.slice(-100)}`);
+    assert.ok(
+      compactNoticeSlice.text.includes("x".repeat(31940)),
+      "must preserve L1 instead of popping for verbose note",
+    );
+    assert.ok(
+      compactNoticeSlice.text.includes("[... truncated at L2]"),
+      `expected compact L2 note:\n${compactNoticeSlice.text.slice(-100)}`,
+    );
   });
 });
 
@@ -1232,7 +1520,12 @@ describe("readSlice", () => {
       ["é🙂", "1#R2BJ§é🙂"],
       ["keep § and │ here", "1#1BVD§keep § and │ here"],
     ]) {
-      const result = await readSlice("sample.txt", { source, wholeFile: true, anchors: true, hashLen: 4 });
+      const result = await readSlice("sample.txt", {
+        source,
+        wholeFile: true,
+        anchors: true,
+        hashLen: 4,
+      });
       assert.ok(result.text.split("\n").includes(row), result.text);
     }
   });
@@ -1254,10 +1547,7 @@ describe("readSlice", () => {
       () => readSlice("sample.ts", { source: "a\nb\n", ranges: [{ start: 100, end: 120 }] }),
       /OFFSET_PAST_END/i,
     );
-    await assert.rejects(
-      () => readSlice("sample.ts", { source: "a\nb\n" }),
-      /symbols.*ranges/i,
-    );
+    await assert.rejects(() => readSlice("sample.ts", { source: "a\nb\n" }), /symbols.*ranges/i);
   });
 
   it("disambiguates duplicate method names via qualified names", async () => {
@@ -1291,16 +1581,30 @@ describe("readSlice", () => {
       "class Beta { f() { return 2; } getValue() { return 2; } }",
     ].join("\n");
     const giant = "x".repeat(33_000);
-    const bounded = await readSlice("giant.txt", { source: giant, ranges: [{ start: 1, end: 1 }], maxChars: 1000 });
+    const bounded = await readSlice("giant.txt", {
+      source: giant,
+      ranges: [{ start: 1, end: 1 }],
+      maxChars: 1000,
+    });
     assert.equal(bounded.truncated, true);
     assert.ok(bounded.text.includes("xxx"));
     assert.ok(bounded.text.includes("single line L1 is 33000 chars"));
 
     // Large missingSymbols list must obey maxChars strictly even when combined with a giant single line.
-    const longMissing = Array.from({ length: 32 }, (_, i) => `MissingSymbol_${i}_${"Z".repeat(200)}`);
-    const missingRes = await readSlice("dup.ts", { source: src, symbols: longMissing, maxChars: 600 });
+    const longMissing = Array.from(
+      { length: 32 },
+      (_, i) => `MissingSymbol_${i}_${"Z".repeat(200)}`,
+    );
+    const missingRes = await readSlice("dup.ts", {
+      source: src,
+      symbols: longMissing,
+      maxChars: 600,
+    });
     assert.equal(missingRes.truncated, true);
-    assert.ok(missingRes.text.length <= 600, `expected <= 600 chars, got ${missingRes.text.length}`);
+    assert.ok(
+      missingRes.text.length <= 600,
+      `expected <= 600 chars, got ${missingRes.text.length}`,
+    );
     assert.ok(missingRes.text.includes("missing symbols:"));
 
     const combinedRes = await readSlice("giant.txt", {
@@ -1310,27 +1614,49 @@ describe("readSlice", () => {
       maxChars: 600,
     });
     assert.equal(combinedRes.truncated, true);
-    assert.ok(combinedRes.text.length <= 600, `expected <= 600 chars, got ${combinedRes.text.length}`);
+    assert.ok(
+      combinedRes.text.length <= 600,
+      `expected <= 600 chars, got ${combinedRes.text.length}`,
+    );
 
     // Tight maxChars must never exceed budget even on headers, and popped lines must report exact resume line.
     const tiny = await readSlice("x", { source: "y", wholeFile: true, maxChars: 10 });
     assert.equal(tiny.truncated, true);
     assert.ok(tiny.text.length <= 10);
 
-    const hundred = Array.from({ length: 100 }, (_, i) => String(i + 1).padStart(4, "0")).join("\n");
-    const popped = await readSlice("x", { source: hundred, ranges: [{ start: 1, end: 100 }], maxChars: 160 });
+    const hundred = Array.from({ length: 100 }, (_, i) => String(i + 1).padStart(4, "0")).join(
+      "\n",
+    );
+    const popped = await readSlice("x", {
+      source: hundred,
+      ranges: [{ start: 1, end: 100 }],
+      maxChars: 160,
+    });
     assert.equal(popped.truncated, true);
     assert.ok(popped.text.length <= 160);
-    const visibleNums = popped.text.split("\n").filter((l) => /^\d{4}$/.test(l)).map((l) => Number(l));
+    const visibleNums = popped.text
+      .split("\n")
+      .filter((l) => /^\d{4}$/.test(l))
+      .map((l) => Number(l));
     const lastVisible = visibleNums[visibleNums.length - 1];
-    assert.ok(popped.text.includes(`truncated at L${lastVisible + 1}`), `expected resume at L${lastVisible + 1} in:\n${popped.text}`);
+    assert.ok(
+      popped.text.includes(`truncated at L${lastVisible + 1}`),
+      `expected resume at L${lastVisible + 1} in:\n${popped.text}`,
+    );
 
     // Giant 35,000-char Markdown heading requested by symbol must bound the header label and still emit preview + recovery hint.
     const hugeHeading = "z".repeat(35_000);
     const hugeMd = `# ${hugeHeading}\nbody\n`;
-    const hugeSlice = await readSlice("huge.md", { source: hugeMd, symbols: [hugeHeading], maxChars: 4000 });
+    const hugeSlice = await readSlice("huge.md", {
+      source: hugeMd,
+      symbols: [hugeHeading],
+      maxChars: 4000,
+    });
     assert.equal(hugeSlice.truncated, true);
-    assert.ok(hugeSlice.text.length <= 4000, `expected <= 4000 chars, got ${hugeSlice.text.length}`);
+    assert.ok(
+      hugeSlice.text.length <= 4000,
+      `expected <= 4000 chars, got ${hugeSlice.text.length}`,
+    );
     assert.ok(hugeSlice.text.includes("# zzz"), "expected bounded preview of giant heading line");
     assert.ok(hugeSlice.text.includes("single line L1 is 35002 chars"), "expected recovery hint");
 
@@ -1346,6 +1672,9 @@ describe("readSlice", () => {
     });
     assert.equal(twoSlice.truncated, true);
     assert.ok(twoSlice.text.length <= 137);
-    assert.ok(/truncated (?:at|before) L[13]/.test(twoSlice.text), `expected textual resume point:\n${twoSlice.text}`);
+    assert.ok(
+      /truncated (?:at|before) L[13]/.test(twoSlice.text),
+      `expected textual resume point:\n${twoSlice.text}`,
+    );
   });
 });

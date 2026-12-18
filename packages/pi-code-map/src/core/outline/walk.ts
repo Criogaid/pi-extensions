@@ -56,11 +56,16 @@ function transparentInherited(site: DeclSite): Inherited {
   if (child.type === "ambient_declaration") {
     // `declare` lends its start line and doc to a single prefixed declaration (`declare function f(): void`),
     // NOT to the members of an ambient block (`declare global { interface First {} interface Second {} }`).
-    const hasBlock = namedChildrenOf(child).some((c) => c.type === "statement_block" || c.type === "declaration_list");
+    const hasBlock = namedChildrenOf(child).some(
+      (c) => c.type === "statement_block" || c.type === "declaration_list",
+    );
     return { exported: inherited.exported, ...(hasBlock ? {} : wrapperInherited(site)) };
   }
   if (child.type === "statement_block" || child.type === "declaration_list") {
-    return { exported: inherited.exported, enclosingNonClassScope: inherited.enclosingNonClassScope };
+    return {
+      exported: inherited.exported,
+      enclosingNonClassScope: inherited.enclosingNonClassScope,
+    };
   }
   return inherited;
 }
@@ -73,7 +78,8 @@ function emitDeclaration(ctx: WalkContext, site: DeclSite): readonly string[] {
   const nameInfo = extractNameInfo(target);
 
   const childStartLine = child.startPosition.row + 1;
-  const keyword = ctx.restoredKeywords.get(child.startIndex) ?? ctx.restoredKeywords.get(target.startIndex);
+  const keyword =
+    ctx.restoredKeywords.get(child.startIndex) ?? ctx.restoredKeywords.get(target.startIndex);
   let startLine = childStartLine;
   let startCol = child.startPosition.column;
   if (keyword && keyword.startLine <= childStartLine) {
@@ -81,15 +87,21 @@ function emitDeclaration(ctx: WalkContext, site: DeclSite): readonly string[] {
     startCol = keyword.startCol;
   }
   if (site.attrStart && site.attrStart.line <= startLine) {
-    startCol = site.attrStart.line < startLine ? site.attrStart.col : Math.min(site.attrStart.col, startCol);
+    startCol =
+      site.attrStart.line < startLine ? site.attrStart.col : Math.min(site.attrStart.col, startCol);
   }
 
   const signature = compactSignature(ctx, target, { startIndex: keyword?.startIndex });
   const rawName = nameInfo.name || signature.slice(0, 48);
   // Symbol identity drops C# verbatim (`@Work`), Rust raw (`r#run`), and JS/TS escaped (`add`) spellings, which
   // `signature` keeps. A name decoded from a literal is final: `['\\u0061']` must not be decoded twice.
-  const normalizedName = nameInfo.alreadyNormalized ? rawName : normalizeIdentifierForSpec(rawName, spec.id);
-  const { shortName: name, fullName: spelledName } = splitQualifiedName(normalizedName, spec.separator);
+  const normalizedName = nameInfo.alreadyNormalized
+    ? rawName
+    : normalizeIdentifierForSpec(rawName, spec.id);
+  const { shortName: name, fullName: spelledName } = splitQualifiedName(
+    normalizedName,
+    spec.separator,
+  );
   const { scopePath, fullName } = rules.resolveScope?.(target, site.scopePath, spelledName) ?? {
     scopePath: site.scopePath,
     fullName: spelledName,
@@ -133,7 +145,10 @@ function walkChildren(
   const docs = new DocCommentTracker(
     BODY_NODE_TYPES.has(parent.type) ? parent.startPosition.row + 1 : 0,
     inherited.docStartLine !== undefined
-      ? { startLine: inherited.docStartLine, endLine: inherited.docEndLine ?? inherited.docStartLine }
+      ? {
+          startLine: inherited.docStartLine,
+          endLine: inherited.docEndLine ?? inherited.docStartLine,
+        }
       : null,
   );
 
@@ -152,7 +167,8 @@ function walkChildren(
 
     docs.code(nodeEndLine(child));
     const childStartLine = child.startPosition.row + 1;
-    const isTransparent = rules.isTransparent?.(child, parent) ?? TRANSPARENT_WRAPPERS.has(child.type);
+    const isTransparent =
+      rules.isTransparent?.(child, parent) ?? TRANSPARENT_WRAPPERS.has(child.type);
     const site: DeclSite = {
       siblings,
       index,
@@ -172,7 +188,10 @@ function walkChildren(
       continue;
     }
     if (site.target !== child && TRANSPARENT_WRAPPERS.has(site.target.type)) {
-      ctx.walkChildren(site.target, depth, scopePath, { exported: site.isExported, ...wrapperInherited(site) });
+      ctx.walkChildren(site.target, depth, scopePath, {
+        exported: site.isExported,
+        ...wrapperInherited(site),
+      });
       continue;
     }
     const lastIndex = rules.emit?.(ctx, site) ?? null;

@@ -43,7 +43,13 @@ export async function maskAstComments(filePath: string, source: string): Promise
           ) {
             logicalRanges.push([cursor.startIndex, cursor.endIndex]);
           } else if (isCOrCpp && type === "preproc_arg") {
-            collectPreprocArgCommentRanges(parseText, cursor.startIndex, cursor.endIndex, key === "cpp", logicalRanges);
+            collectPreprocArgCommentRanges(
+              parseText,
+              cursor.startIndex,
+              cursor.endIndex,
+              key === "cpp",
+              logicalRanges,
+            );
           } else if (cursor.gotoFirstChild()) {
             continue;
           }

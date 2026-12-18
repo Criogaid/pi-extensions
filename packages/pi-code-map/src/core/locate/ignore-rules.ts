@@ -119,7 +119,11 @@ function stripUnescapedTrailingSpaces(line: string): string {
   return line.slice(0, end);
 }
 
-function parseIgnoreFileRules(filePath: string, baseAbsDir: string, tier: -1 | 0 | 1 | 2 | 3): IgnoreRule[] {
+function parseIgnoreFileRules(
+  filePath: string,
+  baseAbsDir: string,
+  tier: -1 | 0 | 1 | 2 | 3,
+): IgnoreRule[] {
   if (!existsSync(filePath)) return [];
   let raw: string;
   try {
@@ -150,7 +154,11 @@ function parseIgnoreFileRules(filePath: string, baseAbsDir: string, tier: -1 | 0
   return rules;
 }
 
-export function loadRepoLocalExcludeRules(gitCtx: { root: string; gitDir: string; commonGitDir: string }): IgnoreRule[] {
+export function loadRepoLocalExcludeRules(gitCtx: {
+  root: string;
+  gitDir: string;
+  commonGitDir: string;
+}): IgnoreRule[] {
   const baseAbsDir = normAbsPath(gitCtx.root);
   const rules: IgnoreRule[] = [];
   const globalExcludes = resolveGlobalGitExcludesPath();
@@ -199,7 +207,7 @@ export function isIgnoredByRules(
       if (r.dirOnly && !isDir) {
         const parts = localPath.split("/");
         let minSeg = 1;
-        if (rootAbsDir && rootAbsDir.startsWith(prefix)) {
+        if (rootAbsDir?.startsWith(prefix)) {
           const rootRel = rootAbsDir.slice(prefix.length);
           minSeg = rootRel ? rootRel.split("/").length + 1 : 1;
         }

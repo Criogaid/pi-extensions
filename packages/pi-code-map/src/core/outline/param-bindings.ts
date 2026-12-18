@@ -42,7 +42,8 @@ function findParametersNode(target: SyntaxNode): SyntaxNode | null {
   }
   const rawVal = target.childForFieldName("value");
   const valNode = rawVal ? unwrapJsParens(rawVal) : null;
-  const valParams = valNode?.childForFieldName("parameters") ?? valNode?.childForFieldName("parameter");
+  const valParams =
+    valNode?.childForFieldName("parameters") ?? valNode?.childForFieldName("parameter");
   if (valParams) return valParams;
   const decl =
     target.type === "function_declarator" ||
@@ -101,14 +102,17 @@ export function collectParamSelfBindings(
   shortName: string,
   specId: string,
 ): {
-  readonly paramSelfBindingSpans?: Readonly<Record<number, ReadonlyArray<readonly [number, number]>>>;
+  readonly paramSelfBindingSpans?: Readonly<
+    Record<number, ReadonlyArray<readonly [number, number]>>
+  >;
 } {
   if (!shortName) return {};
   const targetLower = normalizeIdentifierForSpec(shortName, specId).toLowerCase();
   const spans: Record<number, Array<readonly [number, number]>> = {};
   const recordLine = (ln: number, col?: number, endCol?: number) => {
     if (col !== undefined && endCol !== undefined) {
-      (spans[ln] ??= []).push([col, endCol]);
+      spans[ln] ??= [];
+      spans[ln].push([col, endCol]);
     }
   };
   const record = (n: SyntaxNode | null) => {
@@ -137,16 +141,21 @@ export function collectParamSelfBindings(
     const typeParams = tpHost?.childForFieldName("type_parameters");
     if (!typeParams) continue;
     for (const tp of namedChildrenOf(typeParams)) {
-      if (tp.type === "comment" || tp.type === "line_comment" || tp.type === "block_comment") continue;
+      if (tp.type === "comment" || tp.type === "line_comment" || tp.type === "block_comment")
+        continue;
       if (tp.type === "type_identifier" || tp.type === "identifier") {
         record(tp);
       } else {
-        const tpNames = tp.childrenForFieldName("name").filter((c): c is SyntaxNode => c !== null && c.isNamed);
+        const tpNames = tp
+          .childrenForFieldName("name")
+          .filter((c): c is SyntaxNode => c !== null && c.isNamed);
         if (tpNames.length > 0) {
           for (const tpName of tpNames) record(tpName);
         } else {
           const fallback =
-            namedChildrenOf(tp).find((c) => c.type === "type_identifier" || c.type === "identifier") ?? null;
+            namedChildrenOf(tp).find(
+              (c) => c.type === "type_identifier" || c.type === "identifier",
+            ) ?? null;
           record(fallback);
         }
       }
@@ -175,7 +184,10 @@ export function collectParamSelfBindings(
         if (first) {
           if (first.type === "identifier") {
             record(first);
-          } else if (first.type === "list_splat_pattern" || first.type === "dictionary_splat_pattern") {
+          } else if (
+            first.type === "list_splat_pattern" ||
+            first.type === "dictionary_splat_pattern"
+          ) {
             const id = namedChildrenOf(first).find((c) => c.type === "identifier") ?? null;
             record(id);
           }
@@ -206,15 +218,24 @@ export function collectParamSelfBindings(
         for (const id of ids) record(id);
         continue;
       }
-      if (p.type === "parameter_declaration" || p.type === "optional_parameter_declaration" || p.type === "variadic_parameter_declaration") {
-        const goNames = p.childrenForFieldName("name").filter((c): c is SyntaxNode => c !== null && c.isNamed);
+      if (
+        p.type === "parameter_declaration" ||
+        p.type === "optional_parameter_declaration" ||
+        p.type === "variadic_parameter_declaration"
+      ) {
+        const goNames = p
+          .childrenForFieldName("name")
+          .filter((c): c is SyntaxNode => c !== null && c.isNamed);
         if (goNames.length > 0) {
           for (const gn of goNames) record(gn);
         } else {
           const decl = p.childForFieldName("declarator");
           if (decl) {
             const info = extractNameInfo(decl);
-            if (info.name && normalizeIdentifierForSpec(info.name, specId).toLowerCase() === targetLower) {
+            if (
+              info.name &&
+              normalizeIdentifierForSpec(info.name, specId).toLowerCase() === targetLower
+            ) {
               recordLine(info.nameLine, info.nameCol, info.nameEndCol);
             }
           }
@@ -237,8 +258,15 @@ export function collectParamSelfBindings(
         if (nameNode) {
           record(nameNode);
         } else {
-          const vdi = namedChildrenOf(p).find((c) => c.type === "variable_declarator" || c.type === "variable_declarator_id");
-          if (vdi) record(vdi.childForFieldName("name") ?? namedChildrenOf(vdi).find((c) => c.type === "identifier") ?? null);
+          const vdi = namedChildrenOf(p).find(
+            (c) => c.type === "variable_declarator" || c.type === "variable_declarator_id",
+          );
+          if (vdi)
+            record(
+              vdi.childForFieldName("name") ??
+                namedChildrenOf(vdi).find((c) => c.type === "identifier") ??
+                null,
+            );
         }
       }
     }
@@ -254,16 +282,24 @@ export function collectParamSelfBindings(
       for (const p of namedChildrenOf(recvList)) {
         if (p.type !== "parameter_declaration") continue;
         let recvType = p.childForFieldName("type");
-        while (recvType && (recvType.type === "pointer_type" || recvType.type === "parenthesized_type")) {
+        while (
+          recvType &&
+          (recvType.type === "pointer_type" || recvType.type === "parenthesized_type")
+        ) {
           recvType = namedChildrenOf(recvType).find((c) => c.type !== "comment") ?? null;
         }
-        if (recvType && (recvType.type === "generic_type" || recvType.type === "type_instantiation_expression")) {
+        if (
+          recvType &&
+          (recvType.type === "generic_type" || recvType.type === "type_instantiation_expression")
+        ) {
           const typeArgs = recvType.childForFieldName("type_arguments");
           if (typeArgs) {
             for (const arg of namedChildrenOf(typeArgs)) {
               const idNode =
                 arg.type === "type_elem"
-                  ? (namedChildrenOf(arg).find((c) => c.type === "type_identifier" || c.type === "identifier") ?? null)
+                  ? (namedChildrenOf(arg).find(
+                      (c) => c.type === "type_identifier" || c.type === "identifier",
+                    ) ?? null)
                   : arg.type === "type_identifier" || arg.type === "identifier"
                     ? arg
                     : null;

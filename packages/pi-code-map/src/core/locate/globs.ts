@@ -28,7 +28,12 @@ function globBodyToRegExpSource(normalized: string): string {
         re += "[^/]*";
         while (i < normalized.length && normalized[i] === "*") i++;
       }
-    } else if (ch === "/" && normalized[i + 1] === "*" && normalized[i + 2] === "*" && i + 3 === normalized.length) {
+    } else if (
+      ch === "/" &&
+      normalized[i + 1] === "*" &&
+      normalized[i + 2] === "*" &&
+      i + 3 === normalized.length
+    ) {
       // `dir/**` matches entries inside `dir/`, NOT `dir` itself (matching ripgrep globset semantics).
       re += "/.*";
       i += 3;
@@ -165,7 +170,8 @@ export function matchesGlobs(relPath: string, globs?: readonly string[]): boolea
 function compileDirGlobRegExp(pattern: string): RegExp {
   // Strip a trailing `/` only for explicit directory patterns like `sub/` or `!sub/`,
   // leaving `sub/**` intact (`^sub/.*$`) so `!sub/**` excludes children without pruning `sub`.
-  const trimmed = pattern.endsWith("/") && !pattern.endsWith("/**") ? pattern.slice(0, -1) : pattern;
+  const trimmed =
+    pattern.endsWith("/") && !pattern.endsWith("/**") ? pattern.slice(0, -1) : pattern;
   return globToRegExp(toUtf8ByteString(trimmed));
 }
 

@@ -1,7 +1,17 @@
 import type { Node as SyntaxNode } from "web-tree-sitter";
-import { firstNonComment, namedChildrenOf, nodeEndPos, nodeNameSpan, unwrapJsParens } from "../ast.ts";
+import {
+  firstNonComment,
+  namedChildrenOf,
+  nodeEndPos,
+  nodeNameSpan,
+  unwrapJsParens,
+} from "../ast.ts";
 import { childrenWithDocs, type NodeWithDoc } from "../doc-comments.ts";
-import { extractNameInfo, extractStaticJsPropertyName, normalizeIdentifierForSpec } from "../names.ts";
+import {
+  extractNameInfo,
+  extractStaticJsPropertyName,
+  normalizeIdentifierForSpec,
+} from "../names.ts";
 import { collectParamSelfBindings, collectPatternIdentifiers } from "../param-bindings.ts";
 import { compactSignature } from "../signature.ts";
 import {
@@ -69,7 +79,8 @@ function isInterestingVarDeclarator(vd: SyntaxNode): boolean {
   const val = rawVal ? unwrapJsParens(rawVal) : null;
   if (val) {
     if (val.type === "class" || FUNCTION_VALUES.has(val.type)) return true;
-    if (val.type === "object" && namedChildrenOf(val).some((c) => c.type === "method_definition")) return true;
+    if (val.type === "object" && namedChildrenOf(val).some((c) => c.type === "method_definition"))
+      return true;
   }
   const txt = vd.text;
   return txt.includes("=>") || txt.includes("function") || txt.includes("class ");
@@ -110,7 +121,9 @@ function emitVariableDeclarators(
     const bindingKind = keyword === "const" ? "const" : keyword ? "variable" : decl.type;
     const entry = {
       kind: value ? valueKind(value, { callable: "function", other: bindingKind }) : bindingKind,
-      signature: isMulti ? `${keyword ?? "const"} ${compactSignature(ctx, vd)}` : compactSignature(ctx, decl),
+      signature: isMulti
+        ? `${keyword ?? "const"} ${compactSignature(ctx, vd)}`
+        : compactSignature(ctx, decl),
       span: {
         startLine: ownStart.startLine,
         startCol: ownStart.startCol,
@@ -169,7 +182,9 @@ function emitDefaultExport(
   ctx: WalkContext,
   site: DeclSite,
   expr: SyntaxNode,
-  parts: Pick<EntryParts, "signature" | "span"> & { readonly anonymousNameSpan: EntryParts["nameSpan"] },
+  parts: Pick<EntryParts, "signature" | "span"> & {
+    readonly anonymousNameSpan: EntryParts["nameSpan"];
+  },
 ): void {
   const info = extractNameInfo(expr);
   const name = info.name ? normalizeIdentifierForSpec(info.name, ctx.spec.id) : "default";
@@ -192,7 +207,9 @@ function emitDefaultExport(
  * nested parentheses and comments, ONLY when the `default` token is present (never TS `export = ...`).
  */
 function emitExportStatement(ctx: WalkContext, site: DeclSite): number | null {
-  const defaultToken = site.target.children.find((c) => c !== null && !c.isNamed && c.type === "default");
+  const defaultToken = site.target.children.find(
+    (c) => c !== null && !c.isNamed && c.type === "default",
+  );
   const expr = namedChildrenOf(site.target).map(unwrapJsParens).find(isDefaultExportExpr);
   if (!defaultToken || !expr) return null;
   emitDefaultExport(ctx, site, expr, {
@@ -227,7 +244,9 @@ function findSplitDefaultExport({ siblings, index }: DeclSite): SplitDefaultExpo
     if (callee?.type !== "identifier" || callee.text !== "default" || !args) return null;
     const firstArg = firstNonComment(args);
     const expr = firstArg && unwrapJsParens(firstArg);
-    return expr && isDefaultExportExpr(expr) ? { expr, defaultNode: callee, lastIndex: nextIndex } : null;
+    return expr && isDefaultExportExpr(expr)
+      ? { expr, defaultNode: callee, lastIndex: nextIndex }
+      : null;
   }
   if (next?.type === "ERROR" && next.text.trim() === "default") {
     const lastIndex = nextNonCommentIndex(siblings, nextIndex);
@@ -245,7 +264,9 @@ function emitSplitDefaultExport(ctx: WalkContext, site: DeclSite): number | null
   if (!split) return null;
   emitDefaultExport(ctx, site, split.expr, {
     signature:
-      split.expr.type === "object" ? "export default" : `export default ${compactSignature(ctx, split.expr)}`,
+      split.expr.type === "object"
+        ? "export default"
+        : `export default ${compactSignature(ctx, split.expr)}`,
     span: { ...siteSpan(site), ...nodeEndPos(site.siblings[split.lastIndex]) },
     anonymousNameSpan: { nameLine: split.defaultNode.startPosition.row + 1 },
   });
@@ -279,10 +300,14 @@ function staticPropertyKey(ctx: WalkContext, keyNode: SyntaxNode | null): Proper
 function commonJsExportKey(ctx: WalkContext, left: SyntaxNode): PropertyKey | null {
   if (left.type !== "member_expression" && left.type !== "subscript_expression") return null;
   const object = left.childForFieldName("object");
-  if (!(object?.type === "identifier" && object.text === "exports") && !isModuleExports(object)) return null;
-  if (left.type === "subscript_expression") return staticPropertyKey(ctx, left.childForFieldName("index"));
+  if (!(object?.type === "identifier" && object.text === "exports") && !isModuleExports(object))
+    return null;
+  if (left.type === "subscript_expression")
+    return staticPropertyKey(ctx, left.childForFieldName("index"));
   const property = left.childForFieldName("property");
-  return property ? { name: normalizeIdentifierForSpec(property.text, ctx.spec.id), spanNode: property } : null;
+  return property
+    ? { name: normalizeIdentifierForSpec(property.text, ctx.spec.id), spanNode: property }
+    : null;
 }
 
 /** Kinds of an exported or object property value that is not a class. */
@@ -299,7 +324,13 @@ function valueKind(value: SyntaxNode, { callable, other }: ValueKinds): string {
   return FUNCTION_VALUES.has(value.type) ? callable : other;
 }
 
-function emitNamedValue(ctx: WalkContext, site: DeclSite, key: PropertyKey, value: SyntaxNode, kinds: ValueKinds): void {
+function emitNamedValue(
+  ctx: WalkContext,
+  site: DeclSite,
+  key: PropertyKey,
+  value: SyntaxNode,
+  kinds: ValueKinds,
+): void {
   pushEntry(ctx, {
     kind: valueKind(value, kinds),
     name: key.name,
@@ -307,14 +338,20 @@ function emitNamedValue(ctx: WalkContext, site: DeclSite, key: PropertyKey, valu
     signature: compactSignature(ctx, site.target),
     span: siteSpan(site),
     nameSpan: nodeNameSpan(key.spanNode),
-    paramBindings: FUNCTION_VALUES.has(value.type) ? collectParamSelfBindings(value, key.name, ctx.spec.id) : {},
+    paramBindings: FUNCTION_VALUES.has(value.type)
+      ? collectParamSelfBindings(value, key.name, ctx.spec.id)
+      : {},
     docStartLine: site.docStartLine,
     depth: site.depth,
   });
 }
 
 /** `module.exports = { ... }`, `module.exports = class/function`, `exports.save = ...`, `module.exports['load'] = ...`. */
-function emitCommonJsExport(ctx: WalkContext, site: DeclSite, assignment: SyntaxNode): number | null {
+function emitCommonJsExport(
+  ctx: WalkContext,
+  site: DeclSite,
+  assignment: SyntaxNode,
+): number | null {
   const left = assignment.childForFieldName("left");
   const rawRight = assignment.childForFieldName("right");
   if (!left || !rawRight) return null;
@@ -349,7 +386,8 @@ function emitExpressionStatement(ctx: WalkContext, site: DeclSite): number | nul
   if (children.length !== 1) return null;
   const [expr] = children;
   if (expr.type === "assignment_expression") return emitCommonJsExport(ctx, site, expr);
-  if (expr.type === "identifier" && expr.text === "export") return emitSplitDefaultExport(ctx, site);
+  if (expr.type === "identifier" && expr.text === "export")
+    return emitSplitDefaultExport(ctx, site);
   return null;
 }
 
@@ -417,7 +455,9 @@ function collectDirectObjectTypes(node: SyntaxNode | null, out: SyntaxNode[]): v
 
 export const jsRules: LanguageRules = {
   isTransparent: (child, parent) =>
-    child.type === "statement_block" ? BLOCK_BODY_PARENTS.has(parent.type) : TRANSPARENT_WRAPPERS.has(child.type),
+    child.type === "statement_block"
+      ? BLOCK_BODY_PARENTS.has(parent.type)
+      : TRANSPARENT_WRAPPERS.has(child.type),
   emit,
   /** Members of object types in a type alias: `type Api = Base & { save(): void }`. */
   walkMembers: (ctx, site, name) => {

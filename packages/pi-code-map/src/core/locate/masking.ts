@@ -249,13 +249,18 @@ export function stripCppBalancedTemplateArgs(text: string): string {
       const open = stack.pop()!;
       angleDepth--;
       let k = i + 1;
-      while (k < n && (text[k] === " " || text[k] === "\t" || text[k] === "\n" || text[k] === "\r")) k++;
+      while (k < n && (text[k] === " " || text[k] === "\t" || text[k] === "\n" || text[k] === "\r"))
+        k++;
       if (text[k] === ":" && text[k + 1] === ":") {
         // Do not mistake a spaced relational comparison `(a < b > ::foo)` (whitespace on all four sides
         // of `<` and `>`) for a template argument list.
-        const isWs = (ch: string | undefined) => ch === " " || ch === "\t" || ch === "\n" || ch === "\r";
+        const isWs = (ch: string | undefined) =>
+          ch === " " || ch === "\t" || ch === "\n" || ch === "\r";
         const spacedComparison =
-          isWs(text[open.pos - 1]) && isWs(text[open.pos + 1]) && isWs(text[i - 1]) && isWs(text[i + 1]);
+          isWs(text[open.pos - 1]) &&
+          isWs(text[open.pos + 1]) &&
+          isWs(text[i - 1]) &&
+          isWs(text[i + 1]);
         if (!spacedComparison) {
           // Drop any inner sub-ranges contained inside this wider `[open.pos, i + 1)` range so blanking stays O(N).
           while (blankRanges.length > 0 && blankRanges[blankRanges.length - 1][0] >= open.pos) {

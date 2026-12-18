@@ -4,7 +4,13 @@ import { throwIfAborted } from "./abort.ts";
 import { CodeMapError, type Failure, failureOf, formatFailure } from "./errors.ts";
 import { DEFAULT_HASH_LEN, resolveToolPath } from "./lines.ts";
 import { groupByFile, MAX_PARSED_FILES, selectFilesToParse } from "./locate/candidates.ts";
-import { collectDefs, exactNamesOf, type ExactNames, pickInlineDefs, type QueryDefs } from "./locate/definitions.ts";
+import {
+  collectDefs,
+  exactNamesOf,
+  type ExactNames,
+  pickInlineDefs,
+  type QueryDefs,
+} from "./locate/definitions.ts";
 import {
   type BodyPage,
   groupByText,
@@ -117,7 +123,11 @@ interface LocateRequest {
 function resolveRequest(options: LocateOptions): LocateRequest {
   // Trim ASCII whitespace only, so significant Unicode whitespace (U+00A0 in a Markdown title) survives.
   const queries = [
-    ...new Set(options.queries.map((q) => q.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "")).filter((q) => q.length > 0)),
+    ...new Set(
+      options.queries
+        .map((q) => q.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, ""))
+        .filter((q) => q.length > 0),
+    ),
   ];
   if (queries.length === 0) {
     throw new CodeMapError("INVALID_ARGUMENTS", "locate requires at least one non-empty query.");
@@ -130,7 +140,9 @@ function resolveRequest(options: LocateOptions): LocateRequest {
       );
     }
   }
-  const targetPath = options.path ? resolveToolPath(options.cwd, options.path) : resolve(options.cwd);
+  const targetPath = options.path
+    ? resolveToolPath(options.cwd, options.path)
+    : resolve(options.cwd);
   const include = options.include ?? "both";
   return {
     cwd: options.cwd,
@@ -171,7 +183,11 @@ interface PassResult {
 }
 
 /** Scan, parse and resolve `queries` once, with or without ignore rules. */
-async function runPass(request: LocateRequest, queries: readonly string[], noIgnore: boolean): Promise<PassResult> {
+async function runPass(
+  request: LocateRequest,
+  queries: readonly string[],
+  noIgnore: boolean,
+): Promise<PassResult> {
   const { cwd, targetPath, globs, showDefs, showRefs, readDefs, signal } = request;
   const plan = buildScanPlan(queries);
   const scan = await scanCandidates({ cwd, targetPath, plan, globs, noIgnore, signal });
@@ -191,7 +207,9 @@ async function runPass(request: LocateRequest, queries: readonly string[], noIgn
   for (let changed = readDefs; changed; ) {
     changed = false;
     const unread = new Set(
-      defsByQuery.flatMap(pickInlineDefs).flatMap(({ file }) => (file.source === undefined ? [file] : [])),
+      defsByQuery
+        .flatMap(pickInlineDefs)
+        .flatMap(({ file }) => (file.source === undefined ? [file] : [])),
     );
     for (const file of unread) {
       try {
@@ -229,7 +247,9 @@ async function runPass(request: LocateRequest, queries: readonly string[], noIgn
       refs,
       hasCodeResults: hasCodeRefs || (showDefs && defCount > 0),
       // With `readDefs`, the loops above gave every file that still has an outline its text.
-      inlineDefs: readDefs ? pickInlineDefs(defs).map((def) => ({ def, source: def.file.source! })) : [],
+      inlineDefs: readDefs
+        ? pickInlineDefs(defs).map((def) => ({ def, source: def.file.source! }))
+        : [],
     });
   }
   return {
@@ -256,7 +276,8 @@ interface ResolvedQueries {
 async function resolveQueries(request: LocateRequest): Promise<ResolvedQueries> {
   const first = await runPass(request, request.queries, false);
   const unresolved = request.queries.filter((_, i) => !first.results[i].hasCodeResults);
-  if (!request.hasExplicitPath || unresolved.length === 0) return { passes: [first], results: first.results };
+  if (!request.hasExplicitPath || unresolved.length === 0)
+    return { passes: [first], results: first.results };
 
   const retry = await runPass(request, unresolved, true);
   const results = request.queries.map((query, i) => {
@@ -305,7 +326,11 @@ function partialScanReason({ unparsedCount, matchLimit, scanLimit }: ScanLimits)
   return reasons.length > 0 ? reasons.join("; ") : null;
 }
 
-function reportQuery(result: QueryResult, { showDefs }: LocateRequest, indexOf: PagedBodies["indexOf"]): QueryReport {
+function reportQuery(
+  result: QueryResult,
+  { showDefs }: LocateRequest,
+  indexOf: PagedBodies["indexOf"],
+): QueryReport {
   const { query, defs, refs } = result;
   return {
     query,
@@ -313,7 +338,11 @@ function reportQuery(result: QueryResult, { showDefs }: LocateRequest, indexOf: 
       ? {
           defs: defs.shown.map((def) => {
             const bodyIndex = indexOf(def);
-            return { path: def.file.relPath, entry: def.entry, ...(bodyIndex !== undefined ? { bodyIndex } : {}) };
+            return {
+              path: def.file.relPath,
+              entry: def.entry,
+              ...(bodyIndex !== undefined ? { bodyIndex } : {}),
+            };
           }),
         }
       : {}),
@@ -323,7 +352,10 @@ function reportQuery(result: QueryResult, { showDefs }: LocateRequest, indexOf: 
   };
 }
 
-function renderQuery({ query, defs, refs }: QueryResult, { queries, showDefs }: LocateRequest): string[] {
+function renderQuery(
+  { query, defs, refs }: QueryResult,
+  { queries, showDefs }: LocateRequest,
+): string[] {
   return [
     ...(queries.length > 1 ? [`=== locate: ${query} ===`] : []),
     ...(showDefs ? renderDefs(defs) : []),
@@ -343,12 +375,17 @@ export async function locateSymbols(options: LocateOptions): Promise<LocateResul
 
 export async function locateSymbolsWithLayout(
   options: LocateOptions,
-): Promise<LocateResult & { readonly files: readonly FilePlacement[]; readonly report: LocateReport }> {
+): Promise<
+  LocateResult & { readonly files: readonly FilePlacement[]; readonly report: LocateReport }
+> {
   throwIfAborted(options.signal);
   const request = resolveRequest(options);
   const { cwd, targetPath, maxChars } = request;
   const target = statSync(targetPath, { throwIfNoEntry: false });
-  if (!target) throw new CodeMapError("PATH_NOT_FOUND", options.path ?? targetPath, { path: options.path ?? targetPath });
+  if (!target)
+    throw new CodeMapError("PATH_NOT_FOUND", options.path ?? targetPath, {
+      path: options.path ?? targetPath,
+    });
   if (target.isFile() && target.size > MAX_SCAN_FILE_BYTES) {
     const path = toDisplayPath(cwd, targetPath);
     throw new CodeMapError(
@@ -400,10 +437,15 @@ export async function locateSymbolsWithLayout(
     totalRefs: sum(results.map(refCountOf)),
     candidateFiles: new Set(passes.flatMap((p) => p.filePaths)).size,
   };
-  const lines = results.flatMap((result, i) => [...(i === 0 ? [] : [""]), ...renderQuery(result, request)]);
+  const lines = results.flatMap((result, i) => [
+    ...(i === 0 ? [] : [""]),
+    ...renderQuery(result, request),
+  ]);
   // An index that fills the budget must not hide what it is missing.
   const failureNotes = clampText(
-    failedFiles.map((failure) => `\n\n[failed to inline ${failure.path}: ${formatFailure(failure)}]`).join(""),
+    failedFiles
+      .map((failure) => `\n\n[failed to inline ${failure.path}: ${formatFailure(failure)}]`)
+      .join(""),
     Math.floor(maxChars * MAX_NOTES_SHARE),
   );
   const notes = `${failureNotes}${partialNote ? `\n\n${partialNote}` : ""}`;

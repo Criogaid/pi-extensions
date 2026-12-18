@@ -75,13 +75,16 @@ it("bundles the private method used by the selected code", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pi-slice-private-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, "counter.ts");
-  writeFileSync(path, [
-    "class Counter {",
-    "  run() { return this.#step(); }",
-    "  #step() { return 1; }",
-    "  #unused() { return 0; }",
-    "}",
-  ].join("\n"));
+  writeFileSync(
+    path,
+    [
+      "class Counter {",
+      "  run() { return this.#step(); }",
+      "  #step() { return 1; }",
+      "  #unused() { return 0; }",
+      "}",
+    ].join("\n"),
+  );
 
   const result = await readSlice(path, { symbols: ["Counter.run"], bundle: "local" });
   const [primary, dependencies] = result.text.split("=== LOCAL DEPENDENCIES ===\n");

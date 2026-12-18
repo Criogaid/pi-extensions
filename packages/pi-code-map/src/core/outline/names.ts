@@ -40,10 +40,13 @@ export function normalizeIdentifierForSpec(raw: string, specId: string): string 
   if (specId === "rust") return raw.replace(/(^|::)r#/g, "$1");
   if (specId === "javascript" || specId === "typescript" || specId === "tsx") {
     if (!raw.includes("\\u")) return raw;
-    return raw.replace(/\\u(?:\{([0-9a-fA-F]+)\}|([0-9a-fA-F]{4}))/g, (m, braced: string | undefined, hex4: string | undefined) => {
-      const cp = Number.parseInt(braced ?? hex4 ?? "", 16);
-      return cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
-    });
+    return raw.replace(
+      /\\u(?:\{([0-9a-fA-F]+)\}|([0-9a-fA-F]{4}))/g,
+      (m, braced: string | undefined, hex4: string | undefined) => {
+        const cp = Number.parseInt(braced ?? hex4 ?? "", 16);
+        return cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+      },
+    );
   }
   return raw;
 }
@@ -58,7 +61,9 @@ export interface NameInfo {
 }
 
 function extractOperatorCastNameInfo(opCast: SyntaxNode): NameInfo {
-  const opTok = opCast.children.find((c): c is SyntaxNode => c !== null && !c.isNamed && c.type === "operator");
+  const opTok = opCast.children.find(
+    (c): c is SyntaxNode => c !== null && !c.isNamed && c.type === "operator",
+  );
   const startNode = opTok ?? opCast;
   const startRow = startNode.startPosition.row;
   let fnDecl: SyntaxNode | null = opCast.childForFieldName("declarator");
@@ -212,27 +217,43 @@ export function extractStaticJsPropertyName(
     return { name: keyNode.text, spanNode: keyNode, fromLiteral: false };
   }
   if (keyNode.type === "string" && keyNode.text.length >= 2) {
-    return { name: decodeJsStringLiteralContent(keyNode.text.slice(1, -1)), spanNode: keyNode, fromLiteral: true };
+    return {
+      name: decodeJsStringLiteralContent(keyNode.text.slice(1, -1)),
+      spanNode: keyNode,
+      fromLiteral: true,
+    };
   }
   if (
     keyNode.type === "template_string" &&
     keyNode.text.length >= 2 &&
     namedChildrenOf(keyNode).every((c) => c.type !== "template_substitution")
   ) {
-    return { name: decodeJsStringLiteralContent(keyNode.text.slice(1, -1)), spanNode: keyNode, fromLiteral: true };
+    return {
+      name: decodeJsStringLiteralContent(keyNode.text.slice(1, -1)),
+      spanNode: keyNode,
+      fromLiteral: true,
+    };
   }
   if (keyNode.type === "computed_property_name") {
     const inner = namedChildrenOf(keyNode).find((c) => c.type !== "comment");
     if (!inner) return null;
     if (inner.type === "string" && inner.text.length >= 2) {
-      return { name: decodeJsStringLiteralContent(inner.text.slice(1, -1)), spanNode: inner, fromLiteral: true };
+      return {
+        name: decodeJsStringLiteralContent(inner.text.slice(1, -1)),
+        spanNode: inner,
+        fromLiteral: true,
+      };
     }
     if (
       inner.type === "template_string" &&
       inner.text.length >= 2 &&
       namedChildrenOf(inner).every((c) => c.type !== "template_substitution")
     ) {
-      return { name: decodeJsStringLiteralContent(inner.text.slice(1, -1)), spanNode: inner, fromLiteral: true };
+      return {
+        name: decodeJsStringLiteralContent(inner.text.slice(1, -1)),
+        spanNode: inner,
+        fromLiteral: true,
+      };
     }
   }
   return null;
@@ -296,7 +317,10 @@ export function extractNameInfo(node: SyntaxNode): NameInfo {
   if (directOpCast) {
     const info = extractOperatorCastNameInfo(directOpCast.cast);
     return {
-      name: directOpCast.scopes.length > 0 ? `${directOpCast.scopes.join("::")}::${info.name}` : info.name,
+      name:
+        directOpCast.scopes.length > 0
+          ? `${directOpCast.scopes.join("::")}::${info.name}`
+          : info.name,
       nameLine: info.nameLine,
       nameCol: info.nameCol,
       nameEndCol: info.nameEndCol,
@@ -314,8 +338,7 @@ export function extractNameInfo(node: SyntaxNode): NameInfo {
 
   if (node.type === "destructor_declaration") {
     const idNode =
-      node.childForFieldName("name") ??
-      namedChildrenOf(node).find((c) => c.type === "identifier");
+      node.childForFieldName("name") ?? namedChildrenOf(node).find((c) => c.type === "identifier");
     if (idNode) {
       const tilde = node.children.find((c) => c !== null && !c.isNamed && c.type === "~");
       const startNode = tilde ?? idNode;
@@ -376,7 +399,10 @@ export function extractNameInfo(node: SyntaxNode): NameInfo {
           termNode.childForFieldName("name") ??
           termNode.childForFieldName("property") ??
           namedChildrenOf(termNode)
-            .filter((c) => c.type !== "comment" && c.type !== "line_comment" && c.type !== "block_comment")
+            .filter(
+              (c) =>
+                c.type !== "comment" && c.type !== "line_comment" && c.type !== "block_comment",
+            )
             .at(-1) ??
           null;
         if (!right) break;
@@ -386,8 +412,12 @@ export function extractNameInfo(node: SyntaxNode): NameInfo {
     }
     if (byField.type === "computed_property_name" || byField.type === "string") {
       const staticKey = extractStaticJsPropertyName(byField);
-      if (staticKey && staticKey.name) {
-        return { name: staticKey.name, ...nodeNameSpan(staticKey.spanNode), alreadyNormalized: staticKey.fromLiteral };
+      if (staticKey?.name) {
+        return {
+          name: staticKey.name,
+          ...nodeNameSpan(staticKey.spanNode),
+          alreadyNormalized: staticKey.fromLiteral,
+        };
       }
     }
     return { name: byField.text, ...nodeNameSpan(byField) };
@@ -472,7 +502,8 @@ export function extractGoReceiverType(node: SyntaxNode): string {
       n.type === "generic_type" ||
       n.type === "generic_type_instantiation"
     ) {
-      const inner = n.childForFieldName("type") ?? namedChildrenOf(n).find((c) => c.type !== "comment") ?? null;
+      const inner =
+        n.childForFieldName("type") ?? namedChildrenOf(n).find((c) => c.type !== "comment") ?? null;
       return walkType(inner);
     }
     for (const c of namedChildrenOf(n)) {
@@ -489,7 +520,10 @@ export function extractGoReceiverType(node: SyntaxNode): string {
   return "";
 }
 
-export function splitQualifiedName(rawName: string, separator: string): { shortName: string; fullName: string } {
+export function splitQualifiedName(
+  rawName: string,
+  separator: string,
+): { shortName: string; fullName: string } {
   if (separator === "::" && rawName.includes("::")) {
     // Keep C++ conversion operators like `operator std::string` intact when splitting outer scopes.
     const opMatch = /(?:^|::)(operator(?:\b|[^A-Za-z0-9_]))/.exec(rawName);

@@ -20,7 +20,9 @@ const CONST_SPECS = new Set(["const_spec"]);
 const INTERFACE_METHODS = new Set(["method_elem"]);
 
 function childrenOfType(parent: SyntaxNode, types: ReadonlySet<string>): NodeWithDoc[] {
-  return childrenWithDocs(parent, parent.startPosition.row + 1).filter((c) => types.has(c.node.type));
+  return childrenWithDocs(parent, parent.startPosition.row + 1).filter((c) =>
+    types.has(c.node.type),
+  );
 }
 
 interface DeclSpec extends NodeWithDoc {
@@ -35,7 +37,8 @@ interface DeclSpec extends NodeWithDoc {
 function declarationSpecs(site: DeclSite, types: ReadonlySet<string>): DeclSpec[] {
   const { target, docStartLine: outerDoc } = site;
   const specs = childrenOfType(target, types);
-  const isGrouped = specs.length > 1 || target.children.some((c) => c !== null && !c.isNamed && c.type === "(");
+  const isGrouped =
+    specs.length > 1 || target.children.some((c) => c !== null && !c.isNamed && c.type === "(");
   return specs.map(({ node, docStartLine }, i) =>
     isGrouped
       ? { node, spanNode: node, docStartLine: docStartLine ?? (i === 0 ? outerDoc : undefined) }
@@ -47,7 +50,9 @@ function declarationSpecs(site: DeclSite, types: ReadonlySet<string>): DeclSpec[
 function specifiedType(typeSpec: SyntaxNode): SyntaxNode | null {
   let typeNode =
     typeSpec.childForFieldName("type") ??
-    namedChildrenOf(typeSpec).find((c) => c.type === "interface_type" || c.type === "parenthesized_type") ??
+    namedChildrenOf(typeSpec).find(
+      (c) => c.type === "interface_type" || c.type === "parenthesized_type",
+    ) ??
     null;
   while (typeNode?.type === "parenthesized_type") typeNode = firstNonComment(typeNode);
   return typeNode;
@@ -60,7 +65,12 @@ function typeKind(typeSpec: SyntaxNode): string {
 }
 
 /** Method declarations of `type Store interface { Save() error }`, including parenthesized interface types. */
-function emitInterfaceMethods(ctx: WalkContext, site: DeclSite, typeSpec: SyntaxNode, name: string): void {
+function emitInterfaceMethods(
+  ctx: WalkContext,
+  site: DeclSite,
+  typeSpec: SyntaxNode,
+  name: string,
+): void {
   const typeNode = specifiedType(typeSpec);
   if (typeNode?.type !== "interface_type") return;
   for (const { node: method, docStartLine } of childrenOfType(typeNode, INTERFACE_METHODS)) {
@@ -87,7 +97,9 @@ function emitTypes(ctx: WalkContext, site: DeclSite): number | null {
   if (specs.length === 0) return null;
   for (const { node, spanNode, docStartLine } of specs) {
     const nameNode = node.childForFieldName("name");
-    const info: NameInfo = nameNode ? { name: nameNode.text, ...nodeNameSpan(nameNode) } : extractNameInfo(node);
+    const info: NameInfo = nameNode
+      ? { name: nameNode.text, ...nodeNameSpan(nameNode) }
+      : extractNameInfo(node);
     const signature = compactSignature(ctx, node);
     pushEntry(ctx, {
       kind: typeKind(node),
@@ -106,7 +118,10 @@ function emitTypes(ctx: WalkContext, site: DeclSite): number | null {
 }
 
 /** Source owned by one name of `const a, b = exprA, exprB`: the name and the initializer at the same position. */
-function positionalSpans(name: SyntaxNode, value: SyntaxNode | undefined): OutlineEntry["attrSpans"] {
+function positionalSpans(
+  name: SyntaxNode,
+  value: SyntaxNode | undefined,
+): OutlineEntry["attrSpans"] {
   const attrSpan = (node: SyntaxNode) => {
     const { startLine, endLine, endCol } = nodeSpan(node);
     return { startLine, endLine, startCol: node.startPosition.column, endCol };

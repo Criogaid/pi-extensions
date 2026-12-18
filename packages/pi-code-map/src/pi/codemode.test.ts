@@ -11,24 +11,42 @@ function sandbox(t: TestContext) {
   const fixture = setup(t);
   const tools = wrapToolDefinitions([...fixture.tools.values()], () => fixture.ctx);
   const loadout = {
-    declared: tools, registered: tools, callable: tools, getExposure: () => "direct" as const,
-    getNamespace: () => undefined, getPromptGuidelines: (name: string) => fixture.tools.get(name)?.promptGuidelines ?? [],
+    declared: tools,
+    registered: tools,
+    callable: tools,
+    getExposure: () => "direct" as const,
+    getNamespace: () => undefined,
+    getPromptGuidelines: (name: string) => fixture.tools.get(name)?.promptGuidelines ?? [],
   };
   const only = createCodemodeToolDefinition({ getMode: () => "only" });
   let counter = 0;
   const executeTool: ExtensionToolContext["executeTool"] = async (name, args, options) => {
     record(args);
     // Pi's sandbox delivers JSON objects. runToolCall handles schema validation and failed calls.
-    const call: ToolCall = { type: "toolCall", id: "script/" + ++counter, name, arguments: args as ToolCall["arguments"] };
+    const call: ToolCall = {
+      type: "toolCall",
+      id: "script/" + ++counter,
+      name,
+      arguments: args as ToolCall["arguments"],
+    };
     return runToolCall(call, {
       tools,
       signal: options?.signal,
       context: { messages: [], tools },
       assistantMessage: {
-        role: "assistant", content: [call], timestamp: 0, stopReason: "toolUse",
-        api: "openai-responses", provider: "openai", model: "offline",
+        role: "assistant",
+        content: [call],
+        timestamp: 0,
+        stopReason: "toolUse",
+        api: "openai-responses",
+        provider: "openai",
+        model: "offline",
         usage: {
-          input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
         },
       },
@@ -36,13 +54,20 @@ function sandbox(t: TestContext) {
   };
   // The CodeMode worker only needs the branch and nested tool runtime with models disabled.
   const ctx: ExtensionToolContext = {
-    ...fixture.ctx, tools, executeTool, sessionManager: SessionManager.inMemory(fixture.cwd),
+    ...fixture.ctx,
+    tools,
+    executeTool,
+    sessionManager: SessionManager.inMemory(fixture.cwd),
   };
   return {
-    loadout, only, write: fixture.write,
+    loadout,
+    only,
+    write: fixture.write,
     async script(code: string) {
       const result = await only.execute("script", { code }, undefined, undefined, ctx);
-      const output = result.content.filter(block => block.type === "text").map(block => block.text);
+      const output = result.content
+        .filter((block) => block.type === "text")
+        .map((block) => block.text);
       assert.ok(!result.isError, output.join("\n"));
       assert.match(output[0], /Script completed/);
       return output.slice(1).join("\n");
@@ -52,7 +77,11 @@ function sandbox(t: TestContext) {
 
 it("hides direct declarations in only mode and still runs nested calls through host validation", async (t) => {
   const { loadout, only, script, write } = sandbox(t);
-  assert.deepEqual(only.prepareLoadout?.(loadout)?.hiddenDeclarations?.toSorted(), ["locate", "outline", "read_slice"]);
+  assert.deepEqual(only.prepareLoadout?.(loadout)?.hiddenDeclarations?.toSorted(), [
+    "locate",
+    "outline",
+    "read_slice",
+  ]);
   write("go.ts", "function go() {}");
   const output = await script(`
     const calls = await Promise.allSettled([
@@ -69,23 +98,54 @@ it("advertises the new result keys in direct summaries", (t) => {
   const normal = createCodemodeToolDefinition({ getMode: () => "on" });
   const descriptions = normal.prepareLoadout?.(loadout)?.descriptions;
   assert.ok(descriptions);
-  for (const [name, key] of [["outline", "results"], ["locate", "results"], ["read_slice", "files"]]) {
+  for (const [name, key] of [
+    ["outline", "results"],
+    ["locate", "results"],
+    ["read_slice", "files"],
+  ]) {
     const summary = descriptions[name].split("resolves to").at(-1);
     assert.ok(summary && summary.includes(key), descriptions[name]);
-    assert.doesNotMatch(summary, /\b(text|shownRanges|totalDefs|totalRefs|candidateFiles|succeeded)\b/);
+    assert.doesNotMatch(
+      summary,
+      /\b(text|shownRanges|totalDefs|totalRefs|candidateFiles|succeeded)\b/,
+    );
   }
 });
 
 for (const [name, patterns] of [
-  ["outline", [/qualifiedName.*start.*end.*kind.*signature.*depth/i, /null.*depth/i, /omittedSymbols/, /unscannedFiles/]],
-  ["read_slice", [
-    /anchor.*content/i, /CRLF.*CR.*split.*\\r\?\\n/i, /qualifiedName.*start.*end/i, /remainingDependencies/, /lineTooLong/,
-  ]],
-  ["locate", [
-    /path.*(?:symbol|qualifiedName).*bodyIndex/i, /0[- ]based|zero[- ]based|index(?:es)? (?:starts? )?(?:at |from )?0/i,
-    /path.*enclosing.*line.*snippet/i, /qualifiedName.*start.*end.*kind.*signature/i,
-    /anchor.*content/i, /CRLF.*CR.*split.*\\r\?\\n/i, /scanLimit/, /parseLimit/, /matchLimit/,
-  ]],
+  [
+    "outline",
+    [
+      /qualifiedName.*start.*end.*kind.*signature.*depth/i,
+      /null.*depth/i,
+      /omittedSymbols/,
+      /unscannedFiles/,
+    ],
+  ],
+  [
+    "read_slice",
+    [
+      /anchor.*content/i,
+      /CRLF.*CR.*split.*\\r\?\\n/i,
+      /qualifiedName.*start.*end/i,
+      /remainingDependencies/,
+      /lineTooLong/,
+    ],
+  ],
+  [
+    "locate",
+    [
+      /path.*(?:symbol|qualifiedName).*bodyIndex/i,
+      /0[- ]based|zero[- ]based|index(?:es)? (?:starts? )?(?:at |from )?0/i,
+      /path.*enclosing.*line.*snippet/i,
+      /qualifiedName.*start.*end.*kind.*signature/i,
+      /anchor.*content/i,
+      /CRLF.*CR.*split.*\\r\?\\n/i,
+      /scanLimit/,
+      /parseLimit/,
+      /matchLimit/,
+    ],
+  ],
 ] as const) {
   it("explains tuple positions and limits in the sandbox api() for " + name, async (t) => {
     const { script } = sandbox(t);
@@ -111,7 +171,11 @@ it("passes outline paths, body indices and source ranges between tools in a real
     const lines = read.files[0].slices[0].lines;
     return JSON.stringify({name:symbol[0], index, lines, body:found.bodies[index].lines});
   `);
-  const lines = [["1#RSCJ", "export function alpha() {"], ["2#TKWD", "  return 1;"], ["3#FNSZ", "}"]];
+  const lines = [
+    ["1#RSCJ", "export function alpha() {"],
+    ["2#TKWD", "  return 1;"],
+    ["3#FNSZ", "}"],
+  ];
   assert.deepEqual(JSON.parse(output), { name: "alpha", index: 0, lines, body: lines });
 });
 

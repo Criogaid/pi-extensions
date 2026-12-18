@@ -74,10 +74,24 @@ const CALLABLE_NODE_TYPES = new Set([
   "function_signature_item",
 ]);
 
-const TYPE_KINDS = new Set(["class", "struct", "union", "interface", "trait", "impl", "enum", "record", "type"]);
+const TYPE_KINDS = new Set([
+  "class",
+  "struct",
+  "union",
+  "interface",
+  "trait",
+  "impl",
+  "enum",
+  "record",
+  "type",
+]);
 const SCOPE_KINDS = new Set(["namespace", "module"]);
 
-function callableKind(entry: OutlineEntry, owners: readonly OutlineEntry[], hasOwner: boolean): string {
+function callableKind(
+  entry: OutlineEntry,
+  owners: readonly OutlineEntry[],
+  hasOwner: boolean,
+): string {
   if (entry.name.startsWith("~")) return "destructor";
   if (!hasOwner) return "function";
   if (owners.length === 0) return entry.kind;
@@ -95,7 +109,11 @@ export function normalizeKinds(entries: readonly OutlineEntry[], spec: LangSpec)
   const mapped = entries.map((entry): OutlineEntry => {
     const kind = KIND_BY_NODE_TYPE.get(entry.kind);
     if (kind === undefined) return entry;
-    return { ...entry, kind: entry.kind === "method_definition" && entry.name === "constructor" ? "constructor" : kind };
+    return {
+      ...entry,
+      kind:
+        entry.kind === "method_definition" && entry.name === "constructor" ? "constructor" : kind,
+    };
   });
   const byQualifiedName = new Map<string, OutlineEntry[]>();
   for (const entry of mapped) {
@@ -107,8 +125,11 @@ export function normalizeKinds(entries: readonly OutlineEntry[], spec: LangSpec)
   return mapped.map((entry) => {
     if (!CALLABLE_NODE_TYPES.has(entry.kind)) return entry;
     const suffix = `${spec.separator}${entry.name}`;
-    const hasOwner = entry.qualifiedName.endsWith(suffix) && entry.qualifiedName.length > suffix.length;
-    const owners = hasOwner ? byQualifiedName.get(entry.qualifiedName.slice(0, -suffix.length)) ?? [] : [];
+    const hasOwner =
+      entry.qualifiedName.endsWith(suffix) && entry.qualifiedName.length > suffix.length;
+    const owners = hasOwner
+      ? (byQualifiedName.get(entry.qualifiedName.slice(0, -suffix.length)) ?? [])
+      : [];
     return { ...entry, kind: callableKind(entry, owners, hasOwner) };
   });
 }

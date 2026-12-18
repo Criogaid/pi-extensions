@@ -17,7 +17,9 @@ export interface OutlineEntry {
   /** Optional 0-based UTF-16 end column of the declaring identifier on `nameLine` (`Infinity` if multiline). */
   readonly nameEndCol?: number;
   /** Exact 0-based UTF-16 `[startCol, endCol)` spans of AST parameter bindings matching this symbol's own name, keyed by 1-based line number. */
-  readonly paramSelfBindingSpans?: Readonly<Record<number, ReadonlyArray<readonly [number, number]>>>;
+  readonly paramSelfBindingSpans?: Readonly<
+    Record<number, ReadonlyArray<readonly [number, number]>>
+  >;
   /** Optional disjoint source spans owned by this entry for reference attribution (e.g. positional Go multi-name `const a, b = exprA, exprB`). */
   readonly attrSpans?: ReadonlyArray<{
     readonly startLine: number;

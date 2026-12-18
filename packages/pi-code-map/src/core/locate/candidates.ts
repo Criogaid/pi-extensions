@@ -121,7 +121,10 @@ interface FileEvidence {
 type EvidenceOf = (file: CandidateFile) => FileEvidence | null;
 
 /** Tier 0: exact heading; 1: heading up to case; 4: partial heading or body text. */
-function markdownEvidence(query: string, outlines: ReadonlyMap<CandidateFile, FileOutline>): EvidenceOf {
+function markdownEvidence(
+  query: string,
+  outlines: ReadonlyMap<CandidateFile, FileOutline>,
+): EvidenceOf {
   const termLower = terminalIdentifier(query).toLowerCase();
   return (file) => {
     let tier = 4;
@@ -146,7 +149,9 @@ function markdownEvidence(query: string, outlines: ReadonlyMap<CandidateFile, Fi
 /** Whole-word or operator matcher for `term`, tested on one line of code. */
 function buildTermRegExp(term: string): RegExp {
   const operator = buildOperatorFlexPattern(term);
-  return operator ? new RegExp(`${OPERATOR_START}${operator}`, "u") : buildWordBoundaryRegExp(term, "");
+  return operator
+    ? new RegExp(`${OPERATOR_START}${operator}`, "u")
+    : buildWordBoundaryRegExp(term, "");
 }
 
 /** Whether a line mentions `term` at all, in any case and including comments. */
@@ -201,7 +206,8 @@ function codeEvidence(query: string): EvidenceOf {
     if (termMentions === 0) return null;
     const shapeTier = hasExactDef ? 0 : hasCiDef ? 1 : exactWordHits > 0 ? 2 : 3;
     // A qualified query also wants its owner in the file. A comment or partial mention stays last either way.
-    const tier = owner === null ? shapeTier : shapeTier === 3 ? 4 : shapeTier + (hasOwnerWord ? 0 : 1);
+    const tier =
+      owner === null ? shapeTier : shapeTier === 3 ? 4 : shapeTier + (hasOwnerWord ? 0 : 1);
     return { tier, hasOwnerDef, exactWordHits, termMentions };
   };
 }
@@ -214,12 +220,16 @@ function rankForQuery(
 ): CandidateFile[] {
   const ofMarkdown = markdownEvidence(query, mdOutlines);
   const ofCode = codeEvidence(query);
-  const stems = [terminalIdentifier(query), ownerIdentifier(query)].filter((s) => s !== null).map((s) => s.toLowerCase());
+  const stems = [terminalIdentifier(query), ownerIdentifier(query)]
+    .filter((s) => s !== null)
+    .map((s) => s.toLowerCase());
   const ranked = files.flatMap((file) => {
     const evidence = isMarkdownPath(file.relPath) ? ofMarkdown(file) : ofCode(file);
     if (evidence === null) return [];
     const baseName = file.relPath.slice(file.relPath.lastIndexOf("/") + 1).toLowerCase();
-    return [{ file, ...evidence, isNamedAfterQuery: stems.some((stem) => baseName.includes(stem)) }];
+    return [
+      { file, ...evidence, isNamedAfterQuery: stems.some((stem) => baseName.includes(stem)) },
+    ];
   });
   ranked.sort((a, b) => {
     if (a.tier !== b.tier) return a.tier - b.tier;
@@ -261,7 +271,8 @@ export async function selectFilesToParse(
   signal: AbortSignal | undefined,
 ): Promise<ParseSelection> {
   const parseable = candidates.filter((f) => f.parseable);
-  if (parseable.length <= MAX_PARSED_FILES) return { files: parseable, skippedCount: 0, mdOutlines: new Map() };
+  if (parseable.length <= MAX_PARSED_FILES)
+    return { files: parseable, skippedCount: 0, mdOutlines: new Map() };
 
   const mdOutlines = await preOutlineMarkdown(
     parseable.filter((f) => isMarkdownPath(f.relPath)),

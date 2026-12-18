@@ -27,12 +27,18 @@ it("invalidates an outline after a same-size edit restores the original mtime", 
   syncBuiltinESMExports();
   try {
     const before = await outlineFile(path);
-    assert.deepEqual(before.entries.map(({ name }) => name), ["oldName"]);
+    assert.deepEqual(
+      before.entries.map(({ name }) => name),
+      ["oldName"],
+    );
     fs.writeFileSync(path, "const newName = 2;\n");
     fs.utimesSync(path, mtime, mtime);
     edited = true;
     const after = await outlineFile(path);
-    assert.deepEqual(after.entries.map(({ name }) => name), ["newName"]);
+    assert.deepEqual(
+      after.entries.map(({ name }) => name),
+      ["newName"],
+    );
   } finally {
     probe.mock.restore();
     syncBuiltinESMExports();
@@ -63,7 +69,10 @@ it("does not cache a read made while a directory link points to a different file
   syncBuiltinESMExports();
   try {
     const during = await outlineFile(path);
-    assert.deepEqual(during.entries.map(({ name }) => name), ["alternateName"]);
+    assert.deepEqual(
+      during.entries.map(({ name }) => name),
+      ["alternateName"],
+    );
   } finally {
     probe.mock.restore();
     syncBuiltinESMExports();
@@ -71,5 +80,8 @@ it("does not cache a read made while a directory link points to a different file
   fs.unlinkSync(link);
   fs.symlinkSync(original, link, "junction");
   const restored = await outlineFile(path);
-  assert.deepEqual(restored.entries.map(({ name }) => name), ["originalName"]);
+  assert.deepEqual(
+    restored.entries.map(({ name }) => name),
+    ["originalName"],
+  );
 });

@@ -32,7 +32,9 @@ export function setup(t: TestContext) {
   registerCodeMap(pi as ExtensionAPI);
   const ctx = { cwd } as ExtensionToolContext;
   return {
-    cwd, tools, ctx,
+    cwd,
+    tools,
+    ctx,
     write: (path: string, source: string) => writeFileSync(join(cwd, path), source),
     async run(name: "outline" | "locate" | "read_slice", params: Record<string, unknown>) {
       const tool = tools.get(name);
@@ -41,7 +43,10 @@ export function setup(t: TestContext) {
       const block = result.content[0];
       assert.equal(block.type, "text");
       assert.equal(result.content.length, 1);
-      assert.ok(Value.Check(tool.outputSchema, result.structuredContent), name + " result must match outputSchema");
+      assert.ok(
+        Value.Check(tool.outputSchema, result.structuredContent),
+        name + " result must match outputSchema",
+      );
       return { ...result, text: block.text, data: result.structuredContent };
     },
   };

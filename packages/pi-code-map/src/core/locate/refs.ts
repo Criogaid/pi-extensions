@@ -93,18 +93,29 @@ function buildOperatorQuery(query: string): OperatorQuery | null {
 function buildTermWordRegExp(query: string): RegExp {
   const term = terminalIdentifier(query);
   const operator = buildOperatorFlexPattern(term);
-  return operator ? new RegExp(`${OPERATOR_START}${operator}`, "giu") : buildWordBoundaryRegExp(term, "gi");
+  return operator
+    ? new RegExp(`${OPERATOR_START}${operator}`, "giu")
+    : buildWordBoundaryRegExp(term, "gi");
 }
 
 /** A later declaration such as `operator new[]` whose spelling starts with the queried `operator new`. */
-function isLongerOperator(name: string, { normalizedQuery, normalizedTerm }: OperatorQuery): boolean {
+function isLongerOperator(
+  name: string,
+  { normalizedQuery, normalizedTerm }: OperatorQuery,
+): boolean {
   const normalized = normalizeOperatorSpelling(name).toLowerCase();
-  return normalized !== normalizedTerm && normalized !== normalizedQuery && normalized.startsWith(normalizedTerm);
+  return (
+    normalized !== normalizedTerm &&
+    normalized !== normalizedQuery &&
+    normalized.startsWith(normalizedTerm)
+  );
 }
 
 /** Whether the line belongs to the doc comment directly above a matched definition. */
 function isInAttachedDoc(line: number, defs: readonly OutlineEntry[]): boolean {
-  return defs.some((d) => d.docStartLine !== undefined && line >= d.docStartLine && line < d.startLine);
+  return defs.some(
+    (d) => d.docStartLine !== undefined && line >= d.docStartLine && line < d.startLine,
+  );
 }
 
 interface LineBindings {
@@ -123,7 +134,8 @@ function bindingsOnLine(
   const spans: ColumnSpan[] = [];
   let unspannedCount = 0;
   const addName = (entry: OutlineEntry) => {
-    if (entry.nameCol !== undefined && entry.nameEndCol !== undefined) spans.push([entry.nameCol, entry.nameEndCol]);
+    if (entry.nameCol !== undefined && entry.nameEndCol !== undefined)
+      spans.push([entry.nameCol, entry.nameEndCol]);
     else unspannedCount++;
   };
   for (const def of defs) {
@@ -143,7 +155,9 @@ function lineSpan(entry: OutlineEntry): number {
 }
 
 function columnSpan(entry: OutlineEntry): number {
-  return entry.startLine === entry.endLine && entry.startCol !== undefined && entry.endCol !== undefined
+  return entry.startLine === entry.endLine &&
+    entry.startCol !== undefined &&
+    entry.endCol !== undefined
     ? entry.endCol - entry.startCol
     : Infinity;
 }
@@ -159,7 +173,8 @@ function containsPosition(entry: OutlineEntry, line: number, col: number): boole
         (span.endLine !== line || span.endCol === undefined || col < span.endCol),
     );
   }
-  if (entry.startLine === line && entry.startCol !== undefined && col < entry.startCol) return false;
+  if (entry.startLine === line && entry.startCol !== undefined && col < entry.startCol)
+    return false;
   return !(entry.endLine === line && entry.endCol !== undefined && col >= entry.endCol);
 }
 
@@ -169,10 +184,15 @@ function isInnerTo(entry: OutlineEntry, best: OutlineEntry): boolean {
   return columnSpan(entry) < columnSpan(best);
 }
 
-function findEnclosingSymbol(outline: FileOutline | undefined, line: number, col: number): OutlineEntry | null {
+function findEnclosingSymbol(
+  outline: FileOutline | undefined,
+  line: number,
+  col: number,
+): OutlineEntry | null {
   let best: OutlineEntry | null = null;
   for (const entry of outline?.entries ?? []) {
-    if (containsPosition(entry, line, col) && (best === null || isInnerTo(entry, best))) best = entry;
+    if (containsPosition(entry, line, col) && (best === null || isInnerTo(entry, best)))
+      best = entry;
   }
   return best;
 }
@@ -198,7 +218,10 @@ export class RefFinder {
     this.#operator = buildOperatorQuery(query);
     this.#isQualified = this.#operator === null && /\.|::/.test(query);
     this.#segmentCount = query.split(query.includes("::") ? "::" : ".").length;
-    this.#word = { exact: buildWordBoundaryRegExp(query, "g"), ci: buildWordBoundaryRegExp(query, "gi") };
+    this.#word = {
+      exact: buildWordBoundaryRegExp(query, "g"),
+      ci: buildWordBoundaryRegExp(query, "gi"),
+    };
     this.#termWord = buildTermWordRegExp(query);
     this.#qualified = buildQualifiedPatterns(query);
     this.#identifiers = (query.replace(/r#/g, "").match(/[\p{ID_Continue}$]+/gu) ?? []).map(
@@ -226,11 +249,17 @@ export class RefFinder {
   }
 
   /** One reference per distinct enclosing symbol on the line, all of the line's best tier. */
-  async #refsOnLine(file: CandidateFile, line: RawMatch, defs: readonly OutlineEntry[]): Promise<RefHit[]> {
+  async #refsOnLine(
+    file: CandidateFile,
+    line: RawMatch,
+    defs: readonly OutlineEntry[],
+  ): Promise<RefHit[]> {
     const isMarkdown = isMarkdownPath(file.absPath);
     const operator = isMarkdown ? null : this.#operator;
     const language = qualifiedLanguageOf(file.absPath);
-    const view = operator ? this.#operatorView(file, line, operator) : await this.#plainView(file, line, language);
+    const view = operator
+      ? this.#operatorView(file, line, operator)
+      : await this.#plainView(file, line, language);
     if (view === null) return [];
 
     const { spans, unspannedCount } = bindingsOnLine(line.line, defs, file.outline, operator);
@@ -244,9 +273,10 @@ export class RefFinder {
     const refs = new Map<string, RefHit>();
     // Only break ties among the selected, non-binding occurrences. A fresh search can pick a declaration
     // or a different caller on the same line. Markdown masking can shift columns, so require aligned text.
-    const masked = found.spans.length > 1 && line.text.length > MAX_REF_SNIPPET_CHARS && file.outline
-      ? (await this.#getCodeLines(file))?.[line.line - 1]
-      : undefined;
+    const masked =
+      found.spans.length > 1 && line.text.length > MAX_REF_SNIPPET_CHARS && file.outline
+        ? (await this.#getCodeLines(file))?.[line.line - 1]
+        : undefined;
     for (const span of found.spans) {
       const enclosing = findEnclosingSymbol(file.outline, line.line, span[0]);
       const key = enclosing
@@ -257,7 +287,14 @@ export class RefFinder {
         if (masked?.length !== line.text.length) continue;
         if (masked.slice(...previous.span).trim() || !masked.slice(...span).trim()) continue;
       }
-      refs.set(key, { file, line, span, tier: found.tier, enclosing, isInMaskedCode: view.isInMaskedCode });
+      refs.set(key, {
+        file,
+        line,
+        span,
+        tier: found.tier,
+        enclosing,
+        isInMaskedCode: view.isInMaskedCode,
+      });
     }
     return [...refs.values()];
   }
@@ -273,7 +310,9 @@ export class RefFinder {
   ): { readonly tier: MatchTier; readonly spans: readonly ColumnSpan[] } | null {
     const collect = (re: RegExp) => {
       const byStart = new Map<number, ColumnSpan>();
-      for (const span of view.probes.flatMap((probe) => collectOccurrenceSpans(re, probe, bindings))) {
+      for (const span of view.probes.flatMap((probe) =>
+        collectOccurrenceSpans(re, probe, bindings),
+      )) {
         if (!byStart.has(span[0])) byStart.set(span[0], span);
       }
       return [...byStart.values()].sort((a, b) => a[0] - b[0]);
@@ -287,7 +326,11 @@ export class RefFinder {
     return substring.length > 0 ? { tier: 2, spans: substring } : null;
   }
 
-  #operatorView(file: CandidateFile, { line, text }: RawMatch, { pattern }: OperatorQuery): LineView | null {
+  #operatorView(
+    file: CandidateFile,
+    { line, text }: RawMatch,
+    { pattern }: OperatorQuery,
+  ): LineView | null {
     const maskedLines = this.#getLexicalLines(file);
     let probe: LineProbe;
     if (!maskedLines) {
@@ -300,23 +343,39 @@ export class RefFinder {
           : buildLineProbe(masked, null);
     }
     if (collectOccurrences(pattern.ci, probe, []).length === 0) return null;
-    return { line: probe, probes: [probe], allowSubstring: false, isInMaskedCode: maskedLines !== null };
+    return {
+      line: probe,
+      probes: [probe],
+      allowSubstring: false,
+      isInMaskedCode: maskedLines !== null,
+    };
   }
 
   #mentionsQuery(text: string): boolean {
-    return text.toLowerCase().includes(this.#queryLower) || foldCase(text).includes(this.#queryFolded);
+    return (
+      text.toLowerCase().includes(this.#queryLower) || foldCase(text).includes(this.#queryFolded)
+    );
   }
 
-  async #plainView(file: CandidateFile, hit: RawMatch, language: QualifiedLanguage | null): Promise<LineView | null> {
+  async #plainView(
+    file: CandidateFile,
+    hit: RawMatch,
+    language: QualifiedLanguage | null,
+  ): Promise<LineView | null> {
     const line = buildLineProbe(hit.text, language);
-    const hasPlainHit = this.#mentionsQuery(hit.text) || (line.columns !== null && this.#mentionsQuery(line.text));
-    const plain = hasPlainHit ? { line, probes: [line], allowSubstring: true, isInMaskedCode: false } : null;
+    const hasPlainHit =
+      this.#mentionsQuery(hit.text) || (line.columns !== null && this.#mentionsQuery(line.text));
+    const plain = hasPlainHit
+      ? { line, probes: [line], allowSubstring: true, isInMaskedCode: false }
+      : null;
     const qualified = language && this.#qualified[language];
     if (!language || !qualified) return plain;
     // One line can mix a plain call with a templated (`Box::make() + Box<int>::make()`) or bracketed one.
     const mayMixSpellings =
-      (language === "cpp" && hit.text.includes("<")) || (language === "js" && /\[|\?\./.test(hit.text));
-    if (hasPlainHit ? !mayMixSpellings : !this.#mayContainQualifiedMatch(file, language)) return plain;
+      (language === "cpp" && hit.text.includes("<")) ||
+      (language === "js" && /\[|\?\./.test(hit.text));
+    if (hasPlainHit ? !mayMixSpellings : !this.#mayContainQualifiedMatch(file, language))
+      return plain;
 
     const codeLines = await this.#getCodeLines(file);
     const isInMaskedCode = codeLines !== null && hit.line <= codeLines.length;
@@ -339,7 +398,9 @@ export class RefFinder {
     const text = readFileText(file);
     // An unreadable file is judged by its scanned hit lines.
     const may =
-      text === null || (language === "js" && hasJsEscape(text)) || this.#identifiers.every((re) => re.test(text));
+      text === null ||
+      (language === "js" && hasJsEscape(text)) ||
+      this.#identifiers.every((re) => re.test(text));
     this.#mayHoldQualified.set(file, may);
     return may;
   }
@@ -348,7 +409,8 @@ export class RefFinder {
   #getLexicalLines(file: CandidateFile): readonly string[] | null {
     let lines = this.#lexicalLines.get(file);
     if (lines === undefined) {
-      lines = file.source === undefined ? null : maskLexicalComments(file.source, true).split(/\r?\n/);
+      lines =
+        file.source === undefined ? null : maskLexicalComments(file.source, true).split(/\r?\n/);
       this.#lexicalLines.set(file, lines);
     }
     return lines;
@@ -380,7 +442,12 @@ export class RefFinder {
         if (spans.length > 0) return spans;
       }
       if (language && qualified) {
-        const probe = buildQualifiedProbe(codeLines, hit.line.line - 1, this.#segmentCount, language);
+        const probe = buildQualifiedProbe(
+          codeLines,
+          hit.line.line - 1,
+          this.#segmentCount,
+          language,
+        );
         const spans = collectOccurrenceSpans(qualified, probe, []);
         if (spans.length > 0) return spans;
       }
@@ -410,7 +477,8 @@ export class RefFinder {
       if (spans.length === 0) continue;
       const { file, line, enclosing } = hit;
       // Masking a Markdown line inside a list or quote also strips its marker, which shifts the columns.
-      const isAligned = (await this.#getCodeLines(file))?.[line.line - 1]?.length === line.text.length;
+      const isAligned =
+        (await this.#getCodeLines(file))?.[line.line - 1]?.length === line.text.length;
       const span = isAligned
         ? spans.find(([start]) => findEnclosingSymbol(file.outline, line.line, start) === enclosing)
         : undefined;
@@ -435,7 +503,8 @@ export class RefFinder {
     const note = (count: number, kind: string) => (count > 0 ? ` (+${count} ${kind})` : "");
     const looserCount = hits.length - best.length;
     const hasCodeRefs =
-      best.length > 0 && ((looserCount === 0 && !classifyAll) || (await this.#hasCodeHit(best, mode)));
+      best.length > 0 &&
+      ((looserCount === 0 && !classifyAll) || (await this.#hasCodeHit(best, mode)));
     if (!hasCodeRefs && best.length > 0) {
       const codeWords = mode === "exact" ? await this.#keepCodeHits(words, "word") : [];
       if (codeWords.length > 0) {
@@ -448,7 +517,8 @@ export class RefFinder {
         };
       }
       const codeHits = await this.#keepCodeHits(hits, "any");
-      if (codeHits.length > 0) return { hits: codeHits, looserCount: 0, looserNote: "", hasCodeRefs: true };
+      if (codeHits.length > 0)
+        return { hits: codeHits, looserCount: 0, looserNote: "", hasCodeRefs: true };
     }
     return { hits: best, looserCount, looserNote: note(looserCount, looserKind), hasCodeRefs };
   }

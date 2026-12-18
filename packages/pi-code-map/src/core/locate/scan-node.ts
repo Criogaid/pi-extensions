@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { type Dirent, readdirSync, readFileSync, type Stats, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDirAllowedByGlobs, isDirExcludedByGlobs, matchesGlobs } from "./globs.ts";
 import { throwIfAborted } from "../abort.ts";
@@ -85,13 +85,19 @@ export async function scanWithNode({
         const normAnc = normAbsPath(anc);
         const insideGit =
           normGitRoot !== null &&
-          (normAnc === normGitRoot || normAnc.startsWith(normGitRoot.endsWith("/") ? normGitRoot : `${normGitRoot}/`));
+          (normAnc === normGitRoot ||
+            normAnc.startsWith(normGitRoot.endsWith("/") ? normGitRoot : `${normGitRoot}/`));
         initialRules.push(...loadIgnoreRules(anc, insideGit));
       }
     }
     let walkedDirs = 0;
     let walkedEntries = 0;
-    const walk = async (dir: string, inheritedRules: readonly IgnoreRule[], inGitRepo: boolean, isRootDir: boolean) => {
+    const walk = async (
+      dir: string,
+      inheritedRules: readonly IgnoreRule[],
+      inGitRepo: boolean,
+      isRootDir: boolean,
+    ) => {
       throwIfAborted(signal);
       if (signal && (++walkedDirs & 31) === 0) {
         await yieldToTimers();
@@ -121,7 +127,7 @@ export async function scanWithNode({
           activeRules = [...baseRules, ...addedRules];
         }
       }
-      let entries;
+      let entries: Dirent[];
       try {
         entries = readdirSync(dir, { withFileTypes: true });
       } catch {
@@ -141,13 +147,15 @@ export async function scanWithNode({
           const dirAllowedByGlob = isDirAllowedByGlobs(rel, globs);
           // Match ripgrep's hidden-directory policy even under `--no-ignore`: skip dot-dirs unless a positive glob matches the dir itself.
           if (e.name.startsWith(".") && !dirAllowedByGlob) continue;
-          if (!noIgnore && !dirAllowedByGlob && isIgnoredByRules(full, true, activeRules, normRoot)) continue;
+          if (!noIgnore && !dirAllowedByGlob && isIgnoredByRules(full, true, activeRules, normRoot))
+            continue;
           await walk(full, activeRules, nextInGitRepo, false);
         } else if (e.isFile()) {
           // Apply caller file globs BEFORE hidden-file and file-level ignore checks (matching rg --glob precedence).
           if (!matchesGlobs(rel, globs)) continue;
           if (!hasPositiveGlob && e.name.startsWith(".")) continue;
-          if (!noIgnore && !hasPositiveGlob && isIgnoredByRules(full, false, activeRules, normRoot)) continue;
+          if (!noIgnore && !hasPositiveGlob && isIgnoredByRules(full, false, activeRules, normRoot))
+            continue;
           files.push(full);
           if (files.length >= MAX_NODE_SCAN_FILES) {
             fileLimit = MAX_NODE_SCAN_FILES;
@@ -167,7 +175,7 @@ export async function scanWithNode({
     }
     const absPath = files[fi];
     const relPath = toDisplayPath(cwd, absPath);
-    let fstat;
+    let fstat: Stats;
     try {
       fstat = statSync(absPath);
     } catch {

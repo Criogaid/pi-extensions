@@ -1,7 +1,12 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { type ToolCall, validateToolArguments } from "@earendil-works/pi-ai";
-import { type ExtensionAPI, type ExtensionContext, getAgentDir, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import {
+  type ExtensionAPI,
+  type ExtensionContext,
+  getAgentDir,
+  type ToolDefinition,
+} from "@earendil-works/pi-coding-agent";
 import { type Static, type TObject, Type } from "typebox";
 import { throwIfAborted } from "../core/abort.ts";
 import { formatDirectoryOutline, outlineDirectory } from "../core/directory.ts";
@@ -56,14 +61,22 @@ type FileSliceRequest = Static<typeof FILE_SLICE_SCHEMA>;
 /** The whole request failed and has no items to report. */
 function requestFailure(failure: Failure) {
   const text = formatFailure(failure);
-  return { isError: true, content: textContent(text), structuredContent: { ...failure }, details: { error: text } };
+  return {
+    isError: true,
+    content: textContent(text),
+    structuredContent: { ...failure },
+    details: { error: text },
+  };
 }
 
 /** The error of a batch without any success. One item keeps its own code. */
 function batchFailure(failures: readonly Failure[]): Failure {
   return failures.length === 1
     ? failures[0]
-    : { error: "BATCH_FAILED", message: `All ${failures.length} items failed. Each item has its own error.` };
+    : {
+        error: "BATCH_FAILED",
+        message: `All ${failures.length} items failed. Each item has its own error.`,
+      };
 }
 
 /** Budget per block of a batch joined by blank lines. */
@@ -75,11 +88,19 @@ function allocateBlockBudgets(lengths: readonly number[], totalChars: number): n
 /** Text of a failed batch: the failure of the whole batch first, then that of each item. */
 function failedBatchText(failure: Failure, itemTexts: readonly string[], maxChars: number): string {
   const heading = itemTexts.length > 1 ? `${formatFailure(failure)}\n` : "";
-  const budgets = allocateBlockBudgets(itemTexts.map((text) => text.length), maxChars - heading.length);
-  return heading + itemTexts.map((text, i) => clampText(text, budgets[i])).join(FILE_BLOCK_SEPARATOR);
+  const budgets = allocateBlockBudgets(
+    itemTexts.map((text) => text.length),
+    maxChars - heading.length,
+  );
+  return (
+    heading + itemTexts.map((text, i) => clampText(text, budgets[i])).join(FILE_BLOCK_SEPARATOR)
+  );
 }
 
-function readRequestOf(params: FileSliceRequest, defaults: Pick<FileSliceRequest, "anchors" | "contextLines">) {
+function readRequestOf(
+  params: FileSliceRequest,
+  defaults: Pick<FileSliceRequest, "anchors" | "contextLines">,
+) {
   const { path, symbols, ranges, bundle } = params;
   return {
     displayPath: path,
@@ -107,7 +128,13 @@ function registerCodeMapTool<TParams extends TObject, Details>(
         arguments: input as ToolCall["arguments"],
       });
       // The validator erases the type parameter. The schema we just checked determines the argument type for execute.
-      return tool.execute(id, validated as Parameters<typeof tool.execute>[1], signal, onUpdate, context);
+      return tool.execute(
+        id,
+        validated as Parameters<typeof tool.execute>[1],
+        signal,
+        onUpdate,
+        context,
+      );
     },
   });
 }
@@ -120,7 +147,10 @@ function readHashLen(baseDir: string): number | undefined {
     legacyKey: "hashlineEdit",
     canMigrate: () => false,
     parse(value) {
-      const len = value !== null && typeof value === "object" && "hashLen" in value ? value.hashLen : undefined;
+      const len =
+        value !== null && typeof value === "object" && "hashLen" in value
+          ? value.hashLen
+          : undefined;
       return isHashLen(len) ? len : DEFAULT_HASH_LEN;
     },
   });
@@ -151,7 +181,8 @@ export function registerCodeMap(pi: ExtensionAPI): void {
   registerCodeMapTool(pi, {
     name: "locate",
     label: "Locate Symbols",
-    promptSnippet: "Find symbol defs, references grouped by enclosing symbol, and optionally inline def bodies",
+    promptSnippet:
+      "Find symbol defs, references grouped by enclosing symbol, and optionally inline def bodies",
     promptGuidelines: [
       "Use locate(queries, readDefs:true) to get definitions, grouped references, and bodies in one call (batch inside codemode with other reads/commands when inspecting multiple targets).",
     ],
@@ -162,7 +193,9 @@ export function registerCodeMap(pi: ExtensionAPI): void {
         queries: Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 10 }),
         path: Type.Optional(Type.String({ minLength: 1 })),
         glob: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: 10 })),
-        include: Type.Optional(Type.Union([Type.Literal("defs"), Type.Literal("refs"), Type.Literal("both")])),
+        include: Type.Optional(
+          Type.Union([Type.Literal("defs"), Type.Literal("refs"), Type.Literal("both")]),
+        ),
         readDefs: Type.Optional(Type.Boolean()),
         anchors: Type.Optional(Type.Boolean()),
         maxRefsPerQuery: Type.Optional(Type.Number({ minimum: 1, multipleOf: 1, maximum: 60 })),
@@ -263,7 +296,11 @@ export function registerCodeMap(pi: ExtensionAPI): void {
         return {
           isError: true,
           content: textContent(
-            failedBatchText(failure, parsed.map((p) => p.fullText), DEFAULT_OUTLINE_BUDGET_CHARS),
+            failedBatchText(
+              failure,
+              parsed.map((p) => p.fullText),
+              DEFAULT_OUTLINE_BUDGET_CHARS,
+            ),
           ),
           structuredContent: outlineOutput(results, failure),
           details: { ...facts, error: formatFailure(failure) },
@@ -274,11 +311,13 @@ export function registerCodeMap(pi: ExtensionAPI): void {
         parsed.map((p) => p.fullText.length),
         DEFAULT_OUTLINE_BUDGET_CHARS,
       );
-      const joined = joinFileBlocks(parsed.map((p, i): OutputBlock => {
-        if (p.failure) return { text: clampText(p.fullText, budgets[i]) };
-        const text = p.fullText.length > budgets[i] ? p.render(budgets[i]) : p.fullText;
-        return { text, file: { path: p.path } };
-      }));
+      const joined = joinFileBlocks(
+        parsed.map((p, i): OutputBlock => {
+          if (p.failure) return { text: clampText(p.fullText, budgets[i]) };
+          const text = p.fullText.length > budgets[i] ? p.render(budgets[i]) : p.fullText;
+          return { text, file: { path: p.path } };
+        }),
+      );
       return {
         isError: false,
         content: textContent(joined.text),
@@ -291,7 +330,8 @@ export function registerCodeMap(pi: ExtensionAPI): void {
   registerCodeMapTool(pi, {
     name: "read_slice",
     label: "Read Slice",
-    promptSnippet: "Read symbols/ranges from one or more files (anchors:true for files you will edit)",
+    promptSnippet:
+      "Read symbols/ranges from one or more files (anchors:true for files you will edit)",
     promptGuidelines: [
       "Use read_slice (directly or inside codemode batches) to read targeted symbols, line ranges, or multi-file slices; set anchors:true upfront on files you plan to edit to avoid re-reading, and keep anchors:false on read-only/reference files.",
     ],
@@ -340,7 +380,11 @@ export function registerCodeMap(pi: ExtensionAPI): void {
                 wholeFile,
                 hashLen,
               });
-              return { plan, output: sliceFileOutput(plan, pagePlan(plan)), full: renderPlan(plan, SLICE_PAGE_CHARS) };
+              return {
+                plan,
+                output: sliceFileOutput(plan, pagePlan(plan)),
+                full: renderPlan(plan, SLICE_PAGE_CHARS),
+              };
             } catch (err) {
               throwIfAborted(signal);
               const failure = failureOf(err);
@@ -431,7 +475,10 @@ export function registerCodeMap(pi: ExtensionAPI): void {
       } catch (err) {
         throwIfAborted(signal);
         const failure = failureOf(err);
-        return { ...requestFailure(failure), structuredContent: sliceOutput([failedItem(path, failure)], failure) };
+        return {
+          ...requestFailure(failure),
+          structuredContent: sliceOutput([failedItem(path, failure)], failure),
+        };
       }
     },
   });

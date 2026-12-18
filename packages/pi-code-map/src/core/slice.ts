@@ -1,13 +1,23 @@
 import { CodeMapError } from "./errors.ts";
 import { formatAnchoredLine, formatLineContent } from "./hash.ts";
 import { DEFAULT_HASH_LEN, logicalSeparator, splitLines } from "./lines.ts";
-import { findLocalDependencies, LOCAL_BUNDLE, supportsLocalBundle } from "./local-dependencies.ts";
+import {
+  findLocalDependencies,
+  type LOCAL_BUNDLE,
+  supportsLocalBundle,
+} from "./local-dependencies.ts";
 import { MAX_OUTLINE_DEPTH, outlineFile } from "./outline.ts";
 import { type FileFingerprint, readSourceSnapshot, type SourceSnapshot } from "./outline/cache.ts";
 import { normalizeOperatorSpelling } from "./outline/names.ts";
 import type { OutlineEntry } from "./outline/types.ts";
 import type { FileLayout } from "./output-layout.ts";
-import { pageSlices, type PlannedSlice, type SlicePage, symbolKey, type SymbolSpan } from "./slice-page.ts";
+import {
+  pageSlices,
+  type PlannedSlice,
+  type SlicePage,
+  symbolKey,
+  type SymbolSpan,
+} from "./slice-page.ts";
 import { renderSlices, type SliceText } from "./slice-text.ts";
 
 /** UTF-16 code units one `read_slice` call returns: for the whole call as text, for each file as script data. */
@@ -63,7 +73,10 @@ export interface SlicePlan {
 function validateRanges(ranges: readonly LineRange[], totalLines: number): void {
   for (const [i, { start, end }] of ranges.entries()) {
     if (start > end) {
-      throw new CodeMapError("INVALID_ARGUMENTS", `ranges[${i}] is reversed: start (${start}) > end (${end}).`);
+      throw new CodeMapError(
+        "INVALID_ARGUMENTS",
+        `ranges[${i}] is reversed: start (${start}) > end (${end}).`,
+      );
     }
     if (start > totalLines) {
       throw new CodeMapError(
@@ -87,7 +100,11 @@ function mergeSymbols(a: readonly SymbolSpan[], b: readonly SymbolSpan[]): reado
 }
 
 /** Intersect requested ranges with `[1, totalLines]` (never clamping a past-EOF start back onto EOF). */
-function mergeRanges(ranges: readonly PlannedSlice[], totalLines: number, contextLines: number): PlannedSlice[] {
+function mergeRanges(
+  ranges: readonly PlannedSlice[],
+  totalLines: number,
+  contextLines: number,
+): PlannedSlice[] {
   const intersected = ranges
     .map((r) => ({
       ...r,
@@ -104,7 +121,10 @@ function mergeRanges(ranges: readonly PlannedSlice[], totalLines: number, contex
       merged[merged.length - 1] = {
         start: prev.start,
         end: Math.max(prev.end, r.end),
-        label: prev.label && r.label && prev.label !== r.label ? `${prev.label}, ${r.label}` : prev.label ?? r.label,
+        label:
+          prev.label && r.label && prev.label !== r.label
+            ? `${prev.label}, ${r.label}`
+            : (prev.label ?? r.label),
         symbols: mergeSymbols(prev.symbols, r.symbols),
       };
     } else {
@@ -114,10 +134,18 @@ function mergeRanges(ranges: readonly PlannedSlice[], totalLines: number, contex
   return merged;
 }
 
-function excludeCoveredRanges(ranges: readonly PlannedSlice[], covered: readonly PlannedSlice[]): PlannedSlice[] {
+function excludeCoveredRanges(
+  ranges: readonly PlannedSlice[],
+  covered: readonly PlannedSlice[],
+): PlannedSlice[] {
   const uncovered: PlannedSlice[] = [];
   const add = (range: PlannedSlice, start: number, end: number) => {
-    uncovered.push({ ...range, start, end, symbols: range.symbols.filter((s) => s.start <= end && start <= s.end) });
+    uncovered.push({
+      ...range,
+      start,
+      end,
+      symbols: range.symbols.filter((s) => s.start <= end && start <= s.end),
+    });
   };
   for (const range of ranges) {
     let start = range.start;
@@ -132,7 +160,11 @@ function excludeCoveredRanges(ranges: readonly PlannedSlice[], covered: readonly
   return uncovered;
 }
 
-function findSymbol(entries: readonly OutlineEntry[], sym: string, isMarkdown: boolean): readonly OutlineEntry[] {
+function findSymbol(
+  entries: readonly OutlineEntry[],
+  sym: string,
+  isMarkdown: boolean,
+): readonly OutlineEntry[] {
   // Markdown headings never use `.`/`::` scope suffixes and match exact names only.
   if (isMarkdown) return entries.filter((e) => e.name === sym || e.qualifiedName === sym);
 
@@ -166,14 +198,23 @@ export async function planSlices(
   const symbols = options.symbols ?? [];
   const ranges = options.ranges ?? [];
   if (options.bundle && symbols.length === 0) {
-    throw new CodeMapError("INVALID_ARGUMENTS", 'read_slice bundle: "local" requires a non-empty symbols array.');
+    throw new CodeMapError(
+      "INVALID_ARGUMENTS",
+      'read_slice bundle: "local" requires a non-empty symbols array.',
+    );
   }
   if (options.bundle && !supportsLocalBundle(filePath)) {
-    throw new CodeMapError("INVALID_ARGUMENTS", 'read_slice bundle: "local" supports TypeScript and JavaScript files.');
+    throw new CodeMapError(
+      "INVALID_ARGUMENTS",
+      'read_slice bundle: "local" supports TypeScript and JavaScript files.',
+    );
   }
   const isWholeFile = symbols.length === 0 && ranges.length === 0;
   if (isWholeFile && !options.wholeFile) {
-    throw new CodeMapError("INVALID_ARGUMENTS", "read_slice requires at least one entry in symbols or ranges.");
+    throw new CodeMapError(
+      "INVALID_ARGUMENTS",
+      "read_slice requires at least one entry in symbols or ranges.",
+    );
   }
 
   const snapshot: SourceSnapshot =
@@ -192,7 +233,12 @@ export async function planSlices(
   if (symbols.length > 0) {
     // Use MAX_OUTLINE_DEPTH so every depth outlineFile can emit (including deep namespaces/classes) is readable,
     // and pass the verified fingerprint so disk reads hit/populate the fingerprint-validated AST cache safely.
-    const outline = await outlineFile(filePath, { source, fingerprint, displayPath, maxDepth: MAX_OUTLINE_DEPTH });
+    const outline = await outlineFile(filePath, {
+      source,
+      fingerprint,
+      displayPath,
+      maxDepth: MAX_OUTLINE_DEPTH,
+    });
     const selections = new Set<OutlineEntry>();
     for (const sym of symbols) {
       const hits = findSymbol(outline.entries, sym, outline.language === "markdown");
@@ -203,7 +249,9 @@ export async function planSlices(
       }
     }
     if (options.bundle) {
-      const entries = await findLocalDependencies(filePath, source, outline.entries, [...selections]);
+      const entries = await findLocalDependencies(filePath, source, outline.entries, [
+        ...selections,
+      ]);
       dependencies = mergeRanges(entries.map(symbolSlice), lines.length, 0);
     }
   }
@@ -228,11 +276,16 @@ function displayLine({ lines }: SlicePlan, line: number): string {
 function formatLine(plan: SlicePlan, line: number): string {
   // Omit per-line prefixes when anchors:false (matching Hashline read(anchors:false)) to save ~20-25% BPE tokens;
   // exact line bounds are already given in the `--- Lstart-Lend ---` slice header.
-  return plan.anchors ? formatAnchoredLine(line, plan.lines[line - 1], plan.hashLen) : displayLine(plan, line);
+  return plan.anchors
+    ? formatAnchoredLine(line, plan.lines[line - 1], plan.hashLen)
+    : displayLine(plan, line);
 }
 
 /** The model-facing text of a plan within `maxChars`. */
-export function renderPlan(plan: SlicePlan, maxChars?: number): ReadSliceResult & { readonly file: FileLayout } {
+export function renderPlan(
+  plan: SlicePlan,
+  maxChars?: number,
+): ReadSliceResult & { readonly file: FileLayout } {
   const { text, shownRanges, spans, truncated }: SliceText = renderSlices(
     {
       ...plan,
@@ -245,7 +298,9 @@ export function renderPlan(plan: SlicePlan, maxChars?: number): ReadSliceResult 
   return {
     path: plan.path,
     totalLines: plan.lines.length,
-    resolvedRanges: [...plan.primary, ...plan.dependencies].map(({ symbols: _symbols, ...range }) => range),
+    resolvedRanges: [...plan.primary, ...plan.dependencies].map(
+      ({ symbols: _symbols, ...range }) => range,
+    ),
     shownRanges,
     missingSymbols: plan.missingSymbols,
     truncated,
@@ -256,15 +311,25 @@ export function renderPlan(plan: SlicePlan, maxChars?: number): ReadSliceResult 
 
 /** The script-facing rows of a plan: complete lines only, up to `maxChars` counted as the rows would be delivered. */
 export function pagePlan(plan: SlicePlan, maxChars = SLICE_PAGE_CHARS): SlicePage {
-  const joinChars = (prevLine: number) => plan.anchors ? 1 : logicalSeparator(plan.lines[prevLine - 1]).length;
-  return pageSlices(plan.primary, plan.dependencies, (line) => formatLine(plan, line).length, maxChars, joinChars);
+  const joinChars = (prevLine: number) =>
+    plan.anchors ? 1 : logicalSeparator(plan.lines[prevLine - 1]).length;
+  return pageSlices(
+    plan.primary,
+    plan.dependencies,
+    (line) => formatLine(plan, line).length,
+    maxChars,
+    joinChars,
+  );
 }
 
 /**
  * Read multiple disjoint symbols and/or line ranges from one file in a single call,
  * with optional `@criogaid/pi-hashline-edit`-compatible `LINE#HASH§` anchors.
  */
-export async function readSlice(filePath: string, options: ReadSliceOptions): Promise<ReadSliceResult> {
+export async function readSlice(
+  filePath: string,
+  options: ReadSliceOptions,
+): Promise<ReadSliceResult> {
   const { file: _file, ...result } = await readSliceWithLayout(filePath, options);
   return result;
 }

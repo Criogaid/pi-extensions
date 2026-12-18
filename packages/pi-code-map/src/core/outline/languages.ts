@@ -51,9 +51,27 @@ const TS_DECLS = new Set([
 ]);
 
 export const LANG_SPECS: Record<string, LangSpec> = {
-  ts: { id: "typescript", wasm: "tree-sitter-typescript.wasm", separator: ".", containerTypes: TS_CONTAINERS, declTypes: TS_DECLS },
-  tsx: { id: "tsx", wasm: "tree-sitter-tsx.wasm", separator: ".", containerTypes: TS_CONTAINERS, declTypes: TS_DECLS },
-  js: { id: "javascript", wasm: "tree-sitter-javascript.wasm", separator: ".", containerTypes: TS_CONTAINERS, declTypes: TS_DECLS },
+  ts: {
+    id: "typescript",
+    wasm: "tree-sitter-typescript.wasm",
+    separator: ".",
+    containerTypes: TS_CONTAINERS,
+    declTypes: TS_DECLS,
+  },
+  tsx: {
+    id: "tsx",
+    wasm: "tree-sitter-tsx.wasm",
+    separator: ".",
+    containerTypes: TS_CONTAINERS,
+    declTypes: TS_DECLS,
+  },
+  js: {
+    id: "javascript",
+    wasm: "tree-sitter-javascript.wasm",
+    separator: ".",
+    containerTypes: TS_CONTAINERS,
+    declTypes: TS_DECLS,
+  },
   py: {
     id: "python",
     wasm: "tree-sitter-python.wasm",
@@ -66,13 +84,23 @@ export const LANG_SPECS: Record<string, LangSpec> = {
     wasm: "tree-sitter-go.wasm",
     separator: ".",
     containerTypes: new Set([]),
-    declTypes: new Set(["function_declaration", "method_declaration", "type_declaration", "const_declaration"]),
+    declTypes: new Set([
+      "function_declaration",
+      "method_declaration",
+      "type_declaration",
+      "const_declaration",
+    ]),
   },
   cpp: {
     id: "cpp",
     wasm: "tree-sitter-cpp.wasm",
     separator: "::",
-    containerTypes: new Set(["namespace_definition", "class_specifier", "struct_specifier", "union_specifier"]),
+    containerTypes: new Set([
+      "namespace_definition",
+      "class_specifier",
+      "struct_specifier",
+      "union_specifier",
+    ]),
     declTypes: new Set([
       "namespace_definition",
       "class_specifier",

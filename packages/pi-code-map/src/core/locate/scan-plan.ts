@@ -24,7 +24,10 @@ export function buildScanPlan(queries: readonly string[]): ScanPlan {
     if (/[\r\n]/.test(s)) {
       const parts = s.split(/\s+/).filter((w) => w.length > 0);
       if (parts.length > 0) {
-        const anchor = parts.reduce((best, cur) => (cur.length > best.length ? cur : best), parts[0]);
+        const anchor = parts.reduce(
+          (best, cur) => (cur.length > best.length ? cur : best),
+          parts[0],
+        );
         addSingleLineLiteral(anchor);
       }
       return;
@@ -62,7 +65,10 @@ export function buildScanPlan(queries: readonly string[]): ScanPlan {
       if (/\s/.test(q)) {
         const parts = q.split(/\s+/).filter((w) => w.length > 0);
         if (parts.length > 1) {
-          const anchor = parts.reduce((best, cur) => (cur.length > best.length ? cur : best), parts[0]);
+          const anchor = parts.reduce(
+            (best, cur) => (cur.length > best.length ? cur : best),
+            parts[0],
+          );
           addSingleLineLiteral(anchor);
         }
       }
@@ -77,7 +83,8 @@ export function buildScanPlan(queries: readonly string[]): ScanPlan {
       } else {
         addSingleLineLiteral(term);
         const termDtor = CS_DTOR_RE.exec(term);
-        if (termDtor) addSingleLineRegex(`~@?${escapeRegex(termDtor[1])}(?:${CS_DTOR_NOT_PART_CLASS}|$)`);
+        if (termDtor)
+          addSingleLineRegex(`~@?${escapeRegex(termDtor[1])}(?:${CS_DTOR_NOT_PART_CLASS}|$)`);
       }
     }
     const termJsEscRx = buildJsUnicodeEscapeScanRegex(term);
@@ -94,7 +101,9 @@ export function buildScanPlan(queries: readonly string[]): ScanPlan {
         // For single-character owners (e.g. `A.save`), match owner declarations with arbitrary whitespace,
         // line breaks (`class\nA`), C#/Rust escapes (`class @C`, `mod r#m`), or Go receivers (`(a *A)`).
         const escOwner = escapeRegex(owner);
-        addSingleLineRegex(`\\b(?:class|struct|interface|impl|type|enum|trait|namespace|module|mod)[ \\t]+(?:@|r#)?${escOwner}\\b`);
+        addSingleLineRegex(
+          `\\b(?:class|struct|interface|impl|type|enum|trait|namespace|module|mod)[ \\t]+(?:@|r#)?${escOwner}\\b`,
+        );
         addSingleLineRegex(`^[ \\t]*(?:@|r#)?${escOwner}\\b`);
         addSingleLineRegex(`(?:\\*|[ \\t])${escOwner}\\)`);
       }

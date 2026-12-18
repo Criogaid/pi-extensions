@@ -98,7 +98,9 @@ describe("locateSymbols", () => {
       assert.ok(res.totalRefs >= 2);
       // Exact prod def is listed cleanly without substring test clutter; related defs noted in header
       assert.ok(res.text.includes("DEFS (1 (+1 related/substring)):"));
-      assert.ok(res.text.includes("src/transform.ts [L5-8] function rewritePayload(raw: string): string"));
+      assert.ok(
+        res.text.includes("src/transform.ts [L5-8] function rewritePayload(raw: string): string"),
+      );
       // References are grouped by enclosing function and production files appear before tests
       const gwIdx = res.text.indexOf("src/gateway.ts :: handleGateway [L3-5]");
       const testIdx = res.text.indexOf("tests/transform.test.ts :: testRewritePayload [L3-5]");
@@ -107,7 +109,11 @@ describe("locateSymbols", () => {
       // Inline definition body prioritizes exact prod def with exact 2-char Hashline anchors
       assert.ok(res.text.includes("=== DEFINITION BODIES ==="));
       assert.match(res.text, /5#[0-9A-HJKMNP-TV-Z]{2}§export function rewritePayload/);
-      assert.ok(!res.text.slice(res.text.indexOf("=== DEFINITION BODIES ===")).includes("function testRewritePayload"));
+      assert.ok(
+        !res.text
+          .slice(res.text.indexOf("=== DEFINITION BODIES ==="))
+          .includes("function testRewritePayload"),
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -217,9 +223,19 @@ describe("locateSymbols", () => {
           "    return 2",
         ].join("\n"),
       );
-      const decRes = await locateSymbols({ cwd: dir, path: "worker.py", queries: ["do_work", "alpha"] });
-      const doWorkSection = decRes.text.slice(decRes.text.indexOf("=== locate: do_work ==="), decRes.text.indexOf("=== locate: alpha ==="));
-      assert.ok(doWorkSection.includes("REFS (0)"), `expected decorated def not listed as ref:\n${doWorkSection}`);
+      const decRes = await locateSymbols({
+        cwd: dir,
+        path: "worker.py",
+        queries: ["do_work", "alpha"],
+      });
+      const doWorkSection = decRes.text.slice(
+        decRes.text.indexOf("=== locate: do_work ==="),
+        decRes.text.indexOf("=== locate: alpha ==="),
+      );
+      assert.ok(
+        doWorkSection.includes("REFS (0)"),
+        `expected decorated def not listed as ref:\n${doWorkSection}`,
+      );
       const alphaSection = decRes.text.slice(decRes.text.indexOf("=== locate: alpha ==="));
       assert.ok(alphaSection.includes("L3: return alpha()"));
       assert.ok(!alphaSection.includes("alphaLong"));
@@ -234,11 +250,7 @@ describe("locateSymbols", () => {
       const targetFile = join(dir, "target.ts");
       writeFileSync(
         targetFile,
-        [
-          "export function target() {",
-          "  return 'original';",
-          "}",
-        ].join("\n"),
+        ["export function target() {", "  return 'original';", "}"].join("\n"),
       );
       // Warm AST cache, then modify the file before locate(readDefs:true) so cache fingerprint invalidates cleanly.
       const first = await locateSymbols({
@@ -274,7 +286,10 @@ describe("locateSymbols", () => {
       const bodyPart = second.text.slice(second.text.indexOf("=== DEFINITION BODIES ==="));
       assert.ok(bodyPart.includes("export function target()"));
       assert.ok(bodyPart.includes("return 'updated';"));
-      assert.ok(!bodyPart.includes("unrelated()"), `body must never label unrelated() as target:\n${bodyPart}`);
+      assert.ok(
+        !bodyPart.includes("unrelated()"),
+        `body must never label unrelated() as target:\n${bodyPart}`,
+      );
 
       // Disk-backed FileOutline must remain JSON-serializable (no enumerable BigInt fingerprint fields).
       const { outlineFile } = await import("./outline.ts");
@@ -287,7 +302,10 @@ describe("locateSymbols", () => {
         ['#include "Foo.h"', "", "struct Foo {};", ""].join("\n"),
       );
       const incRes = await locateSymbols({ cwd: dir, path: "foo.cpp", queries: ["Foo"] });
-      assert.ok(incRes.text.includes('L1: #include "Foo.h"'), `expected #include in REFS:\n${incRes.text}`);
+      assert.ok(
+        incRes.text.includes('L1: #include "Foo.h"'),
+        `expected #include in REFS:\n${incRes.text}`,
+      );
 
       writeFileSync(join(dir, "uni.ts"), "function foo() {}\nfoo();\néfoo();\nfooβ();\n");
       const uniRes = await locateSymbols({ cwd: dir, path: "uni.ts", queries: ["foo"] });
@@ -317,7 +335,10 @@ describe("locateSymbols", () => {
               } else if (mode === "move") {
                 writeFileSync(raceFile, "\n\nclass A {\n  save() { return 2; }\n}\n");
               } else if (mode === "replace-outer-suffix") {
-                writeFileSync(raceFile, "namespace Outer { class A {\n  save() { return 999; }\n} }\n");
+                writeFileSync(
+                  raceFile,
+                  "namespace Outer { class A {\n  save() { return 999; }\n} }\n",
+                );
               } else {
                 writeFileSync(raceFile, "class NotA {\n  saveAs() { return 2; }\n}\n");
               }
@@ -334,18 +355,30 @@ describe("locateSymbols", () => {
             hashLen: 4,
           });
           if (mode === "move") {
-            assert.ok(raceRes.text.includes("r.ts [L4] save()"), `expected updated DEFS L4:\n${raceRes.text}`);
-            assert.ok(raceRes.text.includes("--- L4-L4 (A.save) ---"), `expected updated body L4:\n${raceRes.text}`);
+            assert.ok(
+              raceRes.text.includes("r.ts [L4] save()"),
+              `expected updated DEFS L4:\n${raceRes.text}`,
+            );
+            assert.ok(
+              raceRes.text.includes("--- L4-L4 (A.save) ---"),
+              `expected updated body L4:\n${raceRes.text}`,
+            );
             assert.ok(raceRes.text.includes("return 2;"));
           } else if (mode === "replace-fuzzy" || mode === "replace-outer-suffix") {
             // Replacing A.save with NotA.saveAs OR Outer.A.save must report DEFS (0) and NEVER emit replacement anchors.
-            assert.ok(raceRes.text.includes("DEFS (0)"), `expected DEFS (0) when A.save disappeared (${mode}):\n${raceRes.text}`);
+            assert.ok(
+              raceRes.text.includes("DEFS (0)"),
+              `expected DEFS (0) when A.save disappeared (${mode}):\n${raceRes.text}`,
+            );
             assert.ok(!raceRes.text.includes("NotA.saveAs"));
             assert.ok(!raceRes.text.includes("Outer.A.save"));
             assert.ok(!raceRes.text.includes("return 999;"));
           } else {
             // Deleted file must drop from DEFS index while keeping the inline failure diagnostic.
-            assert.ok(raceRes.text.includes("DEFS (0)"), `expected DEFS (0) on deleted file:\n${raceRes.text}`);
+            assert.ok(
+              raceRes.text.includes("DEFS (0)"),
+              `expected DEFS (0) on deleted file:\n${raceRes.text}`,
+            );
             assert.ok(raceRes.text.includes("[failed to inline r.ts:"));
           }
         } finally {
@@ -356,19 +389,38 @@ describe("locateSymbols", () => {
       }
 
       // Inline comment after call above def must NOT drop the call; exact test def beats 20 prod substring helpers.
-      writeFileSync(join(dir, "inline_cmt.ts"), "foo(); // previous call\nfunction foo() { return 1; }\n");
+      writeFileSync(
+        join(dir, "inline_cmt.ts"),
+        "foo(); // previous call\nfunction foo() { return 1; }\n",
+      );
       const cmtRes = await locateSymbols({ cwd: dir, path: "inline_cmt.ts", queries: ["foo"] });
-      assert.ok(cmtRes.text.includes("L1: foo(); // previous call"), `expected L1 call in REFS:\n${cmtRes.text}`);
+      assert.ok(
+        cmtRes.text.includes("L1: foo(); // previous call"),
+        `expected L1 call in REFS:\n${cmtRes.text}`,
+      );
 
       const testRankDir = mkdtempSync(join(tmpdir(), "pi-locate-testrank-"));
       try {
         mkdirSync(join(testRankDir, "tests"), { recursive: true });
-        writeFileSync(join(testRankDir, "tests", "t.ts"), "export function OnlyTest() { return 1; }\n");
+        writeFileSync(
+          join(testRankDir, "tests", "t.ts"),
+          "export function OnlyTest() { return 1; }\n",
+        );
         for (let i = 0; i < 20; i++) {
-          writeFileSync(join(testRankDir, `helper_${i}.ts`), `export function OnlyTestHelper${i}() { return ${i}; }\n`);
+          writeFileSync(
+            join(testRankDir, `helper_${i}.ts`),
+            `export function OnlyTestHelper${i}() { return ${i}; }\n`,
+          );
         }
-        const trRes = await locateSymbols({ cwd: testRankDir, queries: ["OnlyTest"], readDefs: true });
-        assert.ok(trRes.text.includes("tests/t.ts [L1] function OnlyTest()"), `expected exact test def first:\n${trRes.text}`);
+        const trRes = await locateSymbols({
+          cwd: testRankDir,
+          queries: ["OnlyTest"],
+          readDefs: true,
+        });
+        assert.ok(
+          trRes.text.includes("tests/t.ts [L1] function OnlyTest()"),
+          `expected exact test def first:\n${trRes.text}`,
+        );
         assert.ok(trRes.text.includes("--- L1-L1 (OnlyTest) ---"));
       } finally {
         rmSync(testRankDir, { recursive: true, force: true });
@@ -429,9 +481,20 @@ describe("locateSymbols", () => {
         return Reflect.apply(origReadCold, this, args);
       } as typeof origReadCold;
       syncBuiltinESMExports();
-      const cmRes = await locateSymbols({ cwd: coldMoveDir, path: "c.ts", queries: ["foo"], readDefs: true });
-      assert.ok(cmRes.text.includes("c.ts [L3] function foo()"), `expected moved def L3:\n${cmRes.text}`);
-      assert.ok(cmRes.text.includes("REFS (0)"), `expected REFS (0) after cold move:\n${cmRes.text}`);
+      const cmRes = await locateSymbols({
+        cwd: coldMoveDir,
+        path: "c.ts",
+        queries: ["foo"],
+        readDefs: true,
+      });
+      assert.ok(
+        cmRes.text.includes("c.ts [L3] function foo()"),
+        `expected moved def L3:\n${cmRes.text}`,
+      );
+      assert.ok(
+        cmRes.text.includes("REFS (0)"),
+        `expected REFS (0) after cold move:\n${cmRes.text}`,
+      );
     } finally {
       fsMutable.readFileSync = origReadCold;
       syncBuiltinESMExports();
@@ -467,7 +530,10 @@ describe("locateSymbols", () => {
       } as typeof origReadBatch;
       syncBuiltinESMExports();
       const bRes = await locateSymbols({ cwd: batchDir, queries: ["foo"], readDefs: true });
-      assert.ok(!bRes.text.includes("source snapshot unavailable"), `must validate all batches:\n${bRes.text}`);
+      assert.ok(
+        !bRes.text.includes("source snapshot unavailable"),
+        `must validate all batches:\n${bRes.text}`,
+      );
       assert.ok(bRes.text.includes("fooHelper20"), `expected surviving helper b20:\n${bRes.text}`);
     } finally {
       fsMutable.readFileSync = origReadBatch;
@@ -485,7 +551,10 @@ describe("locateSymbols", () => {
     let readCount = 0;
     try {
       for (let i = 0; i < 12; i++) {
-        writeFileSync(join(singleReadDir, `f${i}.ts`), `export function ColdOnce${i}() { return ${i}; }\n`);
+        writeFileSync(
+          join(singleReadDir, `f${i}.ts`),
+          `export function ColdOnce${i}() { return ${i}; }\n`,
+        );
       }
       fsMutable.readFileSync = function (this: unknown, ...args: Parameters<typeof origRead1>) {
         const p = typeof args[0] === "string" ? args[0] : "";
@@ -493,10 +562,15 @@ describe("locateSymbols", () => {
         return Reflect.apply(origRead1, this, args);
       } as typeof origRead1;
       syncBuiltinESMExports();
-      const srRes = await locateSymbols({ cwd: singleReadDir, queries: ["ColdOnce"], readDefs: false });
+      const srRes = await locateSymbols({
+        cwd: singleReadDir,
+        queries: ["ColdOnce"],
+        readDefs: false,
+      });
       assert.equal(srRes.totalDefs, 12);
       assert.ok(readCount >= 12, `expected each cold file to be read, got ${readCount} reads`);
-      if (hasRipgrep()) assert.equal(readCount, 12, `expected 1 read per cold file (12), got ${readCount}`);
+      if (hasRipgrep())
+        assert.equal(readCount, 12, `expected 1 read per cold file (12), got ${readCount}`);
     } finally {
       fsMutable.readFileSync = origRead1;
       syncBuiltinESMExports();
@@ -548,7 +622,11 @@ describe("locateSymbols", () => {
         return Reflect.apply(origRead1, this, args);
       } as typeof origRead1;
       syncBuiltinESMExports();
-      const mutRes = await locateSymbols({ cwd: singleReadDir, path: "mutable.txt", queries: ["MutatedRef"] });
+      const mutRes = await locateSymbols({
+        cwd: singleReadDir,
+        path: "mutable.txt",
+        queries: ["MutatedRef"],
+      });
       assert.equal(mutRes.totalRefs, 0, `expected 0 refs after txt mutation:\n${mutRes.text}`);
     } finally {
       fsMutable.readFileSync = origRead1;
@@ -569,9 +647,19 @@ describe("locateSymbols", () => {
         "export function count(n: number): number { return n ? count(n - 1) : 0; }",
       ].join("\n"),
     );
-    const qRes = await locateSymbols({ cwd: dir, queries: ["Repo.save", "count"], include: "both" });
-    assert.ok(qRes.text.includes("repo.ts [L2] save()"), `expected Repo.save def in:\n${qRes.text}`);
-    assert.ok(qRes.text.includes("L4: export function count(n: number)"), `expected recursive call ref in:\n${qRes.text}`);
+    const qRes = await locateSymbols({
+      cwd: dir,
+      queries: ["Repo.save", "count"],
+      include: "both",
+    });
+    assert.ok(
+      qRes.text.includes("repo.ts [L2] save()"),
+      `expected Repo.save def in:\n${qRes.text}`,
+    );
+    assert.ok(
+      qRes.text.includes("L4: export function count(n: number)"),
+      `expected recursive call ref in:\n${qRes.text}`,
+    );
   });
 
   it("bounds the result for an oversized missing query", async (t) => {
@@ -597,14 +685,23 @@ describe("locateSymbols", () => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "cpp_param.cpp"), "void foo(\n  int foo\n) {}\n");
     const cppRes = await locateSymbols({ cwd: dir, path: "cpp_param.cpp", queries: ["foo"] });
-    assert.ok(cppRes.text.includes("REFS (0)"), `typed param binding must not be a caller ref:\n${cppRes.text}`);
+    assert.ok(
+      cppRes.text.includes("REFS (0)"),
+      `typed param binding must not be a caller ref:\n${cppRes.text}`,
+    );
   });
 
   it("excludes the interior of JSDoc above a definition", async (t) => {
     const dir = createLocateFixture(t);
-    writeFileSync(join(dir, "jsdoc_interior.ts"), "/**\n foo docs\n */\nexport function foo() {}\n");
+    writeFileSync(
+      join(dir, "jsdoc_interior.ts"),
+      "/**\n foo docs\n */\nexport function foo() {}\n",
+    );
     const docRes = await locateSymbols({ cwd: dir, path: "jsdoc_interior.ts", queries: ["foo"] });
-    assert.ok(docRes.text.includes("REFS (0)"), `interior JSDoc line must be excluded:\n${docRes.text}`);
+    assert.ok(
+      docRes.text.includes("REFS (0)"),
+      `interior JSDoc line must be excluded:\n${docRes.text}`,
+    );
   });
 
   it("finds a multiline single-character owner past the parse cap", async (t) => {
@@ -613,11 +710,17 @@ describe("locateSymbols", () => {
     const singleOwnerDir = mkdtempSync(join(tmpdir(), "pi-locate-single-owner-"));
     try {
       for (let i = 0; i < 82; i++) {
-        writeFileSync(join(singleOwnerDir, `c_${String(i).padStart(2, "0")}.ts`), `class C${i} {\n  save() { return ${i}; }\n}\n`);
+        writeFileSync(
+          join(singleOwnerDir, `c_${String(i).padStart(2, "0")}.ts`),
+          `class C${i} {\n  save() { return ${i}; }\n}\n`,
+        );
       }
       writeFileSync(join(singleOwnerDir, "z.ts"), "class\nA {\n  save() { return 99; }\n}\n");
       const singleRes = await locateSymbols({ cwd: singleOwnerDir, queries: ["A.save"] });
-      assert.ok(singleRes.text.includes("z.ts [L3] save()"), `expected class\\nA.save:\n${singleRes.text}`);
+      assert.ok(
+        singleRes.text.includes("z.ts [L3] save()"),
+        `expected class\\nA.save:\n${singleRes.text}`,
+      );
     } finally {
       rmSync(singleOwnerDir, { recursive: true, force: true });
     }
@@ -628,24 +731,49 @@ describe("locateSymbols", () => {
     // case-sensitive & root-anchored globs, explicit file glob precheck, hidden files,
     // cold-cache move, multi-batch helper replacement, and 2,001-file pre-cap glob filtering.
     writeFileSync(join(dir, "py_self_param.py"), "def foo(foo): pass\n");
-    const selfParamRes = await locateSymbols({ cwd: dir, path: "py_self_param.py", queries: ["foo"] });
-    assert.ok(selfParamRes.text.includes("REFS (0)"), `def foo(foo): pass must have 0 refs:\n${selfParamRes.text}`);
+    const selfParamRes = await locateSymbols({
+      cwd: dir,
+      path: "py_self_param.py",
+      queries: ["foo"],
+    });
+    assert.ok(
+      selfParamRes.text.includes("REFS (0)"),
+      `def foo(foo): pass must have 0 refs:\n${selfParamRes.text}`,
+    );
   });
 
   it("counts a Python decorator as a reference", async (t) => {
     const dir = createLocateFixture(t);
-    writeFileSync(join(dir, "py_dec_ref.py"), "from decorators import foo\n@foo\ndef foo(): pass\n");
+    writeFileSync(
+      join(dir, "py_dec_ref.py"),
+      "from decorators import foo\n@foo\ndef foo(): pass\n",
+    );
     const decRefRes = await locateSymbols({ cwd: dir, path: "py_dec_ref.py", queries: ["foo"] });
-    assert.ok(decRefRes.text.includes("L2: @foo"), `executable decorator @foo must survive in REFS:\n${decRefRes.text}`);
+    assert.ok(
+      decRefRes.text.includes("L2: @foo"),
+      `executable decorator @foo must survive in REFS:\n${decRefRes.text}`,
+    );
   });
 
   it("keeps the 200-line reference cap consistent on cold and warm reads", async (t) => {
     const dir = createLocateFixture(t);
     // Cold vs warm consistency on 250-hit file (both follow 200-matching-line cap).
-    const manyHits = ["function foo() {}", ...Array.from({ length: 250 }, () => "foo();")].join("\n");
+    const manyHits = ["function foo() {}", ...Array.from({ length: 250 }, () => "foo();")].join(
+      "\n",
+    );
     writeFileSync(join(dir, "many_hits.ts"), manyHits);
-    const coldHits = await locateSymbols({ cwd: dir, path: "many_hits.ts", queries: ["foo"], readDefs: true });
-    const warmHits = await locateSymbols({ cwd: dir, path: "many_hits.ts", queries: ["foo"], readDefs: true });
+    const coldHits = await locateSymbols({
+      cwd: dir,
+      path: "many_hits.ts",
+      queries: ["foo"],
+      readDefs: true,
+    });
+    const warmHits = await locateSymbols({
+      cwd: dir,
+      path: "many_hits.ts",
+      queries: ["foo"],
+      readDefs: true,
+    });
     assert.equal(coldHits.totalRefs, warmHits.totalRefs);
   });
 
@@ -653,7 +781,12 @@ describe("locateSymbols", () => {
     const dir = createLocateFixture(t);
     // Explicit file respects caller glob on both rg and Node backends.
     writeFileSync(join(dir, "good.ts"), "export function Bar() { return 1; }\n");
-    const exclFile = await locateSymbols({ cwd: dir, path: "good.ts", glob: ["!good.ts"], queries: ["Bar"] });
+    const exclFile = await locateSymbols({
+      cwd: dir,
+      path: "good.ts",
+      glob: ["!good.ts"],
+      queries: ["Bar"],
+    });
     assert.equal(exclFile.totalDefs, 0);
     const rootAnchor = await locateSymbols({ cwd: dir, glob: ["/good.ts"], queries: ["Bar"] });
     assert.equal(rootAnchor.totalDefs, 1);
@@ -671,8 +804,14 @@ describe("locateSymbols", () => {
     }
     writeFileSync(join(nodeFallbackDir, "aa.txt"), "CappedNeedle\n".repeat(201));
     writeFileSync(join(nodeFallbackDir, "zy.txt"), "CappedNeedle\n");
-    writeFileSync(join(nodeFallbackDir, "zz.ts"), "export function UniqueNodeGlob() { return 1; }\n");
-    writeFileSync(join(nodeFallbackDir, ".hidden.ts"), "export function SecretHidden() { return 1; }\n");
+    writeFileSync(
+      join(nodeFallbackDir, "zz.ts"),
+      "export function UniqueNodeGlob() { return 1; }\n",
+    );
+    writeFileSync(
+      join(nodeFallbackDir, ".hidden.ts"),
+      "export function SecretHidden() { return 1; }\n",
+    );
     const probeCode = `
       import fs from "node:fs";
       import { syncBuiltinESMExports } from "node:module";
@@ -702,7 +841,8 @@ describe("locateSymbols", () => {
     const out = execFileSync(process.execPath, ["--input-type=module", "-e", probeCode], {
       encoding: "utf8",
       env: {
-        ...process.env, GIT_CONFIG_GLOBAL: undefined,
+        ...process.env,
+        GIT_CONFIG_GLOBAL: undefined,
         PATH: "",
         Path: "",
         HOME: fakeHome,
@@ -729,8 +869,15 @@ describe("locateSymbols", () => {
     assert.match(parsed.capped.text, /2000-file scan cap reached/);
     assert.match(parsed.capped.text, /per-file\/scan match cap reached/);
     assert.partialDeepStrictEqual(parsed.data, {
-      scanLimit: 2_000, matchLimit: true,
-      results: [{ query: "CappedNeedle", refs: [["aa.txt", null, [[1, "CappedNeedle"]]]], omittedRefs: 199 }],
+      scanLimit: 2_000,
+      matchLimit: true,
+      results: [
+        {
+          query: "CappedNeedle",
+          refs: [["aa.txt", null, [[1, "CappedNeedle"]]]],
+          omittedRefs: 199,
+        },
+      ],
     });
   });
 
@@ -748,21 +895,48 @@ describe("locateSymbols", () => {
       mkdirSync(join(r5NodeDir, "vendor"), { recursive: true });
       mkdirSync(join(r5NodeDir, "workspace"), { recursive: true });
       writeFileSync(join(r5NodeDir, ".git", "info", "exclude"), "private.ts\n");
-      writeFileSync(join(r5NodeDir, ".gitignore"), "skip.ts\nignored/\nCase.ts\nworkspace/ancestor.ts\n");
+      writeFileSync(
+        join(r5NodeDir, ".gitignore"),
+        "skip.ts\nignored/\nCase.ts\nworkspace/ancestor.ts\n",
+      );
       writeFileSync(join(r5NodeDir, ".ignore"), "omit.ts\n");
       writeFileSync(join(r5NodeDir, "private.ts"), "export function PrivateSym() { return 1; }\n");
-      writeFileSync(join(r5NodeDir, "workspace", "ancestor.ts"), "export function AncestorIgnoredSym() { return 1; }\n");
+      writeFileSync(
+        join(r5NodeDir, "workspace", "ancestor.ts"),
+        "export function AncestorIgnoredSym() { return 1; }\n",
+      );
       writeFileSync(join(r5NodeDir, "skip.ts"), "export function SkipSym() { return 1; }\n");
       writeFileSync(join(r5NodeDir, "case.ts"), "export function LowerCaseSym() { return 1; }\n");
       writeFileSync(join(r5NodeDir, "omit.ts"), "export function OmitSym() { return 1; }\n");
-      writeFileSync(join(r5NodeDir, "ignored", "good.ts"), "export function IgnoredGood() { return 1; }\n");
-      writeFileSync(join(r5NodeDir, "vendor", "v.ts"), "export function VendoredSym() { return 1; }\n");
-      writeFileSync(join(r5NodeDir, ".hidden.ts"), "export function SecretHidden() { return 1; }\n");
-      writeFileSync(join(r5NodeDir, ".nested", "a.ts"), "export function NestedHidden() { return 1; }\n");
-      writeFileSync(join(r5NodeDir, "sub", "sub_good.ts"), "export function SubMarker() { return 1; }\n");
-      writeFileSync(join(r5NodeDir, "sub", ".inner.ts"), "export function SubHiddenSym() { return 1; }\n");
+      writeFileSync(
+        join(r5NodeDir, "ignored", "good.ts"),
+        "export function IgnoredGood() { return 1; }\n",
+      );
+      writeFileSync(
+        join(r5NodeDir, "vendor", "v.ts"),
+        "export function VendoredSym() { return 1; }\n",
+      );
+      writeFileSync(
+        join(r5NodeDir, ".hidden.ts"),
+        "export function SecretHidden() { return 1; }\n",
+      );
+      writeFileSync(
+        join(r5NodeDir, ".nested", "a.ts"),
+        "export function NestedHidden() { return 1; }\n",
+      );
+      writeFileSync(
+        join(r5NodeDir, "sub", "sub_good.ts"),
+        "export function SubMarker() { return 1; }\n",
+      );
+      writeFileSync(
+        join(r5NodeDir, "sub", ".inner.ts"),
+        "export function SubHiddenSym() { return 1; }\n",
+      );
       writeFileSync(join(r5NodeDir, "root_good.ts"), "export function SubMarker() { return 2; }\n");
-      writeFileSync(join(r5NodeDir, "bad_utf8.ts"), Buffer.concat([Buffer.from("BadUtf8(); //"), Buffer.from([0xff])]));
+      writeFileSync(
+        join(r5NodeDir, "bad_utf8.ts"),
+        Buffer.concat([Buffer.from("BadUtf8(); //"), Buffer.from([0xff])]),
+      );
       const probeCodeR5 = `
         const { locateSymbols } = await import(${JSON.stringify(locateUrl)});
         const cwd = ${JSON.stringify(r5NodeDir)};
@@ -800,7 +974,8 @@ describe("locateSymbols", () => {
       const outR5 = execFileSync(process.execPath, ["--input-type=module", "-e", probeCodeR5], {
         encoding: "utf8",
         env: {
-          ...process.env, GIT_CONFIG_GLOBAL: undefined,
+          ...process.env,
+          GIT_CONFIG_GLOBAL: undefined,
           PATH: "",
           Path: "",
           HOME: fakeHome,
@@ -826,17 +1001,53 @@ describe("locateSymbols", () => {
       };
       assert.equal(parsedR5.dot, 1, "positive glob *.ts must include .hidden.ts like rg");
       assert.equal(parsedR5.excl, 1, "glob !sub must exclude sub/sub_good.ts like rg");
-      assert.equal(parsedR5.reinc, 0, "glob [!sub, sub/sub_good.ts] must NOT re-include excluded dir like rg");
-      assert.equal(parsedR5.childReinc, 1, "glob [!sub/**, sub/sub_good.ts] must re-include child like rg");
-      assert.equal(parsedR5.gitOv, 1, "positive file glob skip.ts must override .gitignore like rg");
-      assert.equal(parsedR5.gitDirOv, 1, "positive dir glob ignored + ignored/*.ts must override .gitignore dir like rg");
-      assert.equal(parsedR5.caseIg, 1, ".gitignore Case.ts must NOT ignore lowercase case.ts like rg");
+      assert.equal(
+        parsedR5.reinc,
+        0,
+        "glob [!sub, sub/sub_good.ts] must NOT re-include excluded dir like rg",
+      );
+      assert.equal(
+        parsedR5.childReinc,
+        1,
+        "glob [!sub/**, sub/sub_good.ts] must re-include child like rg",
+      );
+      assert.equal(
+        parsedR5.gitOv,
+        1,
+        "positive file glob skip.ts must override .gitignore like rg",
+      );
+      assert.equal(
+        parsedR5.gitDirOv,
+        1,
+        "positive dir glob ignored + ignored/*.ts must override .gitignore dir like rg",
+      );
+      assert.equal(
+        parsedR5.caseIg,
+        1,
+        ".gitignore Case.ts must NOT ignore lowercase case.ts like rg",
+      );
       assert.equal(parsedR5.dotIg, 0, ".ignore omit.ts must exclude omit.ts like rg");
-      assert.equal(parsedR5.infoEx, 0, ".git/info/exclude private.ts must exclude private.ts like rg");
-      assert.equal(parsedR5.ancEx, 0, "parent .gitignore workspace/ancestor.ts must exclude ancestor.ts from nested cwd like rg");
+      assert.equal(
+        parsedR5.infoEx,
+        0,
+        ".git/info/exclude private.ts must exclude private.ts like rg",
+      );
+      assert.equal(
+        parsedR5.ancEx,
+        0,
+        "parent .gitignore workspace/ancestor.ts must exclude ancestor.ts from nested cwd like rg",
+      );
       assert.equal(parsedR5.vend, 1, "unignored vendor/v.ts must be searched like rg");
-      assert.equal(parsedR5.subHid, 0, "scoped path:sub --no-ignore retry must still skip sub/.inner.ts like rg");
-      assert.equal(parsedR5.hidDir, 0, "glob .nested/** must skip hidden .nested directory like rg");
+      assert.equal(
+        parsedR5.subHid,
+        0,
+        "scoped path:sub --no-ignore retry must still skip sub/.inner.ts like rg",
+      );
+      assert.equal(
+        parsedR5.hidDir,
+        0,
+        "glob .nested/** must skip hidden .nested directory like rg",
+      );
       assert.equal(parsedR5.bad, 0, "invalid UTF-8 file must be rejected");
     } finally {
       rmSync(r5NodeDir, { recursive: true, force: true });
@@ -875,13 +1086,24 @@ describe("locateSymbols", () => {
         ],
         {
           encoding: "utf8",
-          env: { ...process.env, GIT_CONFIG_GLOBAL: undefined, PATH: "", Path: "", HOME: fakeHome, USERPROFILE: fakeHome },
+          env: {
+            ...process.env,
+            GIT_CONFIG_GLOBAL: undefined,
+            PATH: "",
+            Path: "",
+            HOME: fakeHome,
+            USERPROFILE: fakeHome,
+          },
           windowsHide: true,
         },
       ).trim();
       const parsedNg = JSON.parse(outNg) as { r1: number; r2: number };
       assert.equal(parsedNg.r1, 1, "outside a Git worktree, .gitignore must not exclude code.ts");
-      assert.equal(parsedNg.r2, 0, "outside a Git worktree, ancestor .ignore must exclude ws/anc_omitted.ts");
+      assert.equal(
+        parsedNg.r2,
+        0,
+        "outside a Git worktree, ancestor .ignore must exclude ws/anc_omitted.ts",
+      );
     } finally {
       rmSync(nonGitParent, { recursive: true, force: true });
     }
@@ -900,20 +1122,41 @@ describe("locateSymbols", () => {
       mkdirSync(join(r9GitDir, ".git", "worktrees", "wt1"), { recursive: true });
       writeFileSync(join(r9GitDir, ".git", "info", "exclude"), "common_priv.ts\n");
       writeFileSync(join(r9GitDir, ".git", "worktrees", "wt1", "commondir"), "../..\n");
-      writeFileSync(join(r9GitDir, ".gitignore"), "space\\ name.ts\na\\*b.ts\nsub/a**b.ts\ninside/code.ts\n");
+      writeFileSync(
+        join(r9GitDir, ".gitignore"),
+        "space\\ name.ts\na\\*b.ts\nsub/a**b.ts\ninside/code.ts\n",
+      );
       mkdirSync(join(r9GitDir, "sub", "a", "deep"), { recursive: true });
-      writeFileSync(join(r9GitDir, "sub", "a", "deep", "b.ts"), "export function EmbeddedStarNeedle() { return 1; }\n");
-      writeFileSync(join(r9GitDir, "space name.ts"), "export function SpaceNeedle() { return 1; }\n");
+      writeFileSync(
+        join(r9GitDir, "sub", "a", "deep", "b.ts"),
+        "export function EmbeddedStarNeedle() { return 1; }\n",
+      );
+      writeFileSync(
+        join(r9GitDir, "space name.ts"),
+        "export function SpaceNeedle() { return 1; }\n",
+      );
       writeFileSync(join(r9GitDir, "ab.ts"), "export function EscStarNeedle() { return 1; }\n");
-      writeFileSync(join(r9GitDir, "global_skip.ts"), "export function GlobalNeedle() { return 1; }\n");
-      writeFileSync(join(r9GitDir, "home_only_skip.ts"), "export function HomeConfigNeedle() { return 1; }\n");
+      writeFileSync(
+        join(r9GitDir, "global_skip.ts"),
+        "export function GlobalNeedle() { return 1; }\n",
+      );
+      writeFileSync(
+        join(r9GitDir, "home_only_skip.ts"),
+        "export function HomeConfigNeedle() { return 1; }\n",
+      );
       mkdirSync(join(r9GitDir, "inside", ".git"), { recursive: true });
-      writeFileSync(join(r9GitDir, "inside", "code.ts"), "export function NestedRepoNeedle() { return 1; }\n");
+      writeFileSync(
+        join(r9GitDir, "inside", "code.ts"),
+        "export function NestedRepoNeedle() { return 1; }\n",
+      );
 
       const wtDir = join(r9GitDir, "linked-wt");
       mkdirSync(wtDir, { recursive: true });
       writeFileSync(join(wtDir, ".git"), `gitdir: ${join(r9GitDir, ".git", "worktrees", "wt1")}\n`);
-      writeFileSync(join(wtDir, "common_priv.ts"), "export function CommonPrivNeedle() { return 1; }\n");
+      writeFileSync(
+        join(wtDir, "common_priv.ts"),
+        "export function CommonPrivNeedle() { return 1; }\n",
+      );
 
       mkdirSync(join(r9Xdg, "git"), { recursive: true });
       writeFileSync(join(r9Xdg, "git", "ignore"), "global_skip.ts\n");
@@ -924,8 +1167,14 @@ describe("locateSymbols", () => {
       const homeExcl = join(r10Home, "home-excl");
       writeFileSync(xdgExcl, "nothing.ts\n");
       writeFileSync(homeExcl, "home_only_skip.ts\n");
-      writeFileSync(join(r9Xdg, "git", "config"), `[core]\n  excludesFile = ${xdgExcl.replace(/\\/g, "/")}\n`);
-      writeFileSync(join(r10Home, ".gitconfig"), `[core]\n  excludesFile = ${homeExcl.replace(/\\/g, "/")}\n`);
+      writeFileSync(
+        join(r9Xdg, "git", "config"),
+        `[core]\n  excludesFile = ${xdgExcl.replace(/\\/g, "/")}\n`,
+      );
+      writeFileSync(
+        join(r10Home, ".gitconfig"),
+        `[core]\n  excludesFile = ${homeExcl.replace(/\\/g, "/")}\n`,
+      );
 
       const outR9 = execFileSync(
         process.execPath,
@@ -943,7 +1192,8 @@ describe("locateSymbols", () => {
         {
           encoding: "utf8",
           env: {
-            ...process.env, GIT_CONFIG_GLOBAL: undefined,
+            ...process.env,
+            GIT_CONFIG_GLOBAL: undefined,
             PATH: "",
             Path: "",
             HOME: fakeHome,
@@ -953,12 +1203,26 @@ describe("locateSymbols", () => {
           windowsHide: true,
         },
       ).trim();
-      const parsedR9 = JSON.parse(outR9) as { sp: number; es: number; nr: number; gl: number; wt: number };
+      const parsedR9 = JSON.parse(outR9) as {
+        sp: number;
+        es: number;
+        nr: number;
+        gl: number;
+        wt: number;
+      };
       assert.equal(parsedR9.sp, 0, "escaped space in .gitignore must exclude 'space name.ts'");
       assert.equal(parsedR9.es, 1, "escaped * in .gitignore (a\\*b.ts) must NOT match ab.ts");
       assert.equal(parsedR9.nr, 1, "nested .git root must reset outer gitignore rules");
-      assert.equal(parsedR9.gl, 1, "when git/config sets core.excludesFile, default git/ignore is overridden");
-      assert.equal(parsedR9.wt, 0, "linked worktree commondir info/exclude must exclude common_priv.ts");
+      assert.equal(
+        parsedR9.gl,
+        1,
+        "when git/config sets core.excludesFile, default git/ignore is overridden",
+      );
+      assert.equal(
+        parsedR9.wt,
+        0,
+        "linked worktree commondir info/exclude must exclude common_priv.ts",
+      );
 
       const outR10Home = execFileSync(
         process.execPath,
@@ -973,7 +1237,8 @@ describe("locateSymbols", () => {
         {
           encoding: "utf8",
           env: {
-            ...process.env, GIT_CONFIG_GLOBAL: undefined,
+            ...process.env,
+            GIT_CONFIG_GLOBAL: undefined,
             PATH: "",
             Path: "",
             HOME: r10Home,
@@ -984,8 +1249,16 @@ describe("locateSymbols", () => {
         },
       ).trim();
       const parsedR10Home = JSON.parse(outR10Home) as { hc: number; em: number };
-      assert.equal(parsedR10Home.hc, 0, "~/.gitconfig core.excludesFile must take precedence over XDG git/config");
-      assert.equal(parsedR10Home.em, 1, "embedded ** in sub/a**b.ts must not cross / to ignore sub/a/deep/b.ts");
+      assert.equal(
+        parsedR10Home.hc,
+        0,
+        "~/.gitconfig core.excludesFile must take precedence over XDG git/config",
+      );
+      assert.equal(
+        parsedR10Home.em,
+        1,
+        "embedded ** in sub/a**b.ts must not cross / to ignore sub/a/deep/b.ts",
+      );
 
       // Round-11 #1: ~/.config/git/config applies when XDG_CONFIG_HOME is unset and ~/.gitconfig is absent.
       const r11Home = mkdtempSync(join(tmpdir(), "pi-locate-r11-home-"));
@@ -993,8 +1266,18 @@ describe("locateSymbols", () => {
         mkdirSync(join(r11Home, ".config", "git"), { recursive: true });
         const defCfgExcl = join(r11Home, "default-xdg-excl");
         writeFileSync(defCfgExcl, "home_only_skip.ts\n");
-        writeFileSync(join(r11Home, ".config", "git", "config"), `[core]\n  excludesFile = ${defCfgExcl.replace(/\\/g, "/")}\n`);
-        const envNoXdg: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_GLOBAL: undefined, PATH: "", Path: "", HOME: r11Home, USERPROFILE: r11Home };
+        writeFileSync(
+          join(r11Home, ".config", "git", "config"),
+          `[core]\n  excludesFile = ${defCfgExcl.replace(/\\/g, "/")}\n`,
+        );
+        const envNoXdg: NodeJS.ProcessEnv = {
+          ...process.env,
+          GIT_CONFIG_GLOBAL: undefined,
+          PATH: "",
+          Path: "",
+          HOME: r11Home,
+          USERPROFILE: r11Home,
+        };
         delete envNoXdg.XDG_CONFIG_HOME;
         const outR11Def = execFileSync(
           process.execPath,
@@ -1007,7 +1290,11 @@ describe("locateSymbols", () => {
           ],
           { encoding: "utf8", env: envNoXdg, windowsHide: true },
         ).trim();
-        assert.equal(outR11Def, "0", "~/.config/git/config core.excludesFile must apply when XDG_CONFIG_HOME is unset");
+        assert.equal(
+          outR11Def,
+          "0",
+          "~/.config/git/config core.excludesFile must apply when XDG_CONFIG_HOME is unset",
+        );
       } finally {
         rmSync(r11Home, { recursive: true, force: true });
       }
@@ -1021,14 +1308,24 @@ describe("locateSymbols", () => {
   it("discards references in invalid UTF-8 TypeScript", async (t) => {
     const dir = createLocateFixture(t);
     // `int (*factory(int factory))(int);` has 0 refs, and cold outline with readDefs:false reads each file once.
-    writeFileSync(join(dir, "bad_utf8_rg.ts"), Buffer.concat([Buffer.from("BadUtf8Rg(); //"), Buffer.from([0xff])]));
-    const badRgRes = await locateSymbols({ cwd: dir, path: "bad_utf8_rg.ts", queries: ["BadUtf8Rg"] });
+    writeFileSync(
+      join(dir, "bad_utf8_rg.ts"),
+      Buffer.concat([Buffer.from("BadUtf8Rg(); //"), Buffer.from([0xff])]),
+    );
+    const badRgRes = await locateSymbols({
+      cwd: dir,
+      path: "bad_utf8_rg.ts",
+      queries: ["BadUtf8Rg"],
+    });
     assert.equal(badRgRes.totalRefs, 0);
   });
 
   it("discards a text reference when invalid UTF-8 follows the matching line", async (t) => {
     const dir = createLocateFixture(t);
-    writeFileSync(join(dir, "bad_l2.txt"), Buffer.concat([Buffer.from("BadTxtL2\n"), Buffer.from([0xff])]));
+    writeFileSync(
+      join(dir, "bad_l2.txt"),
+      Buffer.concat([Buffer.from("BadTxtL2\n"), Buffer.from([0xff])]),
+    );
     const badTxtRes = await locateSymbols({ cwd: dir, path: "bad_l2.txt", queries: ["BadTxtL2"] });
     assert.equal(badTxtRes.totalRefs, 0);
   });
@@ -1036,23 +1333,41 @@ describe("locateSymbols", () => {
   it("excludes a C++ function-pointer parameter from references", async (t) => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "factory_param.cpp"), "int (*factory(int factory))(int);\n");
-    const factRes = await locateSymbols({ cwd: dir, path: "factory_param.cpp", queries: ["factory"] });
+    const factRes = await locateSymbols({
+      cwd: dir,
+      path: "factory_param.cpp",
+      queries: ["factory"],
+    });
     assert.equal(factRes.totalDefs, 1);
     assert.equal(factRes.totalRefs, 0);
   });
 
   it("finds a C# operator declared without a space", async (t) => {
     const dir = createLocateFixture(t);
-    writeFileSync(join(dir, "op_nospace.cs"), "class C { public static C operator+(C a, C b) => a; }\n");
-    const opNoSpRes = await locateSymbols({ cwd: dir, path: "op_nospace.cs", queries: ["operator +"] });
+    writeFileSync(
+      join(dir, "op_nospace.cs"),
+      "class C { public static C operator+(C a, C b) => a; }\n",
+    );
+    const opNoSpRes = await locateSymbols({
+      cwd: dir,
+      path: "op_nospace.cs",
+      queries: ["operator +"],
+    });
     assert.equal(opNoSpRes.totalDefs, 1);
     assert.equal(opNoSpRes.totalRefs, 0);
   });
 
   it("finds a C# operator declared across a newline", async (t) => {
     const dir = createLocateFixture(t);
-    writeFileSync(join(dir, "op_multiline.cs"), "class C {\n  public static C operator\n  +(C a, C b) => a;\n}\n");
-    const opMlRes = await locateSymbols({ cwd: dir, path: "op_multiline.cs", queries: ["operator +"] });
+    writeFileSync(
+      join(dir, "op_multiline.cs"),
+      "class C {\n  public static C operator\n  +(C a, C b) => a;\n}\n",
+    );
+    const opMlRes = await locateSymbols({
+      cwd: dir,
+      path: "op_multiline.cs",
+      queries: ["operator +"],
+    });
     assert.equal(opMlRes.totalDefs, 1);
     assert.equal(opMlRes.totalRefs, 0);
   });
@@ -1060,7 +1375,11 @@ describe("locateSymbols", () => {
   it("finds a multiline Setext heading", async (t) => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "setext_ml.md"), "Getting\nStarted\n=======\nbody\n");
-    const setextLoc = await locateSymbols({ cwd: dir, path: "setext_ml.md", queries: ["Getting Started"] });
+    const setextLoc = await locateSymbols({
+      cwd: dir,
+      path: "setext_ml.md",
+      queries: ["Getting Started"],
+    });
     assert.equal(setextLoc.totalDefs, 1);
     assert.equal(setextLoc.totalRefs, 0);
   });
@@ -1140,10 +1459,17 @@ describe("locateSymbols", () => {
       join(dir, "op_inc.cpp"),
       "struct Inc {\n  int operator+(int);\n  Inc& operator++();\n};\nint useInc(Inc c) { return c.operator+(1); }\n",
     );
-    const opPlusOnly = await locateSymbols({ cwd: dir, path: "op_inc.cpp", queries: ["operator +"] });
+    const opPlusOnly = await locateSymbols({
+      cwd: dir,
+      path: "op_inc.cpp",
+      queries: ["operator +"],
+    });
     assert.ok(opPlusOnly.text.includes("DEFS (1"), `expected 1 exact def:\n${opPlusOnly.text}`);
     assert.equal(opPlusOnly.totalRefs, 1);
-    assert.ok(!opPlusOnly.text.includes("operator++()"), `operator++ must not appear as ref:\n${opPlusOnly.text}`);
+    assert.ok(
+      !opPlusOnly.text.includes("operator++()"),
+      `operator++ must not appear as ref:\n${opPlusOnly.text}`,
+    );
   });
 
   it("distinguishes Markdown titles that differ by operator spacing", async (t) => {
@@ -1156,7 +1482,11 @@ describe("locateSymbols", () => {
   it("preserves a trailing nonbreaking space in a Markdown title query", async (t) => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "nbsp_title.md"), "# Title\n# Title\u00a0\n");
-    const nbspLoc = await locateSymbols({ cwd: dir, path: "nbsp_title.md", queries: ["Title\u00a0"] });
+    const nbspLoc = await locateSymbols({
+      cwd: dir,
+      path: "nbsp_title.md",
+      queries: ["Title\u00a0"],
+    });
     assert.equal(nbspLoc.totalDefs, 1);
     assert.equal(nbspLoc.totalRefs, 0);
   });
@@ -1164,9 +1494,19 @@ describe("locateSymbols", () => {
   it("counts UTF-8 bytes in question-mark file globs", async (t) => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "é.ts"), "export const AccentProbe = 1;\n");
-    const accentQ1 = await locateSymbols({ cwd: dir, path: "é.ts", glob: ["?.ts"], queries: ["AccentProbe"] });
+    const accentQ1 = await locateSymbols({
+      cwd: dir,
+      path: "é.ts",
+      glob: ["?.ts"],
+      queries: ["AccentProbe"],
+    });
     assert.equal(accentQ1.totalDefs, 0);
-    const accentQ2 = await locateSymbols({ cwd: dir, path: "é.ts", glob: ["??.ts"], queries: ["AccentProbe"] });
+    const accentQ2 = await locateSymbols({
+      cwd: dir,
+      path: "é.ts",
+      glob: ["??.ts"],
+      queries: ["AccentProbe"],
+    });
     assert.equal(accentQ2.totalDefs, 1);
   });
 
@@ -1192,7 +1532,11 @@ describe("locateSymbols", () => {
       assert.equal(capOpRes.totalDefs, 1);
 
       writeFileSync(join(capDir, "z.cpp"), "struct CapOp { CapOp operator /* hi */ +(int); };\n");
-      const capCommentOp = await locateSymbols({ cwd: capDir, queries: ["operator +"], include: "defs" });
+      const capCommentOp = await locateSymbols({
+        cwd: capDir,
+        queries: ["operator +"],
+        include: "defs",
+      });
       assert.equal(capCommentOp.totalDefs, 1);
     } finally {
       rmSync(capDir, { recursive: true, force: true });
@@ -1203,7 +1547,12 @@ describe("locateSymbols", () => {
     const dir = createLocateFixture(t);
     // `..demo.ts` filename, `{y,}x.ts` empty brace alt, and water-filling inline body budget.
     writeFileSync(join(dir, "md_dot.md"), "# Root.Title\n# Title\n");
-    const mdDot = await locateSymbols({ cwd: dir, path: "md_dot.md", queries: ["Title"], include: "defs" });
+    const mdDot = await locateSymbols({
+      cwd: dir,
+      path: "md_dot.md",
+      queries: ["Title"],
+      include: "defs",
+    });
     assert.ok(mdDot.text.includes("DEFS (1"), `expected 1 exact def:\n${mdDot.text}`);
   });
 
@@ -1228,14 +1577,24 @@ describe("locateSymbols", () => {
   it("accepts a top-level filename that begins with two dots", async (t) => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "..demo.ts"), "export const OddDot = 1;\n");
-    const oddDot = await locateSymbols({ cwd: dir, path: "..demo.ts", glob: ["/..demo.ts"], queries: ["OddDot"] });
+    const oddDot = await locateSymbols({
+      cwd: dir,
+      path: "..demo.ts",
+      glob: ["/..demo.ts"],
+      queries: ["OddDot"],
+    });
     assert.equal(oddDot.totalDefs, 1);
   });
 
   it("honors an empty glob brace alternative", async (t) => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "x.ts"), "export const BraceK = 1;\n");
-    const emptyBrace = await locateSymbols({ cwd: dir, path: "x.ts", glob: ["{y,}x.ts"], queries: ["BraceK"] });
+    const emptyBrace = await locateSymbols({
+      cwd: dir,
+      path: "x.ts",
+      glob: ["{y,}x.ts"],
+      queries: ["BraceK"],
+    });
     assert.equal(emptyBrace.totalDefs, 0);
   });
 
@@ -1244,12 +1603,29 @@ describe("locateSymbols", () => {
     try {
       writeFileSync(join(wfDir, "a.ts"), `export function WfRun(){\n${"// abc\n".repeat(75)}}\n`);
       writeFileSync(join(wfDir, "z.ts"), "export function WfRun(){}\n");
-      const wfRes = await locateSymbols({ cwd: wfDir, queries: ["WfRun"], include: "defs", readDefs: true, maxChars: 1000 });
+      const wfRes = await locateSymbols({
+        cwd: wfDir,
+        queries: ["WfRun"],
+        include: "defs",
+        readDefs: true,
+        maxChars: 1000,
+      });
       assert.equal(wfRes.truncated, false, `expected untruncated water-fill:\n${wfRes.text}`);
 
       writeFileSync(join(wfDir, "tiny.ts"), "export const TinyK = 1;\n");
-      const tinyRes = await locateSymbols({ cwd: wfDir, path: "tiny.ts", queries: ["TinyK"], include: "defs", readDefs: true, maxChars: 150 });
-      assert.equal(tinyRes.truncated, false, `expected tiny inline body to fit in 150c:\n${tinyRes.text}`);
+      const tinyRes = await locateSymbols({
+        cwd: wfDir,
+        path: "tiny.ts",
+        queries: ["TinyK"],
+        include: "defs",
+        readDefs: true,
+        maxChars: 150,
+      });
+      assert.equal(
+        tinyRes.truncated,
+        false,
+        `expected tiny inline body to fit in 150c:\n${tinyRes.text}`,
+      );
       assert.ok(tinyRes.text.includes("export const TinyK = 1;"));
     } finally {
       rmSync(wfDir, { recursive: true, force: true });
@@ -1262,14 +1638,23 @@ describe("locateSymbols", () => {
       join(dir, "op_new_comment.cpp"),
       "struct Alloc2 {\n  void* operator new(unsigned long);\n  void* operator new /* array */ [](unsigned long);\n};\n",
     );
-    const opNewComment = await locateSymbols({ cwd: dir, path: "op_new_comment.cpp", queries: ["operator new"] });
+    const opNewComment = await locateSymbols({
+      cwd: dir,
+      path: "op_new_comment.cpp",
+      queries: ["operator new"],
+    });
     assert.equal(opNewComment.totalRefs, 0);
   });
 
   it("treats a comma inside a glob character class literally", async (t) => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, ",x.ts"), "export const CommaK = 1;\n");
-    const commaClass = await locateSymbols({ cwd: dir, path: ",x.ts", glob: ["{[,],q}x.ts"], queries: ["CommaK"] });
+    const commaClass = await locateSymbols({
+      cwd: dir,
+      path: ",x.ts",
+      glob: ["{[,],q}x.ts"],
+      queries: ["CommaK"],
+    });
     assert.equal(commaClass.totalDefs, 1);
   });
 
@@ -1280,42 +1665,91 @@ describe("locateSymbols", () => {
         writeFileSync(join(mdCapDir, `c${String(i).padStart(2, "0")}.cpp`), "// TitleCap\n");
       }
       writeFileSync(join(mdCapDir, "z.md"), "# TitleCap\n");
-      const mdCapRes = await locateSymbols({ cwd: mdCapDir, queries: ["TitleCap"], include: "defs" });
+      const mdCapRes = await locateSymbols({
+        cwd: mdCapDir,
+        queries: ["TitleCap"],
+        include: "defs",
+      });
       assert.equal(mdCapRes.totalDefs, 1);
 
       for (let i = 0; i < 82; i++) {
-        writeFileSync(join(mdCapDir, `p${String(i).padStart(2, "0")}.md`), "# Other ExactHeading\n");
+        writeFileSync(
+          join(mdCapDir, `p${String(i).padStart(2, "0")}.md`),
+          "# Other ExactHeading\n",
+        );
       }
       writeFileSync(join(mdCapDir, "zz.md"), "# ExactHeading\n");
-      const mdExactRes = await locateSymbols({ cwd: mdCapDir, queries: ["ExactHeading"], include: "defs" });
-      assert.ok(mdExactRes.text.includes("zz.md"), `expected exact heading zz.md:\n${mdExactRes.text}`);
+      const mdExactRes = await locateSymbols({
+        cwd: mdCapDir,
+        queries: ["ExactHeading"],
+        include: "defs",
+      });
+      assert.ok(
+        mdExactRes.text.includes("zz.md"),
+        `expected exact heading zz.md:\n${mdExactRes.text}`,
+      );
 
       for (let i = 0; i < 82; i++) {
         writeFileSync(join(mdCapDir, `d${String(i).padStart(2, "0")}.md`), "# DotTitle\nA\n");
       }
       writeFileSync(join(mdCapDir, "zzz.md"), "# A.DotTitle\n");
-      const mdDotRes = await locateSymbols({ cwd: mdCapDir, queries: ["A.DotTitle"], include: "defs" });
-      assert.ok(mdDotRes.text.includes("zzz.md"), `expected dotted exact heading zzz.md:\n${mdDotRes.text}`);
+      const mdDotRes = await locateSymbols({
+        cwd: mdCapDir,
+        queries: ["A.DotTitle"],
+        include: "defs",
+      });
+      assert.ok(
+        mdDotRes.text.includes("zzz.md"),
+        `expected dotted exact heading zzz.md:\n${mdDotRes.text}`,
+      );
 
       for (let i = 0; i < 82; i++) {
         writeFileSync(join(mdCapDir, `b${String(i).padStart(2, "0")}.md`), "# BqTitle\nA\n");
-        writeFileSync(join(mdCapDir, `f${String(i).padStart(2, "0")}.md`), "```ts\nfunction FenceTitle() {}\n```\n");
+        writeFileSync(
+          join(mdCapDir, `f${String(i).padStart(2, "0")}.md`),
+          "```ts\nfunction FenceTitle() {}\n```\n",
+        );
       }
       writeFileSync(join(mdCapDir, "zz_bq.md"), "> # A.BqTitle\n");
       writeFileSync(join(mdCapDir, "zz_fence.md"), "# A.FenceTitle\n");
-      const mdBqRes = await locateSymbols({ cwd: mdCapDir, queries: ["A.BqTitle"], include: "defs" });
-      assert.ok(mdBqRes.text.includes("zz_bq.md"), `expected blockquoted heading zz_bq.md:\n${mdBqRes.text}`);
-      const mdFenceRes = await locateSymbols({ cwd: mdCapDir, queries: ["A.FenceTitle"], include: "defs" });
-      assert.ok(mdFenceRes.text.includes("zz_fence.md"), `expected top-level heading zz_fence.md:\n${mdFenceRes.text}`);
+      const mdBqRes = await locateSymbols({
+        cwd: mdCapDir,
+        queries: ["A.BqTitle"],
+        include: "defs",
+      });
+      assert.ok(
+        mdBqRes.text.includes("zz_bq.md"),
+        `expected blockquoted heading zz_bq.md:\n${mdBqRes.text}`,
+      );
+      const mdFenceRes = await locateSymbols({
+        cwd: mdCapDir,
+        queries: ["A.FenceTitle"],
+        include: "defs",
+      });
+      assert.ok(
+        mdFenceRes.text.includes("zz_fence.md"),
+        `expected top-level heading zz_fence.md:\n${mdFenceRes.text}`,
+      );
 
       for (let i = 0; i < 82; i++) {
-        writeFileSync(join(mdCapDir, `fa${String(i).padStart(2, "0")}.md`), "```\n# A.FencedAtx\n```\n");
+        writeFileSync(
+          join(mdCapDir, `fa${String(i).padStart(2, "0")}.md`),
+          "```\n# A.FencedAtx\n```\n",
+        );
         writeFileSync(join(mdCapDir, `st${String(i).padStart(2, "0")}.md`), "A.SetextTitle\n");
       }
       writeFileSync(join(mdCapDir, "zz_fenced_atx.md"), "# A.FencedAtx\n");
       writeFileSync(join(mdCapDir, "zz_setext.md"), "A.SetextTitle\n---\n");
-      assert.ok((await locateSymbols({ cwd: mdCapDir, queries: ["A.FencedAtx"], include: "defs" })).text.includes("zz_fenced_atx.md"));
-      assert.ok((await locateSymbols({ cwd: mdCapDir, queries: ["A.SetextTitle"], include: "defs" })).text.includes("zz_setext.md"));
+      assert.ok(
+        (
+          await locateSymbols({ cwd: mdCapDir, queries: ["A.FencedAtx"], include: "defs" })
+        ).text.includes("zz_fenced_atx.md"),
+      );
+      assert.ok(
+        (
+          await locateSymbols({ cwd: mdCapDir, queries: ["A.SetextTitle"], include: "defs" })
+        ).text.includes("zz_setext.md"),
+      );
     } finally {
       rmSync(mdCapDir, { recursive: true, force: true });
     }
@@ -1324,10 +1758,19 @@ describe("locateSymbols", () => {
   it("attributes a same-line call to its actual enclosing function", async (t) => {
     const dir = createLocateFixture(t);
     // Python first-method doc non-leakage, and C# `@Work`.
-    writeFileSync(join(dir, "sameline.ts"), "function work() {}\nfunction first() {} function second() { work(); }\n");
+    writeFileSync(
+      join(dir, "sameline.ts"),
+      "function work() {}\nfunction first() {} function second() { work(); }\n",
+    );
     const sameLineRes = await locateSymbols({ cwd: dir, path: "sameline.ts", queries: ["work"] });
-    assert.ok(sameLineRes.text.includes("second [L2-2]"), `expected caller under second:\n${sameLineRes.text}`);
-    assert.ok(!sameLineRes.text.includes("first [L2-2]"), `must not attribute to first:\n${sameLineRes.text}`);
+    assert.ok(
+      sameLineRes.text.includes("second [L2-2]"),
+      `expected caller under second:\n${sameLineRes.text}`,
+    );
+    assert.ok(
+      !sameLineRes.text.includes("first [L2-2]"),
+      `must not attribute to first:\n${sameLineRes.text}`,
+    );
   });
 
   it("excludes multiline array allocation from scalar operator new references", async (t) => {
@@ -1336,7 +1779,11 @@ describe("locateSymbols", () => {
       join(dir, "op_multiline_new.cpp"),
       "struct X {\n  void* operator new(unsigned long);\n  void* operator new\n  [](unsigned long);\n};\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "op_multiline_new.cpp", queries: ["operator new"] })).totalRefs, 0);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "op_multiline_new.cpp", queries: ["operator new"] }))
+        .totalRefs,
+      0,
+    );
   });
 
   it("distinguishes int and int-pointer conversion declarations", async (t) => {
@@ -1345,7 +1792,11 @@ describe("locateSymbols", () => {
       join(dir, "op_int_ptr.cpp"),
       "struct X {\n  operator int() const;\n  operator int*() const;\n};\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "op_int_ptr.cpp", queries: ["operator int"] })).totalRefs, 0);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "op_int_ptr.cpp", queries: ["operator int"] }))
+        .totalRefs,
+      0,
+    );
   });
 
   it("counts a Python call after the first method's doc comment", async (t) => {
@@ -1354,7 +1805,10 @@ describe("locateSymbols", () => {
       join(dir, "py_caller.py"),
       "class C:\n    # init docs\n    def init(self):\n        return self.run()\n    def run(self): pass\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "py_caller.py", queries: ["run"] })).totalRefs, 1);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "py_caller.py", queries: ["run"] })).totalRefs,
+      1,
+    );
   });
 
   it("finds a C# method declared with a verbatim identifier", async (t) => {
@@ -1378,7 +1832,10 @@ describe("locateSymbols", () => {
     const r20Same = await locateSymbols({ cwd: dir, path: "r20_sameline.ts", queries: ["work"] });
     assert.ok(r20Same.text.includes("caller [L1-1]"), `expected caller:\n${r20Same.text}`);
     assert.ok(!r20Same.text.includes("work [L1-1]"), `must not self-attribute:\n${r20Same.text}`);
-    assert.ok(r20Same.text.includes("a [L2-2]") && r20Same.text.includes("b [L2-2]"), `expected both a and b:\n${r20Same.text}`);
+    assert.ok(
+      r20Same.text.includes("a [L2-2]") && r20Same.text.includes("b [L2-2]"),
+      `expected both a and b:\n${r20Same.text}`,
+    );
   });
 
   it("attributes an arrow call to the correct same-line binding", async (t) => {
@@ -1388,7 +1845,10 @@ describe("locateSymbols", () => {
       "function work() {}\nconst a = () => 1; const b = () => work();\n",
     );
     const r20Arrows = await locateSymbols({ cwd: dir, path: "r20_arrows.ts", queries: ["work"] });
-    assert.ok(r20Arrows.text.includes("b [L2-2]") && !r20Arrows.text.includes("a [L2-2]"), `expected arrow b:\n${r20Arrows.text}`);
+    assert.ok(
+      r20Arrows.text.includes("b [L2-2]") && !r20Arrows.text.includes("a [L2-2]"),
+      `expected arrow b:\n${r20Arrows.text}`,
+    );
   });
 
   it("attributes an operator call after a long block comment", async (t) => {
@@ -1397,7 +1857,11 @@ describe("locateSymbols", () => {
       join(dir, "r20_op_comment.cpp"),
       "struct X { operator int() const; };\nint a() { return 0; } /* long intervening block comment */ int b(X x) { return x.operator int(); }\n",
     );
-    const r20OpComment = await locateSymbols({ cwd: dir, path: "r20_op_comment.cpp", queries: ["operator int"] });
+    const r20OpComment = await locateSymbols({
+      cwd: dir,
+      path: "r20_op_comment.cpp",
+      queries: ["operator int"],
+    });
     assert.ok(r20OpComment.text.includes("b [L2-2]"), `expected b [L2-2]:\n${r20OpComment.text}`);
   });
 
@@ -1407,7 +1871,11 @@ describe("locateSymbols", () => {
       join(dir, "r20_op_sibling.cpp"),
       "struct X { operator int() const; };\nint f(X x) { x.operator int(); return 0; } struct Y { operator int*() const; };\n",
     );
-    const r20OpSib = await locateSymbols({ cwd: dir, path: "r20_op_sibling.cpp", queries: ["operator int"] });
+    const r20OpSib = await locateSymbols({
+      cwd: dir,
+      path: "r20_op_sibling.cpp",
+      queries: ["operator int"],
+    });
     assert.equal(r20OpSib.totalRefs, 1);
     assert.ok(r20OpSib.text.includes("f [L2-2]"));
   });
@@ -1418,7 +1886,11 @@ describe("locateSymbols", () => {
       join(dir, "r20_op_space.cpp"),
       "struct X { operator int*() const; };\nint* g(X x) { return x.operator int *(); }\n",
     );
-    const r20OpSpace = await locateSymbols({ cwd: dir, path: "r20_op_space.cpp", queries: ["operator int*"] });
+    const r20OpSpace = await locateSymbols({
+      cwd: dir,
+      path: "r20_op_space.cpp",
+      queries: ["operator int*"],
+    });
     assert.equal(r20OpSpace.totalDefs, 1);
     assert.equal(r20OpSpace.totalRefs, 1);
   });
@@ -1426,7 +1898,10 @@ describe("locateSymbols", () => {
   it("excludes verbatim C# parameter bindings from refs", async (t) => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "r20_cs_param.cs"), "class C { void @Work(int @Work) {} }\n");
-    assert.equal((await locateSymbols({ cwd: dir, path: "r20_cs_param.cs", queries: ["Work"] })).totalRefs, 0);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r20_cs_param.cs", queries: ["Work"] })).totalRefs,
+      0,
+    );
   });
 
   it("finds a Rust raw identifier", async (t) => {
@@ -1442,19 +1917,28 @@ describe("locateSymbols", () => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "r20_split_ns.cs"), "namespace N.\n M { class C {} }\n");
     const r20SplitCs = await locateSymbols({ cwd: dir, path: "r20_split_ns.cs", queries: ["M"] });
-    assert.ok(!r20SplitCs.text.includes("L2:"), `L2 terminal namespace binding must not be a ref:\n${r20SplitCs.text}`);
+    assert.ok(
+      !r20SplitCs.text.includes("L2:"),
+      `L2 terminal namespace binding must not be a ref:\n${r20SplitCs.text}`,
+    );
   });
 
   it("finds a nested C# namespace name on its terminal line", async (t) => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "r20_split_ns_sub.cs"), "namespace N.\n Sub { class C {} }\n");
-    assert.equal((await locateSymbols({ cwd: dir, path: "r20_split_ns_sub.cs", queries: ["Sub"] })).totalRefs, 0);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r20_split_ns_sub.cs", queries: ["Sub"] })).totalRefs,
+      0,
+    );
   });
 
   it("finds a TypeScript namespace name on its terminal line", async (t) => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "r20_split_ns.ts"), "namespace A.\nB { export class C {} }\n");
-    assert.equal((await locateSymbols({ cwd: dir, path: "r20_split_ns.ts", queries: ["B"] })).totalRefs, 0);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r20_split_ns.ts", queries: ["B"] })).totalRefs,
+      0,
+    );
   });
 
   it("keeps comment-like string content from hiding conversion calls", async (t) => {
@@ -1465,7 +1949,11 @@ describe("locateSymbols", () => {
       join(dir, "r21_quoted_comment.cpp"),
       'struct X { operator int(); };\nint f(X x) { auto a="/*"; int v=x.operator int(); auto b="*/"; return v; }\n',
     );
-    const r21Quoted = await locateSymbols({ cwd: dir, path: "r21_quoted_comment.cpp", queries: ["operator int"] });
+    const r21Quoted = await locateSymbols({
+      cwd: dir,
+      path: "r21_quoted_comment.cpp",
+      queries: ["operator int"],
+    });
     assert.equal(r21Quoted.totalRefs, 1);
     assert.ok(r21Quoted.text.includes("f [L2-2]"));
   });
@@ -1476,7 +1964,11 @@ describe("locateSymbols", () => {
       join(dir, "r21_multiline_op.cpp"),
       "struct X { operator int(); };\nint f(X x) { return x.operator\n int(); }\n",
     );
-    const r21MultiOp = await locateSymbols({ cwd: dir, path: "r21_multiline_op.cpp", queries: ["operator int"] });
+    const r21MultiOp = await locateSymbols({
+      cwd: dir,
+      path: "r21_multiline_op.cpp",
+      queries: ["operator int"],
+    });
     assert.equal(r21MultiOp.totalRefs, 1);
     assert.ok(r21MultiOp.text.includes("f [L2-3]"));
   });
@@ -1487,29 +1979,58 @@ describe("locateSymbols", () => {
       join(dir, "r21_cv_ptr.cpp"),
       "struct X { operator int(); operator int const*(); };\nvoid f(X x) { x.operator int const*(); }\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r21_cv_ptr.cpp", queries: ["operator int"] })).totalRefs, 0);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r21_cv_ptr.cpp", queries: ["operator int"] }))
+        .totalRefs,
+      0,
+    );
   });
 
   it("excludes a C++ declarator binding and keeps its expression refs", async (t) => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "r21_mixed_decl.cpp"), "int work();\nint x = work(), f();\n");
-    const r21Mixed = await locateSymbols({ cwd: dir, path: "r21_mixed_decl.cpp", queries: ["work"] });
-    assert.ok(r21Mixed.text.includes("(top-level)") && !r21Mixed.text.includes("f [L2-2]"), `wrong owner:\n${r21Mixed.text}`);
+    const r21Mixed = await locateSymbols({
+      cwd: dir,
+      path: "r21_mixed_decl.cpp",
+      queries: ["work"],
+    });
+    assert.ok(
+      r21Mixed.text.includes("(top-level)") && !r21Mixed.text.includes("f [L2-2]"),
+      `wrong owner:\n${r21Mixed.text}`,
+    );
   });
 
   it("excludes Go const bindings from references", async (t) => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "r21_go_const.go"), "package p\nconst work=1\nconst a,b = 0,work\n");
-    const r21GoConst = await locateSymbols({ cwd: dir, path: "r21_go_const.go", queries: ["work"] });
-    assert.ok(r21GoConst.text.includes("b [L3-3]") && !r21GoConst.text.includes("a [L3-3]"), `wrong Go const owner:\n${r21GoConst.text}`);
+    const r21GoConst = await locateSymbols({
+      cwd: dir,
+      path: "r21_go_const.go",
+      queries: ["work"],
+    });
+    assert.ok(
+      r21GoConst.text.includes("b [L3-3]") && !r21GoConst.text.includes("a [L3-3]"),
+      `wrong Go const owner:\n${r21GoConst.text}`,
+    );
   });
 
   it("attributes C++ overload callers sharing a line", async (t) => {
     const dir = createLocateFixture(t);
-    writeFileSync(join(dir, "r21_overloads.cpp"), "void work();\nvoid f(int) { work(); } void f(char) { work(); }\n");
-    const r21Overloads = await locateSymbols({ cwd: dir, path: "r21_overloads.cpp", queries: ["work"] });
+    writeFileSync(
+      join(dir, "r21_overloads.cpp"),
+      "void work();\nvoid f(int) { work(); } void f(char) { work(); }\n",
+    );
+    const r21Overloads = await locateSymbols({
+      cwd: dir,
+      path: "r21_overloads.cpp",
+      queries: ["work"],
+    });
     assert.equal(r21Overloads.totalRefs, 2);
-    assert.ok(r21Overloads.text.includes("void f(int) [L2-2]") && r21Overloads.text.includes("void f(char) [L2-2]"), `collapsed overloads:\n${r21Overloads.text}`);
+    assert.ok(
+      r21Overloads.text.includes("void f(int) [L2-2]") &&
+        r21Overloads.text.includes("void f(char) [L2-2]"),
+      `collapsed overloads:\n${r21Overloads.text}`,
+    );
   });
 
   it("locates JavaScript binding patterns", async (t) => {
@@ -1518,15 +2039,27 @@ describe("locateSymbols", () => {
       join(dir, "r21_js_bindings.ts"),
       "const w1 = w1 => 0;\nconst w2 = ((w2) => 0);\nconst w3 = function w3() {};\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r21_js_bindings.ts", queries: ["w1"] })).totalRefs, 0);
-    assert.equal((await locateSymbols({ cwd: dir, path: "r21_js_bindings.ts", queries: ["w2"] })).totalRefs, 0);
-    assert.equal((await locateSymbols({ cwd: dir, path: "r21_js_bindings.ts", queries: ["w3"] })).totalRefs, 0);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r21_js_bindings.ts", queries: ["w1"] })).totalRefs,
+      0,
+    );
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r21_js_bindings.ts", queries: ["w2"] })).totalRefs,
+      0,
+    );
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r21_js_bindings.ts", queries: ["w3"] })).totalRefs,
+      0,
+    );
   });
 
   it("excludes a Rust at-pattern binding from references", async (t) => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "r21_rs_at.rs"), "fn work(work @ _: u8) {}\n");
-    assert.equal((await locateSymbols({ cwd: dir, path: "r21_rs_at.rs", queries: ["work"] })).totalRefs, 0);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r21_rs_at.rs", queries: ["work"] })).totalRefs,
+      0,
+    );
   });
 
   it("locates a C# destructor by qualified name", async (t) => {
@@ -1538,7 +2071,10 @@ describe("locateSymbols", () => {
 
   it("finds a substring reference after Unicode text", async (t) => {
     const dir = createLocateFixture(t);
-    writeFileSync(join(dir, "r21_unicode_sub.ts"), 'const s="İİİİİİİİİİİİİİİİ"; function a(){ fLong(); }\n');
+    writeFileSync(
+      join(dir, "r21_unicode_sub.ts"),
+      'const s="İİİİİİİİİİİİİİİİ"; function a(){ fLong(); }\n',
+    );
     const r21Uni = await locateSymbols({ cwd: dir, path: "r21_unicode_sub.ts", queries: ["fL"] });
     assert.ok(r21Uni.text.includes("a [L1-1]"), `wrong enclosing symbol after İ:\n${r21Uni.text}`);
   });
@@ -1551,7 +2087,11 @@ describe("locateSymbols", () => {
       join(dir, "r22_op_comments.cpp"),
       "struct X { operator int(); };\nint f(X x){return x.operator // conversion\n int();}\nint g(X x){return x.operator /* why\n */ int();}\nint h(X x){return x.operator\n\n\n int();}\n",
     );
-    const r22OpC = await locateSymbols({ cwd: dir, path: "r22_op_comments.cpp", queries: ["operator int"] });
+    const r22OpC = await locateSymbols({
+      cwd: dir,
+      path: "r22_op_comments.cpp",
+      queries: ["operator int"],
+    });
     assert.equal(r22OpC.totalRefs, 3);
   });
 
@@ -1561,8 +2101,16 @@ describe("locateSymbols", () => {
       join(dir, "r22_op_prefix.cpp"),
       "struct X { operator unsigned(); operator unsigned long(); operator int*(); operator int*const*(); };\nvoid f(X x){ x.operator unsigned long(); x.operator int*const*(); }\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r22_op_prefix.cpp", queries: ["operator unsigned"] })).totalRefs, 0);
-    assert.equal((await locateSymbols({ cwd: dir, path: "r22_op_prefix.cpp", queries: ["operator int*"] })).totalRefs, 0);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r22_op_prefix.cpp", queries: ["operator unsigned"] }))
+        .totalRefs,
+      0,
+    );
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r22_op_prefix.cpp", queries: ["operator int*"] }))
+        .totalRefs,
+      0,
+    );
   });
 
   it("finds a conversion call after a UTF-8 raw string", async (t) => {
@@ -1571,7 +2119,11 @@ describe("locateSymbols", () => {
       join(dir, "r22_u8raw.cpp"),
       'struct X { operator int(); };\nint f(X x){auto s=u8R"(a"/*)"; int v=x.operator int(); auto t="*/"; return v;}\n',
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r22_u8raw.cpp", queries: ["operator int"] })).totalRefs, 1);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r22_u8raw.cpp", queries: ["operator int"] }))
+        .totalRefs,
+      1,
+    );
   });
 
   it("recognizes spaced call-operator syntax", async (t) => {
@@ -1580,42 +2132,79 @@ describe("locateSymbols", () => {
       join(dir, "r22_op_call_space.cpp"),
       "struct X { void operator()(); };\nvoid f(X x){x.operator( )();}\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r22_op_call_space.cpp", queries: ["operator()"] })).totalRefs, 1);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r22_op_call_space.cpp", queries: ["operator()"] }))
+        .totalRefs,
+      1,
+    );
   });
 
   it("excludes Go receiver and named-result bindings", async (t) => {
     const dir = createLocateFixture(t);
-    writeFileSync(join(dir, "r22_go_recv.go"), "package p\ntype S struct{}\nfunc (work S) work() {}\nfunc resFn() (resFn int) {return}\n");
-    assert.equal((await locateSymbols({ cwd: dir, path: "r22_go_recv.go", queries: ["work"] })).totalRefs, 0);
-    assert.equal((await locateSymbols({ cwd: dir, path: "r22_go_recv.go", queries: ["resFn"] })).totalRefs, 0);
+    writeFileSync(
+      join(dir, "r22_go_recv.go"),
+      "package p\ntype S struct{}\nfunc (work S) work() {}\nfunc resFn() (resFn int) {return}\n",
+    );
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r22_go_recv.go", queries: ["work"] })).totalRefs,
+      0,
+    );
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r22_go_recv.go", queries: ["resFn"] })).totalRefs,
+      0,
+    );
   });
 
   it("finds references and definitions in class-field function expressions", async (t) => {
     const dir = createLocateFixture(t);
-    writeFileSync(join(dir, "r22_field_fn.ts"), "class C { work = function work() {}; }\nfunction tp<tp>() {}\nclass Cls<Cls> {}\n");
-    assert.equal((await locateSymbols({ cwd: dir, path: "r22_field_fn.ts", queries: ["work"] })).totalRefs, 0);
-    assert.equal((await locateSymbols({ cwd: dir, path: "r22_field_fn.ts", queries: ["tp"] })).totalRefs, 0);
-    assert.equal((await locateSymbols({ cwd: dir, path: "r22_field_fn.ts", queries: ["Cls"] })).totalRefs, 0);
+    writeFileSync(
+      join(dir, "r22_field_fn.ts"),
+      "class C { work = function work() {}; }\nfunction tp<tp>() {}\nclass Cls<Cls> {}\n",
+    );
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r22_field_fn.ts", queries: ["work"] })).totalRefs,
+      0,
+    );
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r22_field_fn.ts", queries: ["tp"] })).totalRefs,
+      0,
+    );
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r22_field_fn.ts", queries: ["Cls"] })).totalRefs,
+      0,
+    );
   });
 
   it("excludes references in Rust attributes", async (t) => {
     const dir = createLocateFixture(t);
-    writeFileSync(join(dir, "r22_rs_attr.rs"), "macro_rules! work { () => {} }\nwork!(); #[inline]\nfn f() {}\n");
+    writeFileSync(
+      join(dir, "r22_rs_attr.rs"),
+      "macro_rules! work { () => {} }\nwork!(); #[inline]\nfn f() {}\n",
+    );
     const r22RsAttr = await locateSymbols({ cwd: dir, path: "r22_rs_attr.rs", queries: ["work"] });
-    assert.ok(r22RsAttr.text.includes("(top-level)") && !r22RsAttr.text.includes("f [L2-3]"), `wrong Rust attr owner:\n${r22RsAttr.text}`);
+    assert.ok(
+      r22RsAttr.text.includes("(top-level)") && !r22RsAttr.text.includes("f [L2-3]"),
+      `wrong Rust attr owner:\n${r22RsAttr.text}`,
+    );
   });
 
   it("finds a Unicode C# destructor", async (t) => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "r22_cs_uni_dtor.cs"), "class @Ç { ~@Ç() {} }\n");
-    assert.equal((await locateSymbols({ cwd: dir, path: "r22_cs_uni_dtor.cs", queries: ["~Ç"] })).totalDefs, 1);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r22_cs_uni_dtor.cs", queries: ["~Ç"] })).totalDefs,
+      1,
+    );
   });
 
   it("matches Unicode independently of surrounding declarations", async (t) => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "r22_mixed_uni.ts"), "const a=()=>İx(); const b=()=>ix();\n");
     const r22MixUni = await locateSymbols({ cwd: dir, path: "r22_mixed_uni.ts", queries: ["i"] });
-    assert.ok(r22MixUni.text.includes("a [L1-1]") && r22MixUni.text.includes("b [L1-1]"), `missing a or b:\n${r22MixUni.text}`);
+    assert.ok(
+      r22MixUni.text.includes("a [L1-1]") && r22MixUni.text.includes("b [L1-1]"),
+      `missing a or b:\n${r22MixUni.text}`,
+    );
   });
 
   it("attributes references on the last line of a continued macro", async (t) => {
@@ -1623,17 +2212,31 @@ describe("locateSymbols", () => {
     // 1. Macro body final line keeps enclosing macro owner (`endLine`/`endCol` paired).
     writeFileSync(join(dir, "r23_macro.c"), "#define F() work()\n");
     const r23Macro = await locateSymbols({ cwd: dir, path: "r23_macro.c", queries: ["work"] });
-    assert.ok(r23Macro.text.includes("F [L1-1]") && !r23Macro.text.includes("(top-level)"), `wrong macro owner:\n${r23Macro.text}`);
+    assert.ok(
+      r23Macro.text.includes("F [L1-1]") && !r23Macro.text.includes("(top-level)"),
+      `wrong macro owner:\n${r23Macro.text}`,
+    );
   });
 
   it("normalizes spaced subscript and call operator syntax", async (t) => {
     const dir = createLocateFixture(t);
     // 2. Spaced C++ `operator[ ]` and `operator( )` declarations emit defs and 0 refs.
-    writeFileSync(join(dir, "r23_spaced_op.cpp"), "struct X { int operator[ ](int); int operator( )(); };\n");
-    const r23SubOp = await locateSymbols({ cwd: dir, path: "r23_spaced_op.cpp", queries: ["operator[]"] });
+    writeFileSync(
+      join(dir, "r23_spaced_op.cpp"),
+      "struct X { int operator[ ](int); int operator( )(); };\n",
+    );
+    const r23SubOp = await locateSymbols({
+      cwd: dir,
+      path: "r23_spaced_op.cpp",
+      queries: ["operator[]"],
+    });
     assert.equal(r23SubOp.totalDefs, 1);
     assert.equal(r23SubOp.totalRefs, 0);
-    const r23CallOp = await locateSymbols({ cwd: dir, path: "r23_spaced_op.cpp", queries: ["operator()"] });
+    const r23CallOp = await locateSymbols({
+      cwd: dir,
+      path: "r23_spaced_op.cpp",
+      queries: ["operator()"],
+    });
     assert.equal(r23CallOp.totalDefs, 1);
     assert.equal(r23CallOp.totalRefs, 0);
   });
@@ -1645,7 +2248,11 @@ describe("locateSymbols", () => {
       join(dir, "r23_conv_scope.cpp"),
       "struct A { struct B {}; }; struct X { operator A(); operator A::B(); };\nvoid f(X x){x.operator A::B();}\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r23_conv_scope.cpp", queries: ["operator A"] })).totalRefs, 0);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r23_conv_scope.cpp", queries: ["operator A"] }))
+        .totalRefs,
+      0,
+    );
   });
 
   it("finds conversion references after long prefixes", async (t) => {
@@ -1655,12 +2262,20 @@ describe("locateSymbols", () => {
       join(dir, "r23_long_probe1.cpp"),
       `struct X { operator int(); operator int*(); };\nvoid f(X x){x.operator int /*${"\n".repeat(25)}*/ *();}\n`,
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r23_long_probe1.cpp", queries: ["operator int"] })).totalRefs, 0);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r23_long_probe1.cpp", queries: ["operator int"] }))
+        .totalRefs,
+      0,
+    );
     writeFileSync(
       join(dir, "r23_long_probe2.cpp"),
       `struct X {operator int();};\nint f(X x){return x.operator${"\n".repeat(25)}int();}\n`,
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r23_long_probe2.cpp", queries: ["operator int"] })).totalRefs, 1);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r23_long_probe2.cpp", queries: ["operator int"] }))
+        .totalRefs,
+      1,
+    );
   });
 
   it("finds operator calls after C++ digit separators", async (t) => {
@@ -1670,7 +2285,11 @@ describe("locateSymbols", () => {
       join(dir, "r23_digit_sep.cpp"),
       "struct X {operator int();};\nint f(X x){int a=1'000;return x.operator /* c */ int();}\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r23_digit_sep.cpp", queries: ["operator int"] })).totalRefs, 1);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r23_digit_sep.cpp", queries: ["operator int"] }))
+        .totalRefs,
+      1,
+    );
   });
 
   it("handles multiline C++ raw-string boundaries before a call", async (t) => {
@@ -1680,7 +2299,11 @@ describe("locateSymbols", () => {
       join(dir, "r23_ml_raw.cpp"),
       'struct X {operator int();};\nint f(X x){auto a=R"(hi\nthere)"; return x.operator /* c */ int();}\n',
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r23_ml_raw.cpp", queries: ["operator int"] })).totalRefs, 1);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r23_ml_raw.cpp", queries: ["operator int"] }))
+        .totalRefs,
+      1,
+    );
   });
 
   it("folds supplementary-plane Deseret characters", async (t) => {
@@ -1688,14 +2311,20 @@ describe("locateSymbols", () => {
     // 7 & 8. Supplementary surrogate (`𐐀`/`𐐨`), Greek final sigma (`xΟΣ`/`xος`), and sole `İx()` discovery.
     writeFileSync(join(dir, "r23_deseret.ts"), "const a=()=>𐐀x(); const b=()=>𐐨x();\n");
     const r23Des = await locateSymbols({ cwd: dir, path: "r23_deseret.ts", queries: ["𐐨"] });
-    assert.ok(r23Des.text.includes("a [L1-1]") && r23Des.text.includes("b [L1-1]"), `missing Deseret caller:\n${r23Des.text}`);
+    assert.ok(
+      r23Des.text.includes("a [L1-1]") && r23Des.text.includes("b [L1-1]"),
+      `missing Deseret caller:\n${r23Des.text}`,
+    );
   });
 
   it("folds both forms of Greek sigma", async (t) => {
     const dir = createLocateFixture(t);
     writeFileSync(join(dir, "r23_sigma.ts"), "const a=()=>xΟΣ(); const b=()=>xος();\n");
     const r23Sig = await locateSymbols({ cwd: dir, path: "r23_sigma.ts", queries: ["ος"] });
-    assert.ok(r23Sig.text.includes("a [L1-1]") && r23Sig.text.includes("b [L1-1]"), `missing Greek sigma caller:\n${r23Sig.text}`);
+    assert.ok(
+      r23Sig.text.includes("a [L1-1]") && r23Sig.text.includes("b [L1-1]"),
+      `missing Greek sigma caller:\n${r23Sig.text}`,
+    );
   });
 
   it("matches a sole dotted capital I with simple case folding", async (t) => {
@@ -1709,23 +2338,38 @@ describe("locateSymbols", () => {
     const dir = createLocateFixture(t);
     // 9. C# escaped destructor with combining mark (`A\u0301`).
     writeFileSync(join(dir, "r23_cs_comb.cs"), "class @A\u0301 { ~@A\u0301() {} }\n");
-    assert.equal((await locateSymbols({ cwd: dir, path: "r23_cs_comb.cs", queries: ["~A\u0301"] })).totalDefs, 1);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r23_cs_comb.cs", queries: ["~A\u0301"] })).totalDefs,
+      1,
+    );
   });
 
   it("excludes Go type parameter bindings", async (t) => {
     const dir = createLocateFixture(t);
     // 10 & 11. Grouped Go type parameter (`[A, work any]`) and receiver type parameter (`(x S[work])`).
     writeFileSync(join(dir, "r23_go_tp.go"), "package p\nfunc work[A, work any]() {}\n");
-    assert.equal((await locateSymbols({ cwd: dir, path: "r23_go_tp.go", queries: ["work"] })).totalRefs, 0);
-    writeFileSync(join(dir, "r23_go_recv_tp.go"), "package p\ntype S[T any] struct{}\nfunc (x S[work]) work() {}\n");
-    assert.equal((await locateSymbols({ cwd: dir, path: "r23_go_recv_tp.go", queries: ["work"] })).totalRefs, 0);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r23_go_tp.go", queries: ["work"] })).totalRefs,
+      0,
+    );
+    writeFileSync(
+      join(dir, "r23_go_recv_tp.go"),
+      "package p\ntype S[T any] struct{}\nfunc (x S[work]) work() {}\n",
+    );
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r23_go_recv_tp.go", queries: ["work"] })).totalRefs,
+      0,
+    );
   });
 
   it("finds a method of an anonymous default-export class", async (t) => {
     const dir = createLocateFixture(t);
     // 12. `export default (class work<work> {});` excludes class type-parameter self-binding.
     writeFileSync(join(dir, "r23_def_cls.ts"), "export default (class work<work> {});\n");
-    assert.equal((await locateSymbols({ cwd: dir, path: "r23_def_cls.ts", queries: ["work"] })).totalRefs, 0);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r23_def_cls.ts", queries: ["work"] })).totalRefs,
+      0,
+    );
   });
 
   it("ranks exact dotted Markdown headings before loose hits", async (t) => {
@@ -1741,7 +2385,10 @@ describe("locateSymbols", () => {
     }
     writeFileSync(join(mdBigDir, "zz.md"), "A.Title\n---\n");
     const r23MdBig = await locateSymbols({ cwd: mdBigDir, queries: ["A.Title"], include: "defs" });
-    assert.ok(r23MdBig.totalDefs >= 1 && r23MdBig.text.includes("zz.md"), `missed zz.md past 500 md cap:\n${r23MdBig.text}`);
+    assert.ok(
+      r23MdBig.totalDefs >= 1 && r23MdBig.text.includes("zz.md"),
+      `missed zz.md past 500 md cap:\n${r23MdBig.text}`,
+    );
   });
 
   it("attributes a conversion call after a leading block comment", async (t) => {
@@ -1751,7 +2398,11 @@ describe("locateSymbols", () => {
       join(dir, "r24_lead_cmt.cpp"),
       "struct X { operator int(); };\nint f(X x)\n{\n/* lead */ return x.operator /* mid */ int();\n}\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r24_lead_cmt.cpp", queries: ["operator int"] })).totalRefs, 1);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r24_lead_cmt.cpp", queries: ["operator int"] }))
+        .totalRefs,
+      1,
+    );
   });
 
   it("handles character literals around conversion and subscript operators", async (t) => {
@@ -1761,8 +2412,16 @@ describe("locateSymbols", () => {
       join(dir, "r24_case_char.cpp"),
       "struct X { operator int(); };\nint f(X x, int n) {\n  switch(n){case'a': return x.operator /* gap */ int();default:return 0;}\n}\nstruct Y { int operator[ ](int); };\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r24_case_char.cpp", queries: ["operator int"] })).totalRefs, 1);
-    assert.equal((await locateSymbols({ cwd: dir, path: "r24_case_char.cpp", queries: ["operator[]"] })).totalDefs, 1);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r24_case_char.cpp", queries: ["operator int"] }))
+        .totalRefs,
+      1,
+    );
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r24_case_char.cpp", queries: ["operator[]"] }))
+        .totalDefs,
+      1,
+    );
   });
 
   it("locates a Unicode conversion operator", async (t) => {
@@ -1774,8 +2433,15 @@ describe("locateSymbols", () => {
     );
     const r24UniOutline = await outlineFile(join(dir, "r24_uni_conv.cpp"), { maxDepth: 4 });
     assert.ok(r24UniOutline.entries.some((e) => e.qualifiedName === "X::operator Ω"));
-    const r24UniConv = await locateSymbols({ cwd: dir, path: "r24_uni_conv.cpp", queries: ["operator Ω"] });
-    assert.ok(r24UniConv.text.includes("operator Ω()"), `missing spaced Unicode conversion op:\n${r24UniConv.text}`);
+    const r24UniConv = await locateSymbols({
+      cwd: dir,
+      path: "r24_uni_conv.cpp",
+      queries: ["operator Ω"],
+    });
+    assert.ok(
+      r24UniConv.text.includes("operator Ω()"),
+      `missing spaced Unicode conversion op:\n${r24UniConv.text}`,
+    );
     assert.equal(r24UniConv.totalRefs, 0);
   });
 
@@ -1786,7 +2452,11 @@ describe("locateSymbols", () => {
       join(dir, "r24_spaced_scope.cpp"),
       "namespace A {struct B{};} struct X { operator A :: B(); };\n",
     );
-    const r24Scope = await locateSymbols({ cwd: dir, path: "r24_spaced_scope.cpp", queries: ["operator A::B"] });
+    const r24Scope = await locateSymbols({
+      cwd: dir,
+      path: "r24_spaced_scope.cpp",
+      queries: ["operator A::B"],
+    });
     assert.equal(r24Scope.totalDefs, 1);
     assert.equal(r24Scope.totalRefs, 0);
   });
@@ -1798,7 +2468,11 @@ describe("locateSymbols", () => {
       join(dir, "r24_tpl_comma.cpp"),
       "template<class T, class U> struct Pair {};\nstruct X { operator Pair<int, long>(); };\nvoid f(X x){ x.operator Pair<int,long>(); }\n",
     );
-    const r24Tpl = await locateSymbols({ cwd: dir, path: "r24_tpl_comma.cpp", queries: ["operator Pair<int, long>"] });
+    const r24Tpl = await locateSymbols({
+      cwd: dir,
+      path: "r24_tpl_comma.cpp",
+      queries: ["operator Pair<int, long>"],
+    });
     assert.equal(r24Tpl.totalDefs, 1);
     assert.equal(r24Tpl.totalRefs, 1);
   });
@@ -1810,7 +2484,11 @@ describe("locateSymbols", () => {
       join(dir, "r24_splice.cpp"),
       "struct X { operator int(); };\nint f(X x){ return x.operator\\\n int(); }\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r24_splice.cpp", queries: ["operator int"] })).totalRefs, 1);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r24_splice.cpp", queries: ["operator int"] }))
+        .totalRefs,
+      1,
+    );
   });
 
   it("finds a Go receiver method with an intervening comment", async (t) => {
@@ -1820,7 +2498,11 @@ describe("locateSymbols", () => {
       join(dir, "r24_go_recv_cmt.go"),
       "package p\ntype S struct{}\nfunc (x * /* receiver */ S) Run() {}\n",
     );
-    const r24GoCmt = await locateSymbols({ cwd: dir, path: "r24_go_recv_cmt.go", queries: ["S.Run"] });
+    const r24GoCmt = await locateSymbols({
+      cwd: dir,
+      path: "r24_go_recv_cmt.go",
+      queries: ["S.Run"],
+    });
     assert.equal(r24GoCmt.totalDefs, 1);
   });
 
@@ -1854,8 +2536,16 @@ describe("locateSymbols", () => {
       join(dir, "r25_hex_float.cpp"),
       "struct X { operator int(); };\nint f(X x){ double d=0xAB.CD'EFp0; return x.operator /* gap */ int(); }\nstruct Y { int operator[ ](int); };\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r25_hex_float.cpp", queries: ["operator int"] })).totalRefs, 1);
-    assert.equal((await locateSymbols({ cwd: dir, path: "r25_hex_float.cpp", queries: ["operator[]"] })).totalDefs, 1);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r25_hex_float.cpp", queries: ["operator int"] }))
+        .totalRefs,
+      1,
+    );
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r25_hex_float.cpp", queries: ["operator[]"] }))
+        .totalDefs,
+      1,
+    );
   });
 
   it("distinguishes live calls from comments across line splices", async (t) => {
@@ -1865,12 +2555,20 @@ describe("locateSymbols", () => {
       join(dir, "r25_splice_live.cpp"),
       "struct X { operator int(); };\nvoid live(X x){ x.operat\\\nor int(); }\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r25_splice_live.cpp", queries: ["operator int"] })).totalRefs, 1);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r25_splice_live.cpp", queries: ["operator int"] }))
+        .totalRefs,
+      1,
+    );
     writeFileSync(
       join(dir, "r25_splice_cmt.cpp"),
       "struct X { operator int(); };\nvoid commented(X x){ // ignore \\\nx.operator int();\n}\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r25_splice_cmt.cpp", queries: ["operator int"] })).totalRefs, 0);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r25_splice_cmt.cpp", queries: ["operator int"] }))
+        .totalRefs,
+      0,
+    );
   });
 
   it("retries an ignored operator alongside an unrelated visible call", async (t) => {
@@ -1881,8 +2579,16 @@ describe("locateSymbols", () => {
     writeFileSync(join(opIgnDir, ".ignore"), "generated/\n");
     writeFileSync(join(opIgnDir, "main.cpp"), "struct A{ int operator +(int); };\n");
     writeFileSync(join(opIgnDir, "generated", "old.cpp"), "struct A{ int operator +(int); };\n");
-    const r25OpSpaced = await locateSymbols({ cwd: dir, path: "r25_op_ignore", queries: ["operator +"] });
-    const r25OpCompact = await locateSymbols({ cwd: dir, path: "r25_op_ignore", queries: ["operator+"] });
+    const r25OpSpaced = await locateSymbols({
+      cwd: dir,
+      path: "r25_op_ignore",
+      queries: ["operator +"],
+    });
+    const r25OpCompact = await locateSymbols({
+      cwd: dir,
+      path: "r25_op_ignore",
+      queries: ["operator+"],
+    });
     assert.equal(r25OpSpaced.totalDefs, 1);
     assert.equal(r25OpCompact.totalDefs, 1);
     assert.ok(!r25OpCompact.text.includes("old.cpp"));
@@ -1895,19 +2601,33 @@ describe("locateSymbols", () => {
       join(dir, "r25_rust_space.rs"),
       "struct S;\nimpl S { pub fn r#match() {} }\nfn caller(){ S :: r#match(); }\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r25_rust_space.rs", queries: ["S::match"] })).totalRefs, 1);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r25_rust_space.rs", queries: ["S::match"] }))
+        .totalRefs,
+      1,
+    );
     writeFileSync(
       join(dir, "r25_cs_space.cs"),
       "class @C { public static void @Run() {} }\nclass U { void F(){ C . @Run(); } }\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r25_cs_space.cs", queries: ["C.Run"] })).totalRefs, 1);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r25_cs_space.cs", queries: ["C.Run"] })).totalRefs,
+      1,
+    );
   });
 
   it("locates a Rust unsafe extern declaration", async (t) => {
     const dir = createLocateFixture(t);
     // 7. Rust 2024 `unsafe extern "C" { pub fn example(x:i32); }` outlines and locates cleanly.
-    writeFileSync(join(dir, "r25_unsafe_extern.rs"), 'unsafe extern "C" { pub fn example(x:i32); }\n');
-    const r25Extern = await locateSymbols({ cwd: dir, path: "r25_unsafe_extern.rs", queries: ["example"] });
+    writeFileSync(
+      join(dir, "r25_unsafe_extern.rs"),
+      'unsafe extern "C" { pub fn example(x:i32); }\n',
+    );
+    const r25Extern = await locateSymbols({
+      cwd: dir,
+      path: "r25_unsafe_extern.rs",
+      queries: ["example"],
+    });
     assert.equal(r25Extern.totalDefs, 1);
     assert.equal(r25Extern.totalRefs, 0);
   });
@@ -1915,7 +2635,10 @@ describe("locateSymbols", () => {
   it("locates a TypeScript abstract method without treating it as a caller", async (t) => {
     const dir = createLocateFixture(t);
     // 8. Anonymous TypeScript `export default abstract class { abstract run(): void; }` outlines and locates `run`.
-    writeFileSync(join(dir, "r25_ts_abs.ts"), "export default abstract class { abstract run(): void; }\n");
+    writeFileSync(
+      join(dir, "r25_ts_abs.ts"),
+      "export default abstract class { abstract run(): void; }\n",
+    );
     const r25TsAbs = await locateSymbols({ cwd: dir, path: "r25_ts_abs.ts", queries: ["run"] });
     assert.equal(r25TsAbs.totalDefs, 1);
     assert.equal(r25TsAbs.totalRefs, 0);
@@ -1928,8 +2651,16 @@ describe("locateSymbols", () => {
       join(dir, "r25_lit_op.cpp"),
       'long double operator "" _m(long double x){return x;}\nlong double f(){return operator""_m(1.0L);}\n',
     );
-    const r25Lit1 = await locateSymbols({ cwd: dir, path: "r25_lit_op.cpp", queries: ['operator""_m'] });
-    const r25Lit2 = await locateSymbols({ cwd: dir, path: "r25_lit_op.cpp", queries: ['operator "" _m'] });
+    const r25Lit1 = await locateSymbols({
+      cwd: dir,
+      path: "r25_lit_op.cpp",
+      queries: ['operator""_m'],
+    });
+    const r25Lit2 = await locateSymbols({
+      cwd: dir,
+      path: "r25_lit_op.cpp",
+      queries: ['operator "" _m'],
+    });
     assert.equal(r25Lit1.totalDefs, 1);
     assert.equal(r25Lit1.totalRefs, 1);
     assert.equal(r25Lit2.totalDefs, 1);
@@ -1944,7 +2675,11 @@ describe("locateSymbols", () => {
     writeFileSync(join(opUnrelDir, ".ignore"), "old.cpp\n");
     writeFileSync(join(opUnrelDir, "live.cpp"), "struct Y { int operator*(int); };\n");
     writeFileSync(join(opUnrelDir, "old.cpp"), "struct X { int operator+(int); };\n");
-    const r26Unrel = await locateSymbols({ cwd: dir, path: "r26_op_unrel", queries: ["operator+"] });
+    const r26Unrel = await locateSymbols({
+      cwd: dir,
+      path: "r26_op_unrel",
+      queries: ["operator+"],
+    });
     assert.equal(r26Unrel.totalDefs, 1);
     assert.ok(r26Unrel.text.includes("old.cpp"));
   });
@@ -1956,15 +2691,27 @@ describe("locateSymbols", () => {
       join(dir, "r26_hex_dot.cpp"),
       "struct X { operator int(); };\nint f(X x){ double d=0x.AB'CDp0; return x.operator /* gap */ int(); }\nstruct Y { int operator[ ](int); };\n",
     );
-    assert.equal((await locateSymbols({ cwd: dir, path: "r26_hex_dot.cpp", queries: ["operator int"] })).totalRefs, 1);
-    assert.equal((await locateSymbols({ cwd: dir, path: "r26_hex_dot.cpp", queries: ["operator[]"] })).totalDefs, 1);
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r26_hex_dot.cpp", queries: ["operator int"] }))
+        .totalRefs,
+      1,
+    );
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r26_hex_dot.cpp", queries: ["operator[]"] }))
+        .totalDefs,
+      1,
+    );
   });
 
   it("finds a C++ conversion declaration across line splices", async (t) => {
     const dir = createLocateFixture(t);
     // 5. Spliced C++ operator declaration (`operat\\\nor int();`) outlines as def with 0 refs.
     writeFileSync(join(dir, "r26_spliced_decl.cpp"), "struct X {\n  operat\\\nor int();\n};\n");
-    const r26SplDecl = await locateSymbols({ cwd: dir, path: "r26_spliced_decl.cpp", queries: ["operator int"] });
+    const r26SplDecl = await locateSymbols({
+      cwd: dir,
+      path: "r26_spliced_decl.cpp",
+      queries: ["operator int"],
+    });
     assert.equal(r26SplDecl.totalDefs, 1);
     assert.equal(r26SplDecl.totalRefs, 0);
   });
@@ -1978,8 +2725,14 @@ describe("locateSymbols", () => {
     );
     const r26RsOut = await outlineFile(join(dir, "r26_rs_char.rs"), { maxDepth: 4 });
     const oneEntry = r26RsOut.entries.find((e) => e.name === "one");
-    assert.ok(oneEntry && oneEntry.signature.includes("pub safe fn one()"), `lost safe modifier:\n${JSON.stringify(r26RsOut.entries)}`);
-    assert.equal((await locateSymbols({ cwd: dir, path: "r26_rs_char.rs", queries: ["one"] })).totalDefs, 1);
+    assert.ok(
+      oneEntry && oneEntry.signature.includes("pub safe fn one()"),
+      `lost safe modifier:\n${JSON.stringify(r26RsOut.entries)}`,
+    );
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r26_rs_char.rs", queries: ["one"] })).totalDefs,
+      1,
+    );
   });
 
   it("preserves TypeScript signatures after regular expressions", async (t) => {
@@ -1991,8 +2744,14 @@ describe("locateSymbols", () => {
     );
     const r26TsOut = await outlineFile(join(dir, "r26_ts_regex.ts"), { maxDepth: 4 });
     const defCls = r26TsOut.entries.find((e) => e.name === "default");
-    assert.ok(defCls && defCls.signature.includes("export default abstract class extends Base"), `lost abstract modifier:\n${JSON.stringify(r26TsOut.entries)}`);
-    assert.equal((await locateSymbols({ cwd: dir, path: "r26_ts_regex.ts", queries: ["run"] })).totalDefs, 1);
+    assert.ok(
+      defCls && defCls.signature.includes("export default abstract class extends Base"),
+      `lost abstract modifier:\n${JSON.stringify(r26TsOut.entries)}`,
+    );
+    assert.equal(
+      (await locateSymbols({ cwd: dir, path: "r26_ts_regex.ts", queries: ["run"] })).totalDefs,
+      1,
+    );
   });
 
   it("retries an ignored operator after a comment-only hit", async (t) => {
@@ -2003,7 +2762,11 @@ describe("locateSymbols", () => {
     writeFileSync(join(r27OpCommentDir, ".ignore"), "old.cpp\n");
     writeFileSync(join(r27OpCommentDir, "live.cpp"), "// no operator+ defined yet\n");
     writeFileSync(join(r27OpCommentDir, "old.cpp"), "struct X { int operator+(int); };\n");
-    const r27Cmt = await locateSymbols({ cwd: dir, path: "r27_op_comment", queries: ["operator+"] });
+    const r27Cmt = await locateSymbols({
+      cwd: dir,
+      path: "r27_op_comment",
+      queries: ["operator+"],
+    });
     assert.equal(r27Cmt.totalDefs, 1);
     assert.ok(r27Cmt.text.includes("old.cpp"));
   });
@@ -2018,15 +2781,24 @@ describe("locateSymbols", () => {
     const r27Mul = await locateSymbols({ cwd: dir, path: "r27_op_multi", queries: ["operator+"] });
     assert.equal(r27Mul.totalDefs, 1);
     assert.ok(r27Mul.text.includes("live.cpp"));
-    assert.ok(!r27Mul.text.includes("old.cpp"), `multiline def leaked ignored file:\n${r27Mul.text}`);
+    assert.ok(
+      !r27Mul.text.includes("old.cpp"),
+      `multiline def leaked ignored file:\n${r27Mul.text}`,
+    );
   });
 
   it("outlines a C++ subscript operator with a spliced name", async (t) => {
     const dir = createLocateFixture(t);
     // 4. C++ line splice between `[` and `]` in `operator [\\\n ]` still outlines `X::operator[]`.
-    writeFileSync(join(dir, "r27_cpp_splice_bracket.cpp"), "struct X { int operator [\\\n ](int) const; };\n");
+    writeFileSync(
+      join(dir, "r27_cpp_splice_bracket.cpp"),
+      "struct X { int operator [\\\n ](int) const; };\n",
+    );
     const r27SplBrk = await outlineFile(join(dir, "r27_cpp_splice_bracket.cpp"), { maxDepth: 4 });
-    assert.ok(r27SplBrk.entries.some((e) => e.qualifiedName === "X::operator[]"), `missed spliced operator[]:\n${JSON.stringify(r27SplBrk.entries)}`);
+    assert.ok(
+      r27SplBrk.entries.some((e) => e.qualifiedName === "X::operator[]"),
+      `missed spliced operator[]:\n${JSON.stringify(r27SplBrk.entries)}`,
+    );
   });
 
   it("outlines a Rust multiline safe function", async (t) => {
@@ -2035,7 +2807,13 @@ describe("locateSymbols", () => {
     writeFileSync(join(dir, "r27_rs_safe_nl.rs"), 'unsafe extern "C" {\n  safe\n  fn one();\n}\n');
     const r27RsNl = await outlineFile(join(dir, "r27_rs_safe_nl.rs"), { maxDepth: 4 });
     const r27One = r27RsNl.entries.find((e) => e.name === "one");
-    assert.ok(r27One && r27One.startLine === 2 && r27One.endLine === 3 && r27One.signature.includes("safe fn one()"), `lost safe span/sig:\n${JSON.stringify(r27One)}`);
+    assert.ok(
+      r27One &&
+        r27One.startLine === 2 &&
+        r27One.endLine === 3 &&
+        r27One.signature.includes("safe fn one()"),
+      `lost safe span/sig:\n${JSON.stringify(r27One)}`,
+    );
   });
 
   it("outlines TypeScript following a regex in an if statement", async (t) => {
@@ -2046,7 +2824,10 @@ describe("locateSymbols", () => {
       "if (ok) /'/.test(s);\nexport default abstract class extends Base { m(){} }\n",
     );
     const r27IfRx = await outlineFile(join(dir, "r27_ts_if_regex.ts"), { maxDepth: 4 });
-    assert.ok(r27IfRx.entries.some((e) => e.qualifiedName === "default.m"), `broke default.m after if-regex:\n${JSON.stringify(r27IfRx.entries)}`);
+    assert.ok(
+      r27IfRx.entries.some((e) => e.qualifiedName === "default.m"),
+      `broke default.m after if-regex:\n${JSON.stringify(r27IfRx.entries)}`,
+    );
   });
 
   it("outlines TypeScript after a Unicode line separator", async (t) => {
@@ -2056,7 +2837,10 @@ describe("locateSymbols", () => {
       "// x\u2028export default abstract class extends Base { m(){} }\n",
     );
     const r27U2028 = await outlineFile(join(dir, "r27_ts_u2028.ts"), { maxDepth: 4 });
-    assert.ok(r27U2028.entries.some((e) => e.qualifiedName === "default.m"), `broke default.m after U+2028:\n${JSON.stringify(r27U2028.entries)}`);
+    assert.ok(
+      r27U2028.entries.some((e) => e.qualifiedName === "default.m"),
+      `broke default.m after U+2028:\n${JSON.stringify(r27U2028.entries)}`,
+    );
   });
 
   it("outlines anonymous default-export declarations", async (t) => {
@@ -2067,7 +2851,11 @@ describe("locateSymbols", () => {
       "export default function () { return bodyOnlyMarker(); }\n",
     );
     const r27Anon = await outlineFile(join(dir, "r27_anon_def.ts"), { filter: "bodyOnlyMarker" });
-    assert.equal(r27Anon.entries.length, 0, `bodyOnlyMarker leaked into default signature:\n${JSON.stringify(r27Anon.entries)}`);
+    assert.equal(
+      r27Anon.entries.length,
+      0,
+      `bodyOnlyMarker leaked into default signature:\n${JSON.stringify(r27Anon.entries)}`,
+    );
     const r27AnonFull = await outlineFile(join(dir, "r27_anon_def.ts"));
     assert.equal(r27AnonFull.entries[0]?.signature, "export default function ()");
   });
@@ -2093,7 +2881,10 @@ describe("locateSymbols", () => {
       "async function f(xs){ for await (const x of xs) /'/.test(x); }\nexport default abstract class extends Base { m(){} }\n",
     );
     const r28Fa = await outlineFile(join(dir, "r28_for_await.ts"), { maxDepth: 4 });
-    assert.ok(r28Fa.entries.some((e) => e.qualifiedName === "default.m"), `for await broke default.m:\n${JSON.stringify(r28Fa.entries)}`);
+    assert.ok(
+      r28Fa.entries.some((e) => e.qualifiedName === "default.m"),
+      `for await broke default.m:\n${JSON.stringify(r28Fa.entries)}`,
+    );
   });
 
   it("outlines methods with object types in their signatures", async () => {
@@ -2102,7 +2893,11 @@ describe("locateSymbols", () => {
       source: "export default { m(){ return bodyOnlyMarker(); } };",
       filter: "bodyOnlyMarker",
     });
-    assert.equal(r28ObjFilt.entries.length, 0, `object default leaked bodyOnlyMarker:\n${JSON.stringify(r28ObjFilt.entries)}`);
+    assert.equal(
+      r28ObjFilt.entries.length,
+      0,
+      `object default leaked bodyOnlyMarker:\n${JSON.stringify(r28ObjFilt.entries)}`,
+    );
     const r28ObjFull = await outlineFile("r28_obj.ts", {
       source: "export default { m(){ return bodyOnlyMarker(); } };",
       maxDepth: 4,
@@ -2117,8 +2912,14 @@ describe("locateSymbols", () => {
       source: "struct X {\n  int operator +\\\n=(int);\n  int operator <\\\n<(int);\n};\n",
       maxDepth: 4,
     });
-    assert.ok(r28CppOps.entries.some((e) => e.qualifiedName === "X::operator+="), `missed operator+=:\n${JSON.stringify(r28CppOps.entries)}`);
-    assert.ok(r28CppOps.entries.some((e) => e.qualifiedName === "X::operator<<"), `missed operator<<:\n${JSON.stringify(r28CppOps.entries)}`);
+    assert.ok(
+      r28CppOps.entries.some((e) => e.qualifiedName === "X::operator+="),
+      `missed operator+=:\n${JSON.stringify(r28CppOps.entries)}`,
+    );
+    assert.ok(
+      r28CppOps.entries.some((e) => e.qualifiedName === "X::operator<<"),
+      `missed operator<<:\n${JSON.stringify(r28CppOps.entries)}`,
+    );
   });
 
   it("outlines Rust after a long literal", async () => {
@@ -2126,7 +2927,10 @@ describe("locateSymbols", () => {
     const rust8k = `unsafe extern "C" {\n${Array.from({ length: 8000 }, (_, i) => `  safe fn f${i}();`).join("\n")}\n}\n`;
     const tRs8k = performance.now();
     const r28Rs8k = await outlineFile("r28_8k.rs", { source: rust8k, maxDepth: 4 });
-    assert.ok(performance.now() - tRs8k < 500, "Rust safe modifier restoration regressed to quadratic time");
+    assert.ok(
+      performance.now() - tRs8k < 500,
+      "Rust safe modifier restoration regressed to quadratic time",
+    );
     assert.equal(r28Rs8k.entries.length, 8000);
     assert.equal(r28Rs8k.entries[7999]?.startLine, 8001);
     assert.ok(r28Rs8k.entries[7999]?.signature.includes("safe fn f7999()"));
@@ -2140,7 +2944,11 @@ describe("locateSymbols", () => {
     writeFileSync(join(r29BlockDir, ".ignore"), "old.ts\n");
     writeFileSync(join(r29BlockDir, "live.ts"), "/*\nTODO TargetSymbol\n*/\n");
     writeFileSync(join(r29BlockDir, "old.ts"), "export function TargetSymbol() {}\n");
-    const r29Block = await locateSymbols({ cwd: dir, path: "r29_block_cmt", queries: ["TargetSymbol"] });
+    const r29Block = await locateSymbols({
+      cwd: dir,
+      path: "r29_block_cmt",
+      queries: ["TargetSymbol"],
+    });
     assert.equal(r29Block.totalDefs, 1);
     assert.ok(r29Block.text.includes("old.ts"));
   });
@@ -2166,19 +2974,31 @@ describe("locateSymbols", () => {
     writeFileSync(join(r29PtrDir, ".ignore"), "old.ts\n");
     writeFileSync(join(r29PtrDir, "live.cpp"), "void f(int* ptr) {\n  *ptr = TargetSymbol();\n}\n");
     writeFileSync(join(r29PtrDir, "old.ts"), "TargetSymbol();\n");
-    const r29Ptr = await locateSymbols({ cwd: dir, path: "r29_cpp_ptr", queries: ["TargetSymbol"], include: "refs" });
+    const r29Ptr = await locateSymbols({
+      cwd: dir,
+      path: "r29_cpp_ptr",
+      queries: ["TargetSymbol"],
+      include: "refs",
+    });
     assert.equal(r29Ptr.totalRefs, 1);
     assert.ok(r29Ptr.text.includes("live.cpp"));
-    assert.ok(!r29Ptr.text.includes("old.ts"), `C++ pointer line leaked ignored old.ts:\n${r29Ptr.text}`);
+    assert.ok(
+      !r29Ptr.text.includes("old.ts"),
+      `C++ pointer line leaked ignored old.ts:\n${r29Ptr.text}`,
+    );
   });
 
   it("outlines TypeScript after a postfix expression", async () => {
     // 4. Postfix `count++ / 2; const re = /'/;` preserves subsequent `export default abstract class`.
     const r29Post = await outlineFile("r29_postfix.ts", {
-      source: "class Base {}\nlet count = 4; const n = count++ / 2; const re = /'/;\nexport default abstract class extends Base { m(){} }\n",
+      source:
+        "class Base {}\nlet count = 4; const n = count++ / 2; const re = /'/;\nexport default abstract class extends Base { m(){} }\n",
       maxDepth: 4,
     });
-    assert.ok(r29Post.entries.some((e) => e.qualifiedName === "default.m"), `postfix ++ broke default.m:\n${JSON.stringify(r29Post.entries)}`);
+    assert.ok(
+      r29Post.entries.some((e) => e.qualifiedName === "default.m"),
+      `postfix ++ broke default.m:\n${JSON.stringify(r29Post.entries)}`,
+    );
   });
 
   it("retries ignored symbols when a TypeScript regex contains comment delimiters", async (t) => {
@@ -2189,7 +3009,11 @@ describe("locateSymbols", () => {
     writeFileSync(join(r30TsRegexDir, ".ignore"), "old.ts\n");
     writeFileSync(join(r30TsRegexDir, "live.ts"), "const re = /[/*]/;\nTargetSymbol();\n");
     writeFileSync(join(r30TsRegexDir, "old.ts"), "export function TargetSymbol() {}\n");
-    const r30TsRegex = await locateSymbols({ cwd: dir, path: "r30_ts_regex", queries: ["TargetSymbol"] });
+    const r30TsRegex = await locateSymbols({
+      cwd: dir,
+      path: "r30_ts_regex",
+      queries: ["TargetSymbol"],
+    });
     assert.equal(r30TsRegex.totalDefs, 0);
     assert.equal(r30TsRegex.totalRefs, 1);
     assert.ok(!r30TsRegex.text.includes("old.ts"), `TS regex leaked old.ts:\n${r30TsRegex.text}`);
@@ -2202,10 +3026,17 @@ describe("locateSymbols", () => {
     writeFileSync(join(r30TsSlashDir, ".ignore"), "old.ts\n");
     writeFileSync(join(r30TsSlashDir, "live.ts"), "// note \\\nTargetSymbol();\n");
     writeFileSync(join(r30TsSlashDir, "old.ts"), "export function TargetSymbol() {}\n");
-    const r30TsSlash = await locateSymbols({ cwd: dir, path: "r30_ts_slash", queries: ["TargetSymbol"] });
+    const r30TsSlash = await locateSymbols({
+      cwd: dir,
+      path: "r30_ts_slash",
+      queries: ["TargetSymbol"],
+    });
     assert.equal(r30TsSlash.totalDefs, 0);
     assert.equal(r30TsSlash.totalRefs, 1);
-    assert.ok(!r30TsSlash.text.includes("old.ts"), `TS backslash comment leaked old.ts:\n${r30TsSlash.text}`);
+    assert.ok(
+      !r30TsSlash.text.includes("old.ts"),
+      `TS backslash comment leaked old.ts:\n${r30TsSlash.text}`,
+    );
   });
 
   it("ignores comment mentions inside template interpolation", async (t) => {
@@ -2215,9 +3046,16 @@ describe("locateSymbols", () => {
     writeFileSync(join(r30TsTplDir, ".ignore"), "old.ts\n");
     writeFileSync(join(r30TsTplDir, "live.ts"), "const s = `${1 /* TargetSymbol */}`;\n");
     writeFileSync(join(r30TsTplDir, "old.ts"), "export function TargetSymbol() {}\n");
-    const r30TsTpl = await locateSymbols({ cwd: dir, path: "r30_ts_tpl", queries: ["TargetSymbol"] });
+    const r30TsTpl = await locateSymbols({
+      cwd: dir,
+      path: "r30_ts_tpl",
+      queries: ["TargetSymbol"],
+    });
     assert.equal(r30TsTpl.totalDefs, 1);
-    assert.ok(r30TsTpl.text.includes("old.ts"), `TS template comment suppressed retry:\n${r30TsTpl.text}`);
+    assert.ok(
+      r30TsTpl.text.includes("old.ts"),
+      `TS template comment suppressed retry:\n${r30TsTpl.text}`,
+    );
   });
 
   it("handles Rust raw strings during ignored-file retry", async (t) => {
@@ -2226,11 +3064,21 @@ describe("locateSymbols", () => {
     const r30RsNestDir = join(dir, "r30_rs_nest");
     mkdirSync(r30RsNestDir, { recursive: true });
     writeFileSync(join(r30RsNestDir, ".ignore"), "old.rs\n");
-    writeFileSync(join(r30RsNestDir, "live.rs"), "/* outer\n /* nested */\n TODO TargetSymbol\n*/\n");
+    writeFileSync(
+      join(r30RsNestDir, "live.rs"),
+      "/* outer\n /* nested */\n TODO TargetSymbol\n*/\n",
+    );
     writeFileSync(join(r30RsNestDir, "old.rs"), "pub fn TargetSymbol() {}\n");
-    const r30RsNest = await locateSymbols({ cwd: dir, path: "r30_rs_nest", queries: ["TargetSymbol"] });
+    const r30RsNest = await locateSymbols({
+      cwd: dir,
+      path: "r30_rs_nest",
+      queries: ["TargetSymbol"],
+    });
     assert.equal(r30RsNest.totalDefs, 1);
-    assert.ok(r30RsNest.text.includes("old.rs"), `Rust nested comment suppressed retry:\n${r30RsNest.text}`);
+    assert.ok(
+      r30RsNest.text.includes("old.rs"),
+      `Rust nested comment suppressed retry:\n${r30RsNest.text}`,
+    );
   });
 
   it("handles nested Rust block comments during ignored-file retry", async (t) => {
@@ -2238,12 +3086,22 @@ describe("locateSymbols", () => {
     const r30RsRawDir = join(dir, "r30_rs_raw");
     mkdirSync(r30RsRawDir, { recursive: true });
     writeFileSync(join(r30RsRawDir, ".ignore"), "old.rs\n");
-    writeFileSync(join(r30RsRawDir, "live.rs"), "fn f() {\n  let s = r#\"\n/*\n\"#;\n  TargetSymbol();\n}\n");
+    writeFileSync(
+      join(r30RsRawDir, "live.rs"),
+      'fn f() {\n  let s = r#"\n/*\n"#;\n  TargetSymbol();\n}\n',
+    );
     writeFileSync(join(r30RsRawDir, "old.rs"), "pub fn TargetSymbol() {}\n");
-    const r30RsRaw = await locateSymbols({ cwd: dir, path: "r30_rs_raw", queries: ["TargetSymbol"] });
+    const r30RsRaw = await locateSymbols({
+      cwd: dir,
+      path: "r30_rs_raw",
+      queries: ["TargetSymbol"],
+    });
     assert.equal(r30RsRaw.totalDefs, 0);
     assert.equal(r30RsRaw.totalRefs, 1);
-    assert.ok(!r30RsRaw.text.includes("old.rs"), `Rust raw string leaked old.rs:\n${r30RsRaw.text}`);
+    assert.ok(
+      !r30RsRaw.text.includes("old.rs"),
+      `Rust raw string leaked old.rs:\n${r30RsRaw.text}`,
+    );
   });
 
   it("handles JavaScript literals when checking ignored-file retry", async (t) => {
@@ -2252,13 +3110,26 @@ describe("locateSymbols", () => {
     const r30TierDir = join(dir, "r30_tier_cmt");
     mkdirSync(r30TierDir, { recursive: true });
     writeFileSync(join(r30TierDir, ".ignore"), "old.ts\n");
-    writeFileSync(join(r30TierDir, "live.ts"), "export function run() {\n  // TargetSymbol\n  targetSymbol();\n}\n");
+    writeFileSync(
+      join(r30TierDir, "live.ts"),
+      "export function run() {\n  // TargetSymbol\n  targetSymbol();\n}\n",
+    );
     writeFileSync(join(r30TierDir, "old.ts"), "export function TargetSymbol() {}\n");
-    const r30Tier = await locateSymbols({ cwd: dir, path: "r30_tier_cmt", queries: ["TargetSymbol"] });
+    const r30Tier = await locateSymbols({
+      cwd: dir,
+      path: "r30_tier_cmt",
+      queries: ["TargetSymbol"],
+    });
     assert.equal(r30Tier.totalDefs, 0);
     assert.equal(r30Tier.totalRefs, 1);
-    assert.ok(r30Tier.text.includes("targetSymbol();"), `dropped visible case-insensitive caller:\n${r30Tier.text}`);
-    assert.ok(!r30Tier.text.includes("old.ts"), `comment exact-case leaked old.ts:\n${r30Tier.text}`);
+    assert.ok(
+      r30Tier.text.includes("targetSymbol();"),
+      `dropped visible case-insensitive caller:\n${r30Tier.text}`,
+    );
+    assert.ok(
+      !r30Tier.text.includes("old.ts"),
+      `comment exact-case leaked old.ts:\n${r30Tier.text}`,
+    );
   });
 
   it("handles C++ comment masking during operator retry", async (t) => {
@@ -2267,12 +3138,18 @@ describe("locateSymbols", () => {
     const r30OpDir = join(dir, "r30_cpp_op");
     mkdirSync(r30OpDir, { recursive: true });
     writeFileSync(join(r30OpDir, ".ignore"), "old.cpp\n");
-    writeFileSync(join(r30OpDir, "live.cpp"), "int f(Box x) {\n  return x.operator\n    int();\n}\n");
+    writeFileSync(
+      join(r30OpDir, "live.cpp"),
+      "int f(Box x) {\n  return x.operator\n    int();\n}\n",
+    );
     writeFileSync(join(r30OpDir, "old.cpp"), "struct Box { operator int(); };\n");
     const r30Op = await locateSymbols({ cwd: dir, path: "r30_cpp_op", queries: ["operator int"] });
     assert.equal(r30Op.totalDefs, 0);
     assert.equal(r30Op.totalRefs, 1);
-    assert.ok(!r30Op.text.includes("old.cpp"), `multiline C++ operator call leaked old.cpp:\n${r30Op.text}`);
+    assert.ok(
+      !r30Op.text.includes("old.cpp"),
+      `multiline C++ operator call leaked old.cpp:\n${r30Op.text}`,
+    );
   });
 
   it("handles qualified calls and template content during ignored-file retry", async (t) => {
@@ -2281,14 +3158,20 @@ describe("locateSymbols", () => {
     const r30QualDir = join(dir, "r30_ts_qual");
     mkdirSync(r30QualDir, { recursive: true });
     writeFileSync(join(r30QualDir, ".ignore"), "old.ts\n");
-    writeFileSync(join(r30QualDir, "live.ts"), "export function run(Repo: any) {\n  Repo?.save();\n  Repo . save();\n}\n");
+    writeFileSync(
+      join(r30QualDir, "live.ts"),
+      "export function run(Repo: any) {\n  Repo?.save();\n  Repo . save();\n}\n",
+    );
     writeFileSync(join(r30QualDir, "old.ts"), "export class Repo { static save(){} }\n");
     const r30Qual = await locateSymbols({ cwd: dir, path: "r30_ts_qual", queries: ["Repo.save"] });
     assert.equal(r30Qual.totalDefs, 0);
     assert.equal(r30Qual.totalRefs, 2);
     assert.ok(r30Qual.text.includes("Repo?.save()"));
     assert.ok(r30Qual.text.includes("Repo . save()"));
-    assert.ok(!r30Qual.text.includes("old.ts"), `TS qualified call leaked old.ts:\n${r30Qual.text}`);
+    assert.ok(
+      !r30Qual.text.includes("old.ts"),
+      `TS qualified call leaked old.ts:\n${r30Qual.text}`,
+    );
   });
 
   it("handles Markdown comments during ignored-file retry", async (t) => {
@@ -2302,7 +3185,10 @@ describe("locateSymbols", () => {
     writeFileSync(join(r30MdDir, "old.ts"), "export function TargetSymbol() {}\n");
     const r30Md = await locateSymbols({ cwd: dir, path: "r30_md_cmt", queries: ["TargetSymbol"] });
     assert.equal(r30Md.totalDefs, 1);
-    assert.ok(r30Md.text.includes("old.ts"), `Markdown HTML comment suppressed retry:\n${r30Md.text}`);
+    assert.ok(
+      r30Md.text.includes("old.ts"),
+      `Markdown HTML comment suppressed retry:\n${r30Md.text}`,
+    );
   });
 
   it("handles Python strings during ignored-file retry", async (t) => {
@@ -2313,7 +3199,11 @@ describe("locateSymbols", () => {
     writeFileSync(join(r30PyiDir, ".ignore"), "old.py\n");
     writeFileSync(join(r30PyiDir, "types.pyi"), "# TODO TargetSymbol\ndef other() -> None: ...\n");
     writeFileSync(join(r30PyiDir, "old.py"), "def TargetSymbol() -> None:\n    pass\n");
-    const r30Pyi = await locateSymbols({ cwd: dir, path: "r30_pyi_cmt", queries: ["TargetSymbol"] });
+    const r30Pyi = await locateSymbols({
+      cwd: dir,
+      path: "r30_pyi_cmt",
+      queries: ["TargetSymbol"],
+    });
     assert.equal(r30Pyi.totalDefs, 1);
     assert.ok(r30Pyi.text.includes("old.py"), `.pyi comment suppressed retry:\n${r30Pyi.text}`);
   });
@@ -2321,10 +3211,14 @@ describe("locateSymbols", () => {
   it("outlines TypeScript property syntax", async () => {
     // 8. Keyword-named property `obj.return / 2; const re = /'/;` preserves subsequent `export default abstract class`.
     const r30Prop = await outlineFile("r30_prop.ts", {
-      source: "class Base {}\nconst n = obj.return / 2; const re = /'/;\nexport default abstract class extends Base { m(){} }\n",
+      source:
+        "class Base {}\nconst n = obj.return / 2; const re = /'/;\nexport default abstract class extends Base { m(){} }\n",
       maxDepth: 4,
     });
-    assert.ok(r30Prop.entries.some((e) => e.qualifiedName === "default.m"), `obj.return broke default.m:\n${JSON.stringify(r30Prop.entries)}`);
+    assert.ok(
+      r30Prop.entries.some((e) => e.qualifiedName === "default.m"),
+      `obj.return broke default.m:\n${JSON.stringify(r30Prop.entries)}`,
+    );
   });
 
   it("promotes live word or substring hits above comment-only exact matches", async (t) => {
@@ -2333,14 +3227,24 @@ describe("locateSymbols", () => {
     const r31TrailDir = join(dir, "r31_trail_cmt");
     mkdirSync(r31TrailDir, { recursive: true });
     writeFileSync(join(r31TrailDir, ".ignore"), "old.ts\n");
-    writeFileSync(join(r31TrailDir, "live.ts"), "targetSymbol(); // TargetSymbol\ntargetSymbol();\n");
+    writeFileSync(
+      join(r31TrailDir, "live.ts"),
+      "targetSymbol(); // TargetSymbol\ntargetSymbol();\n",
+    );
     writeFileSync(join(r31TrailDir, "old.ts"), "export function TargetSymbol() {}\n");
-    const r31Trail = await locateSymbols({ cwd: dir, path: "r31_trail_cmt", queries: ["TargetSymbol"] });
+    const r31Trail = await locateSymbols({
+      cwd: dir,
+      path: "r31_trail_cmt",
+      queries: ["TargetSymbol"],
+    });
     assert.equal(r31Trail.totalDefs, 0);
     assert.equal(r31Trail.totalRefs, 2);
     assert.ok(r31Trail.text.includes("L1:"));
     assert.ok(r31Trail.text.includes("L2:"));
-    assert.ok(!r31Trail.text.includes("old.ts"), `trailing comment leaked old.ts:\n${r31Trail.text}`);
+    assert.ok(
+      !r31Trail.text.includes("old.ts"),
+      `trailing comment leaked old.ts:\n${r31Trail.text}`,
+    );
   });
 
   it("finds qualified references through JavaScript templates and comments", async (t) => {
@@ -2371,10 +3275,17 @@ describe("locateSymbols", () => {
     writeFileSync(join(r31MdIndentDir, ".ignore"), "old.ts\n");
     writeFileSync(join(r31MdIndentDir, "notes.md"), "    <!-- TargetSymbol -->\n");
     writeFileSync(join(r31MdIndentDir, "old.ts"), "export function TargetSymbol() {}\n");
-    const r31MdIndent = await locateSymbols({ cwd: dir, path: "r31_md_indent", queries: ["TargetSymbol"] });
+    const r31MdIndent = await locateSymbols({
+      cwd: dir,
+      path: "r31_md_indent",
+      queries: ["TargetSymbol"],
+    });
     assert.equal(r31MdIndent.totalDefs, 0);
     assert.equal(r31MdIndent.totalRefs, 1);
-    assert.ok(!r31MdIndent.text.includes("old.ts"), `indented code block leaked old.ts:\n${r31MdIndent.text}`);
+    assert.ok(
+      !r31MdIndent.text.includes("old.ts"),
+      `indented code block leaked old.ts:\n${r31MdIndent.text}`,
+    );
   });
 
   it("distinguishes live Markdown text from comment mentions", async (t) => {
@@ -2383,11 +3294,21 @@ describe("locateSymbols", () => {
     const r31MdTickDir = join(dir, "r31_md_tick");
     mkdirSync(r31MdTickDir, { recursive: true });
     writeFileSync(join(r31MdTickDir, ".ignore"), "old.ts\n");
-    writeFileSync(join(r31MdTickDir, "notes.md"), "unfinished `\n\n<!--\nTODO TargetSymbol\n-->\n\n`end\n");
+    writeFileSync(
+      join(r31MdTickDir, "notes.md"),
+      "unfinished `\n\n<!--\nTODO TargetSymbol\n-->\n\n`end\n",
+    );
     writeFileSync(join(r31MdTickDir, "old.ts"), "export function TargetSymbol() {}\n");
-    const r31MdTick = await locateSymbols({ cwd: dir, path: "r31_md_tick", queries: ["TargetSymbol"] });
+    const r31MdTick = await locateSymbols({
+      cwd: dir,
+      path: "r31_md_tick",
+      queries: ["TargetSymbol"],
+    });
     assert.equal(r31MdTick.totalDefs, 1);
-    assert.ok(r31MdTick.text.includes("old.ts"), `cross-paragraph backtick suppressed recovery:\n${r31MdTick.text}`);
+    assert.ok(
+      r31MdTick.text.includes("old.ts"),
+      `cross-paragraph backtick suppressed recovery:\n${r31MdTick.text}`,
+    );
   });
 
   it("handles an HTML comment in a text file during ignored-file retry", async (t) => {
@@ -2398,7 +3319,11 @@ describe("locateSymbols", () => {
     writeFileSync(join(r31TxtDir, ".ignore"), "old.ts\n");
     writeFileSync(join(r31TxtDir, "site.txt"), "See https://example.com/TargetSymbol\n");
     writeFileSync(join(r31TxtDir, "old.ts"), "export function TargetSymbol() {}\n");
-    const r31Txt = await locateSymbols({ cwd: dir, path: "r31_txt_url", queries: ["TargetSymbol"] });
+    const r31Txt = await locateSymbols({
+      cwd: dir,
+      path: "r31_txt_url",
+      queries: ["TargetSymbol"],
+    });
     assert.equal(r31Txt.totalDefs, 0);
     assert.equal(r31Txt.totalRefs, 1);
     assert.ok(!r31Txt.text.includes("old.ts"), `.txt URL leaked old.ts:\n${r31Txt.text}`);
@@ -2407,10 +3332,14 @@ describe("locateSymbols", () => {
   it("outlines TypeScript after a non-null assertion", async () => {
     // 6. Division after TS non-null assertion (`value! / 2; const re = /'/;`) preserves subsequent `export default abstract class`.
     const r31Bang = await outlineFile("r31_bang.ts", {
-      source: "declare const value: number;\nconst x = value! / 2; const re = /'/;\nclass Base {}\nexport default abstract class extends Base { m(){} }\n",
+      source:
+        "declare const value: number;\nconst x = value! / 2; const re = /'/;\nclass Base {}\nexport default abstract class extends Base { m(){} }\n",
       maxDepth: 4,
     });
-    assert.ok(r31Bang.entries.some((e) => e.qualifiedName === "default.m"), `non-null ! broke default.m:\n${JSON.stringify(r31Bang.entries)}`);
+    assert.ok(
+      r31Bang.entries.some((e) => e.qualifiedName === "default.m"),
+      `non-null ! broke default.m:\n${JSON.stringify(r31Bang.entries)}`,
+    );
   });
 
   it("finds a deeply qualified call split over several lines", async (t) => {
@@ -2419,7 +3348,11 @@ describe("locateSymbols", () => {
     const r32ChainDir = join(dir, "r32_chain");
     mkdirSync(r32ChainDir, { recursive: true });
     writeFileSync(join(r32ChainDir, "a.ts"), "A\n.b\n.c\n.d\n.e\n.f\n.g\n.save();\n");
-    const r32Chain = await locateSymbols({ cwd: dir, path: "r32_chain", queries: ["A.b.c.d.e.f.g.save"] });
+    const r32Chain = await locateSymbols({
+      cwd: dir,
+      path: "r32_chain",
+      queries: ["A.b.c.d.e.f.g.save"],
+    });
     assert.equal(r32Chain.totalRefs, 1, `deep multiline qualified call missed:\n${r32Chain.text}`);
   });
 
@@ -2467,19 +3400,36 @@ describe("locateSymbols", () => {
       writeFileSync(join(d, ".ignore"), "old.ts\n");
       writeFileSync(join(d, fname), body);
       writeFileSync(join(d, "old.ts"), "export function TargetSymbol() {}\n");
-      const r = await locateSymbols({ cwd: dir, path: `r32_lang_${tag}`, queries: ["TargetSymbol"] });
-      assert.equal(r.totalDefs, expectDef, `lang ${tag} expected totalDefs=${expectDef}:\n${r.text}`);
+      const r = await locateSymbols({
+        cwd: dir,
+        path: `r32_lang_${tag}`,
+        queries: ["TargetSymbol"],
+      });
+      assert.equal(
+        r.totalDefs,
+        expectDef,
+        `lang ${tag} expected totalDefs=${expectDef}:\n${r.text}`,
+      );
     }
   });
 
   it("outlines a default abstract class after TypeScript division", async () => {
     // 8. TS division after Unicode identifier (`π / 2`) or `as number & {} / 2` keeps anonymous default abstract class intact.
     for (const [tag, src] of [
-      ["pi", "const π = 2; const x = π / 2; const re = /'/;\nclass Base {}\nexport default abstract class extends Base { m() {} }\n"],
-      ["as_obj", "const x = 2 as number & {} / 2; const re = /'/;\nclass Base {}\nexport default abstract class extends Base { m() {} }\n"],
+      [
+        "pi",
+        "const π = 2; const x = π / 2; const re = /'/;\nclass Base {}\nexport default abstract class extends Base { m() {} }\n",
+      ],
+      [
+        "as_obj",
+        "const x = 2 as number & {} / 2; const re = /'/;\nclass Base {}\nexport default abstract class extends Base { m() {} }\n",
+      ],
     ] as const) {
       const out = await outlineFile(`r32_${tag}.ts`, { source: src, maxDepth: 4 });
-      assert.ok(out.entries.some((e) => e.qualifiedName === "default.m"), `TS ${tag} broke default.m:\n${JSON.stringify(out.entries)}`);
+      assert.ok(
+        out.entries.some((e) => e.qualifiedName === "default.m"),
+        `TS ${tag} broke default.m:\n${JSON.stringify(out.entries)}`,
+      );
     }
   });
 
@@ -2519,7 +3469,11 @@ describe("locateSymbols", () => {
       writeFileSync(join(d, ".ignore"), "old.ts\n");
       writeFileSync(join(d, `live.${ext}`), "#define VALUE 42 // TargetSymbol\n");
       writeFileSync(join(d, "old.ts"), "export function TargetSymbol() {}\n");
-      const r = await locateSymbols({ cwd: dir, path: `r34_macro_${ext}`, queries: ["TargetSymbol"] });
+      const r = await locateSymbols({
+        cwd: dir,
+        path: `r34_macro_${ext}`,
+        queries: ["TargetSymbol"],
+      });
       assert.equal(r.totalDefs, 1, `macro .${ext} suppressed retry:\n${r.text}`);
     }
   });
@@ -2528,8 +3482,14 @@ describe("locateSymbols", () => {
     // 3. Rust `impl self::Foo` inside `mod m` emits `m::Foo::go` (readable via `readSlice`).
     const rsSelfSrc = "mod m { pub struct Foo; impl self::Foo { pub fn go() {} } }\n";
     const rsSelfOut = await outlineFile("r34_self.rs", { source: rsSelfSrc, maxDepth: 4 });
-    assert.ok(rsSelfOut.entries.some((e) => e.qualifiedName === "m::Foo::go"), `got:\n${JSON.stringify(rsSelfOut.entries)}`);
-    const rsSelfSlice = await readSlice("r34_self.rs", { source: rsSelfSrc, symbols: ["m::Foo::go"] });
+    assert.ok(
+      rsSelfOut.entries.some((e) => e.qualifiedName === "m::Foo::go"),
+      `got:\n${JSON.stringify(rsSelfOut.entries)}`,
+    );
+    const rsSelfSlice = await readSlice("r34_self.rs", {
+      source: rsSelfSrc,
+      symbols: ["m::Foo::go"],
+    });
     assert.equal(rsSelfSlice.missingSymbols.length, 0);
   });
 
@@ -2540,7 +3500,10 @@ describe("locateSymbols", () => {
     mkdirSync(r34EscDir, { recursive: true });
     const jsEscSrc = "export function \\u0061dd() {}\nadd();\n";
     writeFileSync(join(r34EscDir, "x.js"), jsEscSrc);
-    const jsEscSlice = await readSlice(join(r34EscDir, "x.js"), { source: jsEscSrc, symbols: ["add"] });
+    const jsEscSlice = await readSlice(join(r34EscDir, "x.js"), {
+      source: jsEscSrc,
+      symbols: ["add"],
+    });
     assert.equal(jsEscSlice.missingSymbols.length, 0);
     const jsEscLoc = await locateSymbols({ cwd: dir, path: "r34_js_esc", queries: ["add"] });
     assert.equal(jsEscLoc.totalDefs, 1);
@@ -2548,19 +3511,33 @@ describe("locateSymbols", () => {
 
   it("outlines a C++ module declaration", async () => {
     // 5. C++20 `export module math; export namespace util { int twice(int x) { ... } }` extracts `util::twice`.
-    const cppModSrc = "export module math;\nexport namespace util { int twice(int x) { return 2*x; } }\n";
+    const cppModSrc =
+      "export module math;\nexport namespace util { int twice(int x) { return 2*x; } }\n";
     const cppModOut = await outlineFile("r34_math.cpp", { source: cppModSrc, maxDepth: 4 });
-    assert.ok(cppModOut.entries.some((e) => e.qualifiedName === "util::twice"), `got:\n${JSON.stringify(cppModOut.entries)}`);
-    const cppModSlice = await readSlice("r34_math.cpp", { source: cppModSrc, symbols: ["util::twice"] });
+    assert.ok(
+      cppModOut.entries.some((e) => e.qualifiedName === "util::twice"),
+      `got:\n${JSON.stringify(cppModOut.entries)}`,
+    );
+    const cppModSlice = await readSlice("r34_math.cpp", {
+      source: cppModSrc,
+      symbols: ["util::twice"],
+    });
     assert.equal(cppModSlice.missingSymbols.length, 0);
   });
 
   it("outlines a C++ friend declaration", async () => {
     // 6. C++ inline `friend` function definition inside `struct X` is extracted in enclosing namespace scope (`value`).
-    const cppFriendSrc = "struct X { friend int value(X) { return 7; } };\nint main() { return value(X{}); }\n";
+    const cppFriendSrc =
+      "struct X { friend int value(X) { return 7; } };\nint main() { return value(X{}); }\n";
     const cppFriendOut = await outlineFile("r34_friend.cpp", { source: cppFriendSrc, maxDepth: 4 });
-    assert.ok(cppFriendOut.entries.some((e) => e.qualifiedName === "value"), `got:\n${JSON.stringify(cppFriendOut.entries)}`);
-    const cppFriendSlice = await readSlice("r34_friend.cpp", { source: cppFriendSrc, symbols: ["value"] });
+    assert.ok(
+      cppFriendOut.entries.some((e) => e.qualifiedName === "value"),
+      `got:\n${JSON.stringify(cppFriendOut.entries)}`,
+    );
+    const cppFriendSlice = await readSlice("r34_friend.cpp", {
+      source: cppFriendSrc,
+      symbols: ["value"],
+    });
     assert.equal(cppFriendSlice.missingSymbols.length, 0);
   });
 
@@ -2581,7 +3558,11 @@ describe("locateSymbols", () => {
         !outlined.entries.some((e) => e.qualifiedName === "ns::X::value"),
         `${tag} outline leaked class scope:\n${JSON.stringify(outlined.entries)}`,
       );
-      const located = await locateSymbols({ cwd: dir, path: `friend_${tag}.cpp`, queries: ["ns::value"] });
+      const located = await locateSymbols({
+        cwd: dir,
+        path: `friend_${tag}.cpp`,
+        queries: ["ns::value"],
+      });
       assert.equal(located.totalDefs, 1, `${tag} locate missed ns::value:\n${located.text}`);
     }
   });
@@ -2598,10 +3579,22 @@ describe("locateSymbols", () => {
 
   it("outlines parenthesized function and class expressions in JavaScript", async () => {
     // 2. Parenthesized JS default exports normalize Unicode identifier escapes (`add`, `Foo`).
-    const r35ParenFn = await outlineFile("r35_pfn.js", { source: "export default (function \\u0061dd() {});\n", maxDepth: 4 });
-    assert.ok(r35ParenFn.entries.some((e) => e.qualifiedName === "add"), `got:\n${JSON.stringify(r35ParenFn.entries)}`);
-    const r35ParenCls = await outlineFile("r35_pcls.js", { source: "export default (class \\u0046oo {});\n", maxDepth: 4 });
-    assert.ok(r35ParenCls.entries.some((e) => e.qualifiedName === "Foo"), `got:\n${JSON.stringify(r35ParenCls.entries)}`);
+    const r35ParenFn = await outlineFile("r35_pfn.js", {
+      source: "export default (function \\u0061dd() {});\n",
+      maxDepth: 4,
+    });
+    assert.ok(
+      r35ParenFn.entries.some((e) => e.qualifiedName === "add"),
+      `got:\n${JSON.stringify(r35ParenFn.entries)}`,
+    );
+    const r35ParenCls = await outlineFile("r35_pcls.js", {
+      source: "export default (class \\u0046oo {});\n",
+      maxDepth: 4,
+    });
+    assert.ok(
+      r35ParenCls.entries.some((e) => e.qualifiedName === "Foo"),
+      `got:\n${JSON.stringify(r35ParenCls.entries)}`,
+    );
   });
 
   it("outlines a Rust crate declaration", async () => {
@@ -2610,7 +3603,10 @@ describe("locateSymbols", () => {
       source: "struct Foo; mod m { impl crate::Foo { fn go() {} } }\n",
       maxDepth: 4,
     });
-    assert.ok(r35RsCrate.entries.some((e) => e.qualifiedName === "crate::Foo::go"), `got:\n${JSON.stringify(r35RsCrate.entries)}`);
+    assert.ok(
+      r35RsCrate.entries.some((e) => e.qualifiedName === "crate::Foo::go"),
+      `got:\n${JSON.stringify(r35RsCrate.entries)}`,
+    );
     assert.ok(!r35RsCrate.entries.some((e) => e.qualifiedName === "m::crate::Foo::go"));
   });
 
@@ -2620,25 +3616,36 @@ describe("locateSymbols", () => {
       source: "export module M;\nexport { namespace util { int twice(int i) { return 2*i; } } }\n",
       maxDepth: 4,
     });
-    assert.ok(r35CppBlk.entries.some((e) => e.qualifiedName === "util::twice"), `got:\n${JSON.stringify(r35CppBlk.entries)}`);
+    assert.ok(
+      r35CppBlk.entries.some((e) => e.qualifiedName === "util::twice"),
+      `got:\n${JSON.stringify(r35CppBlk.entries)}`,
+    );
   });
 
   it("outlines multiline C++ module exports", async () => {
-    const r35CppMlSrc = "export module M;\nexport\nnamespace util { int twice(int i){return 2*i;} }\n";
+    const r35CppMlSrc =
+      "export module M;\nexport\nnamespace util { int twice(int i){return 2*i;} }\n";
     const r35CppMl = await outlineFile("r35_ml.cpp", { source: r35CppMlSrc, maxDepth: 4 });
     const utilEntry = r35CppMl.entries.find((e) => e.qualifiedName === "util");
     assert.ok(utilEntry, `missed util:\n${JSON.stringify(r35CppMl.entries)}`);
     assert.equal(utilEntry.startLine, 2);
-    assert.ok(utilEntry.signature.startsWith("export namespace util"), `signature lost export: ${utilEntry.signature}`);
+    assert.ok(
+      utilEntry.signature.startsWith("export namespace util"),
+      `signature lost export: ${utilEntry.signature}`,
+    );
   });
 
   it("outlines a C++ friend template", async () => {
     // 6. C++ inline friend function template inside `namespace N { struct X { template<class T> friend int value(X,T) { ... } }; }` emits `N::value`.
     const r35FriendTpl = await outlineFile("r35_ftpl.cpp", {
-      source: "namespace N { struct X { template<class T> friend int value(X,T) { return 0; } }; }\n",
+      source:
+        "namespace N { struct X { template<class T> friend int value(X,T) { return 0; } }; }\n",
       maxDepth: 8,
     });
-    assert.ok(r35FriendTpl.entries.some((e) => e.qualifiedName === "N::value"), `got:\n${JSON.stringify(r35FriendTpl.entries)}`);
+    assert.ok(
+      r35FriendTpl.entries.some((e) => e.qualifiedName === "N::value"),
+      `got:\n${JSON.stringify(r35FriendTpl.entries)}`,
+    );
   });
 
   it("handles remaining literal and comment forms during ignored-file retry", async (t) => {
@@ -2667,16 +3674,23 @@ describe("locateSymbols", () => {
       source: "export module M;\n#define K 42\nexport { int f(){return K;} }\n",
       maxDepth: 4,
     });
-    assert.ok(r36CppPreproc.entries.some((e) => e.qualifiedName === "f" && e.startLine === 3), `got:\n${JSON.stringify(r36CppPreproc.entries)}`);
+    assert.ok(
+      r36CppPreproc.entries.some((e) => e.qualifiedName === "f" && e.startLine === 3),
+      `got:\n${JSON.stringify(r36CppPreproc.entries)}`,
+    );
   });
 
   it("outlines a C++ trailing return declaration", async () => {
     // 2. Exported C++ free function with custom return type (`export Widget make()`) emits `api::make`, not `api::Widget::make`.
     const r36CppRetType = await outlineFile("r36_ret.cpp", {
-      source: "export module M;\nnamespace api { struct Widget {}; export Widget make(){return {};} }\n",
+      source:
+        "export module M;\nnamespace api { struct Widget {}; export Widget make(){return {};} }\n",
       maxDepth: 4,
     });
-    assert.ok(r36CppRetType.entries.some((e) => e.qualifiedName === "api::make"), `got:\n${JSON.stringify(r36CppRetType.entries)}`);
+    assert.ok(
+      r36CppRetType.entries.some((e) => e.qualifiedName === "api::make"),
+      `got:\n${JSON.stringify(r36CppRetType.entries)}`,
+    );
     assert.ok(!r36CppRetType.entries.some((e) => e.qualifiedName === "api::Widget::make"));
   });
 
@@ -2685,7 +3699,10 @@ describe("locateSymbols", () => {
     // 3. `locate` keeps Unicode-escaped JS callers (`function caller(){ \u0061dd(); }`).
     const r36JsEscDir = join(dir, "r36_js_esc");
     mkdirSync(r36JsEscDir, { recursive: true });
-    writeFileSync(join(r36JsEscDir, "a.js"), "function add(){}\nfunction caller(){ \\u0061dd(); }\n");
+    writeFileSync(
+      join(r36JsEscDir, "a.js"),
+      "function add(){}\nfunction caller(){ \\u0061dd(); }\n",
+    );
     const r36EscCall = await locateSymbols({ cwd: dir, path: "r36_js_esc", queries: ["add"] });
     assert.equal(r36EscCall.totalDefs, 1, `r36 esc def:\n${r36EscCall.text}`);
     assert.equal(r36EscCall.totalRefs, 1, `r36 esc caller ref:\n${r36EscCall.text}`);
@@ -2706,19 +3723,27 @@ describe("locateSymbols", () => {
   it("outlines a preprocessor-guarded C++ export inside a namespace", async () => {
     // 1. `#if 1` before C++20 `export { ... }` inside namespace outlines `api::make`.
     const r37CppIf = await outlineFile("r37_if.cpp", {
-      source: "export module M;\nnamespace api { struct Widget {};\n#if 1\nexport { Widget make(){return {};} }\n#endif\n}\n",
+      source:
+        "export module M;\nnamespace api { struct Widget {};\n#if 1\nexport { Widget make(){return {};} }\n#endif\n}\n",
       maxDepth: 4,
     });
-    assert.ok(r37CppIf.entries.some((e) => e.qualifiedName === "api::make"), `r37 #if:\n${JSON.stringify(r37CppIf.entries)}`);
+    assert.ok(
+      r37CppIf.entries.some((e) => e.qualifiedName === "api::make"),
+      `r37 #if:\n${JSON.stringify(r37CppIf.entries)}`,
+    );
   });
 
   it("outlines a C++ declaration with attributes", async () => {
     // 2. `export [[nodiscard]] Widget make()` outlines `api::make` (not `api::Widget::make`).
     const r37CppAttr = await outlineFile("r37_attr.cpp", {
-      source: "export module M;\nnamespace api { struct Widget {}; export [[nodiscard]] Widget make(){return {};} }\n",
+      source:
+        "export module M;\nnamespace api { struct Widget {}; export [[nodiscard]] Widget make(){return {};} }\n",
       maxDepth: 4,
     });
-    assert.ok(r37CppAttr.entries.some((e) => e.qualifiedName === "api::make"), `r37 [[nodiscard]]:\n${JSON.stringify(r37CppAttr.entries)}`);
+    assert.ok(
+      r37CppAttr.entries.some((e) => e.qualifiedName === "api::make"),
+      `r37 [[nodiscard]]:\n${JSON.stringify(r37CppAttr.entries)}`,
+    );
     assert.ok(!r37CppAttr.entries.some((e) => e.qualifiedName === "api::Widget::make"));
   });
 
@@ -2731,7 +3756,7 @@ describe("locateSymbols", () => {
       join(r37JsDir, "cases.js"),
       [
         "class Box { static add(){} #\\u0061dd(){} use(){ this.#\\u0061dd(); } }",
-        "function caller(){ Box?.\\u0061dd(); runJob(\"\\u0061\"); }",
+        'function caller(){ Box?.\\u0061dd(); runJob("\\u0061"); }',
         "function \\u01c5elta(){}",
       ].join("\n") + "\n",
     );
@@ -2832,7 +3857,10 @@ describe("locateSymbols", () => {
     const r39Dir = join(dir, "r39_cases");
     mkdirSync(r39Dir, { recursive: true });
     // 2. Static bracketed property key `['sync']: () => {}` outlines as `Api.sync` and locates def + ref.
-    writeFileSync(join(r39Dir, "bracket.ts"), "export const Api = { ['sync']: () => {} };\nApi.sync();\n");
+    writeFileSync(
+      join(r39Dir, "bracket.ts"),
+      "export const Api = { ['sync']: () => {} };\nApi.sync();\n",
+    );
     const r39Bracket = await locateSymbols({ cwd: dir, path: "r39_cases", queries: ["Api.sync"] });
     assert.equal(r39Bracket.totalDefs, 1, `r39 bracket def:\n${r39Bracket.text}`);
     assert.equal(r39Bracket.totalRefs, 1, `r39 bracket ref:\n${r39Bracket.text}`);
@@ -2847,7 +3875,11 @@ describe("locateSymbols", () => {
       join(r39Dir, "tpl.cpp"),
       "namespace api { template<class T> struct Box { static void make() {} }; }\nvoid use() { api::Box<int>::make(); }\n",
     );
-    const r39CppTpl = await locateSymbols({ cwd: dir, path: "r39_cases", queries: ["api::Box::make"] });
+    const r39CppTpl = await locateSymbols({
+      cwd: dir,
+      path: "r39_cases",
+      queries: ["api::Box::make"],
+    });
     assert.equal(r39CppTpl.totalDefs, 1, `r39 cpp tpl def:\n${r39CppTpl.text}`);
     assert.equal(r39CppTpl.totalRefs, 1, `r39 cpp tpl ref:\n${r39CppTpl.text}`);
   });
@@ -2857,7 +3889,10 @@ describe("locateSymbols", () => {
     // 4. Unicode simple case-folding (`\u017Fave` / `ſave` <-> `save`) agrees between discovery and ranking.
     const r39LongSDir = join(dir, "r39_longs");
     mkdirSync(r39LongSDir, { recursive: true });
-    writeFileSync(join(r39LongSDir, "s.js"), "function \\u017Fave() {}\nfunction caller() { \\u017Fave(); }\n");
+    writeFileSync(
+      join(r39LongSDir, "s.js"),
+      "function \\u017Fave() {}\nfunction caller() { \\u017Fave(); }\n",
+    );
     const r39LongS = await locateSymbols({ cwd: dir, path: "r39_longs", queries: ["save"] });
     assert.equal(r39LongS.totalDefs, 1, `r39 long-s def:\n${r39LongS.text}`);
     assert.equal(r39LongS.totalRefs, 1, `r39 long-s ref:\n${r39LongS.text}`);
@@ -2915,7 +3950,11 @@ describe("locateSymbols", () => {
       join(r40Dir, "deep_tpl.cpp"),
       "namespace api { template<class T> struct Box { static void make() {} }; }\nvoid use() { api::Box<std::vector<std::vector<std::vector<int>>>>::make(); }\n",
     );
-    const r40DeepTpl = await locateSymbols({ cwd: dir, path: "r40_cases", queries: ["api::Box::make"] });
+    const r40DeepTpl = await locateSymbols({
+      cwd: dir,
+      path: "r40_cases",
+      queries: ["api::Box::make"],
+    });
     assert.equal(r40DeepTpl.totalDefs, 1);
     assert.equal(r40DeepTpl.totalRefs, 1, `r40 deep cpp tpl ref:\n${r40DeepTpl.text}`);
   });
@@ -2955,7 +3994,11 @@ describe("locateSymbols", () => {
     const r41HexCallDir = join(dir, "r41_hex_call");
     mkdirSync(r41HexCallDir, { recursive: true });
     writeFileSync(join(r41HexCallDir, "call.js"), "Api['s\\x79nc']();\n");
-    const r41HexCall = await locateSymbols({ cwd: dir, path: "r41_hex_call", queries: ["Api.sync"] });
+    const r41HexCall = await locateSymbols({
+      cwd: dir,
+      path: "r41_hex_call",
+      queries: ["Api.sync"],
+    });
     assert.equal(r41HexCall.totalRefs, 1, `r41 hex bracket caller:\n${r41HexCall.text}`);
   });
 
@@ -2965,7 +4008,10 @@ describe("locateSymbols", () => {
       source: "export const Api = { ['\\\\u0061']: () => {} };\n",
       maxDepth: 4,
     });
-    assert.ok(r41LitBs.entries.some((e) => e.qualifiedName === "Api.\\u0061"), `got:\n${JSON.stringify(r41LitBs.entries)}`);
+    assert.ok(
+      r41LitBs.entries.some((e) => e.qualifiedName === "Api.\\u0061"),
+      `got:\n${JSON.stringify(r41LitBs.entries)}`,
+    );
     assert.ok(!r41LitBs.entries.some((e) => e.qualifiedName === "Api.a"));
   });
 
@@ -2975,7 +4021,10 @@ describe("locateSymbols", () => {
       source: "exports.Api = { TIMEOUT: 30 };\n",
       maxDepth: 4,
     });
-    assert.ok(r41CjsScalar.entries.some((e) => e.qualifiedName === "Api.TIMEOUT"), `got:\n${JSON.stringify(r41CjsScalar.entries)}`);
+    assert.ok(
+      r41CjsScalar.entries.some((e) => e.qualifiedName === "Api.TIMEOUT"),
+      `got:\n${JSON.stringify(r41CjsScalar.entries)}`,
+    );
   });
 
   it("finds a template call with a greater-than expression in the argument", async (t) => {
@@ -3013,7 +4062,11 @@ describe("locateSymbols", () => {
       `void use(){ log("${"<".repeat(64_000)}"); api::Box<int>::make(); }\n`,
     );
     const tPerf0 = performance.now();
-    const r41Perf = await locateSymbols({ cwd: dir, path: "r41_cpp_perf", queries: ["api::Box::make"] });
+    const r41Perf = await locateSymbols({
+      cwd: dir,
+      path: "r41_cpp_perf",
+      queries: ["api::Box::make"],
+    });
     const perfMs = performance.now() - tPerf0;
     assert.equal(r41Perf.totalRefs, 1);
     assert.ok(perfMs < 1500, `r41 64k < took ${perfMs.toFixed(1)}ms (expected O(N))`);
@@ -3046,7 +4099,10 @@ describe("locateSymbols", () => {
       source: "const TIMEOUT = 30;\nexports.Api = { TIMEOUT };\n",
       maxDepth: 4,
     });
-    assert.ok(r42Shorthand.entries.some((e) => e.qualifiedName === "Api.TIMEOUT"), `got:\n${JSON.stringify(r42Shorthand.entries)}`);
+    assert.ok(
+      r42Shorthand.entries.some((e) => e.qualifiedName === "Api.TIMEOUT"),
+      `got:\n${JSON.stringify(r42Shorthand.entries)}`,
+    );
   });
 
   it("finds calls and references inside C++ template arguments", async (t) => {
@@ -3076,7 +4132,10 @@ describe("locateSymbols", () => {
     const r43Lam = await locateSymbols({ cwd: dir, path: "r42_cpp", queries: ["api::Box::make"] });
     assert.equal(r43Lam.totalRefs, 4, `r43 lambda template arg caller:\n${r43Lam.text}`);
     const r43Cmp = await locateSymbols({ cwd: dir, path: "r42_cpp", queries: ["a::foo"] });
-    assert.equal(r43Cmp.totalRefs, 0, `r43 spaced comparison must not match a::foo:\n${r43Cmp.text}`);
+    assert.equal(
+      r43Cmp.totalRefs,
+      0,
+      `r43 spaced comparison must not match a::foo:\n${r43Cmp.text}`,
+    );
   });
-
 });

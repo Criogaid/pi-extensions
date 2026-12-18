@@ -77,7 +77,11 @@ export function textWithoutComments(node: SyntaxNode, endIndex = node.endIndex):
   return out;
 }
 
-export function nodeNameSpan(node: SyntaxNode): { nameLine: number; nameCol: number; nameEndCol: number } {
+export function nodeNameSpan(node: SyntaxNode): {
+  nameLine: number;
+  nameCol: number;
+  nameEndCol: number;
+} {
   const startRow = node.startPosition.row;
   return {
     nameLine: startRow + 1,

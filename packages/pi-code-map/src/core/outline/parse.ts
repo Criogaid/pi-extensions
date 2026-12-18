@@ -19,7 +19,8 @@ const NO_KEYWORDS: ReadonlyMap<number, RestoredKeyword> = new Map();
 
 /** Rewrite syntax the grammar rejects before the first parse. */
 function normalizeSource(spec: LangSpec, source: string): NormalizedSource {
-  if (spec.id === "cpp") return { text: normalizeCppSpacedOperators(source), restoredKeywords: NO_KEYWORDS };
+  if (spec.id === "cpp")
+    return { text: normalizeCppSpacedOperators(source), restoredKeywords: NO_KEYWORDS };
   const rust = spec.id === "rust" ? normalizeRust2024Extern(source) : null;
   return rust !== null
     ? { text: rust.text, restoredKeywords: rust.restoredSafeStarts }
@@ -34,11 +35,17 @@ function renormalizeFromTree(spec: LangSpec, tree: Tree, text: string): Normaliz
   }
   if (spec.id !== "cpp") return null;
   const blanked = blankCpp20ModuleExportFromTree(tree, text);
-  return blanked === null ? null : { text: blanked.text, restoredKeywords: blanked.restoredExportStarts };
+  return blanked === null
+    ? null
+    : { text: blanked.text, restoredKeywords: blanked.restoredExportStarts };
 }
 
 /** Parse `source` with Tree-sitter and collect its declarations down to `maxDepth`. */
-export async function parseEntries(spec: LangSpec, source: string, maxDepth: number): Promise<OutlineEntry[]> {
+export async function parseEntries(
+  spec: LangSpec,
+  source: string,
+  maxDepth: number,
+): Promise<OutlineEntry[]> {
   const language = await getLanguage(spec);
   const parser = new Parser();
   let tree: Tree | null = null;
@@ -57,7 +64,8 @@ export async function parseEntries(spec: LangSpec, source: string, maxDepth: num
     const entries = collectEntries(tree.rootNode, {
       spec,
       maxDepth,
-      originalSource: parsed.text !== source && parsed.text.length === source.length ? source : null,
+      originalSource:
+        parsed.text !== source && parsed.text.length === source.length ? source : null,
       restoredKeywords: parsed.restoredKeywords,
     });
     return normalizeKinds(entries, spec);

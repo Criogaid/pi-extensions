@@ -37,7 +37,12 @@ function declaratorsOf(declaration: SyntaxNode): SyntaxNode[] {
   return declaration.childrenForFieldName("declarator").filter((d): d is SyntaxNode => d !== null);
 }
 
-function walkTagBody(ctx: WalkContext, site: DeclSite, { tag, body }: DefinedTag, scopeName: string): void {
+function walkTagBody(
+  ctx: WalkContext,
+  site: DeclSite,
+  { tag, body }: DefinedTag,
+  scopeName: string,
+): void {
   if (!ctx.spec.containerTypes.has(tag.type)) return;
   const scopePath = scopeName ? [...site.scopePath, scopeName] : site.scopePath;
   const inherited = CLASS_SPECIFIERS.has(tag.type)
@@ -48,7 +53,9 @@ function walkTagBody(ctx: WalkContext, site: DeclSite, { tag, body }: DefinedTag
 
 function hasInlineDefinition(friend: SyntaxNode): boolean {
   return namedChildrenOf(friend).some(
-    (c) => c.type === "function_definition" || (c.type === "template_declaration" && hasInlineDefinition(c)),
+    (c) =>
+      c.type === "function_definition" ||
+      (c.type === "template_declaration" && hasInlineDefinition(c)),
   );
 }
 
@@ -137,7 +144,8 @@ function emitDeclaration(ctx: WalkContext, site: DeclSite): number {
   const isMulti = declarators.length > 1;
   for (const [i, declarator] of declarators.entries()) {
     const isPrototype = isDirectFunctionPrototype(declarator);
-    if (!isPrototype && !(target.type === "declaration" && isConstCppBinding(declarator, target))) continue;
+    if (!isPrototype && !(target.type === "declaration" && isConstCppBinding(declarator, target)))
+      continue;
     const info = extractNameInfo(declarator);
     if (!info.name) continue;
     const { shortName, fullName } = splitQualifiedName(info.name, ctx.spec.separator);
@@ -170,7 +178,9 @@ export const cFamilyRules: LanguageRules = {
         return emitDeclaration(ctx, site);
       default:
         // A tag without a body (`struct Foo;`) is a forward declaration.
-        return CLASS_SPECIFIERS.has(target.type) && !target.childForFieldName("body") ? site.index : null;
+        return CLASS_SPECIFIERS.has(target.type) && !target.childForFieldName("body")
+          ? site.index
+          : null;
     }
   },
   bodyInherited: (site) =>

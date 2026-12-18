@@ -79,7 +79,11 @@ export function normalizeRust2024Extern(source: string): RustExternNormalizeResu
     // Rust raw strings: `r"..."`, `r#"..."#`, `br#"..."#`, `cr#"..."#`.
     let rPos = -1;
     if (c === "r" && (pos === 0 || !/[A-Za-z0-9_]/.test(source[pos - 1]))) rPos = pos;
-    else if ((c === "b" || c === "c") && source[pos + 1] === "r" && (pos === 0 || !/[A-Za-z0-9_]/.test(source[pos - 1]))) {
+    else if (
+      (c === "b" || c === "c") &&
+      source[pos + 1] === "r" &&
+      (pos === 0 || !/[A-Za-z0-9_]/.test(source[pos - 1]))
+    ) {
       rPos = pos + 1;
     }
     if (rPos !== -1) {
@@ -159,12 +163,18 @@ export function normalizeRust2024Extern(source: string): RustExternNormalizeResu
       ) {
         const afterSafe = skipWsAndComments(i + 4);
         if (
-          (source.startsWith("fn", afterSafe) && !/[A-Za-z0-9_]/.test(source[afterSafe + 2] ?? "")) ||
-          (source.startsWith("static", afterSafe) && !/[A-Za-z0-9_]/.test(source[afterSafe + 6] ?? ""))
+          (source.startsWith("fn", afterSafe) &&
+            !/[A-Za-z0-9_]/.test(source[afterSafe + 2] ?? "")) ||
+          (source.startsWith("static", afterSafe) &&
+            !/[A-Za-z0-9_]/.test(source[afterSafe + 6] ?? ""))
         ) {
           edits.push({ start: i, end: i + 4, replacement: "    " });
           const lc = lineColAt(i);
-          restoredSafeStarts.set(afterSafe, { startIndex: i, startLine: lc.startLine, startCol: lc.startCol });
+          restoredSafeStarts.set(afterSafe, {
+            startIndex: i,
+            startLine: lc.startLine,
+            startCol: lc.startCol,
+          });
           i += 4;
           continue;
         }
