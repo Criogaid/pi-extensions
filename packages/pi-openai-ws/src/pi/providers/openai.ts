@@ -6,10 +6,10 @@ import {
   type StreamFunction,
 } from "@earendil-works/pi-ai";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/compat";
-import { websocketRoute, record } from "./request.ts";
-import { transportSession, withTurnState, turnHeaders } from "./session.ts";
-import { Recovery } from "./recovery.ts";
-import { ResponsesSse } from "./sse.ts";
+import { websocketRoute, record } from "../request.ts";
+import { transportSession, withTurnState, turnHeaders } from "../session.ts";
+import { Recovery } from "../recovery.ts";
+import { ResponsesSse } from "../sse.ts";
 
 const responses = openAIResponsesApi();
 // WS progress resets the idle timer. The SDK timer covers the whole wait

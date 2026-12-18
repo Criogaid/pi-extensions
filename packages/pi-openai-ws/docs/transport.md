@@ -27,18 +27,18 @@ Without a session ID or with `cacheRetention: "none"`, each request uses a separ
 ## Disconnects and retries
 
 - **Before output** — If the send limit allows, a disconnect, network handshake failure, or idle timeout gets one fresh WS attempt with full input. If that fails, the request falls back to HTTP SSE. A handshake timeout or HTTP rejection goes straight to SSE. Lifecycle events, metadata, and empty reasoning are buffered and discarded if the attempt is replaced.
-- **At the 60-minute connection limit** — When sends remain, the extension opens a fresh socket [up to twice per request](../src/recovery.ts#L24). Expiration does not count as a WS failure. A further expiration falls back to SSE if the send budget permits. A missing parent response gets one full resend.
+- **At the 60-minute connection limit** — When sends remain, the extension opens a fresh socket [up to twice per request](../src/pi/recovery.ts#L24). Expiration does not count as a WS failure. A further expiration falls back to SSE if the send budget permits. A missing parent response gets one full resend.
 - **After output** — The extension never replays a request once it sees text, nonempty reasoning, a message item, or a tool call. Interruptions preserve partial content and the error. Pi can recognize the original connection-limit message and retry on a new socket. Cancellation, callback failures, and other WS API errors also stop the request.
 
 ## Send limits and timeouts
 
 - **Send budget** — When `retry.provider.maxRetries` is set, WS generation frames and HTTP POSTs together are limited to `1 + maxRetries`. With `0`, a handshake that sends no frame still leaves one HTTP attempt. Pi decides whether and when to retry HTTP within the remaining budget, including 429 quota errors, `x-should-retry`, and `Retry-After`.
-- **Timeouts** — `websocketConnectTimeoutMs` covers the [WS handshake](../src/socket.ts#L10) and defaults to 15 seconds. On WS, each event resets the `timeoutMs` idle timer, including events held before output. HTTP fallback uses Pi's normal SDK timeout and error handling.
+- **Timeouts** — `websocketConnectTimeoutMs` covers the [WS handshake](../src/pi/socket.ts#L10) and defaults to 15 seconds. On WS, each event resets the `timeoutMs` idle timer, including events held before output. HTTP fallback uses Pi's normal SDK timeout and error handling.
 
 ## Cooldowns and connection isolation
 
-- **Temporary fallback** — The [cooldown](../src/session.ts#L13-L15) starts at 30 seconds and doubles on consecutive fallbacks up to five minutes. Requests during the pause use SSE without extending it. The next request after expiry tries WS. Success resets the backoff. Three consecutive interruptions also start a pause if output has begun or the send budget is exhausted. Close code 1009 and [handshake statuses 400, 404, 405, 426, and 501](../src/socket.ts#L11-L12) use the longest pause immediately.
-- **Isolation** — Connections and cooldowns are scoped to the session, endpoint, and auth/header digest and cleared on session shutdown. Sockets [close after five idle minutes and rotate before reuse at 45 minutes](../src/session.ts#L11-L12). Same-turn WS and HTTP fallback requests propagate `x-codex-turn-state` until the model, endpoint, credentials, or turn changes.
+- **Temporary fallback** — The [cooldown](../src/pi/session.ts#L13-L15) starts at 30 seconds and doubles on consecutive fallbacks up to five minutes. Requests during the pause use SSE without extending it. The next request after expiry tries WS. Success resets the backoff. Three consecutive interruptions also start a pause if output has begun or the send budget is exhausted. Close code 1009 and [handshake statuses 400, 404, 405, 426, and 501](../src/pi/socket.ts#L11-L12) use the longest pause immediately.
+- **Isolation** — Connections and cooldowns are scoped to the session, endpoint, and auth/header digest and cleared on session shutdown. Sockets [close after five idle minutes and rotate before reuse at 45 minutes](../src/pi/session.ts#L11-L12). Same-turn WS and HTTP fallback requests propagate `x-codex-turn-state` until the model, endpoint, credentials, or turn changes.
 
 ## Gateway events and errors
 
@@ -46,4 +46,4 @@ Pi formats API errors on both transports, including the code and status from `re
 
 ## Upload statistics
 
-Run `/ws` to see whether the last connection is paused, seconds remaining, and session totals for new connections, reuse, reconnects, full and incremental requests, failures, and fallbacks. Upload counts compare UTF-8 JSON payloads with socket bytes written, excluding handshake, TLS, IP, and HTTP fallback traffic. WS negotiates `permessage-deflate` ([zlib level 4](../src/socket.ts#L13)) and uses uncompressed frames when unavailable.
+Run `/ws` to see whether the last connection is paused, seconds remaining, and session totals for new connections, reuse, reconnects, full and incremental requests, failures, and fallbacks. Upload counts compare UTF-8 JSON payloads with socket bytes written, excluding handshake, TLS, IP, and HTTP fallback traffic. WS negotiates `permessage-deflate` ([zlib level 4](../src/pi/socket.ts#L13)) and uses uncompressed frames when unavailable.
