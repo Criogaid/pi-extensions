@@ -16,10 +16,10 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { apiConfig, catalogModels, resolveCatalog } from "./catalog.ts";
 import { parseConfig } from "./config.ts";
-import { pluginConfigPath } from "./generated/config.ts";
-import modelCatalog from "./index.ts";
-import { deferred } from "./deferred.testing.ts";
-import { waitForState } from "./wait-for-state.testing.ts";
+import { pluginConfigPath } from "../generated/config.ts";
+import modelCatalog from "../index.ts";
+import { deferred } from "../deferred.testing.ts";
+import { waitForState } from "../wait-for-state.testing.ts";
 
 let directory: string;
 let previousAgentDir: string | undefined;
@@ -117,7 +117,7 @@ async function loadSession(
     settingsManager,
     additionalExtensionPaths: [
       ...extraExtensions,
-      ...(withExtension ? [join(import.meta.dirname, "./index.ts")] : []),
+      ...(withExtension ? [join(import.meta.dirname, "../index.ts")] : []),
     ],
     noSkills: true,
     noPromptTemplates: true,
