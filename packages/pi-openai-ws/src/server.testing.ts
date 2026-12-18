@@ -1,5 +1,42 @@
 import http from "node:http";
-import { WebSocketServer } from "ws";
+import type { TestContext } from "node:test";
+import type { AddressInfo, Socket } from "node:net";
+import { type WebSocket, WebSocketServer } from "ws";
+
+// The gateway records raw wire JSON, including deliberately malformed fixtures.
+export type WireObject = Record<string, any>;
+export interface WireFrame extends WireObject {
+  input: WireObject[];
+  tools?: WireObject[];
+}
+export interface GatewayLog {
+  requests: {
+    path: string | undefined;
+    auth: string | undefined;
+    account: string | string[] | undefined;
+  }[];
+  frames: WireFrame[];
+  posts: { path: string | undefined; body: WireFrame; turnState: string | string[] | undefined }[];
+  reject: boolean | number;
+  tool: boolean;
+  url: string;
+  headers?: http.IncomingHttpHeaders;
+  turnState?: string;
+  handshakeTurnState?: string | string[];
+  features?: string | string[];
+  metadata?: string;
+  previousBytes?: number;
+  written?: number;
+  compression?: string;
+  expire?: boolean;
+  earlyError?: boolean;
+  interrupt?: boolean;
+  toolFrame?: number;
+  toolInputTokens?: number;
+  onFrame?: (ws: WebSocket, frame: WireFrame) => unknown;
+  onPost?: (res: http.ServerResponse) => unknown;
+  onUpgrade?: (socket: Socket) => unknown;
+}
 
 export const connectionLimit = {
   code: "websocket_connection_limit_reached",
@@ -7,7 +44,7 @@ export const connectionLimit = {
     "Responses websocket connection limit reached (60 minutes). Create a new websocket connection to continue.",
 };
 
-export function events(i, tool = false, inputTokens = 3) {
+export function events(i: number, tool = false, inputTokens = 3) {
   const item = tool
     ? {
         type: "function_call",
@@ -74,7 +111,7 @@ export function events(i, tool = false, inputTokens = 3) {
     },
   ];
 }
-export async function gateway(t) {
+export async function gateway(t: TestContext) {
   const item = { type: "compaction", encrypted_content: "opaque" };
   const compact = [
     { type: "response.output_item.done", output_index: 0, item },
@@ -83,12 +120,13 @@ export async function gateway(t) {
       response: { id: "resp_compact", status: "completed", output: [item] },
     },
   ];
-  const log = {
+  const log: GatewayLog = {
     requests: [],
     frames: [],
     posts: [],
     reject: false,
     tool: false,
+    url: "",
   };
   const server = http.createServer(async (req, res) => {
     let data = "";
@@ -101,7 +139,7 @@ export async function gateway(t) {
     if (log.onPost?.(res)) return;
     res.writeHead(200, { "content-type": "text/event-stream" });
     const response =
-      log.posts.at(-1).body.input.at(-1)?.type === "compaction_trigger" ? compact : events(99);
+      log.posts.at(-1)!.body.input.at(-1)?.type === "compaction_trigger" ? compact : events(99);
     res.end(response.map((e) => "data: " + JSON.stringify(e) + "\n\n").join(""));
   });
   const sockets = new WebSocketServer({
@@ -121,14 +159,14 @@ export async function gateway(t) {
       account: req.headers["chatgpt-account-id"],
     });
     log.headers = req.headers;
-    if (log.onUpgrade?.(socket)) return;
+    if (log.onUpgrade?.(socket as Socket)) return;
     if (log.reject) {
       socket.end(
         `HTTP/1.1 ${log.reject === true ? 503 : log.reject} Rejected\r\nConnection: close\r\n\r\n`,
       );
       return;
     }
-    log.previousBytes = socket.bytesRead;
+    log.previousBytes = req.socket.bytesRead;
     sockets.handleUpgrade(req, socket, head, (ws) =>
       ws.on("message", (buf) => {
         if (log.metadata)
@@ -141,10 +179,10 @@ export async function gateway(t) {
         log.written = req.socket.bytesRead - (log.previousBytes ?? req.socket.bytesRead);
         log.previousBytes = req.socket.bytesRead;
         log.compression = ws.extensions;
-        const frame = JSON.parse(buf);
+        const frame: WireFrame = JSON.parse(buf.toString());
         log.frames.push(frame);
         if (log.onFrame?.(ws, frame)) return;
-        if (log.expire && log.frames.at(-1).previous_response_id) {
+        if (log.expire && log.frames.at(-1)!.previous_response_id) {
           ws.send(
             JSON.stringify({
               type: "error",
@@ -176,19 +214,19 @@ export async function gateway(t) {
         }
         const tool = log.frames.length === log.toolFrame;
         const response =
-          log.frames.at(-1).input.at(-1)?.type === "compaction_trigger"
+          log.frames.at(-1)!.input.at(-1)?.type === "compaction_trigger"
             ? compact
             : events(log.frames.length, tool, tool ? log.toolInputTokens : undefined);
         for (const event of response) ws.send(JSON.stringify(event));
       }),
     );
   });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     for (const ws of sockets.clients) ws.terminate();
     server.closeAllConnections();
     server.close();
   });
-  log.url = "http://127.0.0.1:" + server.address().port + "/v1";
+  log.url = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/v1";
   return log;
 }

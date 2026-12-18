@@ -1,14 +1,15 @@
+import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { gateway } from "./server.mjs";
-import { setup, user } from "./setup.mjs";
+import { gateway } from "./server.testing.ts";
+import { setup, user } from "./setup.testing.ts";
 test("cached transport respects JSON history, usage, request hooks and session cleanup", async (t) => {
   const { g, messages, call, close, stats } = await setup(t);
-  const seen = [];
-  const options = {
-    onPayload: (body) => ({ ...body, metadata: { kind: "test" } }),
+  const seen: unknown[] = [];
+  const options: SimpleStreamOptions = {
+    onPayload: (body) => ({ ...(body as object), metadata: { kind: "test" } }),
     onProviderStreamEvent: (e) => {
-      seen.push(e.type);
+      seen.push((e as { type: string }).type);
     },
   };
   const first = await call(options);
@@ -37,8 +38,12 @@ test("cached transport respects JSON history, usage, request hooks and session c
 for (const source of ["handshake", "metadata"])
   test("turn state from " + source + " is scoped to one run", async (t) => {
     const { g, call, messages, lifecycle } = await setup(t);
-    const responses = [];
-    const options = { onResponse: (r) => responses.push(r) };
+    const responses: Parameters<NonNullable<SimpleStreamOptions["onResponse"]>>[0][] = [];
+    const options: SimpleStreamOptions = {
+      onResponse: (r) => {
+        responses.push(r);
+      },
+    };
     lifecycle("agent_start");
     if (source === "handshake") g.turnState = "first";
     g.metadata = source === "metadata" ? "first" : "ignored";
@@ -61,7 +66,7 @@ test("upload counters match the receiving socket and UTF-8 sizes", async (t) => 
   messages[0] = user("重复数据".repeat(10000));
   const one = await call();
   const payload = Buffer.byteLength(JSON.stringify(g.frames[0]));
-  const wire = g.written;
+  const wire = g.written!;
   assert.ok(wire > 0 && wire < payload);
   assert.ok((await stats()).includes(`Last upload: ${payload} B → ${wire} B`));
   messages.push(one, user("next"));
@@ -70,7 +75,7 @@ test("upload counters match the receiving socket and UTF-8 sizes", async (t) => 
   assert.ok(result.includes("permessage-deflate"));
   assert.ok(
     result.includes(
-      `Total uploaded: ${payload + Buffer.byteLength(JSON.stringify(g.frames[1]))} B → ${wire + g.written} B`,
+      `Total uploaded: ${payload + Buffer.byteLength(JSON.stringify(g.frames[1]))} B → ${wire + g.written!} B`,
     ),
   );
 });
@@ -94,8 +99,9 @@ test("tool result continues on the same connection", async (t) => {
     },
   ];
   const reply = await call({}, { tools });
-  assert.equal(g.frames[0].tools[0].name, "lookup");
+  assert.equal(g.frames[0].tools![0].name, "lookup");
   const tool = reply.content.find((c) => c.type === "toolCall");
+  assert.ok(tool);
   assert.deepEqual(tool.arguments, { id: 42 });
   messages.push(reply, {
     role: "toolResult",
@@ -135,7 +141,7 @@ test("zero retries returns a missing parent error after one generation frame", a
   assert.equal(g.frames[1].previous_response_id, "resp_1");
   assert.equal(g.posts.length, 0);
   assert.equal(reply.stopReason, "error");
-  assert.match(reply.errorMessage, /missing parent/);
+  assert.match(reply.errorMessage!, /missing parent/);
   await call({ maxRetries: 0 });
   assert.equal(g.frames[2].previous_response_id, undefined);
   assert.equal(g.frames[2].input.length, 3);
@@ -161,7 +167,7 @@ for (const [options, expectedFrames, expectedPosts] of [
   [{ maxRetries: 2 }, 3, 0],
   [{ maxRetries: 3 }, 3, 1],
   [{}, 3, 1],
-]) {
+] satisfies [SimpleStreamOptions, number, number][]) {
   test(`a connection limit spends the shared budget at maxRetries=${options.maxRetries}`, async (t) => {
     const { g, request } = await setup(t);
     g.onFrame = (socket) => {
@@ -183,7 +189,7 @@ for (const [options, expectedFrames, expectedPosts] of [
       assert.equal(reply.responseId, "resp_99");
     } else {
       assert.equal(reply.stopReason, "error");
-      assert.match(reply.errorMessage, /connection limit/);
+      assert.match(reply.errorMessage!, /connection limit/);
     }
     if (options.maxRetries === 0) {
       // The next request can still use WS after a single connection-limit error.
@@ -204,10 +210,10 @@ test("zero retries prevents HTTP replay but the next request still tries WS", as
   assert.equal(g.frames.length, 1);
   assert.equal(g.posts.length, 0);
   assert.equal(reply.stopReason, "error");
-  assert.match(reply.errorMessage, /before output/);
+  assert.match(reply.errorMessage!, /before output/);
 
   const next = await request({ maxRetries: 0 });
-  assert.match(next.errorMessage, /before output/);
+  assert.match(next.errorMessage!, /before output/);
   assert.equal(g.frames.length, 2);
   assert.equal(g.posts.length, 0);
 
@@ -221,7 +227,7 @@ for (const [options, expectedPosts] of [
   [{ maxRetries: 2 }, 1],
   [{ maxRetries: 3 }, 2],
   [{}, 1],
-]) {
+] satisfies [SimpleStreamOptions, number][]) {
   test(`HTTP retries use the budget left after a WS reconnect at maxRetries=${options.maxRetries}`, async (t) => {
     const { g, request } = await setup(t);
     g.onFrame = (socket) => {
@@ -239,10 +245,10 @@ for (const [options, expectedPosts] of [
     assert.equal(g.posts.length, expectedPosts);
     if (expectedPosts === 0) {
       assert.equal(reply.stopReason, "error");
-      assert.match(reply.errorMessage, /before output/);
+      assert.match(reply.errorMessage!, /before output/);
     } else if (expectedPosts === 1) {
       assert.equal(reply.stopReason, "error");
-      assert.match(reply.errorMessage, /fixture unavailable/);
+      assert.match(reply.errorMessage!, /fixture unavailable/);
     } else {
       assert.equal(reply.responseId, "resp_99");
     }
@@ -254,6 +260,7 @@ test("partial output is never replayed over SSE", async (t) => {
   g.interrupt = true;
   const reply = await request({ maxRetries: 2 });
   assert.equal(reply.stopReason, "error");
+  assert.equal(reply.content[0]?.type, "text");
   assert.equal(reply.content[0]?.text, "测试成功");
   assert.equal(g.posts.length, 0);
   assert.equal(g.frames.length, 1);
@@ -265,7 +272,7 @@ test("image input and changed tool definitions are sent in full", async (t) => {
     { type: "image", mimeType: "image/png", data: "aGVsbG8=" },
   ];
   messages.push(await call(), user("continue"));
-  assert.ok(g.frames[0].input[0].content.some((c) => c.type === "input_image"));
+  assert.ok(g.frames[0].input[0].content.some((c: { type: string }) => c.type === "input_image"));
   await call(
     {},
     {
@@ -283,7 +290,7 @@ test("image input and changed tool definitions are sent in full", async (t) => {
 });
 test("plain websocket reuses the socket and resends the full history", async (t) => {
   const { g, messages, call } = await setup(t);
-  const options = { transport: "websocket" };
+  const options: SimpleStreamOptions = { transport: "websocket" };
   messages.push(await call(options), user("second"));
   await call(options);
   assert.equal(g.requests.length, 1);
@@ -306,7 +313,7 @@ test("a gateway error wins over a close and is not retried", async (t) => {
   g.earlyError = true;
   const result = await request({ maxRetries: 2 });
   assert.equal(result.stopReason, "error");
-  assert.match(result.errorMessage, /fixture rejected/);
+  assert.match(result.errorMessage!, /fixture rejected/);
   assert.equal(g.frames.length, 1);
   assert.equal(g.posts.length, 0);
 });

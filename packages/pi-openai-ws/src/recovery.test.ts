@@ -1,8 +1,9 @@
-import test from "node:test";
+import type { WebSocket } from "ws";
+import test, { type TestContext } from "node:test";
 import { getCacheWarmingRequestOptions, isRetryableAssistantError } from "@earendil-works/pi-ai";
 import assert from "node:assert/strict";
-import { events, connectionLimit } from "./server.mjs";
-import { setup, user } from "./setup.mjs";
+import { events, connectionLimit } from "./server.testing.ts";
+import { setup, user } from "./setup.testing.ts";
 
 const empty = [
   events(0)[0],
@@ -24,14 +25,14 @@ const empty = [
     item: { type: "reasoning", id: "rs_0", summary: [{ text: "" }] },
   },
 ];
-function send(socket, ...items) {
+function send(socket: WebSocket, ...items: unknown[]) {
   for (const event of items) socket.send(JSON.stringify(event));
   return true;
 }
-function clock(t) {
+function clock(t: TestContext) {
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
-  return (seconds) => {
+  return (seconds: number) => {
     now += seconds * 1000;
   };
 }
@@ -57,14 +58,14 @@ for (const [name, event] of [
     const { call, messages, stream, g, stats, lifecycle } = await setup(t);
     lifecycle("agent_start");
     messages.push(await call(), user("next"));
-    const seen = [];
+    const seen: unknown[] = [];
     g.onFrame = (socket) => g.frames.length === 2 && send(socket, ...empty, event);
     const source = stream({
       onResponse: (r) => {
         seen.push(r.status);
       },
       onProviderStreamEvent: (e) => {
-        seen.push(e.type);
+        seen.push((e as { type: string }).type);
       },
     });
     const emitted = [];
@@ -87,7 +88,7 @@ for (const [name, event] of [
 test("a limit after text preserves the actual error and next request opens a fresh WS", async (t) => {
   const { g, request, call, stats } = await setup(t);
   const failure = { type: "error", error: connectionLimit };
-  const seen = [];
+  const seen: unknown[] = [];
   g.onFrame = (ws) => send(ws, ...events(1).slice(0, 4), failure);
   const result = await request({
     maxRetries: 4,
@@ -98,7 +99,7 @@ test("a limit after text preserves the actual error and next request opens a fre
   assert.equal(result.stopReason, "error");
   assert.equal(result.errorMessage, connectionLimit.message);
   assert.equal(isRetryableAssistantError(result), true);
-  assert.equal(result.content[0].text, "测试成功");
+  assert.equal((result.content[0] as { text: string }).text, "测试成功");
   assert.deepEqual(seen.at(-1), failure);
   assert.equal(g.frames.length, 1);
   assert.match(await stats(), /WS failures: 0/);
@@ -118,7 +119,7 @@ test("an expired parent behind lifecycle events is resent only once", async (t) 
       message: "missing",
     });
   const reply = await request({ maxRetries: 5 });
-  assert.match(reply.errorMessage, /missing/);
+  assert.match(reply.errorMessage!, /missing/);
   assert.equal(g.frames.length, 3);
   assert.equal(g.frames[1].previous_response_id, "resp_1");
   assert.equal(g.frames[2].previous_response_id, undefined);
@@ -136,10 +137,10 @@ for (const close of [1006, 1011])
       else socket.close(close, "upstream websocket proxy failed");
       return true;
     };
-    const seen = [];
+    const seen: unknown[] = [];
     const reply = await call({
       onProviderStreamEvent: (e) => {
-        seen.push(e.type);
+        seen.push((e as { type: string }).type);
       },
     });
     assert.deepEqual(
@@ -147,9 +148,9 @@ for (const close of [1006, 1011])
       events(3).map((e) => e.type),
     );
     assert.equal(reply.responseId, "resp_3");
-    assert.equal(reply.diagnostics[0].type, "provider_transport_failure");
-    assert.equal(reply.diagnostics[0].details.eventsEmitted, false);
-    assert.match(reply.diagnostics[0].error.message, new RegExp(String(close)));
+    assert.equal(reply.diagnostics![0].type, "provider_transport_failure");
+    assert.equal(reply.diagnostics![0].details!.eventsEmitted, false);
+    assert.match(reply.diagnostics![0].error!.message, new RegExp(String(close)));
     assert.equal(g.requests.length, 2);
     assert.equal(g.frames[2].input.length, 3);
     assert.equal(g.frames[2].previous_response_id, undefined);
@@ -188,7 +189,7 @@ for (const item of [
     };
     const result = await request({ maxRetries: 3 });
     assert.equal(result.stopReason, "error");
-    assert.equal(result.diagnostics[0].details.eventsEmitted, true);
+    assert.equal(result.diagnostics![0].details!.eventsEmitted, true);
     assert.equal(g.frames.length, 1);
     assert.equal(g.posts.length, 0);
   });
@@ -211,7 +212,7 @@ test("nonempty reasoning delta prevents replay even on a missing parent", async 
       },
     );
   const result = await request();
-  assert.equal(result.content[0].thinking, "visible");
+  assert.equal((result.content[0] as { thinking: string }).thinking, "visible");
   assert.equal(result.stopReason, "error");
   assert.equal(g.frames.length, 1);
   assert.equal(g.posts.length, 0);
@@ -238,7 +239,7 @@ test("a connect timeout skips the extra handshake and leaves a POST available", 
   };
   const result = await call({ maxRetries: 0, websocketConnectTimeoutMs: 80 });
   assert.equal(result.responseId, "resp_99");
-  assert.match(result.diagnostics[0].error.message, /connect timeout/);
+  assert.match(result.diagnostics![0].error!.message, /connect timeout/);
   assert.equal(g.requests.length, 1);
   assert.equal(g.posts.length, 1);
 });
@@ -260,7 +261,7 @@ test("idle timeout reconnects, but ongoing silent events outlive a single timeou
   };
   const reply = await call({ timeoutMs: 160 });
   assert.equal(reply.responseId, "resp_2");
-  assert.match(reply.diagnostics[0].error.message, /idle timeout/);
+  assert.match(reply.diagnostics![0].error!.message, /idle timeout/);
   assert.equal(g.requests.length, 2);
   assert.equal(g.posts.length, 0);
 });
@@ -276,7 +277,7 @@ for (const status of [400, 404, 405, 426, 501, 1009])
       };
     else g.reject = status;
     const reply = await call();
-    assert.equal(reply.diagnostics[0].details.fallbackTransport, "sse");
+    assert.equal(reply.diagnostics![0].details!.fallbackTransport, "sse");
     assert.match(await stats(), /paused.*Retry in 300s/);
     advance(299);
     await call();
@@ -312,7 +313,7 @@ test("pauses double to five minutes, requests during the pause do not extend it,
     return true;
   };
   const reply = await call();
-  assert.equal(reply.diagnostics.length, 2);
+  assert.equal(reply.diagnostics!.length, 2);
   assert.match(await stats(), /paused.*Retry in 30s/);
 });
 
@@ -348,7 +349,7 @@ test("three pre-commit interruptions with no budget left pause WS until the next
   for (let i = 0; i < 3; i++) {
     const reply = await request(options);
     assert.equal(reply.stopReason, "error");
-    assert.equal(reply.diagnostics[0].details.eventsEmitted, false);
+    assert.equal(reply.diagnostics![0].details!.eventsEmitted, false);
   }
   assert.equal(g.frames.length, 3);
   assert.equal(g.posts.length, 0);
@@ -416,7 +417,7 @@ test("warmers follow only the matching channel's pause without changing it", asy
 test("abort during an uncommitted attempt discards held events and closes the socket", async (t) => {
   const { g, request } = await setup(t);
   const controller = new AbortController();
-  const seen = [];
+  const seen: unknown[] = [];
   g.onFrame = (ws) => {
     send(ws, ...empty);
     setTimeout(() => controller.abort(), 20);
@@ -425,7 +426,9 @@ test("abort during an uncommitted attempt discards held events and closes the so
   const reply = await request({
     signal: controller.signal,
     maxRetries: 2,
-    onProviderStreamEvent: (e) => seen.push(e),
+    onProviderStreamEvent: (e) => {
+      seen.push(e);
+    },
   });
   assert.equal(reply.stopReason, "aborted");
   assert.deepEqual(seen, []);
@@ -455,7 +458,7 @@ test("a socket rotates at 45 minutes even while its idle lease is renewed", asyn
   assert.equal(g.requests.length, 1);
   await call();
   assert.equal(g.requests.length, 2);
-  assert.equal(g.frames.at(-1).previous_response_id, undefined);
+  assert.equal(g.frames.at(-1)!.previous_response_id, undefined);
   assert.equal(g.posts.length, 0);
 });
 
@@ -475,14 +478,17 @@ test("session shutdown during held reasoning stops the request without re-openin
 
 test("an in-flight request keeps ownership of the pooled socket", async (t) => {
   const { g, call, messages } = await setup(t);
-  const ready = Promise.withResolvers();
+  let resolveReady: (socket: WebSocket) => void;
+  const ready = new Promise<WebSocket>((resolve) => {
+    resolveReady = resolve;
+  });
   g.onFrame = (ws) => {
     if (g.frames.length !== 1) return false;
-    ready.resolve(ws);
+    resolveReady(ws);
     return true;
   };
   const pending = call();
-  const first = await ready.promise;
+  const first = await ready;
   assert.equal((await call()).responseId, "resp_2");
   send(first, ...events(1));
   messages.push(await pending, user("next"));
@@ -503,7 +509,7 @@ test("two network-level handshake failures leave all POSTs available for Retry-A
     res.end("try later");
     return true;
   };
-  const statuses = [];
+  const statuses: number[] = [];
   const reply = await call({
     maxRetries: 1,
     onResponse: (r) => {
@@ -531,7 +537,7 @@ test("an HTTP network error cannot exceed the shared send budget", async (t) => 
       throw new Error("no route");
     },
   });
-  assert.match(result.errorMessage, /no route/);
+  assert.match(result.errorMessage!, /no route/);
   assert.equal(g.frames.length, 2);
   assert.equal(posts, 1);
 });

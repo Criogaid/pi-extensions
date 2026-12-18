@@ -1,7 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { setup, user } from "./setup.mjs";
-import { events } from "./server.mjs";
+import { setup, user } from "./setup.testing.ts";
+import type {
+  ProviderResponse,
+  SimpleStreamOptions,
+  TextContent,
+  ToolCall,
+} from "@earendil-works/pi-ai";
+import { events, type WireObject } from "./server.testing.ts";
 
 const lookup = {
   name: "lookup",
@@ -30,8 +36,8 @@ for (const scenario of ["off", "low", "mid-session change", "inline tools", "rep
     const context = { systemPrompt: "act", tools: [lookup] };
     if (scenario === "mid-session change")
       messages.push(await call({ reasoning: "low" }, context), user("switch"));
-    const received = [];
-    const options = {
+    const received: [symbol[], unknown][] = [];
+    const options: SimpleStreamOptions = {
       cacheRetention: "long",
       reasoning: scenario === "off" ? undefined : scenario === "low" ? "low" : "high",
       samplingParams: { custom_value: 42 },
@@ -40,7 +46,7 @@ for (const scenario of ["off", "low", "mid-session change", "inline tools", "rep
         received.push([Object.getOwnPropertySymbols(body), structuredClone(body)]);
         if (scenario === "replacement")
           return {
-            model: body.model,
+            model: (body as WireObject).model,
             stream: true,
             input: "replacement",
             metadata: { by: "hook" },
@@ -53,33 +59,38 @@ for (const scenario of ["off", "low", "mid-session change", "inline tools", "rep
     assert.deepEqual(received[1], received[0]);
     assert.equal(ws.providerThinkingLevel, direct.providerThinkingLevel);
     assert.equal(g.posts.length, 1);
-    const { type, ...body } = g.frames.at(-1);
+    const { type, ...body } = g.frames.at(-1)!;
     assert.equal(type, "response.create");
     assert.deepEqual(body, g.posts[0].body);
   });
 }
 
-for (const [timeoutMs, override] of [[undefined], [4200], [5000, "custom"]])
+for (const [timeoutMs, override] of [[undefined], [4200], [5000, "custom"]] as const)
   test(`fallback forwards the SDK URL, headers and serialized body at timeoutMs=${timeoutMs}`, async (t) => {
     const { g, model, call } = await setup(t);
     model.baseUrl += "?tenant=test";
     model.compat = { sessionAffinityFormat: "openrouter" };
     if (override) model.headers = { "X-Stainless-Timeout": override };
-    const requests = [];
+    const requests: {
+      url: string;
+      method?: string;
+      headers: Record<string, string>;
+      body: unknown;
+    }[] = [];
     let payloadCalls = 0;
-    const options = {
+    const options: SimpleStreamOptions = {
       timeoutMs,
       headers: { "x-custom": "from caller", "OpenAI-Beta": "custom-beta" },
       onPayload: (body) => {
         payloadCalls++;
-        return { ...body, metadata: { caller: "hook" } };
+        return { ...(body as WireObject), metadata: { caller: "hook" } };
       },
       fetch: async (url, init) => {
         requests.push({
           url: String(url),
-          method: init.method,
-          headers: Object.fromEntries(new Headers(init.headers)),
-          body: init.body,
+          method: init!.method,
+          headers: Object.fromEntries(new Headers(init!.headers)),
+          body: init!.body,
         });
         return fetch(url, init);
       },
@@ -92,8 +103,8 @@ for (const [timeoutMs, override] of [[undefined], [4200], [5000, "custom"]])
     assert.equal(requests.length, 2);
     assert.equal(payloadCalls, 2);
     assert.deepEqual(requests[1], requests[0]);
-    assert.equal(g.headers["x-session-id"], t.name);
-    assert.equal(g.headers["session-id"], undefined);
+    assert.equal(g.headers!["x-session-id"], t.name);
+    assert.equal(g.headers!["session-id"], undefined);
   });
 
 test("changing request IDs and SDK metadata leaves the same WS available for continuation", async (t) => {
@@ -113,10 +124,10 @@ test("changing request IDs and SDK metadata leaves the same WS available for con
     );
   }
   assert.equal(g.requests.length, 1);
-  assert.equal(g.headers.originator, "caller");
-  assert.equal(g.headers["x-client-request-id"], "a");
-  assert.equal(g.headers["x-stainless-custom"], undefined);
-  assert.equal(g.headers["content-length"], undefined);
+  assert.equal(g.headers!.originator, "caller");
+  assert.equal(g.headers!["x-client-request-id"], "a");
+  assert.equal(g.headers!["x-stainless-custom"], undefined);
+  assert.equal(g.headers!["content-length"], undefined);
   assert.equal(g.frames[1].previous_response_id, "resp_1");
 });
 
@@ -162,7 +173,7 @@ test("gateway headers use Pi identity, session correlation, caller overrides and
     },
     toolChoice: "none",
   });
-  const headers = g.headers;
+  const headers = g.headers!;
   assert.equal(headers["user-agent"], "pi-test");
   assert.equal(headers["openai-beta"], "responses_websockets=2026-02-06");
   assert.equal(headers.originator, "pi");
@@ -200,10 +211,10 @@ test("null turn override suppresses routing on frames and HTTP fallback", async 
 for (const fallback of [false, true])
   test(`response.done retains endTurn and raw callback order over ${fallback ? "HTTP" : "WS"}`, async (t) => {
     const { g, call } = await setup(t);
-    const all = events(1);
-    all.at(-1).type = "response.done";
-    all.at(-1).response.end_turn = fallback;
-    const seen = [];
+    const all: WireObject[] = events(1);
+    all.at(-1)!.type = "response.done";
+    all.at(-1)!.response.end_turn = fallback;
+    const seen: unknown[] = [];
     g.reject = fallback;
     g.onPost = (res) => {
       res.writeHead(200, { "content-type": "text/event-stream" });
@@ -247,7 +258,8 @@ test("a compaction trigger without max_output_tokens continues the previous resp
   messages.push(await call());
   const trigger = { type: "compaction_trigger" };
   await call({
-    onPayload({ max_output_tokens, ...body }) {
+    onPayload(payload) {
+      const { max_output_tokens, ...body } = payload as WireObject;
       assert.ok(max_output_tokens > 0);
       return { ...body, input: [...body.input, trigger] };
     },
@@ -261,12 +273,12 @@ for (const terminal of ["empty", "inconsistent"])
   test(`out-of-order output_item.done events take precedence over ${terminal} terminal output`, async (t) => {
     const { g, call, messages } = await setup(t);
     const items = ["first", "second"].map((text, i) => ({
-      ...events(i + 1).at(-1).response.output[0],
+      ...events(i + 1).at(-1)!.response!.output[0],
       content: [{ type: "output_text", text, annotations: [] }],
     }));
     g.onFrame = (ws) => {
       if (g.frames.length !== 1) return false;
-      const send = (event) => ws.send(JSON.stringify(event));
+      const send = (event: unknown) => ws.send(JSON.stringify(event));
       items.forEach((item, output_index) =>
         send({
           type: "response.output_item.added",
@@ -292,7 +304,7 @@ for (const terminal of ["empty", "inconsistent"])
     };
     const reply = await call();
     assert.deepEqual(
-      reply.content.map((block) => block.text),
+      reply.content.map((block) => (block as TextContent).text),
       ["first", "second"],
     );
     messages.push(reply, user("next"));
@@ -324,7 +336,7 @@ test("reasoning id, combined message text, phase and parsed tool arguments match
     encrypted_content: "opaque",
   };
   const text = {
-    ...events(1).at(-1).response.output[0],
+    ...events(1).at(-1)!.response!.output[0],
     phase: "commentary",
     content: [
       { type: "output_text", text: "a" },
@@ -332,7 +344,7 @@ test("reasoning id, combined message text, phase and parsed tool arguments match
     ],
   };
   const tool = {
-    ...events(1, true).at(-1).response.output[0],
+    ...events(1, true).at(-1)!.response!.output[0],
     arguments: '{ "id": 42 }',
   };
   const output = [reasoning, text, tool];
@@ -359,7 +371,7 @@ test("reasoning id, combined message text, phase and parsed tool arguments match
   assert.equal(reply.stopReason, "toolUse");
   messages.push(reply, {
     role: "toolResult",
-    toolCallId: reply.content.at(-1).id,
+    toolCallId: (reply.content.at(-1) as ToolCall).id,
     toolName: "lookup",
     content: [{ type: "text", text: "done" }],
     isError: false,
@@ -384,7 +396,7 @@ for (const change of ["phase", "text", "arguments", "name", "call_id", "unknown"
       tool
         ? {
             role: "toolResult",
-            toolCallId: reply.content[0].id,
+            toolCallId: (reply.content[0] as ToolCall).id,
             toolName: "lookup",
             content: [{ type: "text", text: "done" }],
             isError: false,
@@ -394,7 +406,7 @@ for (const change of ["phase", "text", "arguments", "name", "call_id", "unknown"
     );
     await call({
       onPayload(body) {
-        const replay = body.input[1];
+        const replay = (body as WireObject).input[1];
         if (change === "text") replay.content[0].text = "edited";
         else if (change === "unknown") replay.type = "something_else";
         else replay[change] = change === "arguments" ? '{"id":43}' : "changed";
@@ -414,7 +426,7 @@ for (const hook of ["onPayload", "onProviderStreamEvent", "onResponse"])
         throw new Error("failed observer");
       },
     });
-    assert.match(result.errorMessage, /failed observer/);
+    assert.match(result.errorMessage!, /failed observer/);
     assert.equal(g.frames.length, hook === "onProviderStreamEvent" ? 1 : 0);
     assert.equal(g.posts.length, hook === "onResponse" ? 1 : 0);
     g.reject = false;
@@ -429,7 +441,7 @@ test("HTTP retry-after is capped and real response headers reach the observer", 
     res.end("try later");
     return true;
   };
-  const seen = [];
+  const seen: ProviderResponse[] = [];
   const result = await request({
     maxRetries: 2,
     maxRetryDelayMs: 100,
@@ -437,7 +449,7 @@ test("HTTP retry-after is capped and real response headers reach the observer", 
       seen.push(r);
     },
   });
-  assert.match(result.errorMessage, /10s retry delay/);
+  assert.match(result.errorMessage!, /10s retry delay/);
   assert.equal(g.posts.length, 1);
   assert.deepEqual(
     seen.map((r) => r.status),
@@ -450,11 +462,11 @@ test("fallback header timeout has the same SDK error as direct SSE", async (t) =
   const { g, request } = await setup(t);
   g.reject = true;
   g.onPost = () => true;
-  const options = { timeoutMs: 100, maxRetries: 0 };
+  const options: SimpleStreamOptions = { timeoutMs: 100, maxRetries: 0 };
   const direct = await request({ ...options, transport: "sse" });
   const result = await request(options);
   assert.equal(result.stopReason, "error");
-  assert.match(direct.errorMessage, /timed out/i);
+  assert.match(direct.errorMessage!, /timed out/i);
   assert.equal(result.errorMessage, direct.errorMessage);
   assert.equal(g.posts.length, 2);
   assert.equal(g.requests.length, 1);
@@ -492,13 +504,13 @@ test("omitted transport keeps the built-in provider and payload", async (t) => {
 test("Pi rejecting an unfinished tool call discards the WS continuation", async (t) => {
   const { g, request, call } = await setup(t);
   g.onFrame = (ws) => {
-    const all = events(1, true);
+    const all: WireObject[] = events(1, true);
     for (const event of all.filter((e) => e.type !== "response.output_item.done"))
       ws.send(JSON.stringify(event));
     return true;
   };
   const result = await request();
-  assert.match(result.errorMessage, /unfinished tool call/);
+  assert.match(result.errorMessage!, /unfinished tool call/);
   g.onFrame = undefined;
   await call();
   assert.equal(g.requests.length, 2);
@@ -520,7 +532,7 @@ test("HTTP error observer failure stops before Pi's next retry", async (t) => {
       throw new Error("observer failed");
     },
   });
-  assert.match(result.errorMessage, /observer failed/);
+  assert.match(result.errorMessage!, /observer failed/);
   assert.equal(g.posts.length, 1);
 });
 
@@ -553,7 +565,7 @@ test("invalid timeout options fail before connecting", async (t) => {
   for (const options of [{ timeoutMs: -1 }, { websocketConnectTimeoutMs: -1 }]) {
     const result = await request(options);
     assert.equal(result.stopReason, "error");
-    assert.match(result.errorMessage, /timeout/i);
+    assert.match(result.errorMessage!, /timeout/i);
   }
   assert.equal(g.requests.length, 0);
 });
@@ -575,8 +587,8 @@ for (const directive of [undefined, "false", "true"])
       );
       return true;
     };
-    async function run(transport) {
-      const seen = [];
+    async function run(transport: SimpleStreamOptions["transport"]) {
+      const seen: [number, string | undefined][] = [];
       const reply = await request({
         transport,
         maxRetries: 2,
@@ -588,16 +600,16 @@ for (const directive of [undefined, "false", "true"])
     }
     const direct = await run("sse");
     assert.equal(direct.seen.length, directive === "false" ? 1 : 3);
-    assert.match(direct.message, /quota exceeded/);
+    assert.match(direct.message!, /quota exceeded/);
     assert.deepEqual(await run("websocket-cached"), direct);
     assert.equal(g.posts.length, direct.seen.length * 2);
   });
 
 test("turn-scoped HTTP fallback uses the caller's complete payload and real headers", async (t) => {
   const { g, call, messages, lifecycle } = await setup(t);
-  const seen = [];
-  const options = {
-    onPayload: (body) => ({ ...body, metadata: { kind: "hook" } }),
+  const seen: ProviderResponse[] = [];
+  const options: SimpleStreamOptions = {
+    onPayload: (body) => ({ ...(body as WireObject), metadata: { kind: "hook" } }),
     onResponse: (r) => {
       seen.push(r);
     },
@@ -611,7 +623,7 @@ test("turn-scoped HTTP fallback uses the caller's complete payload and real head
   };
   g.reject = true;
   await call({ ...options, maxRetries: 1 });
-  assert.equal(g.frames.at(-1).previous_response_id, "resp_1");
+  assert.equal(g.frames.at(-1)!.previous_response_id, "resp_1");
   assert.equal(g.posts[0].turnState, "gateway");
   assert.equal(g.posts[0].body.previous_response_id, undefined);
   assert.equal(g.posts[0].body.input.length, 3);
@@ -625,7 +637,7 @@ test("turn-scoped HTTP fallback uses the caller's complete payload and real head
 
 test("mentioning response.done in ordinary HTTP output never changes the terminal event", async (t) => {
   const { g, call } = await setup(t);
-  const all = events(1);
+  const all: WireObject[] = events(1);
   const text = "response.done 测试";
   all[3].delta = text;
   all[4].item.content[0].text = text;
@@ -635,13 +647,13 @@ test("mentioning response.done in ordinary HTTP output never changes the termina
     res.end(": response.done\n\n" + all.map((e) => "data: " + JSON.stringify(e) + "\n\n").join(""));
     return true;
   };
-  const seen = [];
+  const seen: string[] = [];
   const result = await call({
     onProviderStreamEvent: (e) => {
-      seen.push(e.type);
+      seen.push((e as { type: string }).type);
     },
   });
-  assert.equal(result.content[0].text, text);
+  assert.equal((result.content[0] as TextContent).text, text);
   assert.deepEqual(
     seen,
     all.map((e) => e.type),

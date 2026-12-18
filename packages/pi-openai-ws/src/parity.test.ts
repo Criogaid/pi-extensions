@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { isRetryableAssistantError } from "@earendil-works/pi-ai";
-import { events, connectionLimit } from "./server.mjs";
-import { setup } from "./setup.mjs";
+import { events, connectionLimit } from "./server.testing.ts";
+import { setup } from "./setup.testing.ts";
 
 const denied = { code: "unsupported", message: "request denied" };
 
@@ -49,7 +49,7 @@ for (const [name, failure, retryable = false] of [
       return true;
     };
     const direct = await request({ transport: "sse" });
-    const seen = [];
+    const seen: unknown[] = [];
     const ws = await request({
       maxRetries: 2,
       onProviderStreamEvent: async (e) => {
@@ -75,7 +75,7 @@ test("a nested error before output preserves observer failure without a retry", 
     ws.send(JSON.stringify(failure));
     return true;
   };
-  const seen = [];
+  const seen: unknown[] = [];
   const reply = await request({
     maxRetries: 3,
     onProviderStreamEvent: async (e) => {
@@ -84,7 +84,7 @@ test("a nested error before output preserves observer failure without a retry", 
     },
   });
   assert.deepEqual(seen, [failure]);
-  assert.match(reply.errorMessage, /failed observer/);
+  assert.match(reply.errorMessage!, /failed observer/);
   assert.equal(g.frames.length, 1);
   assert.equal(g.posts.length, 0);
 });
@@ -182,15 +182,15 @@ test("two WS sends and an HTTP retry produce one public stream and one payload",
     return true;
   };
   const controller = new AbortController();
-  const statuses = [];
+  const statuses: number[] = [];
   let calls = 0;
-  let preparedAt;
+  let preparedAt!: number;
   const source = stream({
     signal: controller.signal,
     maxRetries: 3,
     onPayload: (body) => {
       preparedAt = Date.now();
-      return { ...body, metadata: { call: String(++calls) } };
+      return { ...(body as object), metadata: { call: String(++calls) } };
     },
     onResponse: (response) => {
       statuses.push(response.status);
@@ -210,9 +210,9 @@ test("two WS sends and an HTTP retry produce one public stream and one payload",
   assert.deepEqual(g.posts[0].body, g.posts[1].body);
   assert.equal(g.posts[1].body.metadata.call, "1");
   const reply = await source.result();
-  assert.equal(reply.diagnostics.length, 2);
+  assert.equal(reply.diagnostics!.length, 2);
   assert.ok(reply.timestamp <= preparedAt);
-  assert.ok(reply.durationMs >= 0);
+  assert.ok(reply.durationMs! >= 0);
 });
 
 test("a caller can still abort HTTP fallback without a retry", async (t) => {

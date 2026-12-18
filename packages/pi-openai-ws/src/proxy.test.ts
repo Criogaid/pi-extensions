@@ -1,11 +1,12 @@
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import type { AddressInfo } from "node:net";
 import assert from "node:assert/strict";
-import { gateway } from "./server.mjs";
-import { setup } from "./setup.mjs";
+import { gateway } from "./server.testing.ts";
+import { setup } from "./setup.testing.ts";
 import { createServer } from "node:http";
 import { once } from "node:events";
 
-function setProxy(t, key, value) {
+function setProxy(t: TestContext, key: string, value: string) {
   const previous = process.env[key];
   t.after(() => {
     if (previous === undefined) delete process.env[key];
@@ -33,7 +34,7 @@ for (const key of ["https_proxy", "http_proxy"])
   test(`WSS uses ${key} for a CONNECT tunnel`, async (t) => {
     const { model, request } = await setup(t);
     const proxy = createServer();
-    const targets = [];
+    const targets: (string | undefined)[] = [];
     proxy.on("connect", (req, socket) => {
       targets.push(req.url);
       socket.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n");
@@ -42,7 +43,7 @@ for (const key of ["https_proxy", "http_proxy"])
     await once(proxy, "listening");
     t.after(() => proxy.close());
     if (key === "http_proxy") setProxy(t, "https_proxy", "");
-    setProxy(t, key, "http://127.0.0.1:" + proxy.address().port);
+    setProxy(t, key, "http://127.0.0.1:" + (proxy.address() as AddressInfo).port);
     setProxy(t, "no_proxy", "");
     model.baseUrl = "https://127.0.0.1:1/v1";
     const result = await request({

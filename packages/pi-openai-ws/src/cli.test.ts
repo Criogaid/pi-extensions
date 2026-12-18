@@ -5,11 +5,17 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { events, gateway } from "./server.mjs";
+import {
+  events,
+  gateway,
+  type GatewayLog,
+  type WireFrame,
+  type WireObject,
+} from "./server.testing.ts";
 
 // Exercise the public Responses protocol, including server-side clock output
 // that the sibling restores when Pi sends the lookup result.
-function persistentLookup(g) {
+function persistentLookup(g: GatewayLog) {
   const timing = [
     {
       type: "reasoning_deadline",
@@ -27,14 +33,15 @@ function persistentLookup(g) {
   ];
   g.onFrame = (socket) => {
     g.onFrame = undefined;
-    const response = events(g.frames.length, true).at(-1).response;
+    const response = events(g.frames.length, true).at(-1)!.response;
+    assert.ok(response);
     const call = {
       ...response.output[0],
       id: "fc_persistent",
       call_id: "call_persistent",
     };
     const output = [...timing, call];
-    const send = (event) => socket.send(JSON.stringify(event));
+    const send = (event: object) => socket.send(JSON.stringify(event));
     output.forEach((item, output_index) =>
       send({ type: "response.output_item.done", output_index, item }),
     );
@@ -44,11 +51,15 @@ function persistentLookup(g) {
   return timing;
 }
 
-function inputKinds(input) {
+function inputKinds(input: WireObject[]) {
   return input.map((item) => item.type ?? item.role);
 }
 
-async function checkCodexPersistent(g, send, toolsAt) {
+async function checkCodexPersistent(
+  g: GatewayLog,
+  send: (cmd: WireObject, type: string) => Promise<WireObject>,
+  toolsAt: (hook: string) => string[],
+) {
   const start = g.frames.length;
   await send({ type: "prompt", message: "/persistent" }, "response");
   g.toolFrame = start + 1;
@@ -86,8 +97,8 @@ async function checkCodexPersistent(g, send, toolsAt) {
   const [clock] = enabled[1].tools;
   assert.equal(clock.type, "namespace");
   assert.equal(clock.name, "clock");
-  assert.deepEqual(clock.tools.map((tool) => tool.name).sort(), ["curr_time", "sleep"]);
-  assert.equal(enabled.at(-1).reasoning.effort, "disabled");
+  assert.deepEqual(clock.tools.map((tool: WireObject) => tool.name).sort(), ["curr_time", "sleep"]);
+  assert.equal(enabled.at(-1)!.reasoning.effort, "disabled");
   assert.deepEqual(result, [
     {
       type: "function_call_output",
@@ -97,7 +108,7 @@ async function checkCodexPersistent(g, send, toolsAt) {
   ]);
   assert.deepEqual(inputKinds(next), ["user"]);
   assert.deepEqual(inputKinds(disabled), ["user", "configuration_update"]);
-  assert.equal(disabled.at(-1).reasoning.effort, "xhigh");
+  assert.equal(disabled.at(-1)!.reasoning.effort, "xhigh");
 }
 
 const compaction = resolve("../pi-codex-compaction");
@@ -116,7 +127,8 @@ for (const [mode, updates] of [
     const g = await gateway(t);
     g.metadata = "one-turn";
     const dir = mkdtempSync(join(tmpdir(), "openai-ws-"));
-    const put = (file, obj) => writeFileSync(join(dir, file + ".json"), JSON.stringify(obj));
+    const put = (file: string, obj: object) =>
+      writeFileSync(join(dir, file + ".json"), JSON.stringify(obj));
     if (withCompaction) {
       mkdirSync(join(dir, "extensions/pi-codex-compaction"), {
         recursive: true,
@@ -198,7 +210,7 @@ for (const [mode, updates] of [
       rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
     });
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-    async function send(cmd, type) {
+    async function send(cmd: WireObject, type: string): Promise<WireObject> {
       child.stdin.write(JSON.stringify(cmd) + "\n");
       for (;;) {
         const { done, value } = await lines.next();
@@ -223,8 +235,8 @@ for (const [mode, updates] of [
     assert.equal(g.requests.length, 1);
     assert.equal(g.requests[0].auth, "Bearer sk-local-test");
     assert.equal(g.frames[1].previous_response_id, "resp_1");
-    assert.equal(g.frames[0].input.at(-1).type, "configuration_update");
-    assert.equal(g.frames[0].input.at(-1).reasoning.effort, "low");
+    assert.equal(g.frames[0].input.at(-1)!.type, "configuration_update");
+    assert.equal(g.frames[0].input.at(-1)!.reasoning.effort, "low");
     assert.equal(g.frames[1].reasoning.effort, withCompaction ? "low" : "medium");
     assert.deepEqual(inputKinds(g.frames[1].input), ["user", "configuration_update"]);
     assert.equal(g.frames[1].input[1].reasoning.effort, "high");
@@ -233,11 +245,11 @@ for (const [mode, updates] of [
       inputKinds(g.frames[2].input),
       withCompaction ? ["user"] : ["user", "configuration_update"],
     );
-    if (!withCompaction) assert.equal(g.frames[2].input.at(-1).reasoning.effort, "high");
+    if (!withCompaction) assert.equal(g.frames[2].input.at(-1)!.reasoning.effort, "high");
     const commands = await send({ type: "get_commands" }, "response");
-    assert.ok(commands.data.commands.some((c) => c.name === "ws"));
+    assert.ok(commands.data.commands.some((c: WireObject) => c.name === "ws"));
     if (withCompaction)
-      assert.ok(commands.data.commands.some((c) => c.name === "codex-compaction"));
+      assert.ok(commands.data.commands.some((c: WireObject) => c.name === "codex-compaction"));
     if (withCompaction) {
       await send({ type: "compact" }, "response");
       assert.equal(g.posts.length, 0);
@@ -254,7 +266,7 @@ for (const [mode, updates] of [
       await send({ type: "prompt", message: "continue again" }, "agent_end");
       assert.equal(g.frames[5].previous_response_id, "resp_5");
       assert.equal(g.frames[5].reasoning.effort, "high");
-      assert.equal(g.frames[5].input.at(-1).reasoning.effort, "xhigh");
+      assert.equal(g.frames[5].input.at(-1)!.reasoning.effort, "xhigh");
     }
     const count = g.frames.length;
     g.toolFrame = count + 1;
@@ -279,7 +291,8 @@ for (const [mode, updates] of [
     assert.ok(JSON.stringify(g.frames[count + 1].input).includes("lookup result"));
     assert.equal(g.requests.length, 1);
     if (withCompaction) {
-      const toolsAt = (hook) => JSON.parse(readFileSync(join(dir, hook + ".json"), "utf8")).sort();
+      const toolsAt = (hook: string): string[] =>
+        JSON.parse(readFileSync(join(dir, hook + ".json"), "utf8")).sort();
       if (mode === "codex") return checkCodexPersistent(g, send, toolsAt);
 
       await send({ type: "prompt", message: "/persistent" }, "response");
@@ -300,17 +313,17 @@ for (const [mode, updates] of [
       assert.equal(lookupResult.previous_response_id, undefined);
       assert.deepEqual(toolsAt("before_agent_start"), ["lookup"]);
       assert.deepEqual(toolsAt("agent_end"), ["lookup"]);
-      const checkPersistent = (frame) => {
+      const checkPersistent = (frame: WireFrame) => {
         assert.equal(frame.reasoning.effort, undefined);
         assert.equal(frame.reasoning.experimental.persistent.deadline, "24h");
         assert.deepEqual(
-          frame.tools.filter((t) => t.type === "clock"),
+          frame.tools!.filter((t) => t.type === "clock"),
           [{ type: "clock" }],
         );
         assert.ok(
           !frame.input.some((i) => i.type === "configuration_update" && i.reasoning?.effort),
         );
-        const tools = [...frame.tools, ...frame.input.flatMap((i) => i.tools ?? [])];
+        const tools = [...frame.tools!, ...frame.input.flatMap((i) => i.tools ?? [])];
         assert.ok(!tools.some((tool) => ["clock", "curr_time", "sleep"].includes(tool.name)));
       };
       checkPersistent(latest);
@@ -319,9 +332,9 @@ for (const [mode, updates] of [
       assert.deepEqual(toolsAt("before_agent_start"), ["lookup"]);
       assert.deepEqual(toolsAt("agent_end"), ["lookup"]);
       assert.equal(g.frames.length, start + 3);
-      assert.deepEqual(inputKinds(g.frames.at(-1).input), ["user"]);
-      checkPersistent(g.frames.at(-1));
-      assert.equal(g.frames.at(-1).previous_response_id, "resp_" + (g.frames.length - 1));
+      assert.deepEqual(inputKinds(g.frames.at(-1)!.input), ["user"]);
+      checkPersistent(g.frames.at(-1)!);
+      assert.equal(g.frames.at(-1)!.previous_response_id, "resp_" + (g.frames.length - 1));
       const before = g.frames.length;
       g.expire = true;
       await send({ type: "compact" }, "response");
@@ -332,12 +345,12 @@ for (const [mode, updates] of [
       assert.equal(full.previous_response_id, undefined);
       assert.deepEqual(full.reasoning, latest.reasoning);
       checkPersistent(full);
-      assert.equal(full.input.at(-1).type, "compaction_trigger");
+      assert.equal(full.input.at(-1)!.type, "compaction_trigger");
       assert.equal(g.posts.length, 0);
       g.expire = false;
       await send({ type: "prompt", message: "/persistent" }, "response");
       await send({ type: "prompt", message: "normal mode" }, "agent_end");
-      const normal = g.frames.at(-1);
+      const normal = g.frames.at(-1)!;
       assert.deepEqual(toolsAt("agent_end"), ["lookup"]);
       assert.ok(!normal.tools?.some((t) => t.type === "clock"));
       assert.equal(normal.reasoning.experimental?.persistent, undefined);
