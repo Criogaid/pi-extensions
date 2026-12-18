@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
-import { registerCodeMap, resolveEffectiveHashLen } from "./index.ts";
+import { registerCodeMap, resolveEffectiveHashLen } from "./register.ts";
 import { checkError } from "./tool-fixture.testing.ts";
 
 function createMockPi() {

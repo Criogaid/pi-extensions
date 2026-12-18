@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { utf8Bytes } from "../core/text.ts";
+import { utf8Bytes } from "../../core/text.ts";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import { CR_DISPLAY_NOTE, formatAnchor } from "../core/hash.ts";
-import { LOCATE_MAX_BYTES, locateSymbols } from "../core/locate.ts";
-import { checkError, record, setup } from "./tool-fixture.testing.ts";
+import { CR_DISPLAY_NOTE, formatAnchor } from "../../core/hash.ts";
+import { LOCATE_MAX_BYTES, locateSymbols } from "../../core/locate.ts";
+import { checkError, record, setup } from "../tool-fixture.testing.ts";
 
 it("groups trimmed unique queries in first-seen order and preserves requested empty results", async (t) => {
   const { write, run } = setup(t);

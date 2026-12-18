@@ -834,7 +834,7 @@ describe("locateSymbols", () => {
       const r3 = await locateSymbols({ cwd, queries: ["SecretHidden"] });
       const capped = await locateSymbols({ cwd, queries: ["CappedNeedle"], include: "refs", maxRefsPerQuery: 1 });
       // Exercise the registered adapter with the same capped walk and no ripgrep on PATH.
-      const { registerCodeMap } = await import(${JSON.stringify(new URL("../pi/index.ts", import.meta.url).href)});
+      const { registerCodeMap } = await import(${JSON.stringify(new URL("../pi/register.ts", import.meta.url).href)});
       const tools = new Map();
       registerCodeMap({ registerTool(tool) { tools.set(tool.name, tool); }, on() {} });
       const result = await tools.get("locate").execute("scan", {
