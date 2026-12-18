@@ -161,8 +161,8 @@ and active-task hints from the final state. Do not echo unchanged descriptions o
 return an intermediate next-task suggestion that the same batch has already
 started. Text and `structuredContent` are representations of one typed outcome.
 
-Report failures with top-level `error`, `field` and `message`, plus `operationIndex`
-and `id` when applicable. After `storage_error`, only memory is known to be unchanged.
+Report failures with top-level `error`, `field` and `message`, plus `index`
+and `id` when applicable. After `STORAGE_ERROR`, only memory is known to be unchanged.
 Unknown-ID failures include an explicit empty-plan result or a bounded active-task
 summary and a route to further details. Never guess the intended task ID.
 

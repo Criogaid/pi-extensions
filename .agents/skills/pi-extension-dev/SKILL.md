@@ -47,7 +47,7 @@ Report a failure with `isError: true` and `structuredContent` shaped `{ error, m
 
 ## Output limits
 
-- Bound every model-facing output, counted in UTF-8 bytes. Size budgets from the model's context window, giving each tool a share with `windowShareBytes` from `shared/budgets.ts`, which falls back to Pi's 50 KB when the window is unknown. Deviation: Pi suggests a fixed 50 KB or 2000 lines; windows range from 128K to 1M tokens, so a fixed size is either cramped or wasteful.
+- Bound every model-facing output, counted in UTF-8 bytes. Size budgets from the model's context window, giving each tool a share with `windowShareBytes` from `shared/budgets.ts`, which falls back to Pi's 50 KB when the window is unknown. Deviation: Pi suggests a fixed 50 KB or 2000 lines; windows range from 128K to 1M tokens, so a fixed size is either cramped or wasteful. A tool whose output its own input limits already bound, such as Todos with at most 20 summary records or 5 detailed tasks, keeps fixed byte budgets.
 - A pageable tool, such as file reads, slices, searches, outlines and task lists, returns a continuation position and states what remains. Deviation: Pi's pattern saves the full output to a temporary file; the source stays readable, so another page serves better than a copy.
 - Streamed or log-like output, such as command output and subagent transcripts, keeps the tail with `truncateTail`, saves the full text to a file and names its path.
 - Name limits with their units, and distinguish bytes, UTF-16 code units and tokens. Keep BOM, CRLF, lone CR and surrogate pairs intact at every cut.

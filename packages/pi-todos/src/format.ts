@@ -1,6 +1,6 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { countTasks, type Task, type TaskStatus } from "./model.js";
-import { sanitizeTerminalText } from "./sanitize.js";
+import { countTasks, type Task, type TaskStatus } from "./model.ts";
+import { sanitizeInline } from "./generated/terminal-text.ts";
 
 function idList(ids: readonly string[]): string {
   return ids.map((id) => `#${id}`).join(", ");
@@ -22,12 +22,12 @@ export const STATUS_COLOR: Record<TaskStatus, "dim" | "warning" | "success"> = {
 
 function activeFormSuffix(task: Task): string {
   return task.status === "in_progress" && task.activeForm
-    ? ` (${sanitizeTerminalText(task.activeForm)})`
+    ? ` (${sanitizeInline(task.activeForm)})`
     : "";
 }
 
 function ownerSuffix(task: Task): string {
-  return task.owner ? ` @${sanitizeTerminalText(task.owner)}` : "";
+  return task.owner ? ` @${sanitizeInline(task.owner)}` : "";
 }
 
 function blockedSuffix(openBlockers: readonly string[]): string {
@@ -36,7 +36,7 @@ function blockedSuffix(openBlockers: readonly string[]): string {
 
 /** `/tasks` row: indented glyph, plain text. */
 export function formatCommandLine(task: Task, openBlockers: readonly string[]): string {
-  const subject = sanitizeTerminalText(task.subject);
+  const subject = sanitizeInline(task.subject);
   return `  ${STATUS_GLYPH[task.status]} #${task.id} ${subject}${activeFormSuffix(task)}${ownerSuffix(task)}${blockedSuffix(openBlockers)}`;
 }
 
@@ -53,7 +53,7 @@ export function formatThemedLine(
       : task.status === "completed" || openBlockers.length > 0
         ? "muted"
         : "text";
-  let subject = theme.fg(color, sanitizeTerminalText(task.subject));
+  let subject = theme.fg(color, sanitizeInline(task.subject));
   if (task.status === "completed") subject = theme.strikethrough(subject);
   const suffix = `${activeFormSuffix(task)}${ownerSuffix(task)}${blockedSuffix(openBlockers)}`;
   return `${glyph} ${theme.fg("dim", `#${task.id}`)} ${subject}${suffix ? theme.fg("muted", suffix) : ""}`;
@@ -72,15 +72,14 @@ export function formatCountsHeader(tasks: readonly Task[]): string {
 /** `/tasks <id>` record: every stored field, sanitized, one labeled line each. */
 export function formatTaskDetails(task: Task, openBlockers: readonly string[]): string {
   const lines = [
-    `${STATUS_GLYPH[task.status]} #${task.id} ${sanitizeTerminalText(task.subject)} [${task.status}]`,
-    `  description: ${sanitizeTerminalText(task.description)}`,
+    `${STATUS_GLYPH[task.status]} #${task.id} ${sanitizeInline(task.subject)} [${task.status}]`,
+    `  description: ${sanitizeInline(task.description)}`,
   ];
-  if (task.progress) lines.push(`  progress: ${sanitizeTerminalText(task.progress)}`);
-  if (task.activeForm) lines.push(`  activeForm: ${sanitizeTerminalText(task.activeForm)}`);
-  if (task.owner) lines.push(`  owner: ${sanitizeTerminalText(task.owner)}`);
+  if (task.progress) lines.push(`  progress: ${sanitizeInline(task.progress)}`);
+  if (task.activeForm) lines.push(`  activeForm: ${sanitizeInline(task.activeForm)}`);
+  if (task.owner) lines.push(`  owner: ${sanitizeInline(task.owner)}`);
   if (task.dependsOn.length) lines.push(`  dependsOn: ${idList(task.dependsOn)}`);
   if (openBlockers.length) lines.push(`  blocked by: ${idList(openBlockers)}`);
-  if (task.metadata)
-    lines.push(`  metadata: ${sanitizeTerminalText(JSON.stringify(task.metadata))}`);
+  if (task.metadata) lines.push(`  metadata: ${sanitizeInline(JSON.stringify(task.metadata))}`);
   return lines.join("\n");
 }

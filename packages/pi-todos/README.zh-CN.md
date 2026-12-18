@@ -61,7 +61,7 @@ pi install ./packages/pi-todos
 
 ## 工具参考
 
-两个工具直调时返回紧凑 JSON，CodeMode 脚本拿到对应的对象。脚本用 `"error" in result` 判断失败，从 `result.error` 读取错误码。成功结果和 `active` 摘要都省略 `ok`。发生 `storage_error` 后，摘要和后续读取只能反映内存状态。重试创建前，请重新加载会话，核对已保存的任务。
+两个工具直调时返回紧凑 JSON，CodeMode 脚本拿到对应的对象。脚本用 `"error" in result` 判断失败，从 `result.error` 读取错误码。成功结果和 `active` 摘要都省略 `ok`。发生 `STORAGE_ERROR` 后，摘要和后续读取只能反映内存状态。重试创建前，请重新加载会话，核对已保存的任务。
 
 ### `TaskWrite`
 

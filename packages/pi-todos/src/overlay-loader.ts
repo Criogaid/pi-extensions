@@ -8,7 +8,7 @@
  *   failure is latched and reported with restart guidance instead.
  */
 
-type OverlayModule = typeof import("./overlay.js");
+type OverlayModule = typeof import("./overlay.ts");
 export type OverlayImporter = () => Promise<OverlayModule>;
 
 const STALE_OVERLAY_MESSAGE = "Todo overlay module cache is stale; restart Pi";
@@ -18,7 +18,7 @@ export function isStaleOverlayModuleError(error: unknown): boolean {
 }
 
 export function makeOverlayLoader(
-  importOverlay: OverlayImporter = () => import("./overlay.js"),
+  importOverlay: OverlayImporter = () => import("./overlay.ts"),
 ): OverlayImporter {
   let memo: Promise<OverlayModule> | undefined;
   return async () => {

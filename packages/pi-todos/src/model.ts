@@ -1,7 +1,8 @@
 /** Pure task transitions and selectors. Only final candidate states can be committed. */
 import { isDeepStrictEqual } from "node:util";
 import type { Static } from "typebox";
-import { TASK_READ } from "./names.js";
+import { utf8Bytes } from "./generated/budgets.ts";
+import { TASK_READ } from "./names.ts";
 import {
   DEFAULT_TASK_STATUS,
   type DetailPageSchema,
@@ -14,9 +15,9 @@ import {
   type TaskOperation,
   type TaskPatch,
   type WriteResultSchema,
-} from "./schema.js";
+} from "./schema.ts";
 
-export type { Task, TaskStatus } from "./schema.js";
+export type { Task, TaskStatus } from "./schema.ts";
 
 export interface TaskState {
   readonly tasks: readonly Task[];
@@ -57,7 +58,7 @@ export function readTasks(state: TaskState, input: ReadInput): ReadResult {
       const task = findTask(state, id);
       if (!task)
         throw new TaskError(
-          "not_found",
+          "NOT_FOUND",
           "ids",
           `task does not exist; use ${TASK_READ} summary`,
           undefined,
@@ -72,7 +73,7 @@ export function readTasks(state: TaskState, input: ReadInput): ReadResult {
         tasks: [...tasks, task],
         nextIds: input.ids.slice(tasks.length + 1),
       };
-      if (JSON.stringify(candidate).length > LIMITS.outputChars) break;
+      if (utf8Bytes(JSON.stringify(candidate)) > LIMITS.outputBytes) break;
       tasks.push(task);
     }
     return { view: "details", tasks, nextIds: input.ids.slice(tasks.length) };
@@ -100,7 +101,7 @@ export function summarizeTasks(
   });
   for (const task of remaining.slice(0, LIMITS.summaryItems)) {
     tasks.push(summarizeTask(state, task));
-    if (JSON.stringify(page()).length > LIMITS.summaryChars) {
+    if (utf8Bytes(JSON.stringify(page())) > LIMITS.summaryBytes) {
       tasks.pop();
       break;
     }
@@ -127,7 +128,7 @@ function patchTask(task: Task, patch: TaskPatch): Task {
 export function validateTaskSize(task: Task, operationIndex?: number): void {
   if (JSON.stringify(task).length > LIMITS.taskJsonChars)
     throw new TaskError(
-      "invalid_input",
+      "INVALID_ARGUMENTS",
       "task",
       `serialized task must fit ${LIMITS.taskJsonChars} characters`,
       operationIndex,
@@ -147,7 +148,7 @@ export function validateGraph(state: TaskState): void {
     for (const id of task.dependsOn) {
       if (!byId.has(id) || id === task.id)
         throw new TaskError(
-          "invalid_graph",
+          "INVALID_GRAPH",
           "dependsOn",
           "prerequisites must exist and differ from the task",
           undefined,
@@ -173,7 +174,7 @@ export function validateGraph(state: TaskState): void {
     const stuck = state.tasks.filter((task) => !orderable.has(task.id)).map((task) => task.id);
     const shown = stuck.slice(0, LIST_CAP).join(", ");
     throw new TaskError(
-      "invalid_graph",
+      "INVALID_GRAPH",
       "dependsOn",
       `dependencies must not contain a cycle; tasks that cannot be ordered: ${shown}${stuck.length > LIST_CAP ? `, and ${stuck.length - LIST_CAP} more` : ""}`,
     );
@@ -198,7 +199,7 @@ function resolveTask(
   const targetId = byRef ? refs.get(entry) : entry;
   if (targetId === undefined)
     throw new TaskError(
-      "not_found",
+      "NOT_FOUND",
       field,
       `ref "${entry}" must be created earlier in this request`,
       operationIndex,
@@ -207,7 +208,7 @@ function resolveTask(
   // A ref names a task created in this request; a numeric ID must predate it.
   if (!current || (!byRef && !originalIds.has(targetId)))
     throw new TaskError(
-      "not_found",
+      "NOT_FOUND",
       field,
       byRef
         ? `ref "${entry}" names a task already deleted in this request`
@@ -248,13 +249,13 @@ export function applyOperations(
     if (operation.action === "create") {
       if (operation.ref !== undefined && refs.has(operation.ref))
         throw new TaskError(
-          "invalid_input",
+          "INVALID_ARGUMENTS",
           "ref",
           "must be unique within the request",
           operationIndex,
         );
       if (!Number.isSafeInteger(++highWaterMark))
-        throw new TaskError("invalid_input", "id", "task ID space exhausted", operationIndex);
+        throw new TaskError("INVALID_ARGUMENTS", "id", "task ID space exhausted", operationIndex);
       const task = patchTask(
         {
           id: String(highWaterMark),

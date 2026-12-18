@@ -3,9 +3,9 @@ import { isAbsolute, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
-import { pluginConfigPath, readPluginConfig } from "./generated/config.js";
-import { TASK_READ, TASK_WRITE } from "./names.js";
-import { TaskError, validate } from "./schema.js";
+import { pluginConfigPath, readPluginConfig } from "./generated/config.ts";
+import { TASK_READ, TASK_WRITE } from "./names.ts";
+import { TaskError, validate } from "./schema.ts";
 
 const GuidanceFieldsSchema = Type.Object(
   {
@@ -82,7 +82,7 @@ function parseSettings(raw: unknown): TaskSettings {
   const settings = Value.Default(SettingsSchema, partial) as TaskSettings;
   if (settings.collapseKey !== COLLAPSE_KEY_OFF && !isValidCollapseKeySpec(settings.collapseKey))
     throw new TaskError(
-      "invalid_input",
+      "INVALID_ARGUMENTS",
       "config/collapseKey",
       "must be a lowercase Pi key specification or off",
     );

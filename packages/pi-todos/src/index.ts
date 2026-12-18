@@ -2,23 +2,23 @@
 
 import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import type { KeyId } from "@earendil-works/pi-tui";
-import { COLLAPSE_KEY_OFF, loadSettings } from "./config.js";
+import { COLLAPSE_KEY_OFF, loadSettings } from "./config.ts";
 import {
   buildTaskContext,
   carriedOverTasks,
   TASK_CONTEXT_TYPE,
   taskContextIndex,
-} from "./context.js";
-import { formatError, type SessionCtx, sessionIdOf, unlessStale } from "./host.js";
-import { panelTasks } from "./model.js";
-import { TASK_WRITE } from "./names.js";
-import type { TodoOverlay } from "./overlay.js";
+} from "./context.ts";
+import { formatError, type SessionCtx, sessionIdOf, unlessStale } from "./host.ts";
+import { panelTasks } from "./model.ts";
+import { TASK_WRITE } from "./names.ts";
+import type { TodoOverlay } from "./overlay.ts";
 import {
   isStaleOverlayModuleError,
   makeOverlayLoader,
   type OverlayImporter,
-} from "./overlay-loader.js";
-import { replayFromBranch } from "./persistence.js";
+} from "./overlay-loader.ts";
+import { replayFromBranch } from "./persistence.ts";
 import {
   clearForeground,
   evictSession,
@@ -28,8 +28,8 @@ import {
   getTaskState,
   setForeground,
   setTaskState,
-} from "./store.js";
-import { registerTasksCommand, registerTaskTools } from "./tool.js";
+} from "./store.ts";
+import { registerTasksCommand, registerTaskTools } from "./tool.ts";
 
 /** Delay before pre-warming the overlay module, so Pi's startup work settles first. */
 export const PREWARM_DELAY_MS = 2000;

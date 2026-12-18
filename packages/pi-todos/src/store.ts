@@ -1,5 +1,5 @@
-import { EMPTY_STATE, type TaskState } from "./model.js";
-import { TaskError } from "./schema.js";
+import { EMPTY_STATE, type TaskState } from "./model.ts";
+import { TaskError } from "./schema.ts";
 
 /**
  * Live task lists keyed by session id, so a detached or child session in the
@@ -18,7 +18,7 @@ export function getTaskState(sessionId: string): TaskState {
   const state = sessions.get(sessionId);
   if (state instanceof Error)
     throw new TaskError(
-      "unavailable",
+      "ABORTED",
       "session",
       "task restoration failed; start a new session or select a valid branch",
     );

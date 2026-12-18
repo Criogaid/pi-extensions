@@ -105,7 +105,7 @@ type DetailPage = { view: "details", tasks: TaskDetail[], nextIds: string[] };
 ## 限制
 
 这些限制用于保障安全并控制模型需要关注的信息量，不能通过配置修改。请同步更新 [`LIMITS`](../src/schema.ts)、本节和关联的 README。
-JSON 序列化长度按 JavaScript 字符串长度（UTF-16 码元）计算，文本模式的长度限制和上下文字段的截短按 Unicode 码点计算。
+输出预算按序列化 JSON 的 UTF-8 字节计算，存储任务的长度按 JavaScript 字符串长度（UTF-16 码元）计算，文本模式的长度限制和上下文字段的截短按 Unicode 码点计算。
 
 | 输入或视图 | 上限 |
 | --- | --- |
@@ -119,9 +119,9 @@ JSON 序列化长度按 JavaScript 字符串长度（UTF-16 码元）计算，�
 | 负责人或进行中标签 | 160 个码点 |
 | 存储任务序列化为 JSON 后的长度 | 16,000 个 UTF-16 码元 |
 | JSON 嵌套深度，含请求或快照的外层结构 | 32 层对象或数组 |
-| 摘要页 | 20 条记录且不超过 8,000 个 UTF-16 码元 |
-| 详情结果 | 24,000 个 UTF-16 码元 |
-| 当前任务上下文 | 20 条记录且不超过 6,000 个 UTF-16 码元 |
+| 摘要页 | 20 条记录且不超过 8,000 个 UTF-8 字节 |
+| 详情结果 | 24,000 个 UTF-8 字节 |
+| 当前任务上下文 | 20 条记录且不超过 6,000 个 UTF-8 字节 |
 | 上下文中的要求和进度 | 每个字段最多 800 个码点，必要时进一步截短以适应总长度限制 |
 
 记录长度包括转义后的文本和元数据，确保一次详情响应至少能容纳一个完整任务。较小的摘要和操作数上限也限制了写入反馈的大小。
@@ -139,19 +139,19 @@ ID 必须是十进制正整数字符串，不能包含 `#`、空格或前导零�
 
 ```ts
 type Failure = {
-  error: "invalid_input" | "not_found" | "invalid_graph" | "unavailable" | "storage_error",
+  error: "INVALID_ARGUMENTS" | "NOT_FOUND" | "INVALID_GRAPH" | "ABORTED" | "STORAGE_ERROR",
   field: string,
   message: string,
-  operationIndex?: number,
+  index?: number,
   id?: string,
   active?: SummaryPage
 }
 ```
 
-操作索引从零开始。状态可用时，结果包含便于恢复的活跃任务摘要，即使没有活跃任务也会明确返回空摘要。
+`index` 是出错操作的位置，从零开始。状态可用时，结果包含便于恢复的活跃任务摘要，即使没有活跃任务也会明确返回空摘要。
 状态不可用时省略 `active`。宿主校验或权限检查可能在执行前让 Promise 被拒绝。这个阶段被拒绝的请求不会写入任何内容。
 
-发生 `storage_error` 后，只能确认内存状态未变。`active` 和同一会话中再次调用 `TaskRead` 的结果都只反映内存状态，快照可能已经写入磁盘。重试创建前请重新加载会话并核对任务。系统没有幂等键或自动重试机制。
+发生 `STORAGE_ERROR` 后，只能确认内存状态未变。`active` 和同一会话中再次调用 `TaskRead` 的结果都只反映内存状态，快照可能已经写入磁盘。重试创建前请重新加载会话并核对任务。系统没有幂等键或自动重试机制。
 
 ## 持久化与生命周期
 

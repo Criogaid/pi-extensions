@@ -3,9 +3,9 @@ import type { JsonValue } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import type { Guidance, GuidanceFields } from "./config.js";
-import { formatCommandLine, formatCountsHeader, formatTaskDetails } from "./format.js";
-import { sessionIdOf } from "./host.js";
+import type { Guidance, GuidanceFields } from "./config.ts";
+import { formatCommandLine, formatCountsHeader, formatTaskDetails } from "./format.ts";
+import { sessionIdOf } from "./host.ts";
 import {
   applyOperations,
   isRecord,
@@ -15,10 +15,11 @@ import {
   summarizeTasks,
   type TaskState,
   type WriteResult,
-} from "./model.js";
-import { TASK_READ, TASK_WRITE, type TaskToolName } from "./names.js";
-import { snapshotOf, TASKS_SNAPSHOT_TYPE } from "./persistence.js";
-import { sanitizeTerminalText } from "./sanitize.js";
+} from "./model.ts";
+import { TASK_READ, TASK_WRITE, type TaskToolName } from "./names.ts";
+import { snapshotOf, TASKS_SNAPSHOT_TYPE } from "./persistence.ts";
+import { errorPayload } from "./generated/errors.ts";
+import { sanitizeInline } from "./generated/terminal-text.ts";
 import {
   DetailPageSchema,
   type Failure,
@@ -31,8 +32,8 @@ import {
   TaskError,
   WriteResultSchema,
   WriteSchema,
-} from "./schema.js";
-import { getForegroundState, getTaskState, setTaskState } from "./store.js";
+} from "./schema.ts";
+import { getForegroundState, getTaskState, setTaskState } from "./store.ts";
 
 export const COMMAND_NAME = "tasks";
 export const DEFAULT_GUIDANCE: Record<TaskToolName, Required<GuidanceFields>> = {
@@ -72,14 +73,15 @@ function resultOf(output: ToolResult) {
 }
 function failure(error: unknown, state?: TaskState): ReturnType<typeof resultOf> {
   if (!(error instanceof TaskError)) throw error;
-  return resultOf({
-    error: error.code,
-    field: error.field,
-    message: error.message,
-    ...(error.operationIndex !== undefined && { operationIndex: error.operationIndex }),
-    ...(error.id !== undefined && { id: error.id }),
-    ...(state && { active: summarizeTasks(state) }),
-  });
+  // FailureSchema describes this payload; errorPayload only guarantees that facts never replace the code.
+  return resultOf(
+    errorPayload(error.code, error.message, {
+      field: error.field,
+      ...(error.index !== undefined && { index: error.index }),
+      ...(error.id !== undefined && { id: error.id }),
+      ...(state && { active: summarizeTasks(state) }),
+    }) as Failure,
+  );
 }
 
 export function registerTaskTools(pi: ExtensionAPI, guidance: Guidance = {}): void {
@@ -88,6 +90,8 @@ export function registerTaskTools(pi: ExtensionAPI, guidance: Guidance = {}): vo
     label: TASK_WRITE,
     ...guidanceFor(TASK_WRITE, guidance),
     parameters: WriteSchema,
+    // Changes only this session's task list: nothing outside Pi, and no prompt in permission extensions.
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     outputSchema: Type.Union([WriteResultSchema, FailureSchema]),
     executionMode: "sequential",
     // Validate raw input before the host's coercion; never repair or change it.
@@ -98,7 +102,7 @@ export function registerTaskTools(pi: ExtensionAPI, guidance: Guidance = {}): vo
         const sessionId = sessionIdOf(ctx);
         state = getTaskState(sessionId);
         if (signal?.aborted)
-          throw new TaskError("unavailable", "request", "was aborted before committing");
+          throw new TaskError("ABORTED", "request", "was aborted before committing");
         // No await between evaluation, persistence, and publication: nested calls cannot interleave.
         const candidate = applyOperations(state, params.operations);
         if (candidate.result.changed) {
@@ -106,7 +110,7 @@ export function registerTaskTools(pi: ExtensionAPI, guidance: Guidance = {}): vo
             pi.appendEntry(TASKS_SNAPSHOT_TYPE, snapshotOf(candidate.state, toolCallId));
           } catch (error) {
             throw new TaskError(
-              "storage_error",
+              "STORAGE_ERROR",
               "snapshot",
               "persistence failed",
               undefined,
@@ -132,6 +136,7 @@ export function registerTaskTools(pi: ExtensionAPI, guidance: Guidance = {}): vo
     label: TASK_READ,
     ...guidanceFor(TASK_READ, guidance),
     parameters: ReadSchema,
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     outputSchema: Type.Union([SummaryPageSchema, DetailPageSchema, FailureSchema]),
     executionMode: "sequential",
     prepareArguments: parseRead,
@@ -162,15 +167,15 @@ function renderResult(
     .join("\n");
   // Replayed results may carry the previous ok flag and nested error, or lack details entirely.
   if (isError || !isRecord(output) || "error" in output || ("ok" in output && output.ok !== true))
-    return new Text(theme.fg("error", sanitizeTerminalText(text)), 0, 0);
+    return new Text(theme.fg("error", sanitizeInline(text)), 0, 0);
   let heading: string;
   if (Array.isArray(output.outcomes) && typeof output.changed === "boolean")
     heading = `${output.changed ? "Saved" : "Unchanged"}: ${output.outcomes.length} operations`;
   else if (Array.isArray(output.tasks) && (output.view === "summary" || output.view === "details"))
     heading = `${output.tasks.length} tasks returned`;
-  else return new Text(sanitizeTerminalText(text), 0, 0);
+  else return new Text(sanitizeInline(text), 0, 0);
   return new Text(
-    theme.fg("success", heading) + (expanded ? `\n${sanitizeTerminalText(text)}` : ""),
+    theme.fg("success", heading) + (expanded ? `\n${sanitizeInline(text)}` : ""),
     0,
     0,
   );
@@ -187,7 +192,7 @@ export function registerTasksCommand(pi: ExtensionAPI): void {
         .slice(0, LIMITS.summaryItems)
         .map((task) => ({
           value: task.id,
-          label: `#${task.id} ${sanitizeTerminalText(task.subject)}`,
+          label: `#${task.id} ${sanitizeInline(task.subject)}`,
           description: task.status,
         }));
       return items.length ? items : null;
@@ -203,7 +208,7 @@ export function registerTasksCommand(pi: ExtensionAPI): void {
       } catch (error) {
         // A failed restoration blocks task access; report it as the tools do instead of throwing from the command.
         if (!(error instanceof TaskError)) throw error;
-        ctx.ui.notify(sanitizeTerminalText(error.message), "error");
+        ctx.ui.notify(sanitizeInline(error.message), "error");
         return;
       }
       const query = args.trim();

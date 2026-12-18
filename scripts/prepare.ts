@@ -8,7 +8,7 @@ const SHARED_MODULES: Readonly<Record<string, readonly string[]>> = {
   "pi-model-catalog": ["config.ts"],
   "pi-shell-distill": ["config.ts"],
   "pi-subagents": ["config.ts"],
-  "pi-todos": ["config.ts"],
+  "pi-todos": ["budgets.ts", "config.ts", "errors.ts", "terminal-text.ts"],
 };
 
 for (const [name, modules] of Object.entries(SHARED_MODULES)) {

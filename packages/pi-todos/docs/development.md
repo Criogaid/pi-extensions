@@ -68,7 +68,7 @@ checks packaging without publishing anything.
 Only a committed TaskWrite or branch restoration replaces live task state.
 No await occurs between evaluating a batch, appending its snapshot, and
 publishing it, so nested writes cannot interleave those steps. Pi owns JSONL
-write durability. After `storage_error`, `active` and further reads show the
+write durability. After `STORAGE_ERROR`, `active` and further reads show the
 unchanged in-memory state. Reload the session to verify what reached disk
 before retrying creates. There is no exactly-once protocol.
 

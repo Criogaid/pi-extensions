@@ -137,8 +137,9 @@ type DetailPage = { view: "details", tasks: TaskDetail[], nextIds: string[] };
 
 These are safety and attention budgets, not configuration options. Update
 [`LIMITS`](../src/schema.ts), this section, and the linked README together.
-JSON serialization budgets use JavaScript string length (UTF-16 units); text
-schema bounds and context field shortening count Unicode code points.
+Output budgets count UTF-8 bytes of the serialized JSON; the stored-task bound
+counts JavaScript string length (UTF-16 units); text schema bounds and context
+field shortening count Unicode code points.
 
 | Input or view | Bound |
 | --- | --- |
@@ -152,9 +153,9 @@ schema bounds and context field shortening count Unicode code points.
 | Owner or active label | 160 code points |
 | Stored task serialized as JSON | 16,000 UTF-16 units |
 | JSON nesting, including the request or snapshot envelope | 32 object/array levels |
-| Summary page | 20 records and 8,000 UTF-16 units |
-| Detail result | 24,000 UTF-16 units |
-| Current-task context | 20 records and 6,000 UTF-16 units |
+| Summary page | 20 records and 8,000 UTF-8 bytes |
+| Detail result | 24,000 UTF-8 bytes |
+| Current-task context | 20 records and 6,000 UTF-8 bytes |
 | Requirements/progress in context | At most 800 code points per field, shortened further when needed to fit |
 
 The record bound includes escaped text and metadata, ensuring at least one
@@ -184,21 +185,21 @@ Success and nested `active` summaries omit `ok`. In scripts, replace checks of
 
 ```ts
 type Failure = {
-  error: "invalid_input" | "not_found" | "invalid_graph" | "unavailable" | "storage_error",
+  error: "INVALID_ARGUMENTS" | "NOT_FOUND" | "INVALID_GRAPH" | "ABORTED" | "STORAGE_ERROR",
   field: string,
   message: string,
-  operationIndex?: number,
+  index?: number,
   id?: string,
   active?: SummaryPage
 }
 ```
 
-The operation index is zero-based. An available state includes an active summary
+`index` is the zero-based position of the failing operation. An available state includes an active summary
 for recovery, even when empty. If state is unavailable, `active` is absent.
 Host validation and permission checks can reject the promise before execution.
 An invalid request rejected at that stage writes nothing.
 
-After `storage_error`, only the in-memory state is known to be unchanged.
+After `STORAGE_ERROR`, only the in-memory state is known to be unchanged.
 Both `active` and another `TaskRead` in the same session reflect that memory.
 The snapshot may already be on disk. Reload the session and verify the tasks
 before retrying creates. There is no idempotency key or automatic retry.

@@ -1,13 +1,19 @@
+import { StringEnum } from "@earendil-works/pi-ai";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
-// Input and projection budgets are characters, except collection counts.
+/** Pi's provider-portable string enum (`{ type: "string", enum }`), typed with this package's TypeBox. */
+function stringEnum<T extends readonly string[]>(values: T) {
+  return Type.Unsafe<T[number]>(StringEnum(values));
+}
+
+// Input limits count characters; output budgets (`*Bytes`) count UTF-8 bytes.
 export const LIMITS = {
   operations: 50,
   dependencies: 100,
   selectedIds: 5,
   summaryItems: 20,
-  summaryChars: 8_000,
+  summaryBytes: 8_000,
   jsonDepth: 32,
   subjectChars: 240,
   descriptionChars: 8_000,
@@ -15,13 +21,13 @@ export const LIMITS = {
   labelChars: 160,
   refChars: 40,
   taskJsonChars: 16_000,
-  outputChars: 24_000,
-  contextChars: 6_000,
+  outputBytes: 24_000,
+  contextBytes: 6_000,
   contextFieldChars: 800,
 } as const;
 export const TASK_STATUSES = ["pending", "in_progress", "completed"] as const;
 export const DEFAULT_TASK_STATUS = TASK_STATUSES[0];
-export const StatusSchema = Type.Enum(TASK_STATUSES);
+export const StatusSchema = stringEnum(TASK_STATUSES);
 export const IdSchema = Type.String({
   pattern: "^[1-9][0-9]*$",
   maxLength: String(Number.MAX_SAFE_INTEGER).length,
@@ -106,8 +112,8 @@ export const WriteSchema = Type.Object(
 );
 export const ReadSchema = Type.Object(
   {
-    view: Type.Optional(Type.Enum(["summary", "details"])),
-    scope: Type.Optional(Type.Enum(["active", "all"])),
+    view: Type.Optional(stringEnum(["summary", "details"] as const)),
+    scope: Type.Optional(stringEnum(["active", "all"] as const)),
     afterId: Type.Optional(IdSchema),
     ids: Type.Optional(Type.Array(IdSchema, { minItems: 1, maxItems: LIMITS.selectedIds })),
   },
@@ -120,24 +126,24 @@ export type TaskOperation = WriteInput["operations"][number];
 export type ReadInput = Static<typeof ReadSchema>;
 export type TaskPatch = Extract<TaskOperation, { action: "update" }>["set"];
 
-const ErrorCodeSchema = Type.Enum([
-  "invalid_input",
-  "not_found",
-  "invalid_graph",
-  "unavailable",
-  "storage_error",
-]);
+const ErrorCodeSchema = stringEnum([
+  "INVALID_ARGUMENTS",
+  "NOT_FOUND",
+  "INVALID_GRAPH",
+  "ABORTED",
+  "STORAGE_ERROR",
+] as const);
 export class TaskError extends Error {
   constructor(
     readonly code: Static<typeof ErrorCodeSchema>,
     readonly field: string,
     rule: string,
-    readonly operationIndex?: number,
+    readonly index?: number,
     readonly id?: string,
     options?: ErrorOptions,
   ) {
     const recovery =
-      code === "storage_error"
+      code === "STORAGE_ERROR"
         ? "In-memory task state unchanged. Disk state uncertain. Reload the session and verify before retrying creates."
         : "Task state unchanged.";
     super(`${field}: ${rule}. ${recovery}`, options);
@@ -152,7 +158,7 @@ function checkSchema<S extends TSchema>(schema: S, value: unknown, field: string
         ? `/${error.params.additionalProperties.join(",")}`
         : "";
     throw new TaskError(
-      "invalid_input",
+      "INVALID_ARGUMENTS",
       `${field}${error?.instancePath ?? ""}${suffix}`,
       // TypeBox reports an unexpected key as a false schema at that key; say what it means.
       error?.keyword === "boolean"
@@ -169,7 +175,7 @@ export function validate<S extends TSchema>(schema: S, value: unknown, field: st
 
 function assertUniqueItems(values: readonly string[], field: string): void {
   if (new Set(values).size !== values.length)
-    throw new TaskError("invalid_input", field, "must not contain duplicate items");
+    throw new TaskError("INVALID_ARGUMENTS", field, "must not contain duplicate items");
 }
 
 export function parseRead(value: unknown): ReadInput {
@@ -177,13 +183,13 @@ export function parseRead(value: unknown): ReadInput {
   if (input.view === "details") {
     if (!input.ids || input.scope !== undefined || input.afterId !== undefined)
       throw new TaskError(
-        "invalid_input",
+        "INVALID_ARGUMENTS",
         "query",
         "details requires ids and forbids scope and afterId",
       );
     assertUniqueItems(input.ids, "query/ids");
   } else if (input.ids !== undefined) {
-    throw new TaskError("invalid_input", "ids", "is only allowed with view details");
+    throw new TaskError("INVALID_ARGUMENTS", "ids", "is only allowed with view details");
   }
   return input;
 }
@@ -196,7 +202,7 @@ function toPlainJson(value: unknown, field: string): unknown {
     if (error instanceof TaskError) throw error;
     // Inspecting hostile values (throwing getters or proxy traps) must fail closed, not escape as a raw error.
     throw new TaskError(
-      "invalid_input",
+      "INVALID_ARGUMENTS",
       field,
       "must contain readable JSON values",
       undefined,
@@ -213,7 +219,7 @@ function cloneJsonValue(value: unknown, field: string, ancestors: Set<object>): 
   if (typeof value === "number" && Number.isFinite(value) && !Object.is(value, -0)) return value;
   if (typeof value !== "object" || ancestors.has(value) || ancestors.size >= LIMITS.jsonDepth)
     throw new TaskError(
-      "invalid_input",
+      "INVALID_ARGUMENTS",
       field,
       `must contain finite, acyclic JSON values within ${LIMITS.jsonDepth} nesting levels`,
     );
@@ -223,12 +229,12 @@ function cloneJsonValue(value: unknown, field: string, ancestors: Set<object>): 
       Object.getPrototypeOf(value) !== Object.prototype &&
       Object.getPrototypeOf(value) !== null)
   )
-    throw new TaskError("invalid_input", field, "must contain only JSON objects and arrays");
+    throw new TaskError("INVALID_ARGUMENTS", field, "must contain only JSON objects and arrays");
   if (Array.isArray(value)) {
     const keys = Object.keys(value);
     if (keys.length !== value.length || keys.some((key, index) => key !== String(index)))
       throw new TaskError(
-        "invalid_input",
+        "INVALID_ARGUMENTS",
         field,
         "must contain arrays whose enumerable keys are exactly their indices",
       );
@@ -250,7 +256,7 @@ export function validateTaskFields(patch: TaskPatch, field: string): void {
     const limit = TaskSchema.properties[key].maxLength;
     if (typeof value === "string" && Array.from(value).length > limit)
       throw new TaskError(
-        "invalid_input",
+        "INVALID_ARGUMENTS",
         `${field}/${key}`,
         `must contain at most ${limit} Unicode code points`,
       );
@@ -274,7 +280,7 @@ function checkOperations(value: unknown): void {
         : undefined;
     if (!branch)
       throw new TaskError(
-        "invalid_input",
+        "INVALID_ARGUMENTS",
         `${field}/action`,
         "must be one of create, update, delete",
       );
@@ -359,7 +365,7 @@ export const FailureSchema = Type.Object(
     error: ErrorCodeSchema,
     field: Type.String(),
     message: Type.String(),
-    operationIndex: Type.Optional(Type.Integer({ minimum: 0, maximum: LIMITS.operations - 1 })),
+    index: Type.Optional(Type.Integer({ minimum: 0, maximum: LIMITS.operations - 1 })),
     id: Type.Optional(IdSchema),
     active: Type.Optional(SummaryPageSchema),
   },
