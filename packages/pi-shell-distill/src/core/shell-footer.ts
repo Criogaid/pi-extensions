@@ -9,7 +9,10 @@ const SHELL_FOOTER_RE = new RegExp(
 );
 
 /** Split raw shell output into its body and Pi's trailing footer, which is empty when there is none. */
-export function splitShellFooter(rawText: string): { readonly body: string; readonly footer: string } {
+export function splitShellFooter(rawText: string): {
+  readonly body: string;
+  readonly footer: string;
+} {
   const index = SHELL_FOOTER_RE.exec(rawText)?.index ?? rawText.length;
   return { body: rawText.slice(0, index), footer: rawText.slice(index) };
 }

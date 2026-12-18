@@ -10,7 +10,8 @@ const COLORED_META_LINE_RE =
   /^(?:\x1b\[[0-9;]*m)*(?:index [0-9a-f]{3,64}(?:,[0-9a-f]{3,64})*\.\.[0-9a-f]{3,64}(?: [0-7]{6})?(?:\x1b\[[0-9;]*m)*(?:\r?\n|$)|(?:new|deleted) file mode [0-7]{6}(?:\x1b\[[0-9;]*m)*(?:\r?\n|$)|(?:old|new) mode [0-7]{6}(?:\x1b\[[0-9;]*m)*(?:\r?\n|$)|mode [0-7]{6}(?:,[0-7]{6})*\.\.[0-7]{6}(?:\x1b\[[0-9;]*m)*(?:\r?\n|$)|(?:rename|copy) (?:from|to) [^\r\n]+(?:\r?\n|$)|(?:dis)?similarity index \d{1,3}%(?:\x1b\[[0-9;]*m)*(?:\r?\n|$)|Binary files [^\r\n]+ and [^\r\n]+ differ(?:\x1b\[[0-9;]*m)*(?:\r?\n|$)|--- [^\r\n]+\r?\n(?:\x1b\[[0-9;]*m)*\+\+\+ [^\r\n]+(?:\r?\n|$))/;
 const COLORED_HUNK_LINE_RE =
   /^(?:\x1b\[[0-9;]*m)*(@{2,})((?: -\d+(?:,\d+)?)+) \+\d+(?:,\d+)? \1(?: |(?:\x1b\[[0-9;]*m)*(?:\r?\n|$))/;
-const PREFIXED_GIT_DIFF_HEADER_RE = /^[^\r\n\x1b]{1,32}(?:\x1b\[[0-9;]*m)?diff --(?:git|cc|combined) /m;
+const PREFIXED_GIT_DIFF_HEADER_RE =
+  /^[^\r\n\x1b]{1,32}(?:\x1b\[[0-9;]*m)?diff --(?:git|cc|combined) /m;
 
 const NOISY_DIFF_PATH_RE =
   /(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|go\.sum|poetry\.lock|uv\.lock|composer\.lock|Gemfile\.lock|[^/]+\.min\.(?:js|css)|[^/]+\.map)$/;
@@ -39,13 +40,21 @@ function hasColoredGitDiff(body: string): boolean {
 function hasPrefixedGitDiff(body: string, segments: readonly CommandSegment[]): boolean {
   const hasNamedPrefix = extractGitLinePrefixes(segments).some((prefix) => {
     const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`^${escaped}(?:\\x1b\\[[0-9;]*m)?diff --(?:git|cc|combined) `, "m").test(body);
+    return new RegExp(`^${escaped}(?:\\x1b\\[[0-9;]*m)?diff --(?:git|cc|combined) `, "m").test(
+      body,
+    );
   });
-  return hasNamedPrefix || (segments.some((s) => s.exe === "git") && PREFIXED_GIT_DIFF_HEADER_RE.test(body));
+  return (
+    hasNamedPrefix ||
+    (segments.some((s) => s.exe === "git") && PREFIXED_GIT_DIFF_HEADER_RE.test(body))
+  );
 }
 
 /** Classify a raw body, before terminal cleanup. A prefix is looked for only when the header is neither plain nor colored. */
-export function detectGitDiff(body: string, segments: readonly CommandSegment[]): GitDiffKind | null {
+export function detectGitDiff(
+  body: string,
+  segments: readonly CommandSegment[],
+): GitDiffKind | null {
   if (GIT_DIFF_HEADER_RE.test(body)) return "plain";
   if (hasColoredGitDiff(body)) return "colored";
   return hasPrefixedGitDiff(body, segments) ? "prefixed" : null;
@@ -113,7 +122,11 @@ function trimTrailingLf(text: string): string {
 export function foldLargeGitDiff(
   text: string,
   maxDiffChars: number,
-  customPrefixes?: { readonly srcPrefix?: string; readonly dstPrefix?: string; readonly reversed?: boolean },
+  customPrefixes?: {
+    readonly srcPrefix?: string;
+    readonly dstPrefix?: string;
+    readonly reversed?: boolean;
+  },
 ): { text: string; folded: boolean } {
   if (text.length <= maxDiffChars || !GIT_DIFF_HEADER_RE.test(text)) {
     return { text, folded: false };
@@ -204,7 +217,9 @@ export function foldLargeGitDiff(
     }
     const hasCustomPrefix =
       customPrefixes !== undefined &&
-      (customPrefixes.srcPrefix !== undefined || customPrefixes.dstPrefix !== undefined || customPrefixes.reversed === true);
+      (customPrefixes.srcPrefix !== undefined ||
+        customPrefixes.dstPrefix !== undefined ||
+        customPrefixes.reversed === true);
     const rawSrcPrefix = hasCustomPrefix ? (customPrefixes.srcPrefix ?? "a/") : undefined;
     const rawDstPrefix = hasCustomPrefix ? (customPrefixes.dstPrefix ?? "b/") : undefined;
     // Under `git diff -R`, Git swaps the old and new patch sides (`diff --git <dst><p> <src><p>`, `--- <dst><p>`).
@@ -221,8 +236,10 @@ export function foldLargeGitDiff(
           const half = (rest.length - overhead) / 2;
           if (
             rest.startsWith(effSrcPrefix) &&
-            rest.slice(effSrcPrefix.length + half, effSrcPrefix.length + half + 1 + effDstPrefix.length) ===
-              ` ${effDstPrefix}` &&
+            rest.slice(
+              effSrcPrefix.length + half,
+              effSrcPrefix.length + half + 1 + effDstPrefix.length,
+            ) === ` ${effDstPrefix}` &&
             rest.slice(effSrcPrefix.length, effSrcPrefix.length + half) ===
               rest.slice(effSrcPrefix.length + half + 1 + effDstPrefix.length)
           ) {
@@ -234,7 +251,12 @@ export function foldLargeGitDiff(
           const qSrcPrefix = gitCQuote(effSrcPrefix, quoteHigh);
           const qDstPrefix = gitCQuote(effDstPrefix, quoteHigh);
           const qOverhead = qSrcPrefix.length + 1 + qDstPrefix.length + 4;
-          if (rest.startsWith('"') && rest.endsWith('"') && (rest.length - qOverhead) % 2 === 0 && rest.length >= qOverhead + 2) {
+          if (
+            rest.startsWith('"') &&
+            rest.endsWith('"') &&
+            (rest.length - qOverhead) % 2 === 0 &&
+            rest.length >= qOverhead + 2
+          ) {
             const half = (rest.length - qOverhead) / 2;
             const midStart = 1 + qSrcPrefix.length + half;
             if (
@@ -268,7 +290,13 @@ export function foldLargeGitDiff(
           filePath = rest.slice(2, 2 + half);
         }
       }
-      if (!filePath && rest.startsWith('"') && rest.endsWith('"') && (rest.length - 9) % 2 === 0 && rest.length >= 11) {
+      if (
+        !filePath &&
+        rest.startsWith('"') &&
+        rest.endsWith('"') &&
+        (rest.length - 9) % 2 === 0 &&
+        rest.length >= 11
+      ) {
         const half = (rest.length - 9) / 2;
         const leftPre = rest.slice(1, 3);
         const rightPre = rest.slice(6 + half, 8 + half);
@@ -359,7 +387,8 @@ export function foldLargeGitDiff(
   let listedStats = 0;
   for (let i = 0; i < allStatLines.length; i++) {
     const remAfter = allStatLines.length - (i + 1);
-    const overflowReserve = remAfter > 0 ? `\n  ... and ${remAfter} more files (+99999/-99999)`.length : 0;
+    const overflowReserve =
+      remAfter > 0 ? `\n  ... and ${remAfter} more files (+99999/-99999)`.length : 0;
     const candidateLine = allStatLines[i];
     if (summaryLen + 1 + candidateLine.length + overflowReserve <= summaryBudget) {
       summaryParts.push(candidateLine);
@@ -385,10 +414,7 @@ export function foldLargeGitDiff(
   const contentBudget = Math.max(summary.length, maxDiffChars - omitFooterReserve - 2);
   let used = summary.length + 2;
 
-  const ordered = [
-    ...sections.filter((s) => !s.noisy),
-    ...sections.filter((s) => s.noisy),
-  ];
+  const ordered = [...sections.filter((s) => !s.noisy), ...sections.filter((s) => s.noisy)];
 
   for (const sec of ordered) {
     if (sec.noisy && sec.rawText.length > 1_200) {
@@ -403,7 +429,8 @@ export function foldLargeGitDiff(
     if (sec.hunks.length > 0) {
       const keptHunks: string[] = [];
       let secUsed = sec.fileHeader.length + 1;
-      const omitNoteReserve = `\n[... ${sec.hunks.length} more hunk(s) in ${sec.path} omitted]`.length;
+      const omitNoteReserve = `\n[... ${sec.hunks.length} more hunk(s) in ${sec.path} omitted]`
+        .length;
       for (const hunk of sec.hunks) {
         // Skip oversized hunks rather than stopping early so later smaller hunks still fit in budget.
         if (used + secUsed + hunk.length + omitNoteReserve + 2 <= contentBudget) {
@@ -446,7 +473,10 @@ export function foldLargeGitDiff(
         const rem = omitted.length - (i + 1);
         const tail = rem > 0 ? ` (+${rem} more)]` : "]";
         const piece = shown.length === 0 ? `: ${omitted[i]}` : `, ${omitted[i]}`;
-        if (`${omitPrefix}${shown.length > 0 ? `: ${shown.join(", ")}` : ""}${piece}${tail}`.length <= availForOmit) {
+        if (
+          `${omitPrefix}${shown.length > 0 ? `: ${shown.join(", ")}` : ""}${piece}${tail}`.length <=
+          availForOmit
+        ) {
           shown.push(omitted[i]);
         } else {
           break;

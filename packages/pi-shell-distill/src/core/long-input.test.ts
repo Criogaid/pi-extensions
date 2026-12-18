@@ -7,15 +7,23 @@ const MATCH_TIMEOUT_MS = 5_000;
 
 // A synchronous matcher can block Node's test timer, so bound the child process instead.
 function checkLongInput(script: string): void {
-  const result = spawnSync(process.execPath, ["--input-type=module", "--eval", `
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
     import assert from "node:assert/strict";
     const inputBytes = ${INPUT_BYTES};
     ${script}
-  `], {
-    cwd: new URL(".", import.meta.url),
-    encoding: "utf8",
-    timeout: MATCH_TIMEOUT_MS,
-  });
+  `,
+    ],
+    {
+      cwd: new URL(".", import.meta.url),
+      encoding: "utf8",
+      timeout: MATCH_TIMEOUT_MS,
+    },
+  );
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
 }

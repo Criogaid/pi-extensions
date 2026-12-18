@@ -48,16 +48,23 @@ function createUnwritableSpillFixture(test: TestContext) {
 
 function createLongSpillFixture(test: TestContext) {
   const tmpSpillDir = createTempDir(test, "pi-sd-r2-hook-");
-  const longSpillDir = join(tmpSpillDir, "nested-very-long-spill-directory-name-for-notice-length-check");
+  const longSpillDir = join(
+    tmpSpillDir,
+    "nested-very-long-spill-directory-name-for-notice-length-check",
+  );
   const { pi, emit } = createMockPi();
   registerShellDistill(pi, { spillDir: longSpillDir, maxLineChars: 512 });
   return { emit, tmpSpillDir, longSpillDir };
 }
 
 const imgBlock = { type: "image", data: "AAAA", mimeType: "image/png" };
-const chunkPayload = JSON.stringify({ text: "one\ntwo\nthree repeated enough to cross forty bytes" });
+const chunkPayload = JSON.stringify({
+  text: "one\ntwo\nthree repeated enough to cross forty bytes",
+});
 const scriptHeader = "Script completed\nWall time 0.1 seconds\nOutput:\n";
-const checkpointLog = [...Array<string>(40).fill("checkpoint pending"), "checkpoint complete"].join("\n");
+const checkpointLog = [...Array<string>(40).fill("checkpoint pending"), "checkpoint complete"].join(
+  "\n",
+);
 
 function createAdvertisedSpillFixture(test: TestContext) {
   const tmpSpillDir = createTempDir(test, "pi-sd-r2-hook-");
@@ -86,9 +93,8 @@ const cppBuildProgress = [
   ...Array.from({ length: 30 }, (_, i) => `[${i + 1}/100] Building CXX object f${i}.cpp.o`),
   "done",
 ].join("\n");
-const debugJsonl = Array.from(
-  { length: 20 },
-  (_, i) => JSON.stringify({ level: "DEBUG", seq: i, msg: `trace event ${i}` }),
+const debugJsonl = Array.from({ length: 20 }, (_, i) =>
+  JSON.stringify({ level: "DEBUG", seq: i, msg: `trace event ${i}` }),
 ).join("\n");
 
 describe("registerShellDistill Pi hook integration", () => {
@@ -157,7 +163,11 @@ describe("registerShellDistill Pi hook integration", () => {
     registerShellDistill(pi, { unwrapCodemode: true, spillDir: suiteSpillDir });
 
     emit("tool_execution_start", { toolCallId: "cm-1", toolName: "codemode" });
-    emit("tool_execution_start", { toolCallId: "cm-1/1", toolName: "bash", parentToolCallId: "cm-1" });
+    emit("tool_execution_start", {
+      toolCallId: "cm-1/1",
+      toolName: "bash",
+      parentToolCallId: "cm-1",
+    });
 
     const nestedRes = emit("tool_result", {
       toolName: "bash",
@@ -165,7 +175,12 @@ describe("registerShellDistill Pi hook integration", () => {
       parentToolCallId: "cm-1",
       input: { command: "ninja" },
       content: [{ type: "text", text: buildProgress }],
-      structuredContent: { output: buildProgress, exit_code: 0, truncated: false, wall_time_seconds: 1.0 },
+      structuredContent: {
+        output: buildProgress,
+        exit_code: 0,
+        truncated: false,
+        wall_time_seconds: 1.0,
+      },
       isError: false,
     });
     assert.equal(nestedRes, undefined);
@@ -182,7 +197,10 @@ describe("registerShellDistill Pi hook integration", () => {
 
     const cmText = [
       "Script completed\nWall time 1.1 seconds\nOutput:\n",
-      JSON.stringify({ i: 0, result: { output: buildProgress, exit_code: 0, truncated: false, wall_time_seconds: 0.1 } }),
+      JSON.stringify({
+        i: 0,
+        result: { output: buildProgress, exit_code: 0, truncated: false, wall_time_seconds: 0.1 },
+      }),
     ];
     const topRes = emit("tool_result", {
       toolName: "codemode",
@@ -206,7 +224,11 @@ describe("registerShellDistill Pi hook integration", () => {
     registerShellDistill(pi, { spillDir: suiteSpillDir });
 
     emit("tool_execution_start", { toolCallId: "ed-1", toolName: "edit" });
-    emit("tool_execution_start", { toolCallId: "ed-1/1", toolName: "bash", parentToolCallId: "ed-1" });
+    emit("tool_execution_start", {
+      toolCallId: "ed-1/1",
+      toolName: "bash",
+      parentToolCallId: "ed-1",
+    });
 
     const raw = [
       ...Array.from({ length: 25 }, (_, i) => `=== RUN   TestA${i}\n--- PASS: TestA${i} (0.00s)`),
@@ -253,7 +275,11 @@ describe("registerShellDistill Pi hook integration", () => {
     registerShellDistill(pi);
 
     emit("tool_execution_start", { toolCallId: "cm-cancel", toolName: "codemode" });
-    emit("tool_execution_start", { toolCallId: "cm-cancel/1", toolName: "bash", parentToolCallId: "cm-cancel" });
+    emit("tool_execution_start", {
+      toolCallId: "cm-cancel/1",
+      toolName: "bash",
+      parentToolCallId: "cm-cancel",
+    });
     // Parent codemode finishes first on cancellation.
     emit("tool_execution_end", { toolCallId: "cm-cancel", toolName: "codemode" });
 
@@ -314,7 +340,10 @@ describe("registerShellDistill Pi hook integration", () => {
       toolCallId: "cm-img",
       input: { code: "..." },
       content: [
-        { type: "text", text: "Script completed\nWall time 0.1 seconds\nOutput:\n[Image saved: /tmp/a.png]\n" },
+        {
+          type: "text",
+          text: "Script completed\nWall time 0.1 seconds\nOutput:\n[Image saved: /tmp/a.png]\n",
+        },
         imgBlock,
         { type: "text", text: wrappedAfterImg },
       ],
@@ -332,29 +361,41 @@ describe("registerShellDistill Pi hook integration", () => {
     const sharedSpillDir = join(tmpDir, "shared-spill");
     const { pi: piShared, emit: emitShared } = createMockPi();
     registerShellDistill(piShared, { unwrapCodemode: true, spillDir: sharedSpillDir });
-    const env1 = JSON.stringify({ output: cppBuildProgress, exit_code: 0, truncated: false, wall_time_seconds: 0.1 });
-    const env2 = JSON.stringify({ output: cppBuildProgress.replaceAll("f", "g"), exit_code: 0, truncated: false, wall_time_seconds: 0.1 });
+    const env1 = JSON.stringify({
+      output: cppBuildProgress,
+      exit_code: 0,
+      truncated: false,
+      wall_time_seconds: 0.1,
+    });
+    const env2 = JSON.stringify({
+      output: cppBuildProgress.replaceAll("f", "g"),
+      exit_code: 0,
+      truncated: false,
+      wall_time_seconds: 0.1,
+    });
     const cmSharedRes = emitShared("tool_result", {
       toolName: "codemode",
       toolCallId: "cm-img-shared",
       input: { code: "..." },
-      content: [
-        { type: "text", text: env1 },
-        imgBlock,
-        { type: "text", text: env2 },
-      ],
+      content: [{ type: "text", text: env1 }, imgBlock, { type: "text", text: env2 }],
       isError: false,
     });
     assert.ok(cmSharedRes);
-    assert.equal(readdirSync(sharedSpillDir).length, 1, "expected 1 shared spill file across image boundary");
+    assert.equal(
+      readdirSync(sharedSpillDir).length,
+      1,
+      "expected 1 shared spill file across image boundary",
+    );
   });
 
   it("spills raw backup when bare-CR progress overwrites discard lines", () => {
     const { pi, emit } = createMockPi();
     registerShellDistill(pi, { spillDir: suiteSpillDir });
     const raw =
-      Array.from({ length: 40 }, (_, i) => `downloading step ${String(i).padStart(2, "0")} 1234567890`).join("\r") +
-      "\rcomplete\n";
+      Array.from(
+        { length: 40 },
+        (_, i) => `downloading step ${String(i).padStart(2, "0")} 1234567890`,
+      ).join("\r") + "\rcomplete\n";
     const res = emit("tool_result", {
       toolName: "bash",
       toolCallId: "b-cr",
@@ -377,7 +418,12 @@ describe("registerShellDistill Pi hook integration", () => {
       toolCallId: "b-direct",
       input: { command: "cat debug.jsonl" },
       content: [{ type: "text", text: debugJsonl }],
-      structuredContent: { output: debugJsonl, exit_code: 0, truncated: false, wall_time_seconds: 0.1 },
+      structuredContent: {
+        output: debugJsonl,
+        exit_code: 0,
+        truncated: false,
+        wall_time_seconds: 0.1,
+      },
       isError: false,
     });
     assert.equal(directRes, undefined);
@@ -388,14 +434,23 @@ describe("registerShellDistill Pi hook integration", () => {
     registerShellDistill(pi, { spillDir: suiteSpillDir });
 
     emit("tool_execution_start", { toolCallId: "cm-2", toolName: "codemode" });
-    emit("tool_execution_start", { toolCallId: "cm-2/1", toolName: "bash", parentToolCallId: "cm-2" });
+    emit("tool_execution_start", {
+      toolCallId: "cm-2/1",
+      toolName: "bash",
+      parentToolCallId: "cm-2",
+    });
     const nested1 = emit("tool_result", {
       toolName: "bash",
       toolCallId: "cm-2/1",
       parentToolCallId: "cm-2",
       input: { command: "cat checkpoints.log" },
       content: [{ type: "text", text: checkpointLog }],
-      structuredContent: { output: checkpointLog, exit_code: 0, truncated: false, wall_time_seconds: 0.1 },
+      structuredContent: {
+        output: checkpointLog,
+        exit_code: 0,
+        truncated: false,
+        wall_time_seconds: 0.1,
+      },
       isError: false,
     });
     assert.equal(nested1, undefined);
@@ -406,15 +461,28 @@ describe("registerShellDistill Pi hook integration", () => {
     registerShellDistill(pi, { spillDir: suiteSpillDir });
 
     emit("tool_execution_start", { toolCallId: "cm-2", toolName: "codemode" });
-    emit("tool_execution_start", { toolCallId: "cm-2/2", toolName: "edit", parentToolCallId: "cm-2" });
-    emit("tool_execution_start", { toolCallId: "cm-2/2/1", toolName: "bash", parentToolCallId: "cm-2/2" });
+    emit("tool_execution_start", {
+      toolCallId: "cm-2/2",
+      toolName: "edit",
+      parentToolCallId: "cm-2",
+    });
+    emit("tool_execution_start", {
+      toolCallId: "cm-2/2/1",
+      toolName: "bash",
+      parentToolCallId: "cm-2/2",
+    });
     const nested2 = emit("tool_result", {
       toolName: "bash",
       toolCallId: "cm-2/2/1",
       parentToolCallId: "cm-2/2",
       input: { command: "cat checkpoints.log" },
       content: [{ type: "text", text: checkpointLog }],
-      structuredContent: { output: checkpointLog, exit_code: 0, truncated: false, wall_time_seconds: 0.1 },
+      structuredContent: {
+        output: checkpointLog,
+        exit_code: 0,
+        truncated: false,
+        wall_time_seconds: 0.1,
+      },
       isError: false,
     });
     assert.equal(nested2, undefined);
@@ -461,7 +529,10 @@ describe("registerShellDistill Pi hook integration", () => {
     it("uses project shellDistill settings in place of the global config", () => {
       const projOverride = join(fakeHome, "proj-override");
       mkdirSync(join(projOverride, ".pi"), { recursive: true });
-      writeFileSync(join(projOverride, ".pi", "settings.json"), JSON.stringify({ shellDistill: { enabled: false } }));
+      writeFileSync(
+        join(projOverride, ".pi", "settings.json"),
+        JSON.stringify({ shellDistill: { enabled: false } }),
+      );
       assert.equal(loadSettingsConfig(projOverride).enabled, false);
       assert.equal(loadSettingsConfig(projOverride).unwrapCodemode, undefined);
     });
@@ -484,7 +555,10 @@ describe("registerShellDistill Pi hook integration", () => {
         const settings = loadSettingsConfig(cwd);
         assert.equal(settings.maxDiffChars, 1024);
         assert.equal(settings.enabled, undefined);
-        assert.equal(settings.maxLineChars, "maxLineChars" in invalid ? DEFAULT_MAX_LINE_CHARS : undefined);
+        assert.equal(
+          settings.maxLineChars,
+          "maxLineChars" in invalid ? DEFAULT_MAX_LINE_CHARS : undefined,
+        );
         assert.equal(readFileSync(legacy, "utf8"), raw);
         assert.deepEqual(readdirSync(dir), ["settings.json"]);
       }
@@ -495,7 +569,10 @@ describe("registerShellDistill Pi hook integration", () => {
       const original = JSON.stringify({ shellDistill: { enabled: false } });
       writeFileSync(legacy, original);
       writeFileSync(config, JSON.stringify({ maxLineChars: 511, unwrapCodemode: false }));
-      assert.deepEqual(loadSettingsConfig(cwd), { maxLineChars: DEFAULT_MAX_LINE_CHARS, unwrapCodemode: false });
+      assert.deepEqual(loadSettingsConfig(cwd), {
+        maxLineChars: DEFAULT_MAX_LINE_CHARS,
+        unwrapCodemode: false,
+      });
       assert.equal(readFileSync(legacy, "utf8"), original);
       writeFileSync(config, "{");
       assert.throws(() => loadSettingsConfig(cwd));
@@ -505,13 +582,21 @@ describe("registerShellDistill Pi hook integration", () => {
     it("formats output expansion as a positive percentage in distill-stats", async () => {
       const { pi, commands } = createMockPi();
       const { stats } = registerShellDistill(pi);
-      stats.byTool.codemode = { calls: 1, changedCalls: 1, originalChars: 200, distilledChars: 500 };
+      stats.byTool.codemode = {
+        calls: 1,
+        changedCalls: 1,
+        originalChars: 200,
+        distilledChars: 500,
+      };
       const notes: string[] = [];
       await commands.get("distill-stats").handler("", {
         ui: { notify: (msg: string) => notes.push(msg) },
       });
       assert.equal(notes.length, 1);
-      assert.ok(notes[0].includes("+150%"), `expected positive expansion formatting, got:\n${notes[0]}`);
+      assert.ok(
+        notes[0].includes("+150%"),
+        `expected positive expansion formatting, got:\n${notes[0]}`,
+      );
       assert.ok(!notes[0].includes("--"), `must never emit double minus:\n${notes[0]}`);
     });
   });
@@ -523,7 +608,11 @@ describe("registerShellDistill Pi hook integration", () => {
       "Build finished OK — " + "s".repeat(380),
     ].join("\n");
     const coreCheck = distillShellOutput(shortNoisy, { command: "ninja" });
-    assert.equal(coreCheck.changed, true, "fixture must pass core distillation to exercise the hook notice gate");
+    assert.equal(
+      coreCheck.changed,
+      true,
+      "fixture must pass core distillation to exercise the hook notice gate",
+    );
     assert.equal(coreCheck.lossy, true);
     const aborted = emit("tool_result", {
       toolName: "bash",
@@ -533,7 +622,11 @@ describe("registerShellDistill Pi hook integration", () => {
       isError: false,
     });
     assert.equal(aborted, undefined);
-    assert.equal(readdirSync(tmpSpillDir).length, 0, "aborted direct bash distill must write zero spill files");
+    assert.equal(
+      readdirSync(tmpSpillDir).length,
+      0,
+      "aborted direct bash distill must write zero spill files",
+    );
   });
 
   it("leaves bash output alone when its verified backup notice exactly uses the savings", (test) => {
@@ -545,7 +638,10 @@ describe("registerShellDistill Pi hook integration", () => {
     const percent = Math.round((saved / raw.length) * 100);
     const noticeWithoutPath = `\n[distilled ${distilled.stages.join("+")}: ${raw.length}→${distilled.text.length} chars (-${percent}%); raw: ]`;
     const hostPrefix = join(tmpSpillDir, "host-");
-    const hostPath = hostPrefix + "x".repeat(saved - noticeWithoutPath.length - hostPrefix.length - ".log".length) + ".log";
+    const hostPath =
+      hostPrefix +
+      "x".repeat(saved - noticeWithoutPath.length - hostPrefix.length - ".log".length) +
+      ".log";
     writeFileSync(hostPath, raw, "utf8");
 
     const result = emit("tool_result", {
@@ -562,11 +658,22 @@ describe("registerShellDistill Pi hook integration", () => {
   it("forwards a failing then_run status when distilling PowerShell output", () => {
     const { pi, emit } = createMockPi();
     registerShellDistill(pi, { spillDir: suiteSpillDir });
-    const passing = Array.from({ length: 12 }, (_, i) => `PASS tests/integration/requests/request_${i}.test.js`);
-    const output = [...passing, "FAIL tests/integration/upload.test.js", "Tests: 1 failed, 12 passed, 13 total"].join("\n");
+    const passing = Array.from(
+      { length: 12 },
+      (_, i) => `PASS tests/integration/requests/request_${i}.test.js`,
+    );
+    const output = [
+      ...passing,
+      "FAIL tests/integration/upload.test.js",
+      "Tests: 1 failed, 12 passed, 13 total",
+    ].join("\n");
     const raw = `${output}\r\n\r\nCommand exited with code 1`;
     emit("tool_execution_start", { toolName: "edit", toolCallId: "ed-fail" });
-    emit("tool_execution_start", { toolName: "powershell", toolCallId: "ed-fail/1", parentToolCallId: "ed-fail" });
+    emit("tool_execution_start", {
+      toolName: "powershell",
+      toolCallId: "ed-fail/1",
+      parentToolCallId: "ed-fail",
+    });
     const result = emit("tool_result", {
       toolName: "powershell",
       toolCallId: "ed-fail/1",
@@ -585,7 +692,17 @@ describe("registerShellDistill Pi hook integration", () => {
       toolName: "codemode",
       toolCallId: "cm-wide-line",
       input: { code: "..." },
-      content: [{ type: "text", text: JSON.stringify({ output: longLinePayload, exit_code: 0, truncated: false, wall_time_seconds: 0.1 }) }],
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            output: longLinePayload,
+            exit_code: 0,
+            truncated: false,
+            wall_time_seconds: 0.1,
+          }),
+        },
+      ],
       isError: false,
     });
     assert.ok(cmRes);
@@ -625,7 +742,8 @@ describe("registerShellDistill Pi hook integration", () => {
 
   it("keeps the earlier valid codemode spill when a later block contains a lone surrogate", (test) => {
     const { emit, longSpillDir } = createLongSpillFixture(test);
-    const mkTestBlock = (mid: string) => `=== RUN   TestFoo\n${"x".repeat(2500)}${mid}${"x".repeat(2500)}`;
+    const mkTestBlock = (mid: string) =>
+      `=== RUN   TestFoo\n${"x".repeat(2500)}${mid}${"x".repeat(2500)}`;
     const cmMultiSurr = emit("tool_result", {
       toolName: "codemode",
       toolCallId: "cm-multi-surr",
@@ -640,8 +758,13 @@ describe("registerShellDistill Pi hook integration", () => {
     assert.ok(cmMultiSurr);
     assert.ok(cmMultiSurr.content[0].text.includes("[distilled "));
     assert.equal(cmMultiSurr.content[2].text, mkTestBlock("\uD800"));
-    const spillFiles = readdirSync(longSpillDir).map((f) => readFileSync(join(longSpillDir, f), "utf8"));
-    assert.ok(spillFiles.every((c) => !c.includes("\uFFFD")), "spill files must never contain U+FFFD replacement chars");
+    const spillFiles = readdirSync(longSpillDir).map((f) =>
+      readFileSync(join(longSpillDir, f), "utf8"),
+    );
+    assert.ok(
+      spillFiles.every((c) => !c.includes("\uFFFD")),
+      "spill files must never contain U+FFFD replacement chars",
+    );
   });
 
   it("preserves structuredContent while unwrapping top-level codemode output", (test) => {
@@ -702,7 +825,10 @@ describe("registerShellDistill Pi hook integration", () => {
       toolCallId: "cm-img-split",
       input: { code: "..." },
       content: [
-        { type: "text", text: "Script completed\nWall time 0.1 seconds\nOutput:\n==> text 1/2 <==\nfirst" },
+        {
+          type: "text",
+          text: "Script completed\nWall time 0.1 seconds\nOutput:\n==> text 1/2 <==\nfirst",
+        },
         { type: "image", data: "AAAA", mimeType: "image/png" },
         { type: "text", text: `==> text 2/2 <==\n${chunkPayload}` },
       ],
@@ -714,7 +840,10 @@ describe("registerShellDistill Pi hook integration", () => {
 
   it("keeps a Ninja transcript after an image and a lone 2/2 marker verbatim", (test) => {
     const { emit } = createLongSpillFixture(test);
-    const build100 = Array.from({ length: 100 }, (_, i) => `[${i + 1}/100] Building CXX object x${i}.o`).join("\n");
+    const build100 = Array.from(
+      { length: 100 },
+      (_, i) => `[${i + 1}/100] Building CXX object x${i}.o`,
+    ).join("\n");
     const loneBuildRes = emit("tool_result", {
       toolName: "codemode",
       toolCallId: "cm-img-lone-build",
@@ -764,7 +893,10 @@ describe("registerShellDistill Pi hook integration", () => {
     });
     assert.ok(standaloneHdrSplit);
     assert.equal(standaloneHdrSplit.content.length, 4);
-    assert.equal(standaloneHdrSplit.content[0].text, "Script completed\nWall time 0.1 seconds\nOutput:\n");
+    assert.equal(
+      standaloneHdrSplit.content[0].text,
+      "Script completed\nWall time 0.1 seconds\nOutput:\n",
+    );
     assert.ok(standaloneHdrSplit.content[3].text.includes("one\ntwo\nthree"));
   });
 
@@ -795,7 +927,11 @@ describe("registerShellDistill Pi hook integration", () => {
       details: { fullOutputPath: r44Spill },
       isError: false,
     });
-    assert.equal(r44BudgetRes, undefined, "standalone header + body exceeding 500 UTF-8 bytes must reject spill recovery");
+    assert.equal(
+      r44BudgetRes,
+      undefined,
+      "standalone header + body exceeding 500 UTF-8 bytes must reject spill recovery",
+    );
   });
 
   it("keeps chunk markers verbatim after a leading blank line", (test) => {
@@ -806,15 +942,23 @@ describe("registerShellDistill Pi hook integration", () => {
       input: { code: "..." },
       content: [
         { type: "text", text: scriptHeader },
-        { type: "text", text: `\n==> text 1/2 <==\n${chunkPayload}\n==> text 2/2 <==\n${chunkPayload}` },
+        {
+          type: "text",
+          text: `\n==> text 1/2 <==\n${chunkPayload}\n==> text 2/2 <==\n${chunkPayload}`,
+        },
       ],
       isError: false,
     });
-    assert.equal(leadBlankRes, undefined, "leading blank line before ==> text 1/2 <== must stay verbatim");
+    assert.equal(
+      leadBlankRes,
+      undefined,
+      "leading blank line before ==> text 1/2 <== must stay verbatim",
+    );
   });
 
   it("passes grep on an advertised raw spill through without a second spill", (test) => {
-    const { emitGrep, grepSpillDir, spillPathMatch, countBefore } = createAdvertisedSpillFixture(test);
+    const { emitGrep, grepSpillDir, spillPathMatch, countBefore } =
+      createAdvertisedSpillFixture(test);
     const grepBack = emitGrep("tool_result", {
       toolName: "bash",
       toolCallId: "b-r45-2",
@@ -823,11 +967,16 @@ describe("registerShellDistill Pi hook integration", () => {
       isError: false,
     });
     assert.equal(grepBack, undefined, "grep on advertised spill file must stay verbatim");
-    assert.equal(readdirSync(grepSpillDir).length, countBefore, "grep on spill file must not create a second spill");
+    assert.equal(
+      readdirSync(grepSpillDir).length,
+      countBefore,
+      "grep on spill file must not create a second spill",
+    );
   });
 
   it("passes grep on a cat process substitution reading a spill through without a second spill", (test) => {
-    const { emitGrep, grepSpillDir, spillPathMatch, countBefore } = createAdvertisedSpillFixture(test);
+    const { emitGrep, grepSpillDir, spillPathMatch, countBefore } =
+      createAdvertisedSpillFixture(test);
     const procSubRes = emitGrep("tool_result", {
       toolName: "bash",
       toolCallId: "b-r46-procsub",
@@ -835,14 +984,23 @@ describe("registerShellDistill Pi hook integration", () => {
       content: [{ type: "text", text: checkpointLog }],
       isError: false,
     });
-    assert.equal(procSubRes, undefined, "process substitution reading spill file must stay verbatim");
+    assert.equal(
+      procSubRes,
+      undefined,
+      "process substitution reading spill file must stay verbatim",
+    );
     assert.equal(readdirSync(grepSpillDir).length, countBefore);
   });
 
   it("keeps all records when codemode runs nested grep on a spill", (test) => {
-    const { emitGrep, grepSpillDir, spillPathMatch, countBefore } = createAdvertisedSpillFixture(test);
+    const { emitGrep, grepSpillDir, spillPathMatch, countBefore } =
+      createAdvertisedSpillFixture(test);
     emitGrep("tool_execution_start", { toolCallId: "cm-r46", toolName: "codemode" });
-    emitGrep("tool_execution_start", { toolCallId: "cm-r46/1", toolName: "bash", parentToolCallId: "cm-r46" });
+    emitGrep("tool_execution_start", {
+      toolCallId: "cm-r46/1",
+      toolName: "bash",
+      parentToolCallId: "cm-r46",
+    });
     emitGrep("tool_result", {
       toolName: "bash",
       toolCallId: "cm-r46/1",
@@ -855,17 +1013,34 @@ describe("registerShellDistill Pi hook integration", () => {
     const cmSpillGrep = emitGrep("tool_result", {
       toolName: "codemode",
       toolCallId: "cm-r46",
-      input: { code: `return await tools.bash({ command: 'grep checkpoint "${spillPathMatch[1]}"' });` },
+      input: {
+        code: `return await tools.bash({ command: 'grep checkpoint "${spillPathMatch[1]}"' });`,
+      },
       content: [
         { type: "text", text: scriptHeader },
-        { type: "text", text: JSON.stringify({ output: checkpointLog, exit_code: 0, truncated: false, wall_time_seconds: 0.01 }) },
+        {
+          type: "text",
+          text: JSON.stringify({
+            output: checkpointLog,
+            exit_code: 0,
+            truncated: false,
+            wall_time_seconds: 0.01,
+          }),
+        },
       ],
       isError: false,
     });
     emitGrep("tool_execution_end", { toolCallId: "cm-r46", toolName: "codemode" });
     assert.ok(cmSpillGrep);
-    assert.equal(cmSpillGrep.content[1].text, `[exit_code=0 truncated=false wall_time_seconds=0.01]\n${checkpointLog}`);
-    assert.equal(readdirSync(grepSpillDir).length, countBefore, "codemode spill grep must not create a second spill");
+    assert.equal(
+      cmSpillGrep.content[1].text,
+      `[exit_code=0 truncated=false wall_time_seconds=0.01]\n${checkpointLog}`,
+    );
+    assert.equal(
+      readdirSync(grepSpillDir).length,
+      countBefore,
+      "codemode spill grep must not create a second spill",
+    );
   });
 
   for (const command of ["cat x.log", "grep checkpoint x.log"]) {
@@ -897,7 +1072,12 @@ describe("registerShellDistill Pi hook integration", () => {
           emit("tool_execution_end", { toolName: "batch", toolCallId: `batch-${level}` });
         }
 
-        const shell = { output: checkpointLog, exit_code: 0, truncated: false, wall_time_seconds: 0.01 };
+        const shell = {
+          output: checkpointLog,
+          exit_code: 0,
+          truncated: false,
+          wall_time_seconds: 0.01,
+        };
         const result = emit("tool_result", {
           toolName: "codemode",
           toolCallId: root,
@@ -943,7 +1123,11 @@ describe("registerShellDistill Pi hook integration", () => {
       content: [{ type: "text", text: checkpointLog }],
       isError: false,
     });
-    assert.equal(parenRes, undefined, "escaped paren path in process substitution must stay verbatim");
+    assert.equal(
+      parenRes,
+      undefined,
+      "escaped paren path in process substitution must stay verbatim",
+    );
   });
 
   it("passes grep on an advertised external host backup through without a second spill", (test) => {
@@ -966,7 +1150,11 @@ describe("registerShellDistill Pi hook integration", () => {
       content: [{ type: "text", text: checkpointLog }],
       isError: false,
     });
-    assert.equal(grepExt, undefined, "grepping an advertised external host backup must stay verbatim");
+    assert.equal(
+      grepExt,
+      undefined,
+      "grepping an advertised external host backup must stay verbatim",
+    );
     assert.equal(readdirSync(grepSpillDir).length, countBefore);
   });
 });

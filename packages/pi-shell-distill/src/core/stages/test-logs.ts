@@ -1,4 +1,8 @@
-import { CR_ERROR_SIGNAL_RE, hasStructuredErrorSignal, hasUnrecognizedOrSevereLogLevel } from "../ansi.ts";
+import {
+  CR_ERROR_SIGNAL_RE,
+  hasStructuredErrorSignal,
+  hasUnrecognizedOrSevereLogLevel,
+} from "../ansi.ts";
 import { isGoTestJsonEventRecord } from "../go-test-json.ts";
 import { TEST_FAIL_SIGNAL_RE, TIMESTAMP_LOG_RE } from "../line-signals.ts";
 
@@ -28,7 +32,12 @@ export function collapseTestLogFloods(lines: readonly string[]): {
       }
       const keys = Object.keys(rec).sort();
       if (keys.length < 3) return null;
-      const ev = typeof rec.event === "string" ? rec.event : typeof rec.component === "string" ? rec.component : "";
+      const ev =
+        typeof rec.event === "string"
+          ? rec.event
+          : typeof rec.component === "string"
+            ? rec.component
+            : "";
       const sig = `${keys.join(",")}|${ev}`;
       const label = ev ? `event=${ev}` : `keys=${keys.slice(0, 4).join(",")}`;
       return { sig, label };

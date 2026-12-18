@@ -25,7 +25,11 @@ export function collapseBuildProgress(lines: readonly string[]): {
   };
 
   for (const line of lines) {
-    if (BUILD_PROGRESS_RE.test(line) && !INLINE_PROGRESS_DIAG_RE.test(line) && !COMPILER_DIAG_LINE_RE.test(line)) {
+    if (
+      BUILD_PROGRESS_RE.test(line) &&
+      !INLINE_PROGRESS_DIAG_RE.test(line) &&
+      !COMPILER_DIAG_LINE_RE.test(line)
+    ) {
       run.push(line);
     } else {
       flush();

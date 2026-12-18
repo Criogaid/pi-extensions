@@ -76,7 +76,8 @@ export function isGoTestJsonCommand(segments: readonly CommandSegment[]): boolea
     if (s.exe !== "go") return false;
     const sub = goSubcommandArgs(s.args);
     if (sub[0]?.toLowerCase() === "tool" && sub[1]?.toLowerCase() === "test2json") return true;
-    if (sub[0]?.toLowerCase() === "test" && sub.some((a) => a === "-json" || a === "--json")) return true;
+    if (sub[0]?.toLowerCase() === "test" && sub.some((a) => a === "-json" || a === "--json"))
+      return true;
     return false;
   });
 }
@@ -91,14 +92,26 @@ function firstNonFlagArg(args: readonly string[]): string {
 export function isTestSegment(seg: CommandSegment): boolean {
   if (DIRECT_TEST_EXES.has(seg.exe)) return true;
   if (seg.exe === "node" && seg.args.includes("--test")) return true;
-  const sub = seg.exe === "go" ? (goSubcommandArgs(seg.args)[0]?.toLowerCase() ?? "") : firstNonFlagArg(seg.args);
+  const sub =
+    seg.exe === "go"
+      ? (goSubcommandArgs(seg.args)[0]?.toLowerCase() ?? "")
+      : firstNonFlagArg(seg.args);
   if (
-    (seg.exe === "go" || seg.exe === "cargo" || seg.exe === "npm" || seg.exe === "pnpm" || seg.exe === "bun" || seg.exe === "yarn" || seg.exe === "dotnet") &&
+    (seg.exe === "go" ||
+      seg.exe === "cargo" ||
+      seg.exe === "npm" ||
+      seg.exe === "pnpm" ||
+      seg.exe === "bun" ||
+      seg.exe === "yarn" ||
+      seg.exe === "dotnet") &&
     sub === "test"
   ) {
     return true;
   }
-  if ((seg.exe === "python" || seg.exe === "python3" || seg.exe === "py") && seg.args.includes("-m")) {
+  if (
+    (seg.exe === "python" || seg.exe === "python3" || seg.exe === "py") &&
+    seg.args.includes("-m")
+  ) {
     const mIdx = seg.args.indexOf("-m");
     const mod = seg.args[mIdx + 1]?.toLowerCase();
     if (mod === "pytest" || mod === "unittest") return true;
@@ -107,7 +120,13 @@ export function isTestSegment(seg: CommandSegment): boolean {
 }
 
 function isGrepSegment(seg: CommandSegment): boolean {
-  if (seg.exe === "rg" || seg.exe === "ripgrep" || seg.exe === "grep" || seg.exe === "egrep" || seg.exe === "fgrep") {
+  if (
+    seg.exe === "rg" ||
+    seg.exe === "ripgrep" ||
+    seg.exe === "grep" ||
+    seg.exe === "egrep" ||
+    seg.exe === "fgrep"
+  ) {
     return true;
   }
   if (seg.exe === "git" && gitSubcommandArgs(seg.args)[0]?.toLowerCase() === "grep") return true;
@@ -115,11 +134,15 @@ function isGrepSegment(seg: CommandSegment): boolean {
 }
 
 function isSearchSegment(seg: CommandSegment): boolean {
-  return isGrepSegment(seg) || seg.exe === "findstr" || seg.exe === "select-string" || seg.exe === "sls";
+  return (
+    isGrepSegment(seg) || seg.exe === "findstr" || seg.exe === "select-string" || seg.exe === "sls"
+  );
 }
 
 /** Classify pipelines made up entirely of file inspection commands. */
-export function classifyFileInspection(segments: readonly CommandSegment[]): "read" | "search" | null {
+export function classifyFileInspection(
+  segments: readonly CommandSegment[],
+): "read" | "search" | null {
   const active = segments.filter((s) => !NAV_EXES.has(s.exe));
   if (active.length === 0) return null;
   if (active.every((s) => FILE_INSPECT_EXES.has(s.exe))) return "read";
@@ -145,8 +168,15 @@ export function requestsFormattedGrep(seg: CommandSegment): boolean {
 
 export function isCompilerSegment(seg: CommandSegment): boolean {
   if (DIRECT_COMPILER_EXES.has(seg.exe)) return true;
-  const sub = seg.exe === "go" ? (goSubcommandArgs(seg.args)[0]?.toLowerCase() ?? "") : firstNonFlagArg(seg.args);
-  if (seg.exe === "cargo" && (sub === "build" || sub === "check" || sub === "clippy" || sub === "doc")) return true;
+  const sub =
+    seg.exe === "go"
+      ? (goSubcommandArgs(seg.args)[0]?.toLowerCase() ?? "")
+      : firstNonFlagArg(seg.args);
+  if (
+    seg.exe === "cargo" &&
+    (sub === "build" || sub === "check" || sub === "clippy" || sub === "doc")
+  )
+    return true;
   if (seg.exe === "go" && (sub === "build" || sub === "vet" || sub === "generate")) return true;
   if (seg.exe === "dotnet" && (sub === "build" || sub === "publish")) return true;
   return false;

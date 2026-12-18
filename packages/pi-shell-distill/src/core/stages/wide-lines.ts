@@ -4,7 +4,11 @@ import { COMPILER_DIAG_LINE_RE, TEST_FAIL_SIGNAL_RE } from "../line-signals.ts";
 import { sliceHeadSafe, sliceTailSafe } from "../text.ts";
 
 function isProtectedDiagnosticLine(line: string): boolean {
-  if (TEST_FAIL_SIGNAL_RE.test(line) || COMPILER_DIAG_LINE_RE.test(line) || CR_ERROR_SIGNAL_RE.test(line)) {
+  if (
+    TEST_FAIL_SIGNAL_RE.test(line) ||
+    COMPILER_DIAG_LINE_RE.test(line) ||
+    CR_ERROR_SIGNAL_RE.test(line)
+  ) {
     return true;
   }
   const trimmed = line.trim();
@@ -41,7 +45,11 @@ function isRipgrepJsonEventLine(line: string): boolean {
     if (typeof rec.data !== "object" || rec.data === null || Array.isArray(rec.data)) return false;
     const data = rec.data as Record<string, unknown>;
     if (rec.type === "match" || rec.type === "context") {
-      return typeof data.path === "object" && typeof data.lines === "object" && Array.isArray(data.submatches);
+      return (
+        typeof data.path === "object" &&
+        typeof data.lines === "object" &&
+        Array.isArray(data.submatches)
+      );
     }
     return true;
   } catch {
@@ -60,7 +68,9 @@ export function capWideLines(
   const out = lines.map((line) => {
     // Preserve `go test -json` / `go tool test2json` and `rg --json` protocol event JSON lines intact so structured output & offsets stay valid.
     if (isGoTestJsonEventLine(line, isGoTestJsonCmd) || isRipgrepJsonEventLine(line)) return line;
-    const limit = isProtectedDiagnosticLine(line) ? diagCeiling : Math.max(0, Math.floor(maxLineChars));
+    const limit = isProtectedDiagnosticLine(line)
+      ? diagCeiling
+      : Math.max(0, Math.floor(maxLineChars));
     if (line.length <= limit) return line;
     capped++;
     if (limit <= 0) return "";

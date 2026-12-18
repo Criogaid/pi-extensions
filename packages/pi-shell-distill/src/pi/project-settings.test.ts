@@ -3,7 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import type { ExtensionAPI, ExtensionContext, SessionStartEvent, ToolResultEvent } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  SessionStartEvent,
+  ToolResultEvent,
+} from "@earendil-works/pi-coding-agent";
 import activate from "../index.ts";
 
 it("loads and migrates settings lazily only for trusted project hooks", async (t) => {
@@ -36,7 +41,9 @@ it("loads and migrates settings lazily only for trusted project hooks", async (t
     on(event, handler) {
       if (event === "tool_result") hooks.set(event, handler as Hook);
       if (event === "session_start") start = handler as Start;
-      return () => { hooks.delete(event); };
+      return () => {
+        hooks.delete(event);
+      };
     },
     registerCommand() {},
   };

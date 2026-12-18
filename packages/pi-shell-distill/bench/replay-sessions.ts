@@ -33,7 +33,8 @@ function collectJsonl(dir: string, out: string[] = []): string[] {
 function createReplaySpillBatch(replaySpillDir: string): SpillBatch {
   const inner = createSpillBatch("codemode-shell", replaySpillDir);
   const prodPath = planSpillPath("codemode-shell");
-  const remapRef = (ref: string) => (ref.startsWith(inner.path) ? prodPath + ref.slice(inner.path.length) : ref);
+  const remapRef = (ref: string) =>
+    ref.startsWith(inner.path) ? prodPath + ref.slice(inner.path.length) : ref;
   return {
     path: prodPath,
     peekNextRef: () => remapRef(inner.peekNextRef()),
@@ -59,7 +60,12 @@ function splitTextRuns(content: unknown): { runs: string[]; hasNonText: boolean 
   let hasNonText = false;
   let cur: string[] = [];
   for (const b of content) {
-    if (b && typeof b === "object" && (b as { type?: unknown }).type === "text" && typeof (b as { text?: unknown }).text === "string") {
+    if (
+      b &&
+      typeof b === "object" &&
+      (b as { type?: unknown }).type === "text" &&
+      typeof (b as { text?: unknown }).text === "string"
+    ) {
       cur.push((b as { text: string }).text);
     } else {
       hasNonText = true;
@@ -86,7 +92,11 @@ const allFiles = collectJsonl(sessionsRoot).map((f) => ({ path: f, mtime: statSy
 const maxMtime = allFiles.length > 0 ? Math.max(...allFiles.map((f) => f.mtime)) : 0;
 const cutoff = maxMtime - 30 * 86_400_000;
 const recentReal = allFiles
-  .filter((f) => f.mtime >= cutoff && !relative(sessionsRoot, f.path).toLowerCase().includes("pi-hashline-edit"))
+  .filter(
+    (f) =>
+      f.mtime >= cutoff &&
+      !relative(sessionsRoot, f.path).toLowerCase().includes("pi-hashline-edit"),
+  )
   .map((f) => f.path);
 
 interface Bucket {
@@ -141,7 +151,9 @@ function buildSessionTree(lines: readonly string[]): SessionNode[] {
         "parentId" in rec
       ) {
         const isEdit = rec.type === "context_edit";
-        const isDelete = isEdit ? rec.replacement === null || rec.replacement === undefined : undefined;
+        const isDelete = isEdit
+          ? rec.replacement === null || rec.replacement === undefined
+          : undefined;
         const replacementContent =
           isEdit && !isDelete && typeof rec.replacement === "object"
             ? rec.replacement.content
@@ -151,7 +163,8 @@ function buildSessionTree(lines: readonly string[]): SessionNode[] {
           hasParentId: "parentId" in rec,
           parentId: typeof rec.parentId === "string" ? rec.parentId : null,
           type: String(rec.type ?? ""),
-          firstKeptEntryId: typeof rec.firstKeptEntryId === "string" ? rec.firstKeptEntryId : undefined,
+          firstKeptEntryId:
+            typeof rec.firstKeptEntryId === "string" ? rec.firstKeptEntryId : undefined,
           targetId: typeof rec.targetId === "string" ? rec.targetId : undefined,
           isDelete,
           replacementContent,
@@ -352,36 +365,74 @@ function computeDescendantAsstCounts(roots: readonly SessionNode[]): {
 }
 
 try {
-for (const file of recentReal) {
-  const lines = readFileSync(file, "utf8").split("\n");
-  const roots = buildSessionTree(lines);
-  const { counts: descendantAsst, editTargets } = computeDescendantAsstCounts(roots);
-  const visited = new Set<SessionNode>();
+  for (const file of recentReal) {
+    const lines = readFileSync(file, "utf8").split("\n");
+    const roots = buildSessionTree(lines);
+    const { counts: descendantAsst, editTargets } = computeDescendantAsstCounts(roots);
+    const visited = new Set<SessionNode>();
 
-  const walkStack: Array<{ node: SessionNode; callCmd: Map<string, string>; callCode: Map<string, string> }> = [];
-  for (let i = roots.length - 1; i >= 0; i--) {
-    walkStack.push({ node: roots[i], callCmd: new Map(), callCode: new Map() });
-  }
+    const walkStack: Array<{
+      node: SessionNode;
+      callCmd: Map<string, string>;
+      callCode: Map<string, string>;
+    }> = [];
+    for (let i = roots.length - 1; i >= 0; i--) {
+      walkStack.push({ node: roots[i], callCmd: new Map(), callCode: new Map() });
+    }
 
-  while (walkStack.length > 0) {
-    const item = walkStack.pop()!;
-    const { node } = item;
-    if (visited.has(node)) continue;
-    visited.add(node);
+    while (walkStack.length > 0) {
+      const item = walkStack.pop()!;
+      const { node } = item;
+      if (visited.has(node)) continue;
+      visited.add(node);
 
-    const callCmd = item.callCmd;
-    const callCode = item.callCode;
-    if (node.type === "context_edit" && !node.isDelete) {
-      const target = editTargets.get(node);
-      const tMsg = target?.type === "message" ? target.message : undefined;
-      if (tMsg?.role === "toolResult") {
-        const tn = String(tMsg.toolName ?? "");
-        if (tn === "bash" || tn === "powershell" || tn === "codemode") {
-          const rem = descendantAsst.get(node) ?? 0;
-          if (rem > 0) {
-            const { runs } = splitTextRuns(node.replacementContent);
-            const replLen = runs.reduce((a, r) => a + r.length, 0);
-            if (replLen > 0) {
+      const callCmd = item.callCmd;
+      const callCode = item.callCode;
+      if (node.type === "context_edit" && !node.isDelete) {
+        const target = editTargets.get(node);
+        const tMsg = target?.type === "message" ? target.message : undefined;
+        if (tMsg?.role === "toolResult") {
+          const tn = String(tMsg.toolName ?? "");
+          if (tn === "bash" || tn === "powershell" || tn === "codemode") {
+            const rem = descendantAsst.get(node) ?? 0;
+            if (rem > 0) {
+              const { runs } = splitTextRuns(node.replacementContent);
+              const replLen = runs.reduce((a, r) => a + r.length, 0);
+              if (replLen > 0) {
+                const b = buckets[tn] ?? {
+                  calls: 0,
+                  changed: 0,
+                  rawChars: 0,
+                  distilledChars: 0,
+                  rawWeighted: 0,
+                  distilledWeighted: 0,
+                  escapeRemoved: 0,
+                };
+                buckets[tn] = b;
+                b.rawWeighted += replLen * rem;
+                b.distilledWeighted += replLen * rem;
+              }
+            }
+          }
+        }
+      } else if (node.type !== "compaction") {
+        const msg = node.type === "message" ? node.message : undefined;
+        if (msg?.role === "assistant") {
+          if (Array.isArray(msg.content)) {
+            for (const blk of msg.content) {
+              if (blk?.type === "toolCall" && blk.id) {
+                if (blk.arguments?.command) callCmd.set(blk.id, String(blk.arguments.command));
+                if (blk.arguments?.code) callCode.set(blk.id, String(blk.arguments.code));
+              }
+            }
+          }
+        } else if (msg?.role === "toolResult") {
+          const tn = String(msg.toolName ?? "");
+          if (tn === "bash" || tn === "powershell" || tn === "codemode") {
+            const rem = descendantAsst.get(node) ?? 0;
+            const { runs, hasNonText } = splitTextRuns(msg.content);
+            const rawTotal = runs.reduce((a, r) => a + r.length, 0);
+            if (runs.length > 0 && rawTotal > 0) {
               const b = buckets[tn] ?? {
                 calls: 0,
                 changed: 0,
@@ -392,138 +443,112 @@ for (const file of recentReal) {
                 escapeRemoved: 0,
               };
               buckets[tn] = b;
-              b.rawWeighted += replLen * rem;
-              b.distilledWeighted += replLen * rem;
-            }
-          }
-        }
-      }
-    } else if (node.type !== "compaction") {
-      const msg = node.type === "message" ? node.message : undefined;
-      if (msg?.role === "assistant") {
-        if (Array.isArray(msg.content)) {
-          for (const blk of msg.content) {
-            if (blk?.type === "toolCall" && blk.id) {
-              if (blk.arguments?.command) callCmd.set(blk.id, String(blk.arguments.command));
-              if (blk.arguments?.code) callCode.set(blk.id, String(blk.arguments.code));
-            }
-          }
-        }
-      } else if (msg?.role === "toolResult") {
-        const tn = String(msg.toolName ?? "");
-        if (tn === "bash" || tn === "powershell" || tn === "codemode") {
-          const rem = descendantAsst.get(node) ?? 0;
-          const { runs, hasNonText } = splitTextRuns(msg.content);
-          const rawTotal = runs.reduce((a, r) => a + r.length, 0);
-          if (runs.length > 0 && rawTotal > 0) {
-            const b = buckets[tn] ?? {
-              calls: 0,
-              changed: 0,
-              rawChars: 0,
-              distilledChars: 0,
-              rawWeighted: 0,
-              distilledWeighted: 0,
-              escapeRemoved: 0,
-            };
-            buckets[tn] = b;
 
-            const rawFullPath =
-              msg.details && typeof msg.details === "object" && typeof msg.details.fullOutputPath === "string"
-                ? msg.details.fullOutputPath
-                : undefined;
-            const fullOutputPath = rawFullPath && isReadableRegularFile(rawFullPath) ? rawFullPath : undefined;
-            const callerMaxOutputTokens =
-              tn === "codemode" && msg.toolCallId ? parseCallerMaxOutputTokens(callCode.get(msg.toolCallId)) : undefined;
+              const rawFullPath =
+                msg.details &&
+                typeof msg.details === "object" &&
+                typeof msg.details.fullOutputPath === "string"
+                  ? msg.details.fullOutputPath
+                  : undefined;
+              const fullOutputPath =
+                rawFullPath && isReadableRegularFile(rawFullPath) ? rawFullPath : undefined;
+              const callerMaxOutputTokens =
+                tn === "codemode" && msg.toolCallId
+                  ? parseCallerMaxOutputTokens(callCode.get(msg.toolCallId))
+                  : undefined;
 
-            const outRuns: string[] = [];
-            let changed = false;
-            const stages: string[] = [];
-            const replayBatch = tn === "codemode" ? createReplaySpillBatch(replaySpillDir) : undefined;
-            const allowPartialMarkerSequence =
-              tn === "codemode" && hasNonText && hasCompleteMarkerSequenceAcrossRuns(runs);
+              const outRuns: string[] = [];
+              let changed = false;
+              const stages: string[] = [];
+              const replayBatch =
+                tn === "codemode" ? createReplaySpillBatch(replaySpillDir) : undefined;
+              const allowPartialMarkerSequence =
+                tn === "codemode" && hasNonText && hasCompleteMarkerSequenceAcrossRuns(runs);
 
-            for (let runIdx = 0; runIdx < runs.length; runIdx++) {
-              const run = runs[runIdx];
-              if (tn === "codemode") {
-                const res = distillCodemodeOutput(run, {
-                  fullOutputPath: runIdx === 0 && !hasNonText ? fullOutputPath : undefined,
-                  callerMaxOutputTokens,
-                  spillDir: replaySpillDir,
-                  spillBatch: replayBatch,
-                  allowPartialMarkerSequence,
-                });
-                outRuns.push(res.text);
-                if (res.changed) {
-                  changed = true;
-                  stages.push(...res.stages);
-                }
-              } else {
-                const res = distillShellOutput(run, {
-                  command: msg.toolCallId ? callCmd.get(msg.toolCallId) : undefined,
-                  isError: Boolean(msg.isError),
-                });
-                if (res.changed) {
-                  if (res.lossy) {
-                    if (!run.isWellFormed()) {
-                      outRuns.push(run);
-                      continue;
-                    }
-                    const verifiedFullPath =
-                      fullOutputPath && fileContainsBody(fullOutputPath, stripShellFooter(run))
-                        ? fullOutputPath
-                        : undefined;
-                    const spillRef = verifiedFullPath ?? planSpillPath(tn);
-                    const savedPct = Math.round(((res.originalChars - res.distilledChars) / res.originalChars) * 100);
-                    const notice = `\n[distilled ${res.stages.join("+")}: ${res.originalChars}→${res.distilledChars} chars (-${savedPct}%); raw: ${spillRef}]`;
-                    const withNotice = `${res.text}${notice}`;
-                    if (withNotice.length < run.length) {
-                      outRuns.push(withNotice);
-                      changed = true;
-                      stages.push(...res.stages);
-                    } else {
-                      outRuns.push(run);
-                    }
-                  } else {
-                    outRuns.push(res.text);
+              for (let runIdx = 0; runIdx < runs.length; runIdx++) {
+                const run = runs[runIdx];
+                if (tn === "codemode") {
+                  const res = distillCodemodeOutput(run, {
+                    fullOutputPath: runIdx === 0 && !hasNonText ? fullOutputPath : undefined,
+                    callerMaxOutputTokens,
+                    spillDir: replaySpillDir,
+                    spillBatch: replayBatch,
+                    allowPartialMarkerSequence,
+                  });
+                  outRuns.push(res.text);
+                  if (res.changed) {
                     changed = true;
                     stages.push(...res.stages);
                   }
                 } else {
-                  outRuns.push(run);
+                  const res = distillShellOutput(run, {
+                    command: msg.toolCallId ? callCmd.get(msg.toolCallId) : undefined,
+                    isError: Boolean(msg.isError),
+                  });
+                  if (res.changed) {
+                    if (res.lossy) {
+                      if (!run.isWellFormed()) {
+                        outRuns.push(run);
+                        continue;
+                      }
+                      const verifiedFullPath =
+                        fullOutputPath && fileContainsBody(fullOutputPath, stripShellFooter(run))
+                          ? fullOutputPath
+                          : undefined;
+                      const spillRef = verifiedFullPath ?? planSpillPath(tn);
+                      const savedPct = Math.round(
+                        ((res.originalChars - res.distilledChars) / res.originalChars) * 100,
+                      );
+                      const notice = `\n[distilled ${res.stages.join("+")}: ${res.originalChars}→${res.distilledChars} chars (-${savedPct}%); raw: ${spillRef}]`;
+                      const withNotice = `${res.text}${notice}`;
+                      if (withNotice.length < run.length) {
+                        outRuns.push(withNotice);
+                        changed = true;
+                        stages.push(...res.stages);
+                      } else {
+                        outRuns.push(run);
+                      }
+                    } else {
+                      outRuns.push(res.text);
+                      changed = true;
+                      stages.push(...res.stages);
+                    }
+                  } else {
+                    outRuns.push(run);
+                  }
                 }
               }
-            }
 
-            const raw = runs.join("");
-            const outText = outRuns.join("");
+              const raw = runs.join("");
+              const outText = outRuns.join("");
 
-            b.calls++;
-            if (changed) {
-              b.changed++;
-              const origEsc = (raw.match(/\\[nrt"]/g) ?? []).length;
-              const nextEsc = (outText.match(/\\[nrt"]/g) ?? []).length;
-              b.escapeRemoved += Math.max(0, origEsc - nextEsc);
+              b.calls++;
+              if (changed) {
+                b.changed++;
+                const origEsc = (raw.match(/\\[nrt"]/g) ?? []).length;
+                const nextEsc = (outText.match(/\\[nrt"]/g) ?? []).length;
+                b.escapeRemoved += Math.max(0, origEsc - nextEsc);
+              }
+              b.rawChars += raw.length;
+              b.distilledChars += outText.length;
+              b.rawWeighted += raw.length * rem;
+              b.distilledWeighted += outText.length * rem;
+              for (const st of stages) stageCounts[st] = (stageCounts[st] ?? 0) + 1;
             }
-            b.rawChars += raw.length;
-            b.distilledChars += outText.length;
-            b.rawWeighted += raw.length * rem;
-            b.distilledWeighted += outText.length * rem;
-            for (const st of stages) stageCounts[st] = (stageCounts[st] ?? 0) + 1;
           }
         }
       }
-    }
 
-    for (let i = node.children.length - 1; i >= 0; i--) {
-      const ch = node.children[i];
-      if (node.children.length === 1 || i === 0) {
-        walkStack.push({ node: ch, callCmd, callCode });
-      } else {
-        walkStack.push({ node: ch, callCmd: new Map(callCmd), callCode: new Map(callCode) });
+      for (let i = node.children.length - 1; i >= 0; i--) {
+        const ch = node.children[i];
+        if (node.children.length === 1 || i === 0) {
+          walkStack.push({ node: ch, callCmd, callCode });
+        } else {
+          walkStack.push({ node: ch, callCmd: new Map(callCmd), callCode: new Map(callCode) });
+        }
       }
     }
   }
-}
 } finally {
   rmSync(replaySpillDir, { recursive: true, force: true });
 }

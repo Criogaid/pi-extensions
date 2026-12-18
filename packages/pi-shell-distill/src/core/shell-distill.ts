@@ -91,7 +91,10 @@ export function distillShellOutput(
 
   // Preserve formatted search output and any NUL-delimited stream (`\0` records) byte-for-byte before ANSI cleanup
   // or wide-line capping can alter colors or offsets.
-  if (segments.some((s) => s.unresolvedWrapper || requestsFormattedGrep(s)) || rawText.includes("\0")) {
+  if (
+    segments.some((s) => s.unresolvedWrapper || requestsFormattedGrep(s)) ||
+    rawText.includes("\0")
+  ) {
     return verbatim(rawText);
   }
 
@@ -108,7 +111,11 @@ export function distillShellOutput(
 
   const stages: string[] = [];
   let body: string;
-  if (gitDiff === "plain" || gitDiff === "prefixed" || gitCommandDisablesColor(segments, gitDiff === "colored")) {
+  if (
+    gitDiff === "plain" ||
+    gitDiff === "prefixed" ||
+    gitCommandDisablesColor(segments, gitDiff === "colored")
+  ) {
     // When `git diff`/`git show`/`git log` disables colors (including `--no-color`, `git show HEAD:plain`
     // blob reads, or non-TTY default `auto`), any ESC bytes in stdout are literal content and must never be stripped.
     body = rawBody;
@@ -164,10 +171,12 @@ export function distillShellOutput(
     const fileInspection = classifyFileInspection(segments);
 
     const isTestCmd =
-      hasExplicitTestCmd || (fileInspection === null && !hasCompilerCmd && hasStrongTestRunnerOutput(lines));
-    const grepFold = isTestCmd || hasCompilerCmd || fileInspection === "read"
-      ? null
-      : foldLargeGrepOutput(lines, maxGrepChars);
+      hasExplicitTestCmd ||
+      (fileInspection === null && !hasCompilerCmd && hasStrongTestRunnerOutput(lines));
+    const grepFold =
+      isTestCmd || hasCompilerCmd || fileInspection === "read"
+        ? null
+        : foldLargeGrepOutput(lines, maxGrepChars);
     if (grepFold !== null) {
       nextBody = grepFold;
       stages.push("grep_fold");

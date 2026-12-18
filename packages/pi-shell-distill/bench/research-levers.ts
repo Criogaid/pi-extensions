@@ -18,7 +18,9 @@ function normalizeWindowsShellPath(filePath: string): string {
 /** Infer the session's home directory from `sessionCwd` when replaying cross-platform sessions, falling back to `homedir()` only on matching OS. */
 function inferSessionHomeDir(sessionCwd: string | null, isWinSession: boolean): string | null {
   if (isWinSession) {
-    const winUser = sessionCwd ? /^([A-Za-z]:[\\/]Users[\\/][^\\/]+)(?:[\\/]|$)/i.exec(sessionCwd) : null;
+    const winUser = sessionCwd
+      ? /^([A-Za-z]:[\\/]Users[\\/][^\\/]+)(?:[\\/]|$)/i.exec(sessionCwd)
+      : null;
     if (winUser) return win32.normalize(winUser[1]);
     return process.platform === "win32" ? homedir() : null;
   }
@@ -34,8 +36,10 @@ function resolveSessionPath(
   rawPath: string,
   sessionCwd: string | null,
 ): { display: string; key: string; baseName: string } {
-  const isCwdWin = Boolean(sessionCwd && (/^[A-Za-z]:[\\/]/.test(sessionCwd) || sessionCwd.startsWith("\\\\")));
-  const isCwdPosix = Boolean(sessionCwd && sessionCwd.startsWith("/") && !/^[A-Za-z]:/.test(sessionCwd));
+  const isCwdWin = Boolean(
+    sessionCwd && (/^[A-Za-z]:[\\/]/.test(sessionCwd) || sessionCwd.startsWith("\\\\")),
+  );
+  const isCwdPosix = Boolean(sessionCwd?.startsWith("/") && !/^[A-Za-z]:/.test(sessionCwd));
   const isWinSession = isCwdWin || (!isCwdPosix && process.platform === "win32");
 
   // Match Pi 1.7.0 `normalizePath` (`resolveToCwd` / `resolveReadPath`):
@@ -127,7 +131,13 @@ function textOf(content: unknown): string {
   if (Array.isArray(content)) {
     return content
       .map((b: unknown) => {
-        if (typeof b === "object" && b !== null && "type" in b && b.type === "text" && "text" in b) {
+        if (
+          typeof b === "object" &&
+          b !== null &&
+          "type" in b &&
+          b.type === "text" &&
+          "text" in b
+        ) {
           return String(b.text ?? "");
         }
         return "";
@@ -149,7 +159,11 @@ const root = join(resolvePiAgentDir(), "sessions");
 const files = collectJsonl(root).map((f) => ({ f, m: statSync(f).mtimeMs }));
 const maxM = files.length > 0 ? Math.max(...files.map((x) => x.m)) : 0;
 const recent = files
-  .filter((x) => x.m >= maxM - 30 * 86_400_000 && !relative(root, x.f).toLowerCase().includes("pi-hashline-edit"))
+  .filter(
+    (x) =>
+      x.m >= maxM - 30 * 86_400_000 &&
+      !relative(root, x.f).toLowerCase().includes("pi-hashline-edit"),
+  )
   .map((x) => x.f);
 
 // 1. Dissect ALL avoidable turn-count sinks + exact token cost of those turns!
@@ -188,10 +202,18 @@ function classifyCodemodeBucket(m: any): string {
       ? det.calls
       : [];
   const names = new Set<string>(nc.map((x: any) => String(x?.name || "")));
-  if (names.has("fetch_content") || names.has("get_search_content") || names.has("web_search") || names.has("google_search")) {
+  if (
+    names.has("fetch_content") ||
+    names.has("get_search_content") ||
+    names.has("web_search") ||
+    names.has("google_search")
+  ) {
     return "web_research";
   }
-  if (names.size > 0 && [...names].every((n) => n === "read" || n === "grep" || n === "find" || n === "ls")) {
+  if (
+    names.size > 0 &&
+    [...names].every((n) => n === "read" || n === "grep" || n === "find" || n === "ls")
+  ) {
     return "pure_code_read_grep";
   }
   if (names.has("read") && (names.has("bash") || names.has("powershell"))) {
@@ -229,7 +251,10 @@ let webChromeRawChars = 0;
 let webChromeW = 0;
 
 // 5. Collect top read files that exist on disk right now (for real pi-code-map benchmark!)
-const existingReadFiles = new Map<string, { path: string; calls: number; rawChars: number; w: number; edited: boolean }>();
+const existingReadFiles = new Map<
+  string,
+  { path: string; calls: number; rawChars: number; w: number; edited: boolean }
+>();
 const allEditedFiles = new Set<string>();
 
 interface SessionNode {
@@ -444,7 +469,10 @@ class ActiveReadTree {
     return true;
   }
 
-  collectContained(rangeStart: number, rangeEnd: number): Array<{ id: string; value: ActiveReadRange }> {
+  collectContained(
+    rangeStart: number,
+    rangeEnd: number,
+  ): Array<{ id: string; value: ActiveReadRange }> {
     const out: Array<{ id: string; value: ActiveReadRange }> = [];
     const visit = (n: ReadTreeNode | null): void => {
       if (!n || n.maxStart < rangeStart || n.minEnd > rangeEnd) return;
@@ -616,7 +644,10 @@ function applyContextEditInPlace(state: BranchState, targetId: string, isDelete:
   const coveredReads = state.readCoveredBy.get(targetId);
   if (coveredReads) {
     state.readCoveredBy.delete(targetId);
-    const byPath = new Map<string, Array<{ id: string; det: StaleReadDetail; oldStaleLen: number }>>();
+    const byPath = new Map<
+      string,
+      Array<{ id: string; det: StaleReadDetail; oldStaleLen: number }>
+    >();
     for (const oldId of coveredReads) {
       const oldStaleLen = state.staleReadEntries.get(oldId);
       const det = state.staleReadDetails.get(oldId);
@@ -631,7 +662,13 @@ function applyContextEditInPlace(state: BranchState, targetId: string, isDelete:
     }
     const finalRestore: Array<{ id: string; det: StaleReadDetail; oldStaleLen: number }> = [];
     type SweepItem =
-      | { readonly kind: "active"; readonly id: string; readonly start: number; readonly end: number; readonly seq: number }
+      | {
+          readonly kind: "active";
+          readonly id: string;
+          readonly start: number;
+          readonly end: number;
+          readonly seq: number;
+        }
       | {
           readonly kind: "cand";
           readonly id: string;
@@ -749,7 +786,10 @@ function applyContextEditInPlace(state: BranchState, targetId: string, isDelete:
   }
 }
 
-function buildSessionTree(lines: readonly string[]): { roots: SessionNode[]; sessionCwd: string | null } {
+function buildSessionTree(lines: readonly string[]): {
+  roots: SessionNode[];
+  sessionCwd: string | null;
+} {
   let sessionCwd: string | null = null;
   const parsed: Array<{
     id?: string;
@@ -992,7 +1032,11 @@ function computeDescendantAsstCounts(roots: readonly SessionNode[]): {
  * Returns `null` when Pi emitted only its oversized-first-line warning (`firstLineExceedsLimit`),
  * which contains zero lines of file content and must contribute no coverage.
  */
-function inferReadRange(args: any, raw: string, details?: any): { start: number; end: number } | null {
+function inferReadRange(
+  args: any,
+  raw: string,
+  details?: any,
+): { start: number; end: number } | null {
   const rangeStart =
     typeof args.offset === "number" && Number.isFinite(args.offset) && args.offset >= 1
       ? Math.floor(args.offset)
@@ -1020,7 +1064,11 @@ function inferReadRange(args: any, raw: string, details?: any): { start: number;
       return null;
     }
   }
-  if (typeof args.limit === "number" && Number.isFinite(args.limit) && Math.floor(args.limit) === 0) {
+  if (
+    typeof args.limit === "number" &&
+    Number.isFinite(args.limit) &&
+    Math.floor(args.limit) === 0
+  ) {
     // Pi 1.7.0 `read` with `limit: 0` returns zero lines of file content (negative limits slice from EOF).
     return null;
   }
@@ -1041,7 +1089,8 @@ function inferReadRange(args: any, raw: string, details?: any): { start: number;
     /\n\n\[Showing lines ([1-9]\d*)-([1-9]\d*) of ([1-9]\d*)( \(50\.0KB limit\))?\. Use offset=([1-9]\d*) to continue\.\]$/.exec(
       raw,
     );
-  const offsetFooter = /\n\n\[([1-9]\d*) more lines in file\. Use offset=([1-9]\d*) to continue\.\]$/.exec(raw);
+  const offsetFooter =
+    /\n\n\[([1-9]\d*) more lines in file\. Use offset=([1-9]\d*) to continue\.\]$/.exec(raw);
   const negLimitFooter = hasNegativeLimit
     ? /\n\n\[([1-9]\d*) more lines in file\. Use offset=(-?\d+) to continue\.\]$/.exec(raw)
     : null;
@@ -1081,7 +1130,10 @@ function inferReadRange(args: any, raw: string, details?: any): { start: number;
     const nextOffset = Number.parseInt(negLimitFooter[2], 10);
     const payload = raw.slice(0, negLimitFooter.index);
     const payloadLines = payload.length === 0 ? 0 : payload.split("\n").length;
-    if (nextOffset === rangeStart + Math.floor(args.limit) || payloadLines === nextOffset - rangeStart) {
+    if (
+      nextOffset === rangeStart + Math.floor(args.limit) ||
+      payloadLines === nextOffset - rangeStart
+    ) {
       if (payloadLines === 0) return null;
       footerEnd = rangeStart + payloadLines - 1;
     } else {
@@ -1092,7 +1144,11 @@ function inferReadRange(args: any, raw: string, details?: any): { start: number;
     const nextOffset = Number.parseInt(offsetFooter[2], 10);
     const payload = raw.slice(0, offsetFooter.index);
     const payloadLines = payload.length === 0 ? 0 : payload.split("\n").length;
-    if (remaining >= 1 && nextOffset === requestedEnd + 1 && payloadLines === nextOffset - rangeStart) {
+    if (
+      remaining >= 1 &&
+      nextOffset === requestedEnd + 1 &&
+      payloadLines === nextOffset - rangeStart
+    ) {
       footerEnd = nextOffset - 1;
     } else {
       footerEnd = rangeStart + Math.max(1, raw.split("\n").length) - 1;
@@ -1176,7 +1232,7 @@ function rebuildBranchStateAtNode(
       const ts = typeof m.timestamp === "number" ? m.timestamp : null;
       if (
         coldClearedNodes.has(kn) ||
-        (ts !== null && next.prevTs !== null && (ts - next.prevTs) > 300_000)
+        (ts !== null && next.prevTs !== null && ts - next.prevTs > 300_000)
       ) {
         next.staleReadPool = 0;
         next.staleReadEntries.clear();
@@ -1222,7 +1278,11 @@ function rebuildBranchStateAtNode(
       const tn = String(m.toolName || "");
       const ci = m.toolCallId ? next.callInfo.get(m.toolCallId) : undefined;
       const args = ci?.args || {};
-      if (["edit", "replace", "write"].includes(tn) && !m.isError && typeof args.path === "string") {
+      if (
+        ["edit", "replace", "write"].includes(tn) &&
+        !m.isError &&
+        typeof args.path === "string"
+      ) {
         // Apply write invalidation even when the write result's displayed content was replaced via `context_edit`.
         const np = resolveSessionPath(args.path, sessionCwd).key;
         next.writeEpochByPath.set(np, (next.writeEpochByPath.get(np) ?? 0) + 1);
@@ -1241,7 +1301,9 @@ function rebuildBranchStateAtNode(
       if (tn === "read" && !m.isError && typeof args.path === "string") {
         const { key: np, baseName } = resolveSessionPath(args.path, sessionCwd);
         const exactArgsKey = `${args.offset ?? 1}|${args.limit ?? "def"}|${args.anchors ?? true}`;
-        const contentDigest = createHash("sha256").update(JSON.stringify(m.content ?? "")).digest("hex");
+        const contentDigest = createHash("sha256")
+          .update(JSON.stringify(m.content ?? ""))
+          .digest("hex");
         const isAgents = baseName.toLowerCase() === "agents.md";
         if (isAgents) {
           let ids = next.seenAgentsDigests.get(contentDigest);
@@ -1402,7 +1464,9 @@ function scoreColdBoundarySavings(
         for (const c of top.coldChecks) {
           const postTurns = Math.max(
             0,
-            bitQuery(c.tIdx) - c.startVal - ((cancelledForTarget.get(c.targetNode) ?? 0) - c.cancelStart),
+            bitQuery(c.tIdx) -
+              c.startVal -
+              ((cancelledForTarget.get(c.targetNode) ?? 0) - c.cancelStart),
           );
           const totalTurns = 1 + postTurns;
           if (c.kind === "read") readSavedW += c.len * totalTurns;
@@ -1412,7 +1476,10 @@ function scoreColdBoundarySavings(
       if (top.editTarget !== undefined) {
         const subTurns = bitQuery(top.editTargetIdx!) - (top.editStartVal ?? 0);
         if (subTurns > 0) {
-          cancelledForTarget.set(top.editTarget, (cancelledForTarget.get(top.editTarget) ?? 0) + subTurns);
+          cancelledForTarget.set(
+            top.editTarget,
+            (cancelledForTarget.get(top.editTarget) ?? 0) + subTurns,
+          );
         }
         activeEditTargets.delete(top.editTarget);
       }
@@ -1482,7 +1549,15 @@ function scoreColdBoundarySavings(
         }
       }
     }
-    stack.push({ node, phase: "exit", prevIdIdx, coldChecks, editTarget, editTargetIdx, editStartVal });
+    stack.push({
+      node,
+      phase: "exit",
+      prevIdIdx,
+      coldChecks,
+      editTarget,
+      editTargetIdx,
+      editStartVal,
+    });
     for (let i = node.children.length - 1; i >= 0; i--) {
       const ch = node.children[i];
       if (!seen.has(ch)) stack.push({ node: ch, phase: "enter" });
@@ -1530,7 +1605,9 @@ for (const fp of recent) {
               addCm(bucket, 0, replW, false);
               if (
                 bucket === "web_research" &&
-                (replText.includes("__codelineno") || replText.includes("[Home](../") || replText.includes("Skip to content"))
+                (replText.includes("__codelineno") ||
+                  replText.includes("[Home](../") ||
+                  replText.includes("Skip to content"))
               ) {
                 webChromeW += replW;
               }
@@ -1546,12 +1623,13 @@ for (const fp of recent) {
         totalTurns++;
         const u = m.usage || {};
         // Pi defines `usage.reasoning` as a subset of `usage.output`; never double-count reasoning tokens.
-        totalTokensAll += (u.input || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0) + (u.output || 0);
+        totalTokensAll +=
+          (u.input || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0) + (u.output || 0);
         totalCostAll += Number(u.cost?.total || 0);
 
         // Detect natural cold-cache boundary (>5 min idle gap)
         const ts = typeof m.timestamp === "number" ? m.timestamp : null;
-        if (ts !== null && nextState.prevTs !== null && (ts - nextState.prevTs) > 300_000) {
+        if (ts !== null && nextState.prevTs !== null && ts - nextState.prevTs > 300_000) {
           coldClearedNodes.add(node);
           if (nextState.staleReadPool > 0 || nextState.staleShellPool > 0) {
             coldBoundaryEvents++;
@@ -1600,12 +1678,18 @@ for (const fp of recent) {
           tNames.length > 0 &&
           tNames.every((t) => t === "read" || t === "grep" || t === "find" || t === "ls") &&
           nextState.prevTurnTools.length > 0 &&
-          nextState.prevTurnTools.every((t) => t === "read" || t === "grep" || t === "find" || t === "ls")
+          nextState.prevTurnTools.every(
+            (t) => t === "read" || t === "grep" || t === "find" || t === "ls",
+          )
         ) {
           addSink("consecutive_explore_turn", u);
         }
         // Sequential chunked read of the SAME file on consecutive turns!
-        if (tNames.length === 1 && tNames[0] === "read" && typeof tools[0].args?.path === "string") {
+        if (
+          tNames.length === 1 &&
+          tNames[0] === "read" &&
+          typeof tools[0].args?.path === "string"
+        ) {
           const p = resolveSessionPath(tools[0].args.path, sessionCwd).key;
           if (nextState.prevTurnReadFile === p) {
             addSink("same_file_chunked_read_turn", u);
@@ -1622,12 +1706,20 @@ for (const fp of recent) {
               ? resolveSessionPath(tools[0].args.path, sessionCwd).key
               : null;
           if (nextState.prevTurnEditFile !== null) {
-            addSink(nextState.prevTurnEditFile === p ? "consecutive_same_file_edit_turn" : "consecutive_multi_file_edit_turn", u);
+            addSink(
+              nextState.prevTurnEditFile === p
+                ? "consecutive_same_file_edit_turn"
+                : "consecutive_multi_file_edit_turn",
+              u,
+            );
           }
           nextState.prevTurnEditFile = p;
         } else {
           // Missed action fusion: edit -> next turn bash/powershell
-          if (nextState.prevTurnEditFile !== null && tNames.some((t) => t === "bash" || t === "powershell")) {
+          if (
+            nextState.prevTurnEditFile !== null &&
+            tNames.some((t) => t === "bash" || t === "powershell")
+          ) {
             addSink("edit_then_shell_no_fusion", u);
           }
           nextState.prevTurnEditFile = null;
@@ -1651,13 +1743,19 @@ for (const fp of recent) {
         const args = ci?.args || {};
 
         if (tn === "read" && !m.isError && typeof args.path === "string") {
-          const { display: displayPath, key: np, baseName } = resolveSessionPath(args.path, sessionCwd);
+          const {
+            display: displayPath,
+            key: np,
+            baseName,
+          } = resolveSessionPath(args.path, sessionCwd);
           const bname = baseName.toLowerCase();
 
           // Track existing local code/doc files for pi-code-map benchmark
           if (
             !np.toLowerCase().includes("appdata") &&
-            [".ts", ".tsx", ".js", ".py", ".go", ".cpp", ".h", ".cs", ".md"].includes(extname(np).toLowerCase())
+            [".ts", ".tsx", ".js", ".py", ".go", ".cpp", ".h", ".cs", ".md"].includes(
+              extname(np).toLowerCase(),
+            )
           ) {
             const curF = existingReadFiles.get(np) ?? {
               path: displayPath,
@@ -1674,7 +1772,9 @@ for (const fp of recent) {
           }
 
           const exactArgsKey = `${args.offset ?? 1}|${args.limit ?? "def"}|${args.anchors ?? true}`;
-          const contentDigest = createHash("sha256").update(JSON.stringify(m.content ?? "")).digest("hex");
+          const contentDigest = createHash("sha256")
+            .update(JSON.stringify(m.content ?? ""))
+            .digest("hex");
 
           const isAgents = bname === "agents.md";
           if (isAgents) {
@@ -1750,7 +1850,11 @@ for (const fp of recent) {
               nextState.activeFileReads.set(np, existingRanges);
             }
           }
-        } else if (["edit", "replace", "write"].includes(tn) && !m.isError && typeof args.path === "string") {
+        } else if (
+          ["edit", "replace", "write"].includes(tn) &&
+          !m.isError &&
+          typeof args.path === "string"
+        ) {
           const np = resolveSessionPath(args.path, sessionCwd).key;
           allEditedFiles.add(np);
           const existingRead = existingReadFiles.get(np);
@@ -1785,7 +1889,9 @@ for (const fp of recent) {
           addCm(bucket, clen, wlen);
           if (
             bucket === "web_research" &&
-            (raw.includes("__codelineno") || raw.includes("[Home](../") || raw.includes("Skip to content"))
+            (raw.includes("__codelineno") ||
+              raw.includes("[Home](../") ||
+              raw.includes("Skip to content"))
           ) {
             webChromeCalls++;
             webChromeRawChars += clen;
@@ -1812,7 +1918,9 @@ for (const fp of recent) {
   }
 }
 
-console.log(`=== 30-DAY REAL CORPUS (${totalSessions} sessions, ${totalTurns} turns, ${(totalTokensAll / 1e9).toFixed(2)}B tok, $${totalCostAll.toFixed(0)}) ===\n`);
+console.log(
+  `=== 30-DAY REAL CORPUS (${totalSessions} sessions, ${totalTurns} turns, ${(totalTokensAll / 1e9).toFixed(2)}B tok, $${totalCostAll.toFixed(0)}) ===\n`,
+);
 
 console.log("=== 1. AVOIDABLE TURN-COUNT SINKS (sorted by USD cost) ===");
 for (const [k, s] of Object.entries(sinks).sort((a, b) => b[1].costUsd - a[1].costUsd)) {
@@ -1826,22 +1934,35 @@ for (const [k, s] of Object.entries(sinks).sort((a, b) => b[1].costUsd - a[1].co
 
 const measuredCmW = Object.values(cmBuckets).reduce((a, b) => a + b.w, 0);
 const totCmW = measuredCmW || 1;
-console.log(`\n=== 2. CODEMODE CONTENT BREAKDOWN (${(measuredCmW / 1e9).toFixed(3)}B weighted) ===`);
+console.log(
+  `\n=== 2. CODEMODE CONTENT BREAKDOWN (${(measuredCmW / 1e9).toFixed(3)}B weighted) ===`,
+);
 for (const [k, b] of Object.entries(cmBuckets).sort((a, b) => b[1].w - a[1].w)) {
   console.log(
     `  ${k.padEnd(24)} calls=${String(b.calls).padStart(4)} raw=${(b.raw / 1e6).toFixed(2).padStart(5)}M | w=${(b.w / 1e9).toFixed(3)}B (${((b.w / totCmW) * 100).toFixed(1)}%)`,
   );
 }
-console.log(`  web_chrome_noise (codelineno/nav): calls=${webChromeCalls}, raw=${(webChromeRawChars / 1e6).toFixed(2)}M, w=${(webChromeW / 1e9).toFixed(3)}B`);
+console.log(
+  `  web_chrome_noise (codelineno/nav): calls=${webChromeCalls}, raw=${(webChromeRawChars / 1e6).toFixed(2)}M, w=${(webChromeW / 1e9).toFixed(3)}B`,
+);
 
 console.log("\n=== 3. CACHE-SAFE DEDUP & COLD-BOUNDARY STALE FOLDING SIMULATION ===");
-const exactReadPct = totalToolResultW > 0 ? ((dedupExactReadSavedW / totalToolResultW) * 100).toFixed(1) : "0.0";
-console.log(`  Exact unchanged re-read dedup (0 cache bust): calls=${dedupExactReadCalls}, saved_raw=${(dedupExactReadSavedRaw / 1e6).toFixed(2)}M, saved_w=${(dedupExactReadSavedW / 1e9).toFixed(3)}B (${exactReadPct}%)`);
-console.log(`  Redundant AGENTS.md read guard (0 cache bust): calls=${dedupAgentsMdCalls}, saved_w=${(dedupAgentsMdSavedW / 1e9).toFixed(3)}B`);
+const exactReadPct =
+  totalToolResultW > 0 ? ((dedupExactReadSavedW / totalToolResultW) * 100).toFixed(1) : "0.0";
+console.log(
+  `  Exact unchanged re-read dedup (0 cache bust): calls=${dedupExactReadCalls}, saved_raw=${(dedupExactReadSavedRaw / 1e6).toFixed(2)}M, saved_w=${(dedupExactReadSavedW / 1e9).toFixed(3)}B (${exactReadPct}%)`,
+);
+console.log(
+  `  Redundant AGENTS.md read guard (0 cache bust): calls=${dedupAgentsMdCalls}, saved_w=${(dedupAgentsMdSavedW / 1e9).toFixed(3)}B`,
+);
 console.log(`  Same-file re-reads in same segment (non-exact): calls=${dedupSameFileNoEditCalls}`);
-console.log(`  Natural cold-cache (>5m idle) stale folding: events=${coldBoundaryEvents}, read_saved_w=${(coldBoundaryStaleReadSavedW / 1e9).toFixed(3)}B, shell_saved_w=${(coldBoundaryStaleShellSavedW / 1e9).toFixed(3)}B`);
+console.log(
+  `  Natural cold-cache (>5m idle) stale folding: events=${coldBoundaryEvents}, read_saved_w=${(coldBoundaryStaleReadSavedW / 1e9).toFixed(3)}B, shell_saved_w=${(coldBoundaryStaleShellSavedW / 1e9).toFixed(3)}B`,
+);
 
 console.log("\n=== 4. TOP 12 MOST COSTLY READ FILES (for pi-code-map real benchmark) ===");
 for (const f of [...existingReadFiles.values()].sort((a, b) => b.w - a.w).slice(0, 12)) {
-  console.log(`  w=${(f.w / 1e6).toFixed(1).padStart(5)}M | calls=${String(f.calls).padStart(3)} | raw=${(f.rawChars / 1e3).toFixed(0).padStart(4)}KB | edited=${String(f.edited).padEnd(5)} | ${f.path}`);
+  console.log(
+    `  w=${(f.w / 1e6).toFixed(1).padStart(5)}M | calls=${String(f.calls).padStart(3)} | raw=${(f.rawChars / 1e3).toFixed(0).padStart(4)}KB | edited=${String(f.edited).padEnd(5)} | ${f.path}`,
+  );
 }

@@ -1,5 +1,9 @@
 import { resolve } from "node:path";
-import { type ExtensionAPI, getAgentDir, type ToolResultEvent } from "@earendil-works/pi-coding-agent";
+import {
+  type ExtensionAPI,
+  getAgentDir,
+  type ToolResultEvent,
+} from "@earendil-works/pi-coding-agent";
 import { readPluginConfig } from "../generated/config.ts";
 import {
   distillCodemodeOutput,
@@ -83,11 +87,23 @@ function parseSettings(cfg: unknown): Partial<ShellDistillConfig> {
   return {
     ...(typeof cfg.enabled === "boolean" ? { enabled: cfg.enabled } : {}),
     ...(typeof cfg.unwrapCodemode === "boolean" ? { unwrapCodemode: cfg.unwrapCodemode } : {}),
-    ...(cfg.maxDiffChars !== undefined ? { maxDiffChars: positiveInt(cfg.maxDiffChars, DEFAULT_CONFIG.maxDiffChars) } : {}),
-    ...(cfg.maxGrepChars !== undefined ? { maxGrepChars: positiveInt(cfg.maxGrepChars, DEFAULT_CONFIG.maxGrepChars) } : {}),
-    ...(cfg.maxLineChars !== undefined ? { maxLineChars: positiveInt(cfg.maxLineChars, DEFAULT_CONFIG.maxLineChars) } : {}),
+    ...(cfg.maxDiffChars !== undefined
+      ? { maxDiffChars: positiveInt(cfg.maxDiffChars, DEFAULT_CONFIG.maxDiffChars) }
+      : {}),
+    ...(cfg.maxGrepChars !== undefined
+      ? { maxGrepChars: positiveInt(cfg.maxGrepChars, DEFAULT_CONFIG.maxGrepChars) }
+      : {}),
+    ...(cfg.maxLineChars !== undefined
+      ? { maxLineChars: positiveInt(cfg.maxLineChars, DEFAULT_CONFIG.maxLineChars) }
+      : {}),
     ...(cfg.maxCodemodeChars !== undefined
-      ? { maxCodemodeChars: positiveInt(cfg.maxCodemodeChars, DEFAULT_CONFIG.maxCodemodeChars, 2_000) }
+      ? {
+          maxCodemodeChars: positiveInt(
+            cfg.maxCodemodeChars,
+            DEFAULT_CONFIG.maxCodemodeChars,
+            2_000,
+          ),
+        }
       : {}),
   };
 }
@@ -103,7 +119,9 @@ function readConfig(baseDir: string): Partial<ShellDistillConfig> | undefined {
       if (!isRecord(value)) return false;
       // Keep legacy settings if parsing would drop, default or round any field.
       const parsed: Record<string, unknown> = parseSettings(value);
-      return Object.entries(value).every(([key, field]) => Object.hasOwn(parsed, key) && parsed[key] === field);
+      return Object.entries(value).every(
+        ([key, field]) => Object.hasOwn(parsed, key) && parsed[key] === field,
+      );
     },
   });
 }
@@ -169,7 +187,8 @@ function formatDeltaSummary(orig: number, dist: number, includeSavedWord: boolea
   return `${orig}→${dist} chars (+${pct}%, ~+${approxTok} tok${includeSavedWord ? " added" : ""})`;
 }
 
-const CODEMODE_STANDALONE_HEADER_RE = /^Script (?:completed|failed)\nWall time [\d.]+ seconds\nOutput:\n$/;
+const CODEMODE_STANDALONE_HEADER_RE =
+  /^Script (?:completed|failed)\nWall time [\d.]+ seconds\nOutput:\n$/;
 
 /**
  * Register the deterministic `tool_result` distillation hooks and `/distill-stats` command.
@@ -202,7 +221,12 @@ export function registerShellDistill(
   const advertisedBackupPaths = new Set<string>();
   const stats: DistillSessionStats = { byTool: {} };
 
-  const record = (toolName: string, originalChars: number, finalChars: number, changed: boolean) => {
+  const record = (
+    toolName: string,
+    originalChars: number,
+    finalChars: number,
+    changed: boolean,
+  ) => {
     const entry = stats.byTool[toolName] ?? {
       calls: 0,
       changedCalls: 0,
@@ -242,7 +266,8 @@ export function registerShellDistill(
 
   pi.on("tool_result", (event, ctx) => {
     const toolName = event.toolName;
-    if (toolName !== "bash" && toolName !== "powershell" && toolName !== "codemode") return undefined;
+    if (toolName !== "bash" && toolName !== "powershell" && toolName !== "codemode")
+      return undefined;
     const config = getSessionConfig(ctx?.isProjectTrusted?.() ? ctx.cwd : undefined);
     if (!config.enabled) return undefined;
 
@@ -251,15 +276,19 @@ export function registerShellDistill(
     if (toolName === "bash" || toolName === "powershell") {
       const nestedRootId =
         codemodeRootByCallId.get(event.toolCallId) ??
-        (event.parentToolCallId !== undefined ? codemodeRootByCallId.get(event.parentToolCallId) : undefined);
+        (event.parentToolCallId !== undefined
+          ? codemodeRootByCallId.get(event.parentToolCallId)
+          : undefined);
       if (nestedRootId !== undefined) {
         const nestedCmd =
           isRecord(event.input) && typeof event.input.command === "string"
             ? event.input.command
             : undefined;
         const segments = nestedCmd === undefined ? [] : parseCommandSegments(nestedCmd);
-        if (classifyFileInspection(segments) !== null ||
-          isReadingSpillFile(segments, config.spillDir, advertisedBackupPaths)) {
+        if (
+          classifyFileInspection(segments) !== null ||
+          isReadingSpillFile(segments, config.spillDir, advertisedBackupPaths)
+        ) {
           codemodeFileInspectionRoots.add(nestedRootId);
         }
         return undefined;
@@ -331,7 +360,9 @@ export function registerShellDistill(
       // Preserve host structuredContent untouched so programmatic callers never receive display summaries.
       return {
         content: transformed.content,
-        ...(event.structuredContent !== undefined ? { structuredContent: event.structuredContent } : {}),
+        ...(event.structuredContent !== undefined
+          ? { structuredContent: event.structuredContent }
+          : {}),
       };
     }
 
@@ -341,7 +372,10 @@ export function registerShellDistill(
       const content = event.content;
       if (!Array.isArray(content) || content.length === 0) return undefined;
 
-      const code = isRecord(event.input) && typeof event.input.code === "string" ? event.input.code : undefined;
+      const code =
+        isRecord(event.input) && typeof event.input.code === "string"
+          ? event.input.code
+          : undefined;
       const callerMaxOutputTokens = parseCallerMaxOutputTokens(code);
       const rawFullPath = extractFullOutputPath(event.details);
       const fullOutputPath =
@@ -350,7 +384,9 @@ export function registerShellDistill(
       // re-separate it after distillation (preserving identical full-payload budget checks with replay while
       // letting `codemodeRenderers.renderResult` hide the header in collapsed previews).
       const standaloneHeaderText =
-        content.length > 1 && isTextBlock(content[0]) && CODEMODE_STANDALONE_HEADER_RE.test(content[0].text)
+        content.length > 1 &&
+        isTextBlock(content[0]) &&
+        CODEMODE_STANDALONE_HEADER_RE.test(content[0].text)
           ? content[0].text
           : undefined;
 
@@ -416,7 +452,9 @@ export function registerShellDistill(
       // Preserve host structuredContent untouched so Pi does not delete it when applying display-only unwrapping.
       return {
         content: outContent,
-        ...(event.structuredContent !== undefined ? { structuredContent: event.structuredContent } : {}),
+        ...(event.structuredContent !== undefined
+          ? { structuredContent: event.structuredContent }
+          : {}),
       };
     }
 

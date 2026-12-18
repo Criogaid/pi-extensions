@@ -1,5 +1,10 @@
 import { distillShellOutput } from "./shell-distill.ts";
-import { createSpillBatch, fileContainsBody, readBoundedSpillFile, type SpillBatch } from "./spill.ts";
+import {
+  createSpillBatch,
+  fileContainsBody,
+  readBoundedSpillFile,
+  type SpillBatch,
+} from "./spill.ts";
 
 export interface CodemodeDistillOptions {
   /** Optional path to Pi's spilled full output when codemode truncated the payload. */
@@ -42,13 +47,7 @@ const MAX_SPILL_READ_BYTES = 2 * 1024 * 1024;
 const MAX_SCALAR_META_CHARS = 320;
 
 /** Strict allowlists separated by contract (`read` vs `grep`) matching `@criogaid/pi-hashline-edit` `SCRIPT_OUTPUT_SCHEMAS` verbatim. */
-const HASHLINE_READ_KEYS = new Set([
-  "text",
-  "nextOffset",
-  "lineTooLong",
-  "outputLimit",
-  "next",
-]);
+const HASHLINE_READ_KEYS = new Set(["text", "nextOffset", "lineTooLong", "outputLimit", "next"]);
 const HASHLINE_GREP_KEYS = new Set([
   "text",
   "matches",
@@ -133,9 +132,14 @@ const LABEL_WRAPPER_META_KEYS = new Set([
 ]);
 const ARRAY_ITEM_SEPARATOR_LINE = "---";
 const ARRAY_ITEM_INDEX_RE = String.raw`(?:0|[1-9]\d*)`;
-const LABELED_ITEM_META_KEYS = [...new Set([
-  ...LABEL_WRAPPER_META_KEYS, ...HASHLINE_READ_KEYS, ...HASHLINE_GREP_KEYS, ...SHELL_OUTPUT_KEYS,
-])].filter((key) => key !== "text" && key !== "output");
+const LABELED_ITEM_META_KEYS = [
+  ...new Set([
+    ...LABEL_WRAPPER_META_KEYS,
+    ...HASHLINE_READ_KEYS,
+    ...HASHLINE_GREP_KEYS,
+    ...SHELL_OUTPUT_KEYS,
+  ]),
+].filter((key) => key !== "text" && key !== "output");
 const LABELED_ITEM_BOUNDARY_RE = new RegExp(
   String.raw`(?:^|\n)${ARRAY_ITEM_SEPARATOR_LINE}\r?\n\[(?:${arrayItemLabel(ARRAY_ITEM_INDEX_RE, false)}|${arrayItemLabel(ARRAY_ITEM_INDEX_RE, true)}|(?:${LABELED_ITEM_META_KEYS.join("|")})=[^\r\n]*)\](?=\r?\n|$)`,
 );
@@ -250,7 +254,11 @@ function isLossyJsonNumberToken(tok: string): boolean {
 function hasLossyNumberOrDuplicateKey(rawJson: string): boolean {
   type Frame =
     | { readonly kind: "arr" }
-    | { readonly kind: "obj"; readonly keys: Set<string>; phase: "key_or_end" | "key" | "colon" | "value" | "comma_or_end" };
+    | {
+        readonly kind: "obj";
+        readonly keys: Set<string>;
+        phase: "key_or_end" | "key" | "colon" | "value" | "comma_or_end";
+      };
 
   const stack: Frame[] = [];
   let i = 0;
@@ -346,9 +354,16 @@ function hasLossyNumberOrDuplicateKey(rawJson: string): boolean {
         i++;
         while (i < len && rawJson.charCodeAt(i) >= 48 && rawJson.charCodeAt(i) <= 57) i++;
       }
-      if (i < len && (rawJson.charCodeAt(i) === 101 /* e */ || rawJson.charCodeAt(i) === 69 /* E */)) {
+      if (
+        i < len &&
+        (rawJson.charCodeAt(i) === 101 /* e */ || rawJson.charCodeAt(i) === 69) /* E */
+      ) {
         i++;
-        if (i < len && (rawJson.charCodeAt(i) === 43 /* + */ || rawJson.charCodeAt(i) === 45 /* - */)) i++;
+        if (
+          i < len &&
+          (rawJson.charCodeAt(i) === 43 /* + */ || rawJson.charCodeAt(i) === 45) /* - */
+        )
+          i++;
         while (i < len && rawJson.charCodeAt(i) >= 48 && rawJson.charCodeAt(i) <= 57) i++;
       }
       const tok = rawJson.slice(start, i);
@@ -393,7 +408,12 @@ function maybeDistillShell(
   if (!isConfirmedShell) {
     return { fragments: [body], distilledReady: false, hasPendingSpill: false };
   }
-  const cmd = typeof meta.command === "string" ? meta.command : typeof meta.cmd === "string" ? meta.cmd : undefined;
+  const cmd =
+    typeof meta.command === "string"
+      ? meta.command
+      : typeof meta.cmd === "string"
+        ? meta.cmd
+        : undefined;
   const d = distillShellOutput(body, {
     command: cmd,
     isError: exitVal !== undefined && exitVal !== 0,
@@ -410,7 +430,8 @@ function maybeDistillShell(
     return { fragments: [d.text], distilledReady: true, hasPendingSpill: false };
   }
   // Refuse lossy distillation when the raw body has lone UTF-16 surrogates that UTF-8 backups cannot preserve.
-  if (!body.isWellFormed()) return { fragments: [body], distilledReady: false, hasPendingSpill: false };
+  if (!body.isWellFormed())
+    return { fragments: [body], distilledReady: false, hasPendingSpill: false };
 
   // Only trust an existing `full_output_path` if it is a readable regular file whose contents actually contain `body`.
   const existingPath =
@@ -581,8 +602,11 @@ function renderKnownContract(
       if (isRecord(item) && isExactSettledRejected(item)) {
         if (family !== null && !isSettledArray) return NO_CONTRACT_MATCH;
         isSettledArray = true;
-        const isMultilineReason = typeof item.reason === "string" && isMultilinePayload(item.reason);
-        const reasonStr = isMultilineReason ? (item.reason as string) : formatMetaValue(item.reason);
+        const isMultilineReason =
+          typeof item.reason === "string" && isMultilinePayload(item.reason);
+        const reasonStr = isMultilineReason
+          ? (item.reason as string)
+          : formatMetaValue(item.reason);
         if (!reasonStr.isWellFormed()) return NO_CONTRACT_MATCH;
         if (isMultilineReason) anyUnwrapped = true;
         fragments.push(`[${arrayItemLabel(i, true)}]\n${reasonStr}`);
@@ -623,10 +647,15 @@ function renderKnownContract(
     }
     if (!anyUnwrapped || (!isSettledArray && family === null)) return NO_CONTRACT_MATCH;
     // A separator followed by a renderer header can be read as another item.
-    if (fragments.some((frag) => {
-      if (typeof frag === "string") return LABELED_ITEM_BOUNDARY_RE.test(frag);
-      return LABELED_ITEM_BOUNDARY_RE.test(frag.rawBody) || LABELED_ITEM_BOUNDARY_RE.test(frag.distilledText);
-    })) {
+    if (
+      fragments.some((frag) => {
+        if (typeof frag === "string") return LABELED_ITEM_BOUNDARY_RE.test(frag);
+        return (
+          LABELED_ITEM_BOUNDARY_RE.test(frag.rawBody) ||
+          LABELED_ITEM_BOUNDARY_RE.test(frag.distilledText)
+        );
+      })
+    ) {
       return NO_CONTRACT_MATCH;
     }
     const arrKind = isSettledArray
@@ -825,10 +854,12 @@ function unwrapJsonBlock(block: string, shellCfg: EmbeddedShellConfig): UnwrapRe
   };
 }
 
-const TRAILER_PREFIX_RE = /(?:^|\r?\n)(<console_output>|Script error:|Note: models\.generateImages\(\)|\[Image )/g;
+const TRAILER_PREFIX_RE =
+  /(?:^|\r?\n)(<console_output>|Script error:|Note: models\.generateImages\(\)|\[Image )/g;
 const SAVED_IMAGE_PREFIX = "[Image saved to ";
 const SAVED_IMAGE_DETAILS_RE = / \([a-z]+\/[a-z0-9.+-]+, [^)\r\n]/;
-const FAILED_IMAGE_TRAILER_RE = /^\[Image \([a-z]+\/[a-z0-9.+-]+, [^\r\n)]+\) could not be saved: [^\r\n]+\]/;
+const FAILED_IMAGE_TRAILER_RE =
+  /^\[Image \([a-z]+\/[a-z0-9.+-]+, [^\r\n)]+\) could not be saved: [^\r\n]+\]/;
 
 function isImageTrailerLine(line: string): boolean {
   if (!line.startsWith(SAVED_IMAGE_PREFIX)) return FAILED_IMAGE_TRAILER_RE.test(line);
@@ -836,7 +867,8 @@ function isImageTrailerLine(line: string): boolean {
   // A saved-image size cannot cross `)`. Check each span once, including when the path contains ` (`.
   let start = SAVED_IMAGE_PREFIX.length + 1; // The path contains at least one character.
   for (let close = line.indexOf(")", start); close !== -1; close = line.indexOf(")", start)) {
-    if (line[close + 1] === "]" && SAVED_IMAGE_DETAILS_RE.test(line.slice(start, close))) return true;
+    if (line[close + 1] === "]" && SAVED_IMAGE_DETAILS_RE.test(line.slice(start, close)))
+      return true;
     start = close + 1;
   }
   return false;
@@ -871,9 +903,7 @@ const HOST_ERROR_LINE_GLOBAL_RE =
 function collectConsoleTagEvents(body: string): Array<{ pos: number; open: boolean }> {
   if (!body.includes("<console_output>")) return [];
   const events: Array<{ pos: number; open: boolean }> = [];
-  CONSOLE_TAG_LINE_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = CONSOLE_TAG_LINE_RE.exec(body)) !== null) {
+  for (const m of body.matchAll(CONSOLE_TAG_LINE_RE)) {
     events.push({ pos: m.index, open: m[1] === "<console_output>" });
   }
   return events;
@@ -975,7 +1005,8 @@ function transformCodemodeBody(
   const validated = extractValidatedRunMarkers(body);
   const matches =
     validated &&
-    (allowPartialMarkerSequence || (validated.firstIdx === 1 && validated.matches.length === validated.total))
+    (allowPartialMarkerSequence ||
+      (validated.firstIdx === 1 && validated.matches.length === validated.total))
       ? validated.matches
       : [];
 
@@ -1032,7 +1063,11 @@ function transformCodemodeBody(
     const isLast = i + 1 === matches.length;
     const end = !isLast ? (matches[i + 1].index ?? mainBody.length) : mainBody.length;
     const afterMarker = mainBody.slice(start, end);
-    const leadSep = afterMarker.startsWith("\r\n") ? "\r\n" : afterMarker.startsWith("\n") ? "\n" : "";
+    const leadSep = afterMarker.startsWith("\r\n")
+      ? "\r\n"
+      : afterMarker.startsWith("\n")
+        ? "\n"
+        : "";
     const rawSlice = leadSep.length > 0 ? afterMarker.slice(leadSep.length) : afterMarker;
     // Strip only the inter-chunk separator matching `leadSep` so a bare trailing `\r` inside a chunk
     // before Pi's LF chunk delimiter (`literal\r\n==> text 2/2 <==`) is never lost on reconstruction.
@@ -1088,7 +1123,10 @@ export function parseCallerMaxOutputTokens(code: string | undefined): number | u
     const timeoutMs = fields.timeout_ms;
     if (
       timeoutMs !== undefined &&
-      (typeof timeoutMs !== "number" || !Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647)
+      (typeof timeoutMs !== "number" ||
+        !Number.isSafeInteger(timeoutMs) ||
+        timeoutMs <= 0 ||
+        timeoutMs > 2_147_483_647)
     ) {
       return undefined;
     }
@@ -1142,7 +1180,10 @@ function matchPreviewAgainstFullRaw(body: string, fullRaw: string): string | nul
   if (body.startsWith("Total output lines:", start)) {
     const secondNl = body.indexOf("\n", start);
     if (secondNl === -1) return null;
-    const line2 = body.slice(start, secondNl > start && body[secondNl - 1] === "\r" ? secondNl - 1 : secondNl);
+    const line2 = body.slice(
+      start,
+      secondNl > start && body[secondNl - 1] === "\r" ? secondNl - 1 : secondNl,
+    );
     const linesM = /^Total output lines:\s*(\d+)$/i.exec(line2);
     if (linesM) expectedLines = Number.parseInt(linesM[1], 10);
     start = secondNl + 1;
@@ -1192,7 +1233,10 @@ function matchPreviewAgainstFullRaw(body: string, fullRaw: string): string | nul
   }
   const trailingNotices = collectedNotices.reverse().join("\n");
 
-  if (expectedOrigTokens !== null && !tokenEstimateMatchesUtf16Len(fullRaw.length, expectedOrigTokens)) {
+  if (
+    expectedOrigTokens !== null &&
+    !tokenEstimateMatchesUtf16Len(fullRaw.length, expectedOrigTokens)
+  ) {
     return null;
   }
   if (expectedLines !== null && countLineSegments(fullRaw) !== expectedLines) {
@@ -1250,8 +1294,14 @@ function matchPreviewAgainstFullRaw(body: string, fullRaw: string): string | nul
             fullRaw.charCodeAt(tailCut - 2) <= 0xdbff &&
             fullRaw.charCodeAt(tailCut - 1) >= 0xdc00 &&
             fullRaw.charCodeAt(tailCut - 1) <= 0xdfff;
-          const minRemoved = Math.max(0, removedRaw - (headAtSurrogate ? 1 : 0) - (tailAtSurrogate ? 1 : 0));
-          if (expectedOmitted >= Math.ceil(minRemoved / 4) && expectedOmitted <= Math.ceil(removedRaw / 4)) {
+          const minRemoved = Math.max(
+            0,
+            removedRaw - (headAtSurrogate ? 1 : 0) - (tailAtSurrogate ? 1 : 0),
+          );
+          if (
+            expectedOmitted >= Math.ceil(minRemoved / 4) &&
+            expectedOmitted <= Math.ceil(removedRaw / 4)
+          ) {
             return trailingNotices;
           }
         }
@@ -1302,12 +1352,19 @@ export function distillCodemodeOutput(
   const trimmedTruncBody = leadingBodyNl ? body.slice(leadingBodyNl.length) : body;
   if (options.fullOutputPath && trimmedTruncBody.startsWith("Warning: truncated output")) {
     const fullRaw = readBoundedSpillFile(options.fullOutputPath, MAX_SPILL_READ_BYTES);
-    const trailingNotices = fullRaw !== null ? matchPreviewAgainstFullRaw(trimmedTruncBody, fullRaw) : null;
+    const trailingNotices =
+      fullRaw !== null ? matchPreviewAgainstFullRaw(trimmedTruncBody, fullRaw) : null;
     if (fullRaw !== null && trailingNotices !== null) {
       const transformed = transformCodemodeBody(fullRaw, shellCfg);
-      if (transformed.unwrappedBlocks > 0 || transformed.distilledReady || transformed.hasPendingSpill) {
+      if (
+        transformed.unwrappedBlocks > 0 ||
+        transformed.distilledReady ||
+        transformed.hasPendingSpill
+      ) {
         const suffix = trailingNotices ? `\n\n${trailingNotices}` : "";
-        const hostErrLines = [...trimmedTruncBody.matchAll(HOST_ERROR_LINE_GLOBAL_RE)].map((m) => m[1]);
+        const hostErrLines = [...trimmedTruncBody.matchAll(HOST_ERROR_LINE_GLOBAL_RE)].map(
+          (m) => m[1],
+        );
 
         const tryCommitRecovery = (batch: SpillBatch | null): CodemodeDistillResult | null => {
           const mat = materializeFragments(transformed.mainFragments, batch);
@@ -1357,7 +1414,10 @@ export function distillCodemodeOutput(
         const primary = tryCommitRecovery(spillBatch);
         if (primary) return primary;
         // Retry without lossy shell folding when the backup write fails or folding changes visible errors.
-        if (transformed.hasPendingSpill && (transformed.unwrappedBlocks > 0 || transformed.distilledReady)) {
+        if (
+          transformed.hasPendingSpill &&
+          (transformed.unwrappedBlocks > 0 || transformed.distilledReady)
+        ) {
           const fallback = tryCommitRecovery(null);
           if (fallback) return fallback;
         }
@@ -1367,7 +1427,11 @@ export function distillCodemodeOutput(
     return unchanged();
   }
 
-  const transformed = transformCodemodeBody(body, shellCfg, Boolean(options.allowPartialMarkerSequence));
+  const transformed = transformCodemodeBody(
+    body,
+    shellCfg,
+    Boolean(options.allowPartialMarkerSequence),
+  );
 
   const tryCommitNormal = (batch: SpillBatch | null): CodemodeDistillResult | null => {
     const mat = materializeFragments(transformed.mainFragments, batch);
@@ -1399,7 +1463,10 @@ export function distillCodemodeOutput(
 
   const primary = tryCommitNormal(spillBatch);
   if (primary) return primary;
-  if (transformed.hasPendingSpill && (transformed.unwrappedBlocks > 0 || transformed.distilledReady)) {
+  if (
+    transformed.hasPendingSpill &&
+    (transformed.unwrappedBlocks > 0 || transformed.distilledReady)
+  ) {
     const fallback = tryCommitNormal(null);
     if (fallback) return fallback;
   }

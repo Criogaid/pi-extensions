@@ -6,8 +6,7 @@ import { stripShellFooter } from "./shell-footer.ts";
 
 describe("cleanTerminalText", () => {
   it("strips ANSI color/CSI/OSC sequences and collapses CR progress overwrites", () => {
-    const raw =
-      "\x1b[32mDownloading\x1b[0m\r\n10%\r50%\r100% done\r\n\x1b]0;title\x07ok";
+    const raw = "\x1b[32mDownloading\x1b[0m\r\n10%\r50%\r100% done\r\n\x1b]0;title\x07ok";
     assert.equal(cleanTerminalText(raw), "Downloading\n100% done\nok");
   });
 });
@@ -21,8 +20,12 @@ describe("stripShellFooter", () => {
       "Command aborted",
       "Command terminated without an exit code",
     ];
-    const truncation = "[Showing lines 501-1000 of 1000 (50KB limit). Full output: /tmp/pi-bash-123.log]";
-    const progressLines = Array.from({ length: 30 }, (_, i) => `[${i + 1}/100] Building CXX object a${i}.o`);
+    const truncation =
+      "[Showing lines 501-1000 of 1000 (50KB limit). Full output: /tmp/pi-bash-123.log]";
+    const progressLines = Array.from(
+      { length: 30 },
+      (_, i) => `[${i + 1}/100] Building CXX object a${i}.o`,
+    );
     for (const newline of ["\n", "\r\n"]) {
       const body = progressLines.join(newline);
       const separator = newline.repeat(2);
@@ -64,7 +67,10 @@ describe("distillShellOutput", () => {
   });
 
   it("folds four build progress lines at the exact input and savings thresholds", () => {
-    const progress = Array.from({ length: 4 }, (_, i) => `[${i + 1}/5] Building CXX object module_${i}.cpp.o`);
+    const progress = Array.from(
+      { length: 4 },
+      (_, i) => `[${i + 1}/5] Building CXX object module_${i}.cpp.o`,
+    );
     const raw = progress.join("\n");
     const expected = `[... 3 build progress lines collapsed; last: ${progress.at(-1)}]`;
     const result = distillShellOutput(raw, {
@@ -77,8 +83,15 @@ describe("distillShellOutput", () => {
   });
 
   it("preserves Jest suite paths in a failing run", () => {
-    const passing = Array.from({ length: 8 }, (_, i) => `PASS tests/integration/request_${i}.test.js`);
-    const raw = [...passing, "FAIL tests/integration/upload.test.js", "Tests: 1 failed, 8 passed, 9 total"].join("\n");
+    const passing = Array.from(
+      { length: 8 },
+      (_, i) => `PASS tests/integration/request_${i}.test.js`,
+    );
+    const raw = [
+      ...passing,
+      "FAIL tests/integration/upload.test.js",
+      "Tests: 1 failed, 8 passed, 9 total",
+    ].join("\n");
     assert.equal(distillShellOutput(raw, { command: "npm test", isError: true }).text, raw);
   });
 
@@ -92,24 +105,35 @@ describe("distillShellOutput", () => {
   });
 
   it("caps wide application JSON that resembles an rg match but lacks submatches", () => {
-    const record = { type: "match", data: { path: { text: "notes.txt" }, lines: { text: "x".repeat(600) } } };
-    const result = distillShellOutput(JSON.stringify(record), { command: "node report.js", maxLineChars: 80 });
+    const record = {
+      type: "match",
+      data: { path: { text: "notes.txt" }, lines: { text: "x".repeat(600) } },
+    };
+    const result = distillShellOutput(JSON.stringify(record), {
+      command: "node report.js",
+      maxLineChars: 80,
+    });
     assert.equal(result.lossy, true);
     assert.ok(result.text.length <= 80);
   });
 
   it("keeps Cargo JSON notes with the same schema and distinct locations", () => {
-    const raw = Array.from({ length: 4 }, (_, i) => JSON.stringify({
-      reason: "compiler-message",
-      package_id: "example@0.1.0",
-      message: {
-        level: "note",
-        message: "this diagnostic originates in a generated macro expansion",
-        spans: [{ file_name: `src/module_${i}.rs`, line_start: i + 1 }],
-        rendered: `note: generated macro expansion\n  --> src/module_${i}.rs:${i + 1}:1\n`,
-      },
-    })).join("\n");
-    assert.equal(distillShellOutput(raw, { command: "cargo test --message-format=json" }).text, raw);
+    const raw = Array.from({ length: 4 }, (_, i) =>
+      JSON.stringify({
+        reason: "compiler-message",
+        package_id: "example@0.1.0",
+        message: {
+          level: "note",
+          message: "this diagnostic originates in a generated macro expansion",
+          spans: [{ file_name: `src/module_${i}.rs`, line_start: i + 1 }],
+          rendered: `note: generated macro expansion\n  --> src/module_${i}.rs:${i + 1}:1\n`,
+        },
+      }),
+    ).join("\n");
+    assert.equal(
+      distillShellOutput(raw, { command: "cargo test --message-format=json" }).text,
+      raw,
+    );
   });
 
   it("dedupes structured JSON DEBUG log floods during failing go test while keeping failures", () => {
@@ -148,11 +172,17 @@ describe("distillShellOutput", () => {
       const result = distillShellOutput(raw, { command, isError: false });
       const lines = result.text.split("\n");
       assert.ok(lines.includes(summary));
-      assert.deepEqual(lines.filter((line) => passing.includes(line)), []);
+      assert.deepEqual(
+        lines.filter((line) => passing.includes(line)),
+        [],
+      );
     });
 
     it("folds indented Go subtest passes only in a successful run", () => {
-      const subtestPasses = Array.from({ length: 8 }, (_, i) => `    --- PASS: TestGroup/case${i} (0.01s)`);
+      const subtestPasses = Array.from(
+        { length: 8 },
+        (_, i) => `    --- PASS: TestGroup/case${i} (0.01s)`,
+      );
       const group = [
         "=== RUN   TestGroup",
         ...subtestPasses.map((_, i) => `=== RUN   TestGroup/case${i}`),
@@ -161,18 +191,35 @@ describe("distillShellOutput", () => {
       ];
       const summary = "ok  \texample/group\t0.09s";
       const retainedSubtests = (tail: string[], isError: boolean) => {
-        const result = distillShellOutput([...passing, ...group, "PASS", summary, ...tail].join("\n"), {
-          command, isError,
-        });
+        const result = distillShellOutput(
+          [...passing, ...group, "PASS", summary, ...tail].join("\n"),
+          {
+            command,
+            isError,
+          },
+        );
         return result.text.split("\n").filter((line) => subtestPasses.includes(line));
       };
 
-      assert.deepEqual(retainedSubtests([
-        "=== RUN   TestBroken", "--- FAIL: TestBroken (0.01s)", "FAIL", "FAIL\texample/broken\t0.01s",
-      ], false), subtestPasses);
-      assert.deepEqual(retainedSubtests([
-        "=== RUN   TestHangs", "panic: test timed out after 2s", "FAIL\texample/slow\t2.005s",
-      ], true), subtestPasses);
+      assert.deepEqual(
+        retainedSubtests(
+          [
+            "=== RUN   TestBroken",
+            "--- FAIL: TestBroken (0.01s)",
+            "FAIL",
+            "FAIL\texample/broken\t0.01s",
+          ],
+          false,
+        ),
+        subtestPasses,
+      );
+      assert.deepEqual(
+        retainedSubtests(
+          ["=== RUN   TestHangs", "panic: test timed out after 2s", "FAIL\texample/slow\t2.005s"],
+          true,
+        ),
+        subtestPasses,
+      );
       assert.deepEqual(retainedSubtests([], false), []);
     });
 
@@ -183,7 +230,10 @@ describe("distillShellOutput", () => {
       const lines = result.text.split("\n");
       assert.ok(lines.includes(running));
       assert.ok(result.text.endsWith(timeoutFooter));
-      assert.deepEqual(lines.filter((line) => passing.includes(line)), []);
+      assert.deepEqual(
+        lines.filter((line) => passing.includes(line)),
+        [],
+      );
     });
 
     it("keeps the running Go test when a log line contains a pass marker", () => {
@@ -205,7 +255,10 @@ describe("distillShellOutput", () => {
       assert.ok(lines.includes("exit status 3"));
       assert.ok(lines.includes(failedPackage));
       assert.ok(result.text.endsWith(footer));
-      assert.deepEqual(lines.filter((line) => passing.includes(line)), []);
+      assert.deepEqual(
+        lines.filter((line) => passing.includes(line)),
+        [],
+      );
     });
 
     it("keeps only the last event of each unfinished parallel Go test", () => {
@@ -222,10 +275,10 @@ describe("distillShellOutput", () => {
       ];
       const raw = [...passing, ...parallel].join("\n") + timeoutFooter;
       const result = distillShellOutput(raw, { command, isError: true });
-      assert.deepEqual(result.text.split("\n").filter((line) => parallel.includes(line)), [
-        "=== PAUSE TestPaused",
-        "=== CONT  TestContinued",
-      ]);
+      assert.deepEqual(
+        result.text.split("\n").filter((line) => parallel.includes(line)),
+        ["=== PAUSE TestPaused", "=== CONT  TestContinued"],
+      );
     });
   });
 
@@ -237,7 +290,10 @@ describe("distillShellOutput", () => {
       const footer = "\n\nCommand timed out after 30 seconds";
       const raw = [...passing, "", " "].join("\n") + footer;
       const result = distillShellOutput(raw, { command, isError: true });
-      assert.deepEqual(result.text.split("\n").filter((line) => line.startsWith("✔ ")), passing.slice(-5));
+      assert.deepEqual(
+        result.text.split("\n").filter((line) => line.startsWith("✔ ")),
+        passing.slice(-5),
+      );
       assert.ok(result.text.endsWith(footer));
     });
 
@@ -246,7 +302,10 @@ describe("distillShellOutput", () => {
       const raw = [...passing, ...summary].join("\n");
       const result = distillShellOutput(raw, { command, isError: false });
       const lines = result.text.split("\n");
-      assert.deepEqual(lines.filter((line) => line.startsWith("✔ ")), []);
+      assert.deepEqual(
+        lines.filter((line) => line.startsWith("✔ ")),
+        [],
+      );
       assert.deepEqual(lines.slice(-summary.length), summary);
     });
   });
@@ -305,7 +364,9 @@ describe("distillShellOutput", () => {
 
   it("preserves standalone DEBUG and TRACE logs alongside an ERROR record", () => {
     const raw = [
-      ...Array.from({ length: 16 }, (_, i) => JSON.stringify({ level: "DEBUG", seq: i, msg: "trace" })),
+      ...Array.from({ length: 16 }, (_, i) =>
+        JSON.stringify({ level: "DEBUG", seq: i, msg: "trace" }),
+      ),
       ...Array.from({ length: 8 }, (_, i) => `[TRACE] poll ${i}`),
       JSON.stringify({
         level: "ERROR",
@@ -325,7 +386,10 @@ describe("distillShellOutput", () => {
 
   it("keeps search output intact when one line is an error, context, or other command output", () => {
     const cases = [
-      { command: "rg -n match src missing", line: "rg: missing: No such file or directory (os error 2)" },
+      {
+        command: "rg -n match src missing",
+        line: "rg: missing: No such file or directory (os error 2)",
+      },
       { command: "rg -n match src", line: "src/app.ts:41: warning: this export is unused" },
       { command: "rg -n -C1 match src", line: "src/app.ts-41-nearby context" },
       { command: "rg -n -C1 match src", line: "--" },
@@ -348,12 +412,18 @@ describe("distillShellOutput", () => {
       const lines = result.text.split("\n");
       const preview = lines.filter((line) => /^\d+:match /.test(line));
       assert.ok(preview.length > 0);
-      assert.equal(lines.at(-1), `[... showing ${preview.length}/40 matches within ${maxGrepChars}c budget]`);
+      assert.equal(
+        lines.at(-1),
+        `[... showing ${preview.length}/40 matches within ${maxGrepChars}c budget]`,
+      );
     }
   });
 
   it("folds numbered search output when the command omits the line-number flag", () => {
-    const result = distillShellOutput(searchRecords.join("\n"), { command: "rg match src", maxGrepChars: 512 });
+    const result = distillShellOutput(searchRecords.join("\n"), {
+      command: "rg match src",
+      maxGrepChars: 512,
+    });
     assert.ok(result.stages.includes("grep_fold"));
     assert.ok(result.text.includes("[grep summary: 40 matches across 1 file]"));
   });
@@ -366,21 +436,34 @@ describe("distillShellOutput", () => {
       { records: records.length, lines: 30, folds: true },
     ];
     for (const { records: count, lines, folds } of cases) {
-      const raw = [...records.slice(0, count), ...Array<string>(lines - count).fill(" ")].join("\n");
-      assert.equal(distillShellOutput(raw, { maxGrepChars: 512 }).stages.includes("grep_fold"), folds, `${count}/${lines}`);
-      assert.ok(!distillShellOutput(raw, { maxGrepChars: raw.length + 1 }).stages.includes("grep_fold"));
+      const raw = [...records.slice(0, count), ...Array<string>(lines - count).fill(" ")].join(
+        "\n",
+      );
+      assert.equal(
+        distillShellOutput(raw, { maxGrepChars: 512 }).stages.includes("grep_fold"),
+        folds,
+        `${count}/${lines}`,
+      );
+      assert.ok(
+        !distillShellOutput(raw, { maxGrepChars: raw.length + 1 }).stages.includes("grep_fold"),
+      );
     }
   });
 
   it("keeps column-numbered lint output from an npm script out of the grep fold", () => {
-    const raw = searchRecords.map((line) => line.replace(":match ", ":7: prefer a named export ")).join("\n");
+    const raw = searchRecords
+      .map((line) => line.replace(":match ", ":7: prefer a named export "))
+      .join("\n");
     const result = distillShellOutput(raw, { command: "npm run lint", maxGrepChars: 512 });
     assert.ok(!result.stages.includes("grep_fold"));
     assert.equal(result.text, raw);
   });
 
   it("keeps single-minute and ISO timestamp logs out of the grep fold", () => {
-    const singleMinute = Array.from({ length: 40 }, (_, i) => `12:34:${String(i).padStart(2, "0")}`);
+    const singleMinute = Array.from(
+      { length: 40 },
+      (_, i) => `12:34:${String(i).padStart(2, "0")}`,
+    );
     const iso = Array.from({ length: 40 }, (_, i) => `2026-11-29T12:${i + 10}:30Z`);
     const cases = [singleMinute, iso];
     for (const times of cases) {
@@ -393,10 +476,11 @@ describe("distillShellOutput", () => {
 
   it("groups numbered search records by their full Windows drive paths", () => {
     const paths = ["C:\\src\\app.ts", "D:/src/other.ts"];
-    const raw = paths.flatMap((file) => Array.from(
-      { length: 20 },
-      (_, i) => `${file}:${i + 1}:match ${i} ${"x".repeat(80)}`,
-    )).join("\n");
+    const raw = paths
+      .flatMap((file) =>
+        Array.from({ length: 20 }, (_, i) => `${file}:${i + 1}:match ${i} ${"x".repeat(80)}`),
+      )
+      .join("\n");
     const result = distillShellOutput(raw, { command: "rg -n match", maxGrepChars: 2_400 });
     assert.ok(result.stages.includes("grep_fold"));
     for (const file of paths) assert.ok(result.text.includes(`  ${file} (20)`), file);
@@ -419,7 +503,6 @@ describe("distillShellOutput", () => {
       assert.equal(result.text, raw, command);
     }
   });
-
 
   const savedLogSearches = [
     "rg -e PASS -e FAIL saved.log",
@@ -470,9 +553,14 @@ describe("distillShellOutput", () => {
   it("preserves large numbered records from pure file readers", () => {
     const raw = searchRecords.join("\n");
     const readers = [
-      "cat saved.log", "Get-Content saved.log", "cat saved.log | head -100", "gc x.log | select -First 100",
+      "cat saved.log",
+      "Get-Content saved.log",
+      "cat saved.log | head -100",
+      "gc x.log | select -First 100",
     ];
-    const altered = readers.filter((command) => distillShellOutput(raw, { command, maxGrepChars: 512 }).text !== raw);
+    const altered = readers.filter(
+      (command) => distillShellOutput(raw, { command, maxGrepChars: 512 }).text !== raw,
+    );
     assert.deepEqual(altered, []);
   });
 
@@ -489,7 +577,10 @@ describe("distillShellOutput", () => {
     const raw = [...passes, ...failures].join("\n");
     const result = distillShellOutput(raw, { command: "go test ./... | grep FAIL", isError: true });
     const kept = result.text.split("\n");
-    assert.deepEqual(kept.filter((line) => failures.includes(line)), failures);
+    assert.deepEqual(
+      kept.filter((line) => failures.includes(line)),
+      failures,
+    );
     assert.ok(!kept.some((line) => passes.includes(line)));
   });
   it("folds numbered results with short option values, literal operands, or NUL options alone", () => {
@@ -548,7 +639,10 @@ describe("distillShellOutput", () => {
       ...Array.from({ length: 20 }, () => "  repeated context line inside merge conflict"),
       "++resolved line",
     ].join("\n");
-    const ccRes = distillShellOutput(combinedDiff, { command: "git diff --cc -U20", maxDiffChars: 8192 });
+    const ccRes = distillShellOutput(combinedDiff, {
+      command: "git diff --cc -U20",
+      maxDiffChars: 8192,
+    });
     assert.equal(ccRes.changed, false);
     assert.equal(ccRes.text, combinedDiff);
   });
@@ -563,8 +657,9 @@ describe("distillShellOutput", () => {
 
   it("folds git diff BEFORE repeated-line collapsing so patch counts and hunks stay valid", () => {
     const repeatedAdds = Array.from({ length: 8 }, () => "+same_line();").join("\n");
-    const hunks = Array.from({ length: 6 }, (_, i) =>
-      `@@ -${i * 20 + 1},1 +${i * 20 + 1},9 @@\n ctx();\n${repeatedAdds}`,
+    const hunks = Array.from(
+      { length: 6 },
+      (_, i) => `@@ -${i * 20 + 1},1 +${i * 20 + 1},9 @@\n ctx();\n${repeatedAdds}`,
     ).join("\n");
     const raw = [
       "diff --git a/src/dup.ts b/src/dup.ts",
@@ -614,15 +709,17 @@ describe("distillShellOutput", () => {
   });
 
   it("folds timestamped test logs and preserves HTTP 500 records and Go failure details", () => {
-    const reqLogs = Array.from({ length: 25 }, (_, i) => JSON.stringify({
-      account: "backup",
-      channel: "relay",
-      duration_ms: i,
-      event: "responses_request",
-      outcome: "error",
-      status: 500,
-      request_id: `relay-request-${i}`,
-    }));
+    const reqLogs = Array.from({ length: 25 }, (_, i) =>
+      JSON.stringify({
+        account: "backup",
+        channel: "relay",
+        duration_ms: i,
+        event: "responses_request",
+        outcome: "error",
+        status: 500,
+        request_id: `relay-request-${i}`,
+      }),
+    );
     const printfLogs = Array.from(
       { length: 18 },
       (_, i) =>
@@ -641,25 +738,40 @@ describe("distillShellOutput", () => {
     assert.equal(res.changed, true);
     assert.ok(res.stages.includes("test_logs"));
     const kept = res.text.split("\n");
-    assert.deepEqual(kept.filter((line) => reqLogs.includes(line)), reqLogs);
-    assert.deepEqual(kept.filter((line) => failures.includes(line)), failures);
+    assert.deepEqual(
+      kept.filter((line) => reqLogs.includes(line)),
+      reqLogs,
+    );
+    assert.deepEqual(
+      kept.filter((line) => failures.includes(line)),
+      failures,
+    );
     assert.ok(kept.includes(printfLogs[0]));
     assert.ok(!kept.includes(printfLogs[1]));
   });
 
-  const httpRequestBatches = [200, 399, 400, 503].map((status) => Array.from({ length: 20 }, (_, i) => JSON.stringify({
-    event: "http_request",
-    path: "/api/inventory",
-    method: "GET",
-    status,
-    request_id: `request-${status}-${i}`,
-  })));
+  const httpRequestBatches = [200, 399, 400, 503].map((status) =>
+    Array.from({ length: 20 }, (_, i) =>
+      JSON.stringify({
+        event: "http_request",
+        path: "/api/inventory",
+        method: "GET",
+        status,
+        request_id: `request-${status}-${i}`,
+      }),
+    ),
+  );
 
   it("preserves HTTP 400 and 503 request records while folding repeated 200 and 399 records", () => {
-    const result = distillShellOutput(httpRequestBatches.flat().join("\n"), { command: "go test ./..." });
+    const result = distillShellOutput(httpRequestBatches.flat().join("\n"), {
+      command: "go test ./...",
+    });
     const kept = result.text.split("\n");
     for (const records of httpRequestBatches.slice(2)) {
-      assert.deepEqual(kept.filter((line) => records.includes(line)), records);
+      assert.deepEqual(
+        kept.filter((line) => records.includes(line)),
+        records,
+      );
     }
     assert.ok(kept.includes(httpRequestBatches[0][0]));
     for (const records of httpRequestBatches.slice(0, 2)) {
@@ -673,18 +785,26 @@ describe("distillShellOutput", () => {
     ["fields", "status"],
   ] as const) {
     it(`keeps numeric HTTP errors logged in ${bag}`, () => {
-      const makeRecords = (status: number) => Array.from({ length: 12 }, (_, i) => JSON.stringify({
-        level: "debug",
-        event: "http_request",
-        msg: "request completed",
-        [bag]: { [statusKey]: status, request_id: `${status}-${i}` },
-      }));
+      const makeRecords = (status: number) =>
+        Array.from({ length: 12 }, (_, i) =>
+          JSON.stringify({
+            level: "debug",
+            event: "http_request",
+            msg: "request completed",
+            [bag]: { [statusKey]: status, request_id: `${status}-${i}` },
+          }),
+        );
       const failures = [...makeRecords(400), ...makeRecords(503)];
       const successes = makeRecords(399);
-      const result = distillShellOutput([...successes, ...failures].join("\n"), { command: "go test ./..." });
+      const result = distillShellOutput([...successes, ...failures].join("\n"), {
+        command: "go test ./...",
+      });
       assert.ok(result.stages.includes("test_logs"));
       const kept = result.text.split("\n");
-      assert.deepEqual(kept.filter((line) => failures.includes(line)), failures);
+      assert.deepEqual(
+        kept.filter((line) => failures.includes(line)),
+        failures,
+      );
       assert.ok(kept.filter((line) => successes.includes(line)).length < successes.length);
     });
   }
@@ -699,7 +819,11 @@ describe("distillShellOutput", () => {
     const passes = Array.from({ length: 20 }, (_, i) => `--- PASS: TestPartition${i} (0.01s)`);
     const unfinished = "=== CONT  TestRefresh";
     const panic = "panic: test timed out after 2s";
-    const stack = ["goroutine 12 [running]:", "example/store.TestRefresh()", "\t/work/store_test.go:32 +0x41"];
+    const stack = [
+      "goroutine 12 [running]:",
+      "example/store.TestRefresh()",
+      "\t/work/store_test.go:32 +0x41",
+    ];
     const summary = "FAIL\texample/store\t2.005s";
     const raw = [
       ...passes.flatMap((pass, i) => [`=== RUN   TestPartition${i}`, pass]),
@@ -713,10 +837,18 @@ describe("distillShellOutput", () => {
       ...stack,
       summary,
     ].join("\n");
-    const kept = distillShellOutput(raw, { command: "go test -v ./...", isError: true }).text.split("\n");
-    assert.deepEqual(kept.filter((line) => passes.includes(line)), passes.slice(-5));
+    const kept = distillShellOutput(raw, { command: "go test -v ./...", isError: true }).text.split(
+      "\n",
+    );
+    assert.deepEqual(
+      kept.filter((line) => passes.includes(line)),
+      passes.slice(-5),
+    );
     const evidence = [unfinished, panic, ...stack, summary];
-    assert.deepEqual(kept.filter((line) => evidence.includes(line)), evidence);
+    assert.deepEqual(
+      kept.filter((line) => evidence.includes(line)),
+      evidence,
+    );
   });
 
   it("keeps the last five passes before each of two Go package timeouts", () => {
@@ -725,11 +857,17 @@ describe("distillShellOutput", () => {
       panic: "panic: test timed out after 2s",
       summary: `FAIL\texample/${name}\t2.005s`,
     }));
-    const raw = packages.flatMap(({ passes, panic, summary }) => [...passes, panic, summary]).join("\n");
-    const kept = distillShellOutput(raw, { command: "go test -v ./...", isError: true }).text.split("\n");
+    const raw = packages
+      .flatMap(({ passes, panic, summary }) => [...passes, panic, summary])
+      .join("\n");
+    const kept = distillShellOutput(raw, { command: "go test -v ./...", isError: true }).text.split(
+      "\n",
+    );
     const evidence = packages.flatMap(({ passes, panic, summary }) => [...passes, panic, summary]);
-    assert.deepEqual(kept.filter((line) => evidence.includes(line)),
-      packages.flatMap(({ passes, panic, summary }) => [...passes.slice(-5), panic, summary]));
+    assert.deepEqual(
+      kept.filter((line) => evidence.includes(line)),
+      packages.flatMap(({ passes, panic, summary }) => [...passes.slice(-5), panic, summary]),
+    );
   });
 
   it("never misclassifies >10KB timestamped go test output as grep_fold", () => {
@@ -759,9 +897,21 @@ describe("distillShellOutput", () => {
     // 1. `go test -json`: 13 pass events + 1 fail event must NEVER hide the failing test event.
     const events = [
       ...Array.from({ length: 13 }, (_, i) =>
-        JSON.stringify({ Time: "2026-11-29T00:00:00Z", Action: "pass", Package: "example/pkg", Test: `TestOk${i}`, Elapsed: 0.01 }),
+        JSON.stringify({
+          Time: "2026-11-29T00:00:00Z",
+          Action: "pass",
+          Package: "example/pkg",
+          Test: `TestOk${i}`,
+          Elapsed: 0.01,
+        }),
       ),
-      JSON.stringify({ Time: "2026-11-29T00:00:01Z", Action: "fail", Package: "example/pkg", Test: "TestBroken", Elapsed: 0.02 }),
+      JSON.stringify({
+        Time: "2026-11-29T00:00:01Z",
+        Action: "fail",
+        Package: "example/pkg",
+        Test: "TestBroken",
+        Elapsed: 0.02,
+      }),
     ].join("\n");
     const rJson = distillShellOutput(events, { command: "go test -json ./...", isError: true });
     assert.ok(rJson.text.includes("TestBroken"));
@@ -770,7 +920,8 @@ describe("distillShellOutput", () => {
     // 2. Lowercase `error` in timestamped logs must NOT be collapsed.
     const tsLogs = Array.from(
       { length: 8 },
-      (_, i) => `2026/11/29 17:54:08 worker=${i} error: connection refused on shard=${i} details=${"x".repeat(80)}`,
+      (_, i) =>
+        `2026/11/29 17:54:08 worker=${i} error: connection refused on shard=${i} details=${"x".repeat(80)}`,
     );
     const rawTs = [...tsLogs, "--- FAIL: TestShard", "FAIL\texample/pkg\t0.1s"].join("\n");
     const rTs = distillShellOutput(rawTs, { command: "go test ./...", isError: true });
@@ -827,13 +978,19 @@ describe("distillShellOutput", () => {
   });
 
   it("does not treat file inspection, checklists, or spill-file reads as test runs, and supports pytest -v", () => {
-    const checkLines = Array.from({ length: 30 }, (_, i) => `  ✔ check item ${i} passed with detail ${"z".repeat(30)}`);
+    const checkLines = Array.from(
+      { length: 30 },
+      (_, i) => `  ✔ check item ${i} passed with detail ${"z".repeat(30)}`,
+    );
     const raw = [...checkLines, "ℹ tests 30", "ℹ pass 30"].join("\n");
 
     // `ls && head -80 <log>`, leading-space `" head -80 log"`, and `cat pytest.log` must not fold as test_runner.
     for (const cmd of ["ls -la && head -80 build.log", "  head -80 build.log", "cat pytest.log"]) {
       const r = distillShellOutput(raw, { command: cmd, isError: false });
-      assert.ok(!r.stages.includes("test_runner"), `command ${JSON.stringify(cmd)} must not fire test_runner`);
+      assert.ok(
+        !r.stages.includes("test_runner"),
+        `command ${JSON.stringify(cmd)} must not fire test_runner`,
+      );
       assert.equal(r.changed, false);
     }
 
@@ -852,13 +1009,17 @@ describe("distillShellOutput", () => {
       assert.equal(rSpill.text, raw);
     }
     const wideNonSpill = `HEAD_${"q".repeat(3900)}_TAIL`;
-    const rPkgPath = distillShellOutput(wideNonSpill, { command: "git diff packages/pi-shell-distill/src" });
+    const rPkgPath = distillShellOutput(wideNonSpill, {
+      command: "git diff packages/pi-shell-distill/src",
+    });
     assert.equal(rPkgPath.changed, true);
 
     // Explicit `pytest -v` passing lines collapse while keeping failures/summaries.
     const pytestLines = [
-      ...Array.from({ length: 40 }, (_, i) =>
-        `tests/test_mod.py::TestWarehouse::test_case_${i}[east::west] PASSED [ ${Math.min(100, i * 2)}%]`,
+      ...Array.from(
+        { length: 40 },
+        (_, i) =>
+          `tests/test_mod.py::TestWarehouse::test_case_${i}[east::west] PASSED [ ${Math.min(100, i * 2)}%]`,
       ),
       "40 passed in 0.42s",
     ].join("\n");
@@ -893,7 +1054,11 @@ describe("distillShellOutput", () => {
       execFileSync("git", ["config", "core.autocrlf", "false"], { cwd: dir, env: gitEnv });
       writeFileSync(join(dir, "crlf.txt"), "line1\r\nline2\r\nline3\r\n");
       execFileSync("git", ["add", "crlf.txt"], { cwd: dir, env: gitEnv });
-      execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "init"], { cwd: dir, env: gitEnv });
+      execFileSync(
+        "git",
+        ["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "init"],
+        { cwd: dir, env: gitEnv },
+      );
       writeFileSync(join(dir, "crlf.txt"), "line1\r\nline2_changed\r\nline3\r\n");
       const rawDiff = execFileSync("git", ["diff"], { cwd: dir, env: gitEnv }).toString("utf8");
       assert.ok(rawDiff.includes("\r\n"), "expected CRLF in raw git diff");
@@ -911,9 +1076,16 @@ describe("distillShellOutput", () => {
       // Literal ANSI ESC bytes inside uncolored `git diff --no-color` must remain byte-exact and applicable.
       writeFileSync(join(dir, "esc.txt"), "\x1b[32mold\r\n");
       execFileSync("git", ["add", "esc.txt"], { cwd: dir, env: gitEnv });
-      execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "esc"], { cwd: dir, env: gitEnv });
+      execFileSync(
+        "git",
+        ["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "esc"],
+        { cwd: dir, env: gitEnv },
+      );
       writeFileSync(join(dir, "esc.txt"), "new\r\n");
-      const escDiff = execFileSync("git", ["diff", "--no-color"], { cwd: dir, env: gitEnv }).toString("utf8");
+      const escDiff = execFileSync("git", ["diff", "--no-color"], {
+        cwd: dir,
+        env: gitEnv,
+      }).toString("utf8");
       const rEsc = distillShellOutput(escDiff, { command: "git diff --no-color" });
       assert.equal(rEsc.changed, false);
       assert.equal(rEsc.text, escDiff);
@@ -974,10 +1146,16 @@ describe("distillShellOutput", () => {
       padB: "B".repeat(1200),
     });
     const rErr = distillShellOutput(wideErr, { isError: true, maxLineChars: 2000 });
-    assert.ok(rErr.text.includes("ECONNREFUSED_SHARD_7"), "wide ERROR record middle diagnostic must survive");
+    assert.ok(
+      rErr.text.includes("ECONNREFUSED_SHARD_7"),
+      "wide ERROR record middle diagnostic must survive",
+    );
 
     // 2. Bare-CR overwrites after Error:, TypeError:, or severe JSON ERROR must keep the cause visible.
-    assert.equal(cleanTerminalText("Error: database connection refused\rOK"), "Error: database connection refused\nOK");
+    assert.equal(
+      cleanTerminalText("Error: database connection refused\rOK"),
+      "Error: database connection refused\nOK",
+    );
     assert.equal(cleanTerminalText("TypeError: broken\rOK"), "TypeError: broken\nOK");
     assert.equal(
       cleanTerminalText('{"level":"ERROR","msg":"UNIQUE_CAUSE"}\rOK'),
@@ -985,7 +1163,10 @@ describe("distillShellOutput", () => {
     );
 
     // 3. Both LF and CRLF Pi 1.7.0 truncation footers + exit code must stay byte-for-byte verbatim at the end.
-    const noisy = Array.from({ length: 30 }, (_, i) => `[${i + 1}/100] Building CXX object a${i}.o`).join("\n");
+    const noisy = Array.from(
+      { length: 30 },
+      (_, i) => `[${i + 1}/100] Building CXX object a${i}.o`,
+    ).join("\n");
     const footers = [
       "\n\n[Showing lines 501-1000 of 1000 (50KB limit). Full output: /tmp/pi-bash-123.log]\n\nCommand exited with code 1",
       "\r\n\r\n[Showing lines 501-1000 of 1000. Full output: /tmp/pi-bash-123.log]\r\n\r\nCommand exited with code 1",
@@ -994,7 +1175,10 @@ describe("distillShellOutput", () => {
     for (const f of footers) {
       const rFooter = distillShellOutput(`${noisy}${f}`, { command: "ninja", isError: true });
       assert.equal(rFooter.changed, true);
-      assert.ok(rFooter.text.endsWith(f), `expected Pi 1.7.0 footer verbatim (${JSON.stringify(f)}), got tail: ${JSON.stringify(rFooter.text.slice(-120))}`);
+      assert.ok(
+        rFooter.text.endsWith(f),
+        `expected Pi 1.7.0 footer verbatim (${JSON.stringify(f)}), got tail: ${JSON.stringify(rFooter.text.slice(-120))}`,
+      );
     }
   });
 
@@ -1006,7 +1190,10 @@ describe("distillShellOutput", () => {
     ).join("\n");
     for (const cmd of ["rg -n x; ./build.sh", "rg x & make"]) {
       const r = distillShellOutput(gccErrors, { command: cmd, isError: true });
-      assert.ok(!r.stages.includes("grep_fold"), `${cmd} must not trigger grep_fold on compiler output`);
+      assert.ok(
+        !r.stages.includes("grep_fold"),
+        `${cmd} must not trigger grep_fold on compiler output`,
+      );
       assert.ok(r.text.includes("undefined symbol 's_47'"));
     }
 
@@ -1027,13 +1214,23 @@ describe("distillShellOutput", () => {
         payload: `p_${i}_${"z".repeat(40)}`,
       }),
     );
-    const goJsonRaw = [...jsonRecords, "--- FAIL: TestHeartbeat", "FAIL\texample/pkg\t0.1s"].join("\n");
+    const goJsonRaw = [...jsonRecords, "--- FAIL: TestHeartbeat", "FAIL\texample/pkg\t0.1s"].join(
+      "\n",
+    );
     const rGoJson = distillShellOutput(goJsonRaw, { command: "go test ./...", isError: true });
-    assert.ok(rGoJson.text.includes("UNIQUE_CAUSE"), "error-bearing JSON message must survive test log folding");
+    assert.ok(
+      rGoJson.text.includes("UNIQUE_CAUSE"),
+      "error-bearing JSON message must survive test log folding",
+    );
 
     // 4. Quoted Windows spill path `Get-Content "C:\Temp\pi-bash-abc.log"` bypasses build_progress folding.
-    const buildLines = Array.from({ length: 35 }, (_, i) => `[${i + 1}/100] Building CXX object f${i}.o`).join("\n");
-    const rWinSpill = distillShellOutput(buildLines, { command: 'Get-Content "C:\\Temp\\pi-bash-abc.log"' });
+    const buildLines = Array.from(
+      { length: 35 },
+      (_, i) => `[${i + 1}/100] Building CXX object f${i}.o`,
+    ).join("\n");
+    const rWinSpill = distillShellOutput(buildLines, {
+      command: 'Get-Content "C:\\Temp\\pi-bash-abc.log"',
+    });
     assert.equal(rWinSpill.changed, false);
     assert.equal(rWinSpill.text, buildLines);
 
@@ -1043,12 +1240,19 @@ describe("distillShellOutput", () => {
     // 6. Grep output with 120 distinct long filenames under tight `maxGrepChars: 512` stays strictly <= 512 chars.
     const manyFilesGrep = Array.from(
       { length: 120 },
-      (_, i) => `packages/very/deep/nested/module_${i}/subfile_${i}.ts:${i + 1}: const match_${i} = 1;`,
+      (_, i) =>
+        `packages/very/deep/nested/module_${i}/subfile_${i}.ts:${i + 1}: const match_${i} = 1;`,
     ).join("\n");
-    const rGrepTight = distillShellOutput(manyFilesGrep, { command: "rg -n match_", maxGrepChars: 512 });
+    const rGrepTight = distillShellOutput(manyFilesGrep, {
+      command: "rg -n match_",
+      maxGrepChars: 512,
+    });
     assert.equal(rGrepTight.changed, true);
     assert.ok(rGrepTight.stages.includes("grep_fold"));
-    assert.ok(rGrepTight.text.length <= 512, `expected <= 512 chars, got ${rGrepTight.text.length}`);
+    assert.ok(
+      rGrepTight.text.length <= 512,
+      `expected <= 512 chars, got ${rGrepTight.text.length}`,
+    );
 
     // 7. `git show` with oversized commit message preamble + small file patch obeys `maxDiffChars: 512`.
     const gitShow = [
@@ -1056,7 +1260,10 @@ describe("distillShellOutput", () => {
       "Author: Dev <dev@example.com>",
       "Date:   Mon Nov 29 00:00:00 2026 +0000",
       "",
-      ...Array.from({ length: 20 }, (_, i) => `    Commit message detail line ${i}: ${"m".repeat(50)}`),
+      ...Array.from(
+        { length: 20 },
+        (_, i) => `    Commit message detail line ${i}: ${"m".repeat(50)}`,
+      ),
       "",
       "diff --git a/src/a.ts b/src/a.ts",
       "--- a/src/a.ts",
@@ -1065,7 +1272,10 @@ describe("distillShellOutput", () => {
       "-old",
       "+new",
     ].join("\n");
-    const rShow = distillShellOutput(gitShow, { command: "git show --no-color HEAD", maxDiffChars: 512 });
+    const rShow = distillShellOutput(gitShow, {
+      command: "git show --no-color HEAD",
+      maxDiffChars: 512,
+    });
     assert.equal(rShow.changed, true);
     assert.ok(rShow.stages.includes("git_diff"));
     assert.ok(rShow.text.length <= 512, `expected <= 512 chars, got ${rShow.text.length}`);
@@ -1084,7 +1294,10 @@ describe("distillShellOutput", () => {
       { length: 48 },
       (_, i) => `C:\\src\\main.go:${i + 1}:3: assignment mismatch: cause${i} ${"y".repeat(200)}`,
     ).join("\n");
-    const rSeqHead = distillShellOutput(winDiag, { command: "rg x nowhere; head -48 file", isError: true });
+    const rSeqHead = distillShellOutput(winDiag, {
+      command: "rg x nowhere; head -48 file",
+      isError: true,
+    });
     assert.ok(!rSeqHead.stages.includes("grep_fold"));
     assert.ok(rSeqHead.text.includes("cause47"));
 
@@ -1107,26 +1320,37 @@ describe("distillShellOutput", () => {
         payload: `p_${i}_${"z".repeat(180)}`,
       }),
     );
-    const rNested = distillShellOutput([...nestedErrLogs, "--- FAIL: TestNested", "FAIL\texample/pkg\t0.1s"].join("\n"), {
-      command: "go test ./...",
-      isError: true,
-    });
+    const rNested = distillShellOutput(
+      [...nestedErrLogs, "--- FAIL: TestNested", "FAIL\texample/pkg\t0.1s"].join("\n"),
+      {
+        command: "go test ./...",
+        isError: true,
+      },
+    );
     assert.ok(rNested.text.includes("UNIQUE_MSG_CAUSE"));
     assert.ok(rNested.text.includes("UNIQUE_OBJ_CAUSE"));
 
     // 4. Timestamped WARN records survive test_logs.
-    const warnTsLogs = Array.from({ length: 10 }, (_, i) =>
-      `2026/11/29 17:54:08 WARN request id=${i === 7 ? "UNIQUE_WARN_CAUSE" : `req_${i}`} padding=${"p".repeat(120)}`,
+    const warnTsLogs = Array.from(
+      { length: 10 },
+      (_, i) =>
+        `2026/11/29 17:54:08 WARN request id=${i === 7 ? "UNIQUE_WARN_CAUSE" : `req_${i}`} padding=${"p".repeat(120)}`,
     );
-    const rWarnTs = distillShellOutput([...warnTsLogs, "--- FAIL: TestWarn", "FAIL\texample/pkg\t0.1s"].join("\n"), {
-      command: "go test ./...",
-      isError: true,
-    });
+    const rWarnTs = distillShellOutput(
+      [...warnTsLogs, "--- FAIL: TestWarn", "FAIL\texample/pkg\t0.1s"].join("\n"),
+      {
+        command: "go test ./...",
+        isError: true,
+      },
+    );
     assert.ok(rWarnTs.text.includes("UNIQUE_WARN_CAUSE"));
 
     // 5. `cd project && cat pytest.log` is recognized as file inspection and does NOT fire test_runner.
     const savedGoEvents = [
-      ...Array.from({ length: 30 }, (_, i) => `=== RUN   TestSaved${i}\n--- PASS: TestSaved${i} (0.00s)`),
+      ...Array.from(
+        { length: 30 },
+        (_, i) => `=== RUN   TestSaved${i}\n--- PASS: TestSaved${i} (0.00s)`,
+      ),
       "PASS",
       "ok  \texample/pkg\t0.10s",
     ].join("\n");
@@ -1135,11 +1359,20 @@ describe("distillShellOutput", () => {
     assert.ok(rCdCat.text.includes("TestSaved29"));
 
     // 6. Tight `maxGrepChars: 512` over 35 single-file matches still fits complete matches (>0/35).
-    const singleFileGrep = Array.from({ length: 35 }, (_, i) => `f:${i + 1}:match ${"x".repeat(50)}`).join("\n");
-    const rFitGrep = distillShellOutput(singleFileGrep, { command: "rg -n match f", maxGrepChars: 512 });
+    const singleFileGrep = Array.from(
+      { length: 35 },
+      (_, i) => `f:${i + 1}:match ${"x".repeat(50)}`,
+    ).join("\n");
+    const rFitGrep = distillShellOutput(singleFileGrep, {
+      command: "rg -n match f",
+      maxGrepChars: 512,
+    });
     assert.equal(rFitGrep.changed, true);
     assert.ok(rFitGrep.text.length <= 512);
-    assert.ok(!rFitGrep.text.includes("showing 0/35"), `expected >0 shown matches:\n${rFitGrep.text}`);
+    assert.ok(
+      !rFitGrep.text.includes("showing 0/35"),
+      `expected >0 shown matches:\n${rFitGrep.text}`,
+    );
 
     // 7. 3-parent `git show --cc` (`@@@@` hunk) counts hunks and +/- accurately.
     const threeParentDiff = [
@@ -1157,7 +1390,10 @@ describe("distillShellOutput", () => {
       "+++new1",
       ...Array.from({ length: 20 }, (_, i) => `   context_${i}_${"c".repeat(40)}`),
     ].join("\n");
-    const r3p = distillShellOutput(threeParentDiff, { command: "git show --cc", maxDiffChars: 512 });
+    const r3p = distillShellOutput(threeParentDiff, {
+      command: "git show --cc",
+      maxDiffChars: 512,
+    });
     assert.equal(r3p.changed, true);
     assert.ok(r3p.text.includes("f (+1/-3, 1 hunk)"), `expected 3-parent counts:\n${r3p.text}`);
 
@@ -1183,11 +1419,17 @@ describe("distillShellOutput", () => {
         ...(i === 7 ? { error: { message: "UNIQUE_DEBUG_ERR" } } : {}),
       }),
     );
-    const rDbgErr = distillShellOutput([...dbgRecords, "--- FAIL: TestDbg", "FAIL\texample/pkg\t0.1s"].join("\n"), {
-      command: "go test ./...",
-      isError: true,
-    });
-    assert.ok(rDbgErr.text.includes("UNIQUE_DEBUG_ERR"), "DEBUG record with populated error must survive");
+    const rDbgErr = distillShellOutput(
+      [...dbgRecords, "--- FAIL: TestDbg", "FAIL\texample/pkg\t0.1s"].join("\n"),
+      {
+        command: "go test ./...",
+        isError: true,
+      },
+    );
+    assert.ok(
+      rDbgErr.text.includes("UNIQUE_DEBUG_ERR"),
+      "DEBUG record with populated error must survive",
+    );
   });
 
   it("preserves errors in wide JSON records", () => {
@@ -1197,12 +1439,18 @@ describe("distillShellOutput", () => {
       error: { message: "UNIQUE_WIDE_OBJ_ERR" },
       padB: "b".repeat(1750),
     });
-    const rWideObj = distillShellOutput(`${wideJsonErr}\n--- FAIL: TestWide\nFAIL\texample/pkg\t0.1s`, {
-      command: "go test ./...",
-      isError: true,
-      maxLineChars: 2000,
-    });
-    assert.ok(rWideObj.text.includes("UNIQUE_WIDE_OBJ_ERR"), "wide JSON record with error object must survive");
+    const rWideObj = distillShellOutput(
+      `${wideJsonErr}\n--- FAIL: TestWide\nFAIL\texample/pkg\t0.1s`,
+      {
+        command: "go test ./...",
+        isError: true,
+        maxLineChars: 2000,
+      },
+    );
+    assert.ok(
+      rWideObj.text.includes("UNIQUE_WIDE_OBJ_ERR"),
+      "wide JSON record with error object must survive",
+    );
   });
 
   it("preserves compiler diagnostics through sort", () => {
@@ -1210,14 +1458,20 @@ describe("distillShellOutput", () => {
       { length: 48 },
       (_, i) => `C:\\src\\main.go:${i + 1}:3: assignment mismatch: cause${i} ${"y".repeat(200)}`,
     ).join("\n");
-    const rSortN = distillShellOutput(winDiag, { command: "rg x nowhere | sort -n file", isError: true });
+    const rSortN = distillShellOutput(winDiag, {
+      command: "rg x nowhere | sort -n file",
+      isError: true,
+    });
     assert.ok(!rSortN.stages.includes("grep_fold"));
     assert.ok(rSortN.text.includes("cause47"));
   });
 
   it("O(L) grep folding over 4,000 distinct files completes quickly (< 250ms)", () => {
     // 5. O(L) grep folding over 4,000 distinct files completes quickly (< 250ms).
-    const manyFiles = Array.from({ length: 4000 }, (_, i) => `path${String(i).padStart(5, "0")}:1:hit_${i}`).join("\n");
+    const manyFiles = Array.from(
+      { length: 4000 },
+      (_, i) => `path${String(i).padStart(5, "0")}:1:hit_${i}`,
+    ).join("\n");
     const t0 = performance.now();
     const rMany = distillShellOutput(manyFiles, { command: "rg -nH hit_" });
     const elapsed = performance.now() - t0;
@@ -1245,7 +1499,10 @@ describe("distillShellOutput", () => {
   });
 
   it("grep previews and wide-line cuts preserve emoji surrogate pairs", () => {
-    const emojiGrep = Array.from({ length: 50 }, (_, i) => `f.ts:${i + 1}:${"x".repeat(219)}😀${"z".repeat(60)}`).join("\n");
+    const emojiGrep = Array.from(
+      { length: 50 },
+      (_, i) => `f.ts:${i + 1}:${"x".repeat(219)}😀${"z".repeat(60)}`,
+    ).join("\n");
     const rEmojiGrep = distillShellOutput(emojiGrep, { command: "rg -n x f.ts" });
     assert.equal(rEmojiGrep.changed, true);
     assert.equal(rEmojiGrep.text.isWellFormed(), true, "grep preview split surrogate pair");
@@ -1279,13 +1536,20 @@ describe("distillShellOutput", () => {
       Test: "TestLong",
       Output: `${"x".repeat(1550)}GO_JSON_CAUSE${"y".repeat(1550)}\n`,
     });
-    const rGoJsonLong = distillShellOutput(goJsonLong, { command: "go test -json ./...", maxLineChars: 512 });
+    const rGoJsonLong = distillShellOutput(goJsonLong, {
+      command: "go test -json ./...",
+      maxLineChars: 512,
+    });
     assert.ok(rGoJsonLong.text.includes("GO_JSON_CAUSE"));
   });
 
-  it("Non-Go-test JSON `{Action:\"invoice\", Package:\"order\", payload:...}` obeys maxLineChars: 512", () => {
+  it('Non-Go-test JSON `{Action:"invoice", Package:"order", payload:...}` obeys maxLineChars: 512', () => {
     // - Non-Go-test JSON `{Action:"invoice", Package:"order", payload:...}` obeys maxLineChars: 512.
-    const invoiceJson = JSON.stringify({ Action: "invoice", Package: "order", payload: "z".repeat(6000) });
+    const invoiceJson = JSON.stringify({
+      Action: "invoice",
+      Package: "order",
+      payload: "z".repeat(6000),
+    });
     const rInv = distillShellOutput(invoiceJson, { command: "cat order.json", maxLineChars: 512 });
     assert.equal(rInv.changed, true);
     assert.ok(rInv.text.length <= 512);
@@ -1315,7 +1579,10 @@ describe("distillShellOutput", () => {
       Action: "build-output",
       Output: `${"a".repeat(20_000)}MIDDLE_BUILD_ERR${"b".repeat(20_000)}`,
     });
-    const rGo125 = distillShellOutput(`${goAttr}\n${goBuildOut}`, { command: "go test -json ./...", maxLineChars: 512 });
+    const rGo125 = distillShellOutput(`${goAttr}\n${goBuildOut}`, {
+      command: "go test -json ./...",
+      maxLineChars: 512,
+    });
     assert.equal(rGo125.changed, false);
     assert.ok(rGo125.text.includes("MIDDLE_BUILD_ERR"));
   });
@@ -1336,9 +1603,14 @@ describe("distillShellOutput", () => {
       "--- a/old",
       "+++ b/new",
       "@@ -1,100 +1,100 @@",
-      ...Array.from({ length: 100 }, (_, i) => `line ${i} [-oldword-]{+newword+} ${"p".repeat(80)}`),
+      ...Array.from(
+        { length: 100 },
+        (_, i) => `line ${i} [-oldword-]{+newword+} ${"p".repeat(80)}`,
+      ),
     ].join("\n");
-    const rWordDiff = distillShellOutput(wordDiff, { command: "git diff --no-index --word-diff=plain old new" });
+    const rWordDiff = distillShellOutput(wordDiff, {
+      command: "git diff --no-index --word-diff=plain old new",
+    });
     assert.equal(rWordDiff.changed, false);
   });
 
@@ -1364,9 +1636,12 @@ describe("distillShellOutput", () => {
       Action: "output",
       Output: `heartbeat ${"x".repeat(40)}\n`,
     });
-    const rPkglessGo = distillShellOutput(Array.from({ length: 12 }, () => pkglessGoEv).join("\n"), {
-      command: "go tool test2json",
-    });
+    const rPkglessGo = distillShellOutput(
+      Array.from({ length: 12 }, () => pkglessGoEv).join("\n"),
+      {
+        command: "go tool test2json",
+      },
+    );
     assert.equal(rPkglessGo.changed, false);
   });
 
@@ -1378,7 +1653,10 @@ describe("distillShellOutput", () => {
       "--- a/old",
       "+++ b/new",
       "@@ -1,100 +1,100 @@",
-      ...Array.from({ length: 100 }, (_, i) => `Yold_line_${i}_${"a".repeat(120)}\nXnew_line_${i}_${"b".repeat(120)}`),
+      ...Array.from(
+        { length: 100 },
+        (_, i) => `Yold_line_${i}_${"a".repeat(120)}\nXnew_line_${i}_${"b".repeat(120)}`,
+      ),
     ].join("\n");
     const rCustomInd = distillShellOutput(customIndDiff, {
       command: "git diff --no-index --output-indicator-new=X --output-indicator-old=Y old new",
@@ -1409,7 +1687,10 @@ describe("distillShellOutput", () => {
       "--- a/old",
       "+++ b/new",
       "@@ -1,100 +1,100 @@",
-      ...Array.from({ length: 100 }, (_, i) => `-old_line_${i}_${"a".repeat(120)}\nXnew_line_${i}_${"b".repeat(120)}`),
+      ...Array.from(
+        { length: 100 },
+        (_, i) => `-old_line_${i}_${"a".repeat(120)}\nXnew_line_${i}_${"b".repeat(120)}`,
+      ),
     ].join("\n");
     const rOneSided = distillShellOutput(oneSidedInd, {
       command: "git diff --no-index --output-indicator-n=X old new",
@@ -1452,8 +1733,14 @@ describe("distillShellOutput", () => {
   });
 
   it("keeps numbered matches without a filename prefix verbatim", () => {
-    const raw = Array.from({ length: 40 }, (_, i) => `${i + 1}:109:match ${i} ${"x".repeat(80)}`).join("\n");
-    const result = distillShellOutput(raw, { command: "rg -n match transcript", maxGrepChars: 512 });
+    const raw = Array.from(
+      { length: 40 },
+      (_, i) => `${i + 1}:109:match ${i} ${"x".repeat(80)}`,
+    ).join("\n");
+    const result = distillShellOutput(raw, {
+      command: "rg -n match transcript",
+      maxGrepChars: 512,
+    });
     assert.ok(!result.stages.includes("grep_fold"));
     assert.equal(result.text, raw);
   });
@@ -1483,7 +1770,7 @@ describe("distillShellOutput", () => {
     assert.equal(rPrefAbbr.changed, false);
   });
 
-  it("Python `logging.ERROR` records (`levelname: \"ERROR\"`) during `pytest` are NEVER omitted", () => {
+  it('Python `logging.ERROR` records (`levelname: "ERROR"`) during `pytest` are NEVER omitted', () => {
     // - Python `logging.ERROR` records (`levelname: "ERROR"`) during `pytest` are NEVER omitted.
     const pyErrors = [
       ...Array.from({ length: 12 }, (_, i) =>
@@ -1497,11 +1784,17 @@ describe("distillShellOutput", () => {
       "1 failed in 0.20s",
     ].join("\n");
     const rPyErr = distillShellOutput(pyErrors, { command: "pytest", isError: true });
-    assert.ok(rPyErr.text.includes("py-replica-11"), `Python levelname:ERROR lost:\n${rPyErr.text}`);
+    assert.ok(
+      rPyErr.text.includes("py-replica-11"),
+      `Python levelname:ERROR lost:\n${rPyErr.text}`,
+    );
   });
 
   it("preserves filename-less matches with repeated path-like text", () => {
-    const raw = Array.from({ length: 40 }, (_, i) => `src${i % 2}.ts:12:hit ${i} ${"x".repeat(80)}`).join("\n");
+    const raw = Array.from(
+      { length: 40 },
+      (_, i) => `src${i % 2}.ts:12:hit ${i} ${"x".repeat(80)}`,
+    ).join("\n");
     const result = distillShellOutput(raw, { command: "rg hit transcript", maxGrepChars: 512 });
     assert.ok(!result.stages.includes("grep_fold"));
     assert.equal(result.text, raw);
@@ -1525,7 +1818,7 @@ describe("distillShellOutput", () => {
     assert.equal(rLinAbbr.changed, false);
   });
 
-  it("OpenTelemetry `severityNumber: 17` / `severityText: \"ERROR\"` records during `npm test` are NEVER omitted", () => {
+  it('OpenTelemetry `severityNumber: 17` / `severityText: "ERROR"` records during `npm test` are NEVER omitted', () => {
     // - OpenTelemetry `severityNumber: 17` / `severityText: "ERROR"` records during `npm test` are NEVER omitted.
     const otelErrors = [
       ...Array.from({ length: 12 }, (_, i) =>
@@ -1539,26 +1832,40 @@ describe("distillShellOutput", () => {
       "Tests: 1 failed, 1 total",
     ].join("\n");
     const rOtel = distillShellOutput(otelErrors, { command: "npm test", isError: true });
-    assert.ok(rOtel.text.includes("otel-replica-11"), `OTel severityNumber:17 error lost:\n${rOtel.text}`);
+    assert.ok(
+      rOtel.text.includes("otel-replica-11"),
+      `OTel severityNumber:17 error lost:\n${rOtel.text}`,
+    );
   });
 
   it("TAP `# SKIP` / `# TODO` lines in `node --test --test-reporter=tap` are NEVER misreported as passing tests", () => {
     // - TAP `# SKIP` / `# TODO` lines in `node --test --test-reporter=tap` are NEVER misreported as passing tests.
     const tapSkips = [
       "TAP version 13",
-      ...Array.from({ length: 20 }, (_, i) => `ok ${i + 1} - case ${i + 1} # SKIP pending ${"z".repeat(30)}`),
+      ...Array.from(
+        { length: 20 },
+        (_, i) => `ok ${i + 1} - case ${i + 1} # SKIP pending ${"z".repeat(30)}`,
+      ),
       "1..20",
       "# tests 20",
       "# pass 0",
       "# skipped 20",
     ].join("\n");
-    const rTapSkip = distillShellOutput(tapSkips, { command: "node --test --test-reporter=tap skips.mjs" });
-    assert.ok(!rTapSkip.text.includes("passing test lines"), `TAP SKIP miscounted as passing:\n${rTapSkip.text}`);
+    const rTapSkip = distillShellOutput(tapSkips, {
+      command: "node --test --test-reporter=tap skips.mjs",
+    });
+    assert.ok(
+      !rTapSkip.text.includes("passing test lines"),
+      `TAP SKIP miscounted as passing:\n${rTapSkip.text}`,
+    );
   });
 
   it("preserves unnumbered matches when only some lines look numbered", () => {
     const raw = [...searchRecords, "src/other.ts:match without a number"].join("\n");
-    const result = distillShellOutput(raw, { command: "rg match src/app.ts src/other.ts", maxGrepChars: 512 });
+    const result = distillShellOutput(raw, {
+      command: "rg match src/app.ts src/other.ts",
+      maxGrepChars: 512,
+    });
     assert.ok(!result.stages.includes("grep_fold"));
     assert.equal(result.text, raw);
   });
@@ -1571,7 +1878,11 @@ describe("distillShellOutput", () => {
       "\x1b[1m--- a/oldrep\x1b[m",
       "\x1b[1m+++ b/newrep\x1b[m",
       "\x1b[36m@@ -1,150 +1,150 @@\x1b[m",
-      ...Array.from({ length: 150 }, (_, i) => `\x1b[31m-old_line_${i}_${"a".repeat(60)}\x1b[m\n\x1b[32m+new_line_${i}_${"b".repeat(60)}\x1b[m`),
+      ...Array.from(
+        { length: 150 },
+        (_, i) =>
+          `\x1b[31m-old_line_${i}_${"a".repeat(60)}\x1b[m\n\x1b[32m+new_line_${i}_${"b".repeat(60)}\x1b[m`,
+      ),
     ].join("\n");
     const rColoredDiff = distillShellOutput(coloredBigDiff, {
       command: "git diff --no-index --color=always oldrep newrep",
@@ -1581,7 +1892,7 @@ describe("distillShellOutput", () => {
     assert.ok(rColoredDiff.text.includes("(+150/-150, 1 hunk)"));
   });
 
-  it("Elastic Common Schema `\"log.level\":\"error\"` records during `npm test` are NEVER omitted", () => {
+  it('Elastic Common Schema `"log.level":"error"` records during `npm test` are NEVER omitted', () => {
     // - Elastic Common Schema `"log.level":"error"` records during `npm test` are NEVER omitted.
     const ecsErrors = [
       ...Array.from({ length: 12 }, (_, i) =>
@@ -1597,7 +1908,7 @@ describe("distillShellOutput", () => {
     assert.ok(rEcs.text.includes("ecs-replica-11"), `ECS log.level:error lost:\n${rEcs.text}`);
   });
 
-  it("Serilog compact JSON (`\"@l\":\"Error\"`) and journald (`\"PRIORITY\":\"3\"`) records during `npm test` are NEVER omitted", () => {
+  it('Serilog compact JSON (`"@l":"Error"`) and journald (`"PRIORITY":"3"`) records during `npm test` are NEVER omitted', () => {
     // - Serilog compact JSON (`"@l":"Error"`) and journald (`"PRIORITY":"3"`) records during `npm test` are NEVER omitted.
     const serilogErrors = [
       ...Array.from({ length: 12 }, (_, i) =>
@@ -1611,7 +1922,10 @@ describe("distillShellOutput", () => {
       "Tests: 1 failed, 1 total",
     ].join("\n");
     const rSerilog = distillShellOutput(serilogErrors, { command: "npm test", isError: true });
-    assert.ok(rSerilog.text.includes("serilog-replica-11"), `Serilog @l:Error lost:\n${rSerilog.text}`);
+    assert.ok(
+      rSerilog.text.includes("serilog-replica-11"),
+      `Serilog @l:Error lost:\n${rSerilog.text}`,
+    );
 
     const journaldErrors = [
       ...Array.from({ length: 12 }, (_, i) =>
@@ -1625,7 +1939,10 @@ describe("distillShellOutput", () => {
       "Tests: 1 failed, 1 total",
     ].join("\n");
     const rJournald = distillShellOutput(journaldErrors, { command: "npm test", isError: true });
-    assert.ok(rJournald.text.includes("journald-replica-11"), `journald PRIORITY:3 lost:\n${rJournald.text}`);
+    assert.ok(
+      rJournald.text.includes("journald-replica-11"),
+      `journald PRIORITY:3 lost:\n${rJournald.text}`,
+    );
   });
 
   it("`cargo test --lib --offline --message-format=json` preserves all 12 `compiler-message` diagnostic records", () => {
@@ -1648,7 +1965,10 @@ describe("distillShellOutput", () => {
       command: "cargo test --lib --offline --message-format=json",
       isError: true,
     });
-    assert.ok(rCargoJson.text.includes("missing_replica_11"), `Cargo compiler-message lost:\n${rCargoJson.text}`);
+    assert.ok(
+      rCargoJson.text.includes("missing_replica_11"),
+      `Cargo compiler-message lost:\n${rCargoJson.text}`,
+    );
   });
 
   it("folds numbered records still present after a field-cutting pipe", () => {
@@ -1680,7 +2000,9 @@ describe("distillShellOutput", () => {
   it("Reading a raw spill via stdin `cat < pi-sd-bash-abc-123456789abc.log` bypasses `wide_lines`", () => {
     // - Reading a raw spill via stdin `cat < pi-sd-bash-abc-123456789abc.log` bypasses `wide_lines`.
     const wideSpillBody = "abc".repeat(1200);
-    const rStdinSpill = distillShellOutput(wideSpillBody, { command: "cat < pi-sd-bash-abc-123456789abc.log" });
+    const rStdinSpill = distillShellOutput(wideSpillBody, {
+      command: "cat < pi-sd-bash-abc-123456789abc.log",
+    });
     assert.equal(rStdinSpill.changed, false);
     assert.equal(rStdinSpill.text, wideSpillBody);
   });
@@ -1691,19 +2013,28 @@ describe("distillShellOutput", () => {
       { length: 8 },
       (_, i) => `2026-01-12 10:12:30 [DEBUG] CRITICAL replica=${i} disconnected ${"x".repeat(90)}`,
     ).join("\n");
-    assert.ok(distillShellOutput(dbgCrit, { command: "npm test", isError: true }).text.includes("replica=7"));
+    assert.ok(
+      distillShellOutput(dbgCrit, { command: "npm test", isError: true }).text.includes(
+        "replica=7",
+      ),
+    );
     const buildCrit = Array.from(
       { length: 8 },
       (_, i) => `[${i + 1}/8] Building CRITICAL replica=${i} disconnected ${"x".repeat(90)}`,
     ).join("\n");
-    assert.ok(distillShellOutput(buildCrit, { command: "ninja", isError: true }).text.includes("replica=0"));
+    assert.ok(
+      distillShellOutput(buildCrit, { command: "ninja", isError: true }).text.includes("replica=0"),
+    );
   });
 
   it("Carriage-return cleanup preserves Rust coded errors (`error[E0308]: ...`)", () => {
     // - Carriage-return cleanup preserves Rust coded errors (`error[E0308]: ...`).
     const crRust = `error[E0308]: mismatched types\r${"x".repeat(900)}\rdone`;
     const rCrRust = distillShellOutput(crRust, { command: "cargo check", isError: true });
-    assert.ok(rCrRust.text.includes("error[E0308]: mismatched types"), `Rust CR error lost:\n${rCrRust.text}`);
+    assert.ok(
+      rCrRust.text.includes("error[E0308]: mismatched types"),
+      `Rust CR error lost:\n${rCrRust.text}`,
+    );
   });
 
   it("preserves formatted search output before terminal cleanup and wide-line capping", () => {
@@ -1728,7 +2059,10 @@ describe("distillShellOutput", () => {
   });
 
   it("preserves unnumbered matches with an embedded path and number in the content", () => {
-    const raw = Array.from({ length: 40 }, (_, i) => `one.log:src${i % 2}.ts:12:hit ${i} ${"x".repeat(80)}`).join("\n");
+    const raw = Array.from(
+      { length: 40 },
+      (_, i) => `one.log:src${i % 2}.ts:12:hit ${i} ${"x".repeat(80)}`,
+    ).join("\n");
     const result = distillShellOutput(raw, { command: "rg -H hit one.log", maxGrepChars: 512 });
     assert.ok(!result.stages.includes("grep_fold"));
     assert.equal(result.text, raw);
@@ -1738,9 +2072,13 @@ describe("distillShellOutput", () => {
     // - NUL-delimited `rg -n --null hit one.log second.txt` stays verbatim instead of reporting 96 fake files.
     const nulOut = Array.from(
       { length: 48 },
-      (_, i) => `${i < 24 ? "one.log" : "second.txt"}\0${i + 1}:src${i % 2}.ts:12:hit ${"x".repeat(240)}`,
+      (_, i) =>
+        `${i < 24 ? "one.log" : "second.txt"}\0${i + 1}:src${i % 2}.ts:12:hit ${"x".repeat(240)}`,
     ).join("\n");
-    assert.equal(distillShellOutput(nulOut, { command: "rg -n --null hit one.log second.txt" }).changed, false);
+    assert.equal(
+      distillShellOutput(nulOut, { command: "rg -n --null hit one.log second.txt" }).changed,
+      false,
+    );
   });
 
   it("Debug and build progress folding preserve named exceptions (`TypeError:`)", () => {
@@ -1749,12 +2087,18 @@ describe("distillShellOutput", () => {
       { length: 8 },
       (_, i) => `[DEBUG] TypeError: task=${i} ${"x".repeat(90)}`,
     ).join("\n");
-    assert.ok(distillShellOutput(dbgTypeErr, { command: "npm test", isError: true }).text.includes("task=7"));
+    assert.ok(
+      distillShellOutput(dbgTypeErr, { command: "npm test", isError: true }).text.includes(
+        "task=7",
+      ),
+    );
     const buildTypeErr = Array.from(
       { length: 8 },
       (_, i) => `[${i + 1}/8] Building TypeError: task=${i} ${"x".repeat(90)}`,
     ).join("\n");
-    assert.ok(distillShellOutput(buildTypeErr, { command: "ninja", isError: true }).text.includes("task=0"));
+    assert.ok(
+      distillShellOutput(buildTypeErr, { command: "ninja", isError: true }).text.includes("task=0"),
+    );
   });
 
   it("Grouped `(rg --json hit wide)` and escaped `rg -e hit\\|y --json wide` preserve wide JSON verbatim", () => {
@@ -1769,14 +2113,23 @@ describe("distillShellOutput", () => {
 
     // 24. Round-20 edges:
     // - Grouped `(rg --json hit wide)` and escaped `rg -e hit\|y --json wide` preserve wide JSON verbatim.
-    assert.equal(distillShellOutput(rgJsonWide, { command: "(rg --json hit wide)" }).changed, false);
-    assert.equal(distillShellOutput(rgJsonWide, { command: "rg -e hit\\|y --json wide" }).changed, false);
+    assert.equal(
+      distillShellOutput(rgJsonWide, { command: "(rg --json hit wide)" }).changed,
+      false,
+    );
+    assert.equal(
+      distillShellOutput(rgJsonWide, { command: "rg -e hit\\|y --json wide" }).changed,
+      false,
+    );
   });
 
   it("`git -C . grep -nz hit -- wide` preserves NUL-delimited output verbatim", () => {
     // - `git -C . grep -nz hit -- wide` preserves NUL-delimited output verbatim.
     const gitNulWide = `wide\x001:${"x".repeat(4096)}hit\n`;
-    assert.equal(distillShellOutput(gitNulWide, { command: "git -C . grep -nz hit -- wide" }).changed, false);
+    assert.equal(
+      distillShellOutput(gitNulWide, { command: "git -C . grep -nz hit -- wide" }).changed,
+      false,
+    );
   });
 
   it("GNU `grep -z hit z` preserves all 5 NUL-terminated records verbatim", () => {
@@ -1799,16 +2152,23 @@ describe("distillShellOutput", () => {
 
   it("Structured debug JSON & timestamped test logs preserve named exceptions (`TypeError:`, `InvalidOperationException:`)", () => {
     // - Structured debug JSON & timestamped test logs preserve named exceptions (`TypeError:`, `InvalidOperationException:`).
-    const jsonDbgTypeErr = Array.from(
-      { length: 8 },
-      (_, i) => JSON.stringify({ level: "debug", msg: `TypeError: task=${i} ${"x".repeat(130)}` }),
+    const jsonDbgTypeErr = Array.from({ length: 8 }, (_, i) =>
+      JSON.stringify({ level: "debug", msg: `TypeError: task=${i} ${"x".repeat(130)}` }),
     ).join("\n");
-    assert.ok(distillShellOutput(jsonDbgTypeErr, { command: "npm test", isError: true }).text.includes("task=7"));
+    assert.ok(
+      distillShellOutput(jsonDbgTypeErr, { command: "npm test", isError: true }).text.includes(
+        "task=7",
+      ),
+    );
     const tsNamedExc = Array.from(
       { length: 8 },
       (_, i) => `2026-01-12 10:12:30 InvalidOperationException: task=${i} ${"x".repeat(130)}`,
     ).join("\n");
-    assert.ok(distillShellOutput(tsNamedExc, { command: "npm test", isError: true }).text.includes("task=7"));
+    assert.ok(
+      distillShellOutput(tsNamedExc, { command: "npm test", isError: true }).text.includes(
+        "task=7",
+      ),
+    );
   });
 
   it("`git diff` path with directory ending in ` b` (`A b/test`) attributes stats to `A b/test` (not `test b/A b/test`)", () => {
@@ -1822,9 +2182,14 @@ describe("distillShellOutput", () => {
       "@@ -0,0 +1,48 @@",
       ...Array.from({ length: 48 }, (_, i) => `+line ${i} ${"x".repeat(240)}`),
     ].join("\n");
-    const rSpaceBDiff = distillShellOutput(spaceBDiff, { command: "git diff --cached -- 'A b/test'" });
+    const rSpaceBDiff = distillShellOutput(spaceBDiff, {
+      command: "git diff --cached -- 'A b/test'",
+    });
     assert.equal(rSpaceBDiff.changed, true);
-    assert.ok(rSpaceBDiff.text.includes("  A b/test (+48/-0, 1 hunk)"), `wrong diff path:\n${rSpaceBDiff.text}`);
+    assert.ok(
+      rSpaceBDiff.text.includes("  A b/test (+48/-0, 1 hunk)"),
+      `wrong diff path:\n${rSpaceBDiff.text}`,
+    );
     assert.ok(!rSpaceBDiff.text.includes("test b/A b/test"));
   });
 
@@ -1836,13 +2201,16 @@ describe("distillShellOutput", () => {
     assert.equal(distillShellOutput(gnuZ, { command: "env -C . grep -z hit z" }).changed, false);
   });
 
-  it("Structured debug JSON with `body: \"TypeError: ...\"` preserves all 8 lines", () => {
+  it('Structured debug JSON with `body: "TypeError: ..."` preserves all 8 lines', () => {
     // - Structured debug JSON with `body: "TypeError: ..."` preserves all 8 lines.
-    const jsonBodyTypeErr = Array.from(
-      { length: 8 },
-      (_, i) => JSON.stringify({ level: "debug", body: `TypeError: task=${i} ${"x".repeat(130)}` }),
+    const jsonBodyTypeErr = Array.from({ length: 8 }, (_, i) =>
+      JSON.stringify({ level: "debug", body: `TypeError: task=${i} ${"x".repeat(130)}` }),
     ).join("\n");
-    assert.ok(distillShellOutput(jsonBodyTypeErr, { command: "npm test", isError: true }).text.includes("task=7"));
+    assert.ok(
+      distillShellOutput(jsonBodyTypeErr, { command: "npm test", isError: true }).text.includes(
+        "task=7",
+      ),
+    );
   });
 
   it("`git diff --no-prefix --cached -- 'A b/test'` attributes stats to `A b/test` (not `diff --git ...`)", () => {
@@ -1856,9 +2224,14 @@ describe("distillShellOutput", () => {
       "@@ -0,0 +1,48 @@",
       ...Array.from({ length: 48 }, (_, i) => `+line ${i} ${"x".repeat(240)}`),
     ].join("\n");
-    const rNoPrefix = distillShellOutput(noPrefixDiff, { command: "git diff --no-prefix --cached -- 'A b/test'" });
+    const rNoPrefix = distillShellOutput(noPrefixDiff, {
+      command: "git diff --no-prefix --cached -- 'A b/test'",
+    });
     assert.equal(rNoPrefix.changed, true);
-    assert.ok(rNoPrefix.text.includes("  A b/test (+48/-0, 1 hunk)"), `wrong --no-prefix path:\n${rNoPrefix.text}`);
+    assert.ok(
+      rNoPrefix.text.includes("  A b/test (+48/-0, 1 hunk)"),
+      `wrong --no-prefix path:\n${rNoPrefix.text}`,
+    );
     assert.ok(!rNoPrefix.text.includes("  diff --git "));
   });
 
@@ -1873,25 +2246,37 @@ describe("distillShellOutput", () => {
       "@@ -0,0 +1,48 @@",
       ...Array.from({ length: 48 }, (_, i) => `+hit${i}${"x".repeat(240)}`),
     ].join("\n");
-    const rNoPrefixB = distillShellOutput(noPrefixBDirDiff, { command: "git diff --no-prefix --cached -- b/test" });
+    const rNoPrefixB = distillShellOutput(noPrefixBDirDiff, {
+      command: "git diff --no-prefix --cached -- b/test",
+    });
     assert.equal(rNoPrefixB.changed, true);
-    assert.ok(rNoPrefixB.text.includes("  b/test (+48/-0, 1 hunk)"), `dropped leading b/:\n${rNoPrefixB.text}`);
+    assert.ok(
+      rNoPrefixB.text.includes("  b/test (+48/-0, 1 hunk)"),
+      `dropped leading b/:\n${rNoPrefixB.text}`,
+    );
   });
 
   it("`env -S 'rg --pretty' hit wide` preserves formatted ripgrep output verbatim", () => {
     // - `env -S 'rg --pretty' hit wide` preserves formatted ripgrep output verbatim.
     const prettyWide = `\x1b[35mwide\x1b[0m\n\x1b[32m1\x1b[0m:${"x".repeat(4096)}\x1b[1;31mhit\x1b[0m\n`;
-    assert.equal(distillShellOutput(prettyWide, { command: "env -S 'rg --pretty' hit wide" }).changed, false);
-    assert.equal(distillShellOutput(prettyWide, { command: "env -iS'rg --pretty' hit wide" }).changed, false);
+    assert.equal(
+      distillShellOutput(prettyWide, { command: "env -S 'rg --pretty' hit wide" }).changed,
+      false,
+    );
+    assert.equal(
+      distillShellOutput(prettyWide, { command: "env -iS'rg --pretty' hit wide" }).changed,
+      false,
+    );
   });
 
   it("Structured debug JSON with populated `exception` field preserves all 8 lines", () => {
     // - Structured debug JSON with populated `exception` field preserves all 8 lines.
-    const jsonExceptionField = Array.from(
-      { length: 8 },
-      (_, i) => JSON.stringify({ level: "debug", exception: `TypeError: task=${i} ${"x".repeat(130)}` }),
+    const jsonExceptionField = Array.from({ length: 8 }, (_, i) =>
+      JSON.stringify({ level: "debug", exception: `TypeError: task=${i} ${"x".repeat(130)}` }),
     ).join("\n");
-    assert.ok(distillShellOutput(jsonExceptionField, { command: "npm test" }).text.includes("task=7"));
+    assert.ok(
+      distillShellOutput(jsonExceptionField, { command: "npm test" }).text.includes("task=7"),
+    );
   });
 
   it("Git C-quoted filenames strip synthetic `a/`/`b/` and `i/`/`w/` prefixes cleanly", () => {
@@ -1905,13 +2290,23 @@ describe("distillShellOutput", () => {
       "@@ -0,0 +1,48 @@",
       ...Array.from({ length: 48 }, (_, i) => `+hit${i}${"x".repeat(240)}`),
     ].join("\n");
-    const rQuotedCafe = distillShellOutput(quotedCafeDiff, { command: "git diff --cached -- café" });
-    assert.ok(rQuotedCafe.text.includes('  "caf\\303\\251" (+48/-0, 1 hunk)'), `retained b/ prefix:\n${rQuotedCafe.text}`);
+    const rQuotedCafe = distillShellOutput(quotedCafeDiff, {
+      command: "git diff --cached -- café",
+    });
+    assert.ok(
+      rQuotedCafe.text.includes('  "caf\\303\\251" (+48/-0, 1 hunk)'),
+      `retained b/ prefix:\n${rQuotedCafe.text}`,
+    );
     const quotedMnemDiff = quotedCafeDiff
       .replace('"a/caf\\303\\251" "b/caf\\303\\251"', '"i/caf\\303\\251" "w/caf\\303\\251"')
       .replace('+++ "b/caf\\303\\251"', '+++ "w/caf\\303\\251"');
-    const rQuotedMnem = distillShellOutput(quotedMnemDiff, { command: "git -c diff.mnemonicPrefix=true diff --cached -- café" });
-    assert.ok(rQuotedMnem.text.includes('  "caf\\303\\251" (+48/-0, 1 hunk)'), `retained i/w/ prefix:\n${rQuotedMnem.text}`);
+    const rQuotedMnem = distillShellOutput(quotedMnemDiff, {
+      command: "git -c diff.mnemonicPrefix=true diff --cached -- café",
+    });
+    assert.ok(
+      rQuotedMnem.text.includes('  "caf\\303\\251" (+48/-0, 1 hunk)'),
+      `retained i/w/ prefix:\n${rQuotedMnem.text}`,
+    );
   });
 
   it("Embedded literal `\\r` followed by `diff --git a/fake b/fake` inside an added line never splits sections", () => {
@@ -1927,30 +2322,48 @@ describe("distillShellOutput", () => {
       ...Array.from({ length: 48 }, (_, i) => `+hit${i}${"x".repeat(240)}`),
     ].join("\n");
     const rCrDiff = distillShellOutput(crDiff, { command: "git diff --cached -- crfile" });
-    assert.ok(rCrDiff.text.includes("[git diff summary: 1 file]"), `split on embedded CR:\n${rCrDiff.text}`);
-    assert.ok(rCrDiff.text.includes("  crfile (+49/-0, 1 hunk)"), `lost 48 additions:\n${rCrDiff.text}`);
+    assert.ok(
+      rCrDiff.text.includes("[git diff summary: 1 file]"),
+      `split on embedded CR:\n${rCrDiff.text}`,
+    );
+    assert.ok(
+      rCrDiff.text.includes("  crfile (+49/-0, 1 hunk)"),
+      `lost 48 additions:\n${rCrDiff.text}`,
+    );
   });
 
   it("GNU `env -S 'rg\\_--pretty'` separator preserves formatted ripgrep output verbatim", () => {
     const prettyWide = `\x1b[35mwide\x1b[0m\n\x1b[32m1\x1b[0m:${"x".repeat(4096)}\x1b[1;31mhit\x1b[0m\n`;
 
     // - GNU `env -S 'rg\_--pretty'` separator preserves formatted ripgrep output verbatim.
-    assert.equal(distillShellOutput(prettyWide, { command: "env -S 'rg\\_--pretty' hit wide" }).changed, false);
+    assert.equal(
+      distillShellOutput(prettyWide, { command: "env -S 'rg\\_--pretty' hit wide" }).changed,
+      false,
+    );
   });
 
-  it("OpenTelemetry nested `attributes[\"exception.message\"]` preserves structured debug logs", () => {
+  it('OpenTelemetry nested `attributes["exception.message"]` preserves structured debug logs', () => {
     // - OpenTelemetry nested `attributes["exception.message"]` preserves structured debug logs.
-    const otelDebug = Array.from(
-      { length: 8 },
-      (_, i) => JSON.stringify({ level: "debug", attributes: { "exception.message": `TypeError: task=${i} ${"x".repeat(130)}` } }),
+    const otelDebug = Array.from({ length: 8 }, (_, i) =>
+      JSON.stringify({
+        level: "debug",
+        attributes: { "exception.message": `TypeError: task=${i} ${"x".repeat(130)}` },
+      }),
     ).join("\n");
     assert.ok(distillShellOutput(otelDebug, { command: "npm test" }).text.includes("task=7"));
   });
 
   it("keeps search output intact when a record has an invalid path or line number", () => {
-    for (const line of ["error: notes:1:match", " src/indented.ts:1:match", "src/app.ts:041:match"]) {
+    for (const line of [
+      "error: notes:1:match",
+      " src/indented.ts:1:match",
+      "src/app.ts:041:match",
+    ]) {
       const raw = [...searchRecords, line].join("\n");
-      const result = distillShellOutput(raw, { command: "grep -nH match src/app.ts 'error: notes'", maxGrepChars: 512 });
+      const result = distillShellOutput(raw, {
+        command: "grep -nH match src/app.ts 'error: notes'",
+        maxGrepChars: 512,
+      });
       assert.ok(!result.stages.includes("grep_fold"), line);
       assert.equal(result.text, raw, line);
     }
@@ -1967,8 +2380,13 @@ describe("distillShellOutput", () => {
       "@@ -0,0 +1,48 @@",
       ...Array.from({ length: 48 }, (_, i) => `+hit${i}${"x".repeat(240)}`),
     ].join("\n");
-    const rCustomPfx = distillShellOutput(customPrefixDiff, { command: "git diff --cached --src-prefix=old/ --dst-prefix=new/" });
-    assert.ok(rCustomPfx.text.includes("  f (+48/-0, 1 hunk)"), `kept new/ prefix:\n${rCustomPfx.text}`);
+    const rCustomPfx = distillShellOutput(customPrefixDiff, {
+      command: "git diff --cached --src-prefix=old/ --dst-prefix=new/",
+    });
+    assert.ok(
+      rCustomPfx.text.includes("  f (+48/-0, 1 hunk)"),
+      `kept new/ prefix:\n${rCustomPfx.text}`,
+    );
     assert.ok(!rCustomPfx.text.includes("new/f"));
   });
 
@@ -1976,7 +2394,11 @@ describe("distillShellOutput", () => {
     const prettyWide = `\x1b[35mwide\x1b[0m\n\x1b[32m1\x1b[0m:${"x".repeat(4096)}\x1b[1;31mhit\x1b[0m\n`;
 
     // - GNU `env -S 'TEST=A\tB rg --pretty'` keeps `\t` inside the env assignment value and preserves formatted ripgrep output.
-    assert.equal(distillShellOutput(prettyWide, { command: "env -S 'TEST=A\\tB rg --pretty' hit wide" }).changed, false);
+    assert.equal(
+      distillShellOutput(prettyWide, { command: "env -S 'TEST=A\\tB rg --pretty' hit wide" })
+        .changed,
+      false,
+    );
   });
 
   it("Reverse `git diff --cached -R --src-prefix=old/ --dst-prefix=new/` strips swapped `new/` prefix cleanly", () => {
@@ -1990,7 +2412,9 @@ describe("distillShellOutput", () => {
       "@@ -1,48 +0,0 @@",
       ...Array.from({ length: 48 }, (_, i) => `-hit${i}${"x".repeat(240)}`),
     ].join("\n");
-    const rRev = distillShellOutput(revDiff, { command: "git diff --cached -R --src-prefix=old/ --dst-prefix=new/" });
+    const rRev = distillShellOutput(revDiff, {
+      command: "git diff --cached -R --src-prefix=old/ --dst-prefix=new/",
+    });
     assert.ok(rRev.text.includes("  f (+0/-48, 1 hunk)"), `kept new/ on -R:\n${rRev.text}`);
     assert.ok(!rRev.text.includes("new/f"));
   });
@@ -2009,7 +2433,10 @@ describe("distillShellOutput", () => {
     const rNonAsciiPfx = distillShellOutput(nonAsciiPfxDiff, {
       command: "git -c core.quotePath=true diff --cached --src-prefix=é/ --dst-prefix=é/",
     });
-    assert.ok(rNonAsciiPfx.text.includes("  f (+48/-0, 1 hunk)"), `kept octal prefix:\n${rNonAsciiPfx.text}`);
+    assert.ok(
+      rNonAsciiPfx.text.includes("  f (+48/-0, 1 hunk)"),
+      `kept octal prefix:\n${rNonAsciiPfx.text}`,
+    );
     assert.ok(!rNonAsciiPfx.text.includes("\\303\\251/"));
   });
 
@@ -2017,10 +2444,14 @@ describe("distillShellOutput", () => {
     const prettyWide = `\x1b[35mwide\x1b[0m\n\x1b[32m1\x1b[0m:${"x".repeat(4096)}\x1b[1;31mhit\x1b[0m\n`;
 
     // - U+00A0 NBSP inside `env -S 'TEST=A\u00A0B rg --pretty'` does not split assignment and preserves output.
-    assert.equal(distillShellOutput(prettyWide, { command: "env -S 'TEST=A\u00A0B rg --pretty' hit wide" }).changed, false);
+    assert.equal(
+      distillShellOutput(prettyWide, { command: "env -S 'TEST=A\u00A0B rg --pretty' hit wide" })
+        .changed,
+      false,
+    );
   });
 
-  it(".NET JSON `LogLevel: \"Error\"` survives bare-CR overwrite", () => {
+  it('.NET JSON `LogLevel: "Error"` survives bare-CR overwrite', () => {
     // - .NET JSON `LogLevel: "Error"` survives bare-CR overwrite.
     const dotnetCr = `{"LogLevel":"Error","Message":"disk offline"}\rdone\n${"x".repeat(5000)}`;
     assert.ok(distillShellOutput(dotnetCr).text.includes("disk offline"));
@@ -2040,11 +2471,14 @@ describe("distillShellOutput", () => {
     const rPickaxe = distillShellOutput(pickaxeDiff, {
       command: "git diff --cached -SR --src-prefix=old/ --dst-prefix=new/",
     });
-    assert.ok(rPickaxe.text.includes("  f (+48/-0, 1 hunk)"), `wrong -SR prefix:\n${rPickaxe.text}`);
+    assert.ok(
+      rPickaxe.text.includes("  f (+48/-0, 1 hunk)"),
+      `wrong -SR prefix:\n${rPickaxe.text}`,
+    );
     assert.ok(!rPickaxe.text.includes("new/f"));
   });
 
-  it("`core.quotePath=false` with literal non-ASCII + escaped tab prefix (`\"é\\t/f\"`) strips cleanly", () => {
+  it('`core.quotePath=false` with literal non-ASCII + escaped tab prefix (`"é\\t/f"`) strips cleanly', () => {
     // - `core.quotePath=false` with literal non-ASCII + escaped tab prefix (`"é\t/f"`) strips cleanly.
     const quotePathFalseDiff = [
       'diff --git "é\\t/f" "é\\t/f"',
@@ -2058,7 +2492,10 @@ describe("distillShellOutput", () => {
     const rQuoteFalse = distillShellOutput(quotePathFalseDiff, {
       command: "git -c core.quotePath=false diff --cached --src-prefix='é\t/' --dst-prefix='é\t/'",
     });
-    assert.ok(rQuoteFalse.text.includes("  f (+48/-0, 1 hunk)"), `kept literal UTF-8 tab prefix:\n${rQuoteFalse.text}`);
+    assert.ok(
+      rQuoteFalse.text.includes("  f (+48/-0, 1 hunk)"),
+      `kept literal UTF-8 tab prefix:\n${rQuoteFalse.text}`,
+    );
     assert.ok(!rQuoteFalse.text.includes("é\\t/"));
   });
 
@@ -2066,7 +2503,10 @@ describe("distillShellOutput", () => {
     const prettyWide = `\x1b[35mwide\x1b[0m\n\x1b[32m1\x1b[0m:${"x".repeat(4096)}\x1b[1;31mhit\x1b[0m\n`;
 
     // - Bare Bash env assignment with U+00A0 NBSP (`TEST=A\u00A0B rg --pretty hit wide`) preserves formatted rg output.
-    assert.equal(distillShellOutput(prettyWide, { command: "TEST=A\u00A0B rg --pretty hit wide" }).changed, false);
+    assert.equal(
+      distillShellOutput(prettyWide, { command: "TEST=A\u00A0B rg --pretty hit wide" }).changed,
+      false,
+    );
   });
 
   it("Go `log/slog` signed level offset (`WARN+1`) survives bare-CR overwrite in both JSON and text forms", () => {
@@ -2090,7 +2530,10 @@ describe("distillShellOutput", () => {
       "\x1b[1m--- a/f\x1b[m",
       "\x1b[1m+++ b/f\x1b[m",
       "\x1b[36m@@ -1,48 +1,48 @@\x1b[m",
-      ...Array.from({ length: 48 }, (_, i) => `item ${i} \x1b[31mOLD\x1b[m\x1b[32mNEW\x1b[m ${"x".repeat(200)}`),
+      ...Array.from(
+        { length: 48 },
+        (_, i) => `item ${i} \x1b[31mOLD\x1b[m\x1b[32mNEW\x1b[m ${"x".repeat(200)}`,
+      ),
     ].join("\n");
     const rColorWord = distillShellOutput(colorWordDiff, { command: "git diff --word-diff=color" });
     assert.equal(rColorWord.changed, false);
@@ -2112,18 +2555,24 @@ describe("distillShellOutput", () => {
     const rCfgPrefix = distillShellOutput(pickaxeDiff, {
       command: "git -c diff.srcPrefix=old/ -c diff.dstPrefix=new/ diff --cached",
     });
-    assert.ok(rCfgPrefix.text.includes("  f (+48/-0, 1 hunk)"), `kept -c prefix:\n${rCfgPrefix.text}`);
+    assert.ok(
+      rCfgPrefix.text.includes("  f (+48/-0, 1 hunk)"),
+      `kept -c prefix:\n${rCfgPrefix.text}`,
+    );
     assert.ok(!rCfgPrefix.text.includes("new/f"));
   });
 
-  it("Escaped quote in bare Bash env assignment (`TEST=A\\\"B rg --pretty R f`) preserves formatted ripgrep output", () => {
+  it('Escaped quote in bare Bash env assignment (`TEST=A\\"B rg --pretty R f`) preserves formatted ripgrep output', () => {
     const prettyWide = `\x1b[35mwide\x1b[0m\n\x1b[32m1\x1b[0m:${"x".repeat(4096)}\x1b[1;31mhit\x1b[0m\n`;
 
     // - Escaped quote in bare Bash env assignment (`TEST=A\"B rg --pretty R f`) preserves formatted ripgrep output.
-    assert.equal(distillShellOutput(prettyWide, { command: 'TEST=A\\"B rg --pretty R f' }).changed, false);
+    assert.equal(
+      distillShellOutput(prettyWide, { command: 'TEST=A\\"B rg --pretty R f' }).changed,
+      false,
+    );
   });
 
-  it("Plain-text logfmt DEBUG run with populated `err=\"connection reset by peer\"` preserves the error line", () => {
+  it('Plain-text logfmt DEBUG run with populated `err="connection reset by peer"` preserves the error line', () => {
     // - Plain-text logfmt DEBUG run with populated `err="connection reset by peer"` preserves the error line.
     const logfmtDebug = Array.from({ length: 20 }, (_, i) =>
       i === 7
@@ -2131,7 +2580,10 @@ describe("distillShellOutput", () => {
         : `level=debug msg="poll ${i}" ${"x".repeat(100)}`,
     ).join("\n");
     const rLogfmt = distillShellOutput(logfmtDebug);
-    assert.ok(rLogfmt.text.includes("connection reset by peer"), `hid logfmt err:\n${rLogfmt.text}`);
+    assert.ok(
+      rLogfmt.text.includes("connection reset by peer"),
+      `hid logfmt err:\n${rLogfmt.text}`,
+    );
   });
 
   it("Standard xterm save/restore cursor escapes (`\\x1b7` / `\\x1b8`, `tput sc`/`rc`) strip cleanly", () => {
@@ -2141,7 +2593,10 @@ describe("distillShellOutput", () => {
 
   it("keeps distinct matches with a repeated path and line number verbatim", () => {
     const raw = [...searchRecords, "src/app.ts:40:match again"].join("\n");
-    const result = distillShellOutput(raw, { command: "grep -nHo 'match[^;]*' src/app.ts", maxGrepChars: 512 });
+    const result = distillShellOutput(raw, {
+      command: "grep -nHo 'match[^;]*' src/app.ts",
+      maxGrepChars: 512,
+    });
     assert.ok(!result.stages.includes("grep_fold"));
     assert.equal(result.text, raw);
   });
@@ -2169,17 +2624,24 @@ describe("distillShellOutput", () => {
 
     // - `-c diff.noprefix=false` retains separately configured `-c diff.srcPrefix=old/ -c diff.dstPrefix=new/`.
     const rNoPfxFalse = distillShellOutput(pickaxeDiff, {
-      command: "git -c diff.srcPrefix=old/ -c diff.dstPrefix=new/ -c diff.noprefix=false diff --cached",
+      command:
+        "git -c diff.srcPrefix=old/ -c diff.dstPrefix=new/ -c diff.noprefix=false diff --cached",
     });
-    assert.ok(rNoPfxFalse.text.includes("  f (+48/-0, 1 hunk)"), `lost custom prefix on noprefix=false:\n${rNoPfxFalse.text}`);
+    assert.ok(
+      rNoPfxFalse.text.includes("  f (+48/-0, 1 hunk)"),
+      `lost custom prefix on noprefix=false:\n${rNoPfxFalse.text}`,
+    );
     assert.ok(!rNoPfxFalse.text.includes("new/f"));
   });
 
-  it("Quoted env assignment ending in escaped backslash (`TEST=\"A\\\\\" rg --pretty R f`) preserves formatted ripgrep output", () => {
+  it('Quoted env assignment ending in escaped backslash (`TEST="A\\\\" rg --pretty R f`) preserves formatted ripgrep output', () => {
     const prettyWide = `\x1b[35mwide\x1b[0m\n\x1b[32m1\x1b[0m:${"x".repeat(4096)}\x1b[1;31mhit\x1b[0m\n`;
 
     // - Quoted env assignment ending in escaped backslash (`TEST="A\\" rg --pretty R f`) preserves formatted ripgrep output.
-    assert.equal(distillShellOutput(prettyWide, { command: 'TEST="A\\\\" rg --pretty R f' }).changed, false);
+    assert.equal(
+      distillShellOutput(prettyWide, { command: 'TEST="A\\\\" rg --pretty R f' }).changed,
+      false,
+    );
   });
 
   it("JSON DEBUG folding preserves records with populated `failure` or `stderr` fields", () => {
@@ -2187,15 +2649,31 @@ describe("distillShellOutput", () => {
     const jsonFailDebug = Array.from({ length: 20 }, (_, i) =>
       JSON.stringify(
         i === 7
-          ? { level: "debug", msg: `poll ${i}`, failure: "connection reset by peer", pad: "x".repeat(100) }
+          ? {
+              level: "debug",
+              msg: `poll ${i}`,
+              failure: "connection reset by peer",
+              pad: "x".repeat(100),
+            }
           : i === 12
-            ? { level: "debug", msg: `poll ${i}`, stderr: "port already in use", pad: "x".repeat(100) }
+            ? {
+                level: "debug",
+                msg: `poll ${i}`,
+                stderr: "port already in use",
+                pad: "x".repeat(100),
+              }
             : { level: "debug", msg: `poll ${i}`, pad: "x".repeat(100) },
       ),
     ).join("\n");
     const rJsonFail = distillShellOutput(jsonFailDebug);
-    assert.ok(rJsonFail.text.includes("connection reset by peer"), `hid JSON failure:\n${rJsonFail.text}`);
-    assert.ok(rJsonFail.text.includes("port already in use"), `hid JSON stderr:\n${rJsonFail.text}`);
+    assert.ok(
+      rJsonFail.text.includes("connection reset by peer"),
+      `hid JSON failure:\n${rJsonFail.text}`,
+    );
+    assert.ok(
+      rJsonFail.text.includes("port already in use"),
+      `hid JSON stderr:\n${rJsonFail.text}`,
+    );
   });
 
   it("Linear-time test-runner detection on large unbroken base64 line (no quadratic `\\S+::\\S+` backtracking)", () => {
@@ -2203,7 +2681,10 @@ describe("distillShellOutput", () => {
     const b64 = Buffer.alloc(32_768, 90).toString("base64");
     const tStart = performance.now();
     distillShellOutput(b64, { command: "base64 f" });
-    assert.ok(performance.now() - tStart < 100, "test-runner check regressed to quadratic time on base64");
+    assert.ok(
+      performance.now() - tStart < 100,
+      "test-runner check regressed to quadratic time on base64",
+    );
   });
 
   it("Headerless `git diff --color=never -- f | tail -n 1` preserves literal file escape bytes verbatim", () => {
@@ -2217,32 +2698,45 @@ describe("distillShellOutput", () => {
     assert.equal(rNoColorPatch.text, literalEscPatchLine);
   });
 
-  it("Quoted redirection target ending in `\\\\` (`rg 2>\"A\\\\\" --pretty hit f`) does not swallow `--pretty`", () => {
+  it('Quoted redirection target ending in `\\\\` (`rg 2>"A\\\\" --pretty hit f`) does not swallow `--pretty`', () => {
     const prettyWide = `\x1b[35mwide\x1b[0m\n\x1b[32m1\x1b[0m:${"x".repeat(4096)}\x1b[1;31mhit\x1b[0m\n`;
 
     // - Quoted redirection target ending in `\\` (`rg 2>"A\\" --pretty hit f`) does not swallow `--pretty`.
-    assert.equal(distillShellOutput(prettyWide, { command: 'rg 2>"A\\\\" --pretty hit f' }).changed, false);
+    assert.equal(
+      distillShellOutput(prettyWide, { command: 'rg 2>"A\\\\" --pretty hit f' }).changed,
+      false,
+    );
   });
 
   it("POSIX line continuation (`rg --pre\\\\\\ntty hit ff`) preserves formatted ripgrep output", () => {
     const prettyWide = `\x1b[35mwide\x1b[0m\n\x1b[32m1\x1b[0m:${"x".repeat(4096)}\x1b[1;31mhit\x1b[0m\n`;
 
     // - POSIX line continuation (`rg --pre\\\ntty hit ff`) preserves formatted ripgrep output.
-    assert.equal(distillShellOutput(prettyWide, { command: "rg --pre\\\ntty hit ff" }).changed, false);
+    assert.equal(
+      distillShellOutput(prettyWide, { command: "rg --pre\\\ntty hit ff" }).changed,
+      false,
+    );
   });
 
   it("Plain logfmt DEBUG folding preserves `error_code`, `error_message`, `failure_reason`, and `fatal`", () => {
     // - Plain logfmt DEBUG folding preserves `error_code`, `error_message`, `failure_reason`, and `fatal`.
-    for (const field of ["error_code=ECONNRESET", "error_message=boom", "failure_reason=timeout", "fatal=oom"]) {
+    for (const field of [
+      "error_code=ECONNRESET",
+      "error_message=boom",
+      "failure_reason=timeout",
+      "fatal=oom",
+    ]) {
       const lines20 = Array.from({ length: 20 }, (_, i) =>
-        i === 7 ? `level=debug msg="poll ${i}" ${field} ${"x".repeat(100)}` : `level=debug msg="poll ${i}" ${"x".repeat(100)}`,
+        i === 7
+          ? `level=debug msg="poll ${i}" ${field} ${"x".repeat(100)}`
+          : `level=debug msg="poll ${i}" ${"x".repeat(100)}`,
       ).join("\n");
       const rField = distillShellOutput(lines20);
       assert.ok(rField.text.includes(field), `plain logfmt DEBUG hid ${field}:\n${rField.text}`);
     }
   });
 
-  it("Linear-time processing on dotted wide line `\"a.\".repeat(50_000)` (no quadratic `CR_ERROR_SIGNAL_RE` backtracking)", () => {
+  it('Linear-time processing on dotted wide line `"a.".repeat(50_000)` (no quadratic `CR_ERROR_SIGNAL_RE` backtracking)', () => {
     // - Linear-time processing on dotted wide line `"a.".repeat(50_000)` (no quadratic `CR_ERROR_SIGNAL_RE` backtracking).
     const dottedWide = "a.".repeat(50_000);
     const tDot = performance.now();
@@ -2268,12 +2762,21 @@ describe("distillShellOutput", () => {
 
   it("Plain logfmt DEBUG folding matches full `ERROR_VALUE_KEYS` parity (`exception.message`, `error.type`, `@x`)", () => {
     // - Plain logfmt DEBUG folding matches full `ERROR_VALUE_KEYS` parity (`exception.message`, `error.type`, `@x`).
-    for (const field of ["exception.message=ECONNRESET", "error.type=ECONNRESET", "@x=ECONNRESET"]) {
+    for (const field of [
+      "exception.message=ECONNRESET",
+      "error.type=ECONNRESET",
+      "@x=ECONNRESET",
+    ]) {
       const lines20 = Array.from({ length: 20 }, (_, i) =>
-        i === 7 ? `level=debug msg="poll ${i}" ${field} ${"x".repeat(100)}` : `level=debug msg="poll ${i}" ${"x".repeat(100)}`,
+        i === 7
+          ? `level=debug msg="poll ${i}" ${field} ${"x".repeat(100)}`
+          : `level=debug msg="poll ${i}" ${"x".repeat(100)}`,
       ).join("\n");
       const rField = distillShellOutput(lines20);
-      assert.ok(rField.text.includes("ECONNRESET"), `plain logfmt DEBUG hid ${field}:\n${rField.text}`);
+      assert.ok(
+        rField.text.includes("ECONNRESET"),
+        `plain logfmt DEBUG hid ${field}:\n${rField.text}`,
+      );
     }
   });
 
@@ -2281,10 +2784,25 @@ describe("distillShellOutput", () => {
     const prettyWide = `\x1b[35mwide\x1b[0m\n\x1b[32m1\x1b[0m:${"x".repeat(4096)}\x1b[1;31mhit\x1b[0m\n`;
 
     // - POSIX shell option clusters (`bash -ec`, `sh -euo pipefail -c`, `bash -eoc pipefail`, `bash -O extglob -ec`) unwrap inner `rg --pretty` preservation.
-    assert.equal(distillShellOutput(prettyWide, { command: "bash -ec 'rg --pretty hit wide'" }).changed, false);
-    assert.equal(distillShellOutput(prettyWide, { command: "sh -euo pipefail -ec 'rg --pretty hit wide'" }).changed, false);
-    assert.equal(distillShellOutput(prettyWide, { command: "bash -eoc pipefail 'rg --pretty hit wide'" }).changed, false);
-    assert.equal(distillShellOutput(prettyWide, { command: "bash -O extglob -ec 'rg --pretty hit wide'" }).changed, false);
+    assert.equal(
+      distillShellOutput(prettyWide, { command: "bash -ec 'rg --pretty hit wide'" }).changed,
+      false,
+    );
+    assert.equal(
+      distillShellOutput(prettyWide, { command: "sh -euo pipefail -ec 'rg --pretty hit wide'" })
+        .changed,
+      false,
+    );
+    assert.equal(
+      distillShellOutput(prettyWide, { command: "bash -eoc pipefail 'rg --pretty hit wide'" })
+        .changed,
+      false,
+    );
+    assert.equal(
+      distillShellOutput(prettyWide, { command: "bash -O extglob -ec 'rg --pretty hit wide'" })
+        .changed,
+      false,
+    );
   });
 
   it("Round-31 (#2) & Round-32 (#2): Git detached-value options (`-S`, `-I`) skip their operand while optional-attached flags (`--abbrev`) do not swallow `--no-color`", () => {
@@ -2344,7 +2862,9 @@ describe("distillShellOutput", () => {
       assert.equal(rLog.text, fakeColoredLog);
     }
     const shortLogEsc = "\x1b[31ma\x1b[0m\n";
-    const rShortLog = distillShellOutput(shortLogEsc, { command: "git log -1 --color=always --format=%B" });
+    const rShortLog = distillShellOutput(shortLogEsc, {
+      command: "git log -1 --color=always --format=%B",
+    });
     assert.equal(rShortLog.changed, false);
     assert.equal(rShortLog.text, shortLogEsc);
   });
@@ -2353,7 +2873,9 @@ describe("distillShellOutput", () => {
     // - Round-39 (#1, #2): Escaped `%%C` in `git log --format="%%C %B"` is a literal `%C` (not a color placeholder),
     // and a `--- ...` line BEFORE a colored-looking `diff --git` line inside a plain blob never triggers `ansi_diff`.
     const escapedPctLog = "%C \x1b[31ma\x1b[0m\n\n";
-    const rEscPct = distillShellOutput(escapedPctLog, { command: 'git log -1 --color=always --format="%%C %B"' });
+    const rEscPct = distillShellOutput(escapedPctLog, {
+      command: 'git log -1 --color=always --format="%%C %B"',
+    });
     assert.equal(rEscPct.changed, false);
     assert.equal(rEscPct.text, escapedPctLog);
 
@@ -2365,7 +2887,7 @@ describe("distillShellOutput", () => {
     });
     assert.equal(rPriorDash.changed, false);
     assert.equal(rPriorDash.text, blobWithPriorDash);
-  });;
+  });
 
   it("preserves literal escapes in Git logs and rejects malformed diff markers", () => {
     // - Round-40 (#1, #2, #3): `git log --color=always` (raw/%Cred/--oneline) never silently strips ESC with `lossy:false`,
@@ -2381,7 +2903,9 @@ describe("distillShellOutput", () => {
       assert.equal(rLogLossy.text, msgEsc);
     }
     const splitPctLog = "%C%red \x1b[31ma\x1b[0m\n\n";
-    const rSplitPct = distillShellOutput(splitPctLog, { command: 'git log -1 --color=always --format="%C%%red %B"' });
+    const rSplitPct = distillShellOutput(splitPctLog, {
+      command: 'git log -1 --color=always --format="%C%%red %B"',
+    });
     assert.equal(rSplitPct.changed, false);
     assert.equal(rSplitPct.text, splitPctLog);
 

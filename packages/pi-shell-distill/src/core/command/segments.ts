@@ -41,7 +41,8 @@ function tokenizeShellSegment(segment: string): {
     }
   };
 
-  const isAsciiShellWs = (c: string): boolean => c === " " || c === "\t" || c === "\n" || c === "\r";
+  const isAsciiShellWs = (c: string): boolean =>
+    c === " " || c === "\t" || c === "\n" || c === "\r";
 
   const readRedirTarget = (start: number): { end: number; target: string } => {
     let k = start;
@@ -76,7 +77,11 @@ function tokenizeShellSegment(segment: string): {
         k++;
         continue;
       }
-      if (c === "\\" && k + 1 < segment.length && (segment[k + 1] === " " || segment[k + 1] === "\t")) {
+      if (
+        c === "\\" &&
+        k + 1 < segment.length &&
+        (segment[k + 1] === " " || segment[k + 1] === "\t")
+      ) {
         target += segment[k + 1];
         k += 2;
         continue;
@@ -121,7 +126,10 @@ function tokenizeShellSegment(segment: string): {
         segment[i + 1] === ">" ||
         (segment[i + 1] === "\\" &&
           i + 2 < segment.length &&
-          (segment[i + 2] === '"' || segment[i + 2] === "'" || segment[i + 2] === " " || segment[i + 2] === "\t")))
+          (segment[i + 2] === '"' ||
+            segment[i + 2] === "'" ||
+            segment[i + 2] === " " ||
+            segment[i + 2] === "\t")))
     ) {
       // Preserve POSIX escaped whitespace/quotes/redirections (`one\ file.txt`, `TEST=A\"B`) without altering Windows paths (`src\a.ts`, `\\server\share`).
       cur += segment[++i];
@@ -336,7 +344,12 @@ export function parseCommandSegments(command: string, depth = 0): CommandSegment
           continue;
         }
       }
-      if (ch === "\\" && quote === '"' && i + 1 < command.length && (command[i + 1] === '"' || command[i + 1] === "\\")) {
+      if (
+        ch === "\\" &&
+        quote === '"' &&
+        i + 1 < command.length &&
+        (command[i + 1] === '"' || command[i + 1] === "\\")
+      ) {
         cur += ch + command[++i];
       } else {
         if (ch === quote) quote = null;
@@ -392,44 +405,44 @@ export function parseCommandSegments(command: string, depth = 0): CommandSegment
   }
   if (cur.trim()) rawSegs.push(cur.trim());
 
-/** Strip unquoted shell subshell/group delimiters (`(cmd)`, `{ cmd; }`) without touching balanced `<(...)` process substitutions. */
-function stripShellGroupDelimiters(raw: string): string {
-  let s = raw.trim();
-  while (s.startsWith("(") || s.startsWith("{")) {
-    s = s.slice(1).trimStart();
-  }
-  while (s.endsWith(")") || s.endsWith("}")) {
-    const closeCh = s[s.length - 1];
-    const openCh = closeCh === ")" ? "(" : "{";
-    let depth = 0;
-    let quote: "'" | '"' | null = null;
-    for (let i = 0; i < s.length; i++) {
-      const ch = s[i];
-      if (quote) {
-        if (ch === "\\" && quote === '"' && i + 1 < s.length) {
-          i++;
-        } else if (ch === quote) {
-          quote = null;
+  /** Strip unquoted shell subshell/group delimiters (`(cmd)`, `{ cmd; }`) without touching balanced `<(...)` process substitutions. */
+  function stripShellGroupDelimiters(raw: string): string {
+    let s = raw.trim();
+    while (s.startsWith("(") || s.startsWith("{")) {
+      s = s.slice(1).trimStart();
+    }
+    while (s.endsWith(")") || s.endsWith("}")) {
+      const closeCh = s[s.length - 1];
+      const openCh = closeCh === ")" ? "(" : "{";
+      let depth = 0;
+      let quote: "'" | '"' | null = null;
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (quote) {
+          if (ch === "\\" && quote === '"' && i + 1 < s.length) {
+            i++;
+          } else if (ch === quote) {
+            quote = null;
+          }
+          continue;
         }
-        continue;
+        if (ch === "\\" && i + 1 < s.length) {
+          i++;
+          continue;
+        }
+        if (ch === "'" || ch === '"') quote = ch;
+        else if (ch === openCh) depth++;
+        else if (ch === closeCh) depth--;
       }
-      if (ch === "\\" && i + 1 < s.length) {
-        i++;
-        continue;
+      // Strip trailing `)` / `}` only when unmatched (left over from an outer subshell/group).
+      if (depth < 0) {
+        s = s.slice(0, -1).trimEnd();
+      } else {
+        break;
       }
-      if (ch === "'" || ch === '"') quote = ch;
-      else if (ch === openCh) depth++;
-      else if (ch === closeCh) depth--;
     }
-    // Strip trailing `)` / `}` only when unmatched (left over from an outer subshell/group).
-    if (depth < 0) {
-      s = s.slice(0, -1).trimEnd();
-    } else {
-      break;
-    }
+    return s;
   }
-  return s;
-}
 
   const segments: CommandSegment[] = [];
   for (const rawSeg of rawSegs) {
@@ -552,7 +565,14 @@ function stripShellGroupDelimiters(raw: string): string {
           idx++;
           break;
         }
-        if (a === "-o" || a === "+o" || a === "-O" || a === "+O" || a === "--rcfile" || a === "--init-file") {
+        if (
+          a === "-o" ||
+          a === "+o" ||
+          a === "-O" ||
+          a === "+O" ||
+          a === "--rcfile" ||
+          a === "--init-file"
+        ) {
           idx += 2;
           continue;
         }
@@ -560,7 +580,11 @@ function stripShellGroupDelimiters(raw: string): string {
           idx++;
           continue;
         }
-        if ((a.startsWith("-") || a.startsWith("+")) && a.length >= 2 && /^[-+][A-Za-z]+$/.test(a)) {
+        if (
+          (a.startsWith("-") || a.startsWith("+")) &&
+          a.length >= 2 &&
+          /^[-+][A-Za-z]+$/.test(a)
+        ) {
           let extraArgs = 0;
           for (let k = 1; k < a.length; k++) {
             const flag = a[k];

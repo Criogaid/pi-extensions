@@ -52,10 +52,13 @@ export function foldLargeGrepOutput(lines: readonly string[], maxGrepChars: numb
   for (const { file } of records) countByFile.set(file, (countByFile.get(file) ?? 0) + 1);
 
   const total = records.length;
-  const footer = (shown: number) => `[... showing ${shown}/${total} matches within ${maxGrepChars}c budget]`;
+  const footer = (shown: number) =>
+    `[... showing ${shown}/${total} matches within ${maxGrepChars}c budget]`;
   const contentLimit = Math.max(0, maxGrepChars - footer(total).length - 4);
 
-  const summary = [`[grep summary: ${total} matches across ${countByFile.size} file${countByFile.size === 1 ? "" : "s"}]`];
+  const summary = [
+    `[grep summary: ${total} matches across ${countByFile.size} file${countByFile.size === 1 ? "" : "s"}]`,
+  ];
   const statsBudget = Math.max(summary[0].length, Math.floor(contentLimit * 0.55));
   let statsLen = summary[0].length;
   let listed = 0;
@@ -63,7 +66,11 @@ export function foldLargeGrepOutput(lines: readonly string[], maxGrepChars: numb
     const statLine = `  ${file} (${count})`;
     const rest = countByFile.size - listed - 1;
     const moreReserve = rest > 0 ? `\n  ... and ${rest} more files`.length : 0;
-    if (listed >= MAX_GREP_LISTED_FILES || statsLen + 1 + statLine.length + moreReserve > statsBudget) break;
+    if (
+      listed >= MAX_GREP_LISTED_FILES ||
+      statsLen + 1 + statLine.length + moreReserve > statsBudget
+    )
+      break;
     summary.push(statLine);
     statsLen += 1 + statLine.length;
     listed++;
@@ -84,7 +91,10 @@ export function foldLargeGrepOutput(lines: readonly string[], maxGrepChars: numb
     const already = shownByFile.get(file) ?? 0;
     const block = [`--- ${file} ---`];
     let blockLen = block[0].length;
-    for (const { lineNo, content } of records.slice(start, Math.min(end, start + maxPerFile - already))) {
+    for (const { lineNo, content } of records.slice(
+      start,
+      Math.min(end, start + maxPerFile - already),
+    )) {
       const preview = `${lineNo}:${content.length > MAX_GREP_PREVIEW_CHARS ? `${sliceHeadSafe(content, MAX_GREP_PREVIEW_CHARS)}...` : content}`;
       if (blockLen + 1 + preview.length > contentLimit - used - 2) break;
       block.push(preview);
@@ -101,5 +111,7 @@ export function foldLargeGrepOutput(lines: readonly string[], maxGrepChars: numb
 
   blocks.push(footer(shown));
   const folded = blocks.join("\n\n");
-  return folded.length > maxGrepChars ? `${sliceHeadSafe(folded, Math.max(0, maxGrepChars - 1))}…` : folded;
+  return folded.length > maxGrepChars
+    ? `${sliceHeadSafe(folded, Math.max(0, maxGrepChars - 1))}…`
+    : folded;
 }

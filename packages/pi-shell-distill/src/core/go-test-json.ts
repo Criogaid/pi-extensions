@@ -25,15 +25,26 @@ const GO_TEST_JSON_KEYS = new Set([
   "Value",
 ]);
 
-export function isGoTestJsonEventRecord(rec: Record<string, unknown>, allowPackageless = false): boolean {
+export function isGoTestJsonEventRecord(
+  rec: Record<string, unknown>,
+  allowPackageless = false,
+): boolean {
   if (typeof rec.Action !== "string" || !GO_TEST_JSON_ACTIONS.has(rec.Action)) return false;
   if (!Object.keys(rec).every((k) => GO_TEST_JSON_KEYS.has(k))) return false;
-  if (typeof rec.Package === "string" || typeof rec.Test === "string" || typeof rec.ImportPath === "string") {
+  if (
+    typeof rec.Package === "string" ||
+    typeof rec.Test === "string" ||
+    typeof rec.ImportPath === "string"
+  ) {
     return true;
   }
   // `go tool test2json` without `-p` emits package-less protocol records (`{Time, Action, Output}` or `{Action, Output}`).
   if (allowPackageless) {
-    return typeof rec.Output === "string" || typeof rec.Time === "string" || typeof rec.Elapsed === "number";
+    return (
+      typeof rec.Output === "string" ||
+      typeof rec.Time === "string" ||
+      typeof rec.Elapsed === "number"
+    );
   }
   return (
     typeof rec.Time === "string" &&

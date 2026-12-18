@@ -36,7 +36,8 @@ export function hasStrongTestRunnerOutput(lines: readonly string[]): boolean {
 const TAP_SKIP_OR_TODO_RE = /\s#\s*(?:SKIP|TODO)\b/i;
 
 function isCollapsiblePassTestLine(line: string, foldGoSubtests: boolean): boolean {
-  if ((foldGoSubtests || !line.startsWith(" ")) && GO_TEST_RESULT_RE.exec(line)?.[1] === "PASS") return true;
+  if ((foldGoSubtests || !line.startsWith(" ")) && GO_TEST_RESULT_RE.exec(line)?.[1] === "PASS")
+    return true;
   if (PYTEST_PASS_LINE_RE.test(line)) return true;
   if (/^\s*(?:✓|✔|PASS\s+\S)/.test(line)) return !TAP_SKIP_OR_TODO_RE.test(line);
   if (/^\s*ok \d+\s+-/.test(line)) return !TAP_SKIP_OR_TODO_RE.test(line);
@@ -85,7 +86,8 @@ export function distillTestLines(
   lines: readonly string[],
   isError: boolean,
 ): { lines: string[]; collapsed: number } {
-  const foldGoSubtests = !isError && lines.includes("PASS") && !lines.some((line) => TEST_FAIL_SIGNAL_RE.test(line));
+  const foldGoSubtests =
+    !isError && lines.includes("PASS") && !lines.some((line) => TEST_FAIL_SIGNAL_RE.test(line));
   let passLines = 0;
   for (const l of lines) {
     if (GO_TEST_EVENT_RE.test(l) || isCollapsiblePassTestLine(l, foldGoSubtests)) {

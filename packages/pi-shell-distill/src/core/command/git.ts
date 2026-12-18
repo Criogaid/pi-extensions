@@ -5,9 +5,18 @@ type GitColorMode = "always" | "auto" | "never";
 
 function parseGitColorMode(raw: string): GitColorMode | null {
   const val = raw.trim().toLowerCase();
-  if (val === "never" || val === "false" || val === "no" || val === "off" || val === "0") return "never";
+  if (val === "never" || val === "false" || val === "no" || val === "off" || val === "0")
+    return "never";
   if (val === "always") return "always";
-  if (val === "auto" || val === "true" || val === "yes" || val === "on" || val === "1" || val === "") return "auto";
+  if (
+    val === "auto" ||
+    val === "true" ||
+    val === "yes" ||
+    val === "on" ||
+    val === "1" ||
+    val === ""
+  )
+    return "auto";
   return null;
 }
 
@@ -17,7 +26,10 @@ function parseGitColorMode(raw: string): GitColorMode | null {
  * with `color.diff` taking precedence over `color.ui`, or default `auto` piped downstream), meaning
  * any ESC bytes in stdout are literal file content.
  */
-export function gitCommandDisablesColor(segments: readonly CommandSegment[], isColoredGitDiff = false): boolean {
+export function gitCommandDisablesColor(
+  segments: readonly CommandSegment[],
+  isColoredGitDiff = false,
+): boolean {
   for (let segIdx = 0; segIdx < segments.length; segIdx++) {
     const seg = segments[segIdx];
     if (seg.exe !== "git") continue;
@@ -109,7 +121,15 @@ export function gitCommandDisablesColor(segments: readonly CommandSegment[], isC
     };
     let hasBlobRevArg = false;
     let hasUncoloredCustomFormat = false;
-    const BUILTIN_LOG_FORMATS = new Set(["oneline", "short", "medium", "full", "fuller", "reference", "raw"]);
+    const BUILTIN_LOG_FORMATS = new Set([
+      "oneline",
+      "short",
+      "medium",
+      "full",
+      "fuller",
+      "reference",
+      "raw",
+    ]);
     for (let ai = 1; ai < sub.length; ai++) {
       const arg = sub[ai];
       if (arg === "--") break;
@@ -226,7 +246,13 @@ export function extractGitDiffPrefixes(segments: readonly CommandSegment[]): {
           const vLow = val.trim().toLowerCase();
           if (vLow === "true" || vLow === "yes" || vLow === "on" || vLow === "1") {
             cfgNoPrefix = true;
-          } else if (vLow === "false" || vLow === "no" || vLow === "off" || vLow === "0" || vLow === "") {
+          } else if (
+            vLow === "false" ||
+            vLow === "no" ||
+            vLow === "off" ||
+            vLow === "0" ||
+            vLow === ""
+          ) {
             cfgNoPrefix = false;
           }
         }
@@ -247,7 +273,11 @@ export function extractGitDiffPrefixes(segments: readonly CommandSegment[]): {
             reversed = true;
           } else if (GIT_DIFF_SHORT_VAL_FLAGS.has(ch)) {
             // Stop scanning cluster once a value-taking flag (e.g. `-SR` pickaxe search for `R`) consumes the rest.
-            if (j === arg.length - 1 && GIT_DIFF_SHORT_NEXT_ARG_FLAGS.has(ch) && i + 1 < subArgs.length) {
+            if (
+              j === arg.length - 1 &&
+              GIT_DIFF_SHORT_NEXT_ARG_FLAGS.has(ch) &&
+              i + 1 < subArgs.length
+            ) {
               i++;
             }
             break;
@@ -255,10 +285,12 @@ export function extractGitDiffPrefixes(segments: readonly CommandSegment[]): {
         }
       } else if (isLongOptionPrefix(arg, "--src-prefix", 5)) {
         const eqIdx = arg.indexOf("=");
-        srcPrefix = eqIdx === -1 ? (i + 1 < subArgs.length ? subArgs[++i] : "") : arg.slice(eqIdx + 1);
+        srcPrefix =
+          eqIdx === -1 ? (i + 1 < subArgs.length ? subArgs[++i] : "") : arg.slice(eqIdx + 1);
       } else if (isLongOptionPrefix(arg, "--dst-prefix", 5)) {
         const eqIdx = arg.indexOf("=");
-        dstPrefix = eqIdx === -1 ? (i + 1 < subArgs.length ? subArgs[++i] : "") : arg.slice(eqIdx + 1);
+        dstPrefix =
+          eqIdx === -1 ? (i + 1 < subArgs.length ? subArgs[++i] : "") : arg.slice(eqIdx + 1);
       } else if (isLongOptionPrefix(arg, "--no-prefix", 6)) {
         srcPrefix = "";
         dstPrefix = "";
@@ -278,7 +310,8 @@ export function extractGitLinePrefixes(segments: readonly CommandSegment[]): str
       if (arg === "--") break;
       if (isLongOptionPrefix(arg, "--line-prefix", 5)) {
         const eqIdx = arg.indexOf("=");
-        const val = eqIdx === -1 ? (i + 1 < seg.args.length ? seg.args[++i] : "") : arg.slice(eqIdx + 1);
+        const val =
+          eqIdx === -1 ? (i + 1 < seg.args.length ? seg.args[++i] : "") : arg.slice(eqIdx + 1);
         if (val.length > 0) prefixes.push(val);
       }
     }

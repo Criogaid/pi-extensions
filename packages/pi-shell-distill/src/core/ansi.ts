@@ -88,12 +88,16 @@ export const LOW_LOG_LEVELS = new Set([
   "finest",
 ]);
 
-const SEVERE_LEVEL_PATTERN_RE = /^(?:warn|warning|error|err|fatal|ftl|crit|critical|emerg|emergency|alert|panic|severe)\d*$/;
+const SEVERE_LEVEL_PATTERN_RE =
+  /^(?:warn|warning|error|err|fatal|ftl|crit|critical|emerg|emergency|alert|panic|severe)\d*$/;
 
 /** Recognize severe string log levels, including Go `log/slog` signed offsets (`WARN+1`, `ERROR+4`, `ERROR-1`, `INFO+4`). */
 function isSevereLevelString(low: string): boolean {
   if (SEVERE_LOG_LEVELS.has(low) || SEVERE_LEVEL_PATTERN_RE.test(low)) return true;
-  const slogM = /^(debug|info|warn|warning|error|err|fatal|ftl|crit|critical|emerg|emergency|alert|panic|severe)([+-]\d+)$/.exec(low);
+  const slogM =
+    /^(debug|info|warn|warning|error|err|fatal|ftl|crit|critical|emerg|emergency|alert|panic|severe)([+-]\d+)$/.exec(
+      low,
+    );
   if (!slogM) return false;
   const base = slogM[1];
   const offset = Number.parseInt(slogM[2], 10);
@@ -191,10 +195,16 @@ function hasErrorFields(rec: Record<string, unknown>): boolean {
     if (ERROR_VALUE_KEY_SET.has(k) && isPopulatedErrorValue(val)) return true;
     // HTTP request logs may report failures with only a numeric status, independent of log severity.
     if (
-      (k === "status" || k === "statuscode" || k === "status_code" ||
-        k === "http.status_code" || k === "http.response.status_code") &&
-      typeof val === "number" && Number.isFinite(val) && val >= 400
-    ) return true;
+      (k === "status" ||
+        k === "statuscode" ||
+        k === "status_code" ||
+        k === "http.status_code" ||
+        k === "http.response.status_code") &&
+      typeof val === "number" &&
+      Number.isFinite(val) &&
+      val >= 400
+    )
+      return true;
   }
   return false;
 }

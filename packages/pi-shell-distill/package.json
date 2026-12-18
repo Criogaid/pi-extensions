@@ -23,7 +23,8 @@
     "test": "node --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "bench:replay": "node dist/bench/replay-sessions.js",
-    "check": "npm run typecheck && npm test && npm run build"
+    "lint": "biome check .",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=1.5.0"

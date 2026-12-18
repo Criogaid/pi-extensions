@@ -159,7 +159,11 @@ export function planSpillPath(prefix: string, spillDir = DEFAULT_SPILL_DIR): str
 }
 
 /** Write `content` to a previously planned spill path (0700 dir / 0600 wx file on POSIX). Returns true on success. */
-export function writePlannedSpill(plannedPath: string, content: string, spillDir?: string): boolean {
+export function writePlannedSpill(
+  plannedPath: string,
+  content: string,
+  spillDir?: string,
+): boolean {
   // Refuse UTF-8 disk spill for strings with lone UTF-16 surrogates, which cannot round-trip through UTF-8 without U+FFFD loss.
   if (!content.isWellFormed()) return false;
   try {
