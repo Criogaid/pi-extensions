@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, before, describe, it, type TestContext } from "node:test";
 import activate from "../index.ts";
 import { DEFAULT_MAX_LINE_CHARS, distillShellOutput } from "../core/shell-distill.ts";
-import { loadSettingsConfig, registerShellDistill } from "./index.ts";
+import { loadSettingsConfig, registerShellDistill } from "./register.ts";
 
 type Handler = (event: any, ctx?: any) => any;
 
