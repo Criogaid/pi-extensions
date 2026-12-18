@@ -1,3 +1,4 @@
+import { isRecord } from "./text.ts";
 const ANSI_OSC_RE = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 const ANSI_DCS_RE = /\x1b[PX^_][^\x1b]*\x1b\\/g;
 const ANSI_CSI_RE = /\x1b\[[0-?]*[ -/]*[@-~]/g;
@@ -68,7 +69,7 @@ function isPopulatedErrorValue(val: unknown): boolean {
   if (val === undefined || val === null || val === false) return false;
   if (typeof val === "string") return val.trim().length > 0;
   if (Array.isArray(val)) return val.length > 0;
-  if (typeof val === "object") return Object.keys(val as Record<string, unknown>).length > 0;
+  if (typeof val === "object") return Object.keys(val).length > 0;
   return Boolean(val);
 }
 
@@ -147,8 +148,8 @@ function parseNumericToken(val: unknown): number | null {
  */
 export function hasUnrecognizedOrSevereLogLevel(rec: Record<string, unknown>): boolean {
   const entries: Array<[string, unknown]> = Object.entries(rec);
-  if (typeof rec.log === "object" && rec.log !== null && !Array.isArray(rec.log)) {
-    const logObj = rec.log as Record<string, unknown>;
+  const logObj = rec.log;
+  if (isRecord(logObj)) {
     if ("level" in logObj) entries.push(["log.level", logObj.level]);
   }
   for (const [key, val] of entries) {
@@ -220,13 +221,8 @@ export function hasStructuredErrorSignal(rec: Record<string, unknown>): boolean 
     const logObj = rec.log as Record<string, unknown>;
     if ("level" in logObj) severityEntries.push(["log.level", logObj.level]);
   }
-  if (
-    rec.reason === "compiler-message" &&
-    typeof rec.message === "object" &&
-    rec.message !== null &&
-    !Array.isArray(rec.message)
-  ) {
-    const cm = rec.message as Record<string, unknown>;
+  if (rec.reason === "compiler-message" && isRecord(rec.message)) {
+    const cm = rec.message;
     if ("level" in cm) severityEntries.push(["level", cm.level]);
   }
 
@@ -283,8 +279,8 @@ function isDiagnosticCrSegment(seg: string): boolean {
   if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
     try {
       const parsed: unknown = JSON.parse(trimmed);
-      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-        return hasStructuredErrorSignal(parsed as Record<string, unknown>);
+      if (isRecord(parsed)) {
+        return hasStructuredErrorSignal(parsed);
       }
     } catch {
       // Not valid JSON

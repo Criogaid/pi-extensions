@@ -5,6 +5,7 @@ import {
   readBoundedSpillFile,
   type SpillBatch,
 } from "./spill.ts";
+import { isRecord } from "./text.ts";
 
 export interface CodemodeDistillOptions {
   /** Optional path to Pi's spilled full output when codemode truncated the payload. */
@@ -147,10 +148,6 @@ const LABELED_ITEM_BOUNDARY_RE = new RegExp(
 const HEADER_RE = /^(Script (?:completed|failed)\r?\nWall time [^\r\n]+\r?\nOutput:\r?\n)/;
 const EXPLICIT_SHELL_BODY_RE =
   /(?:^diff --(?:git|cc|combined) |^\[\s*\d+\s*\/\s*\d+\s*\]\s+(?:Building|Compiling|Linking)\b|^(?:=== RUN\s+|--- (?:PASS|FAIL):\s+|FAIL\t|ok\s+\S+\s+\d)|\nCommand exited with code \d+)/m;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isMultilinePayload(s: string): boolean {
   const firstNl = s.indexOf("\n");
@@ -605,7 +602,8 @@ function renderKnownContract(
         const isMultilineReason =
           typeof item.reason === "string" && isMultilinePayload(item.reason);
         const reasonStr = isMultilineReason
-          ? (item.reason as string)
+          ? // isMultilineReason holds only for a string reason.
+            (item.reason as string)
           : formatMetaValue(item.reason);
         if (!reasonStr.isWellFormed()) return NO_CONTRACT_MATCH;
         if (isMultilineReason) anyUnwrapped = true;
@@ -1115,8 +1113,8 @@ export function parseCallerMaxOutputTokens(code: string | undefined): number | u
   if (directive === "") return undefined;
   try {
     const parsed: unknown = JSON.parse(directive);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
-    const fields = parsed as Record<string, unknown>;
+    if (!isRecord(parsed)) return undefined;
+    const fields = parsed;
     for (const key of Object.keys(fields)) {
       if (key !== "max_output_tokens" && key !== "timeout_ms") return undefined;
     }

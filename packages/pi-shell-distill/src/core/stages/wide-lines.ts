@@ -1,7 +1,7 @@
 import { CR_ERROR_SIGNAL_RE, hasStructuredErrorSignal } from "../ansi.ts";
 import { isGoTestJsonEventLine } from "../go-test-json.ts";
 import { COMPILER_DIAG_LINE_RE, TEST_FAIL_SIGNAL_RE } from "../line-signals.ts";
-import { sliceHeadSafe, sliceTailSafe } from "../text.ts";
+import { isRecord, sliceHeadSafe, sliceTailSafe } from "../text.ts";
 
 function isProtectedDiagnosticLine(line: string): boolean {
   if (
@@ -15,8 +15,8 @@ function isProtectedDiagnosticLine(line: string): boolean {
   if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
     try {
       const parsed: unknown = JSON.parse(trimmed);
-      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-        return hasStructuredErrorSignal(parsed as Record<string, unknown>);
+      if (isRecord(parsed)) {
+        return hasStructuredErrorSignal(parsed);
       }
     } catch {
       // Not valid JSON
@@ -31,8 +31,8 @@ function isRipgrepJsonEventLine(line: string): boolean {
   if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return false;
   try {
     const parsed: unknown = JSON.parse(trimmed);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return false;
-    const rec = parsed as Record<string, unknown>;
+    if (!isRecord(parsed)) return false;
+    const rec = parsed;
     if (
       rec.type !== "begin" &&
       rec.type !== "end" &&
@@ -42,8 +42,8 @@ function isRipgrepJsonEventLine(line: string): boolean {
     ) {
       return false;
     }
-    if (typeof rec.data !== "object" || rec.data === null || Array.isArray(rec.data)) return false;
-    const data = rec.data as Record<string, unknown>;
+    const data = rec.data;
+    if (!isRecord(data)) return false;
     if (rec.type === "match" || rec.type === "context") {
       return (
         typeof data.path === "object" &&

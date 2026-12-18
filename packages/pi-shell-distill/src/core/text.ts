@@ -1,3 +1,8 @@
+/** A JSON object: not null and not an array. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function sliceHeadSafe(s: string, maxUnits: number): string {
   if (maxUnits <= 0) return "";
   if (maxUnits >= s.length) return s;

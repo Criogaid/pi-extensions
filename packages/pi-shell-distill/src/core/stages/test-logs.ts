@@ -5,6 +5,7 @@ import {
 } from "../ansi.ts";
 import { isGoTestJsonEventRecord } from "../go-test-json.ts";
 import { TEST_FAIL_SIGNAL_RE, TIMESTAMP_LOG_RE } from "../line-signals.ts";
+import { isRecord } from "../text.ts";
 
 /**
  * Inside detected test-runner output, collapse repeating non-error structured JSON logs
@@ -22,8 +23,8 @@ export function collapseTestLogFloods(lines: readonly string[]): {
     if (TEST_FAIL_SIGNAL_RE.test(trimmed)) return null;
     try {
       const parsed: unknown = JSON.parse(trimmed);
-      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
-      const rec = parsed as Record<string, unknown>;
+      if (!isRecord(parsed)) return null;
+      const rec = parsed;
       if (isGoTestJsonEventRecord(rec) || rec.reason === "compiler-message") {
         return null;
       }
