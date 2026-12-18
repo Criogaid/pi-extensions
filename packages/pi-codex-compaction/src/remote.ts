@@ -253,12 +253,14 @@ export async function requestRemoteCompaction(
     let fetched = false;
     const routedFetch: typeof globalThis.fetch = async (input, init) => {
       let actual: string;
+      let endpoint: string;
       try {
         request.signal.throwIfAborted();
         if (!identity) throw new CodexCompactionProtocolError(MISSING_PAYLOAD_MESSAGE);
+        endpoint = identity.endpoint;
         actual = normalizeUrl(input instanceof Request ? input.url : String(input));
         const defaultEndpoint = deriveEndpoint(identity.baseUrl, identity.api);
-        if (actual !== defaultEndpoint && actual !== identity.endpoint) {
+        if (actual !== defaultEndpoint && actual !== endpoint) {
           throw new CodexCompactionProtocolError(
             `Provider requested unexpected compaction endpoint ${actual}`,
           );
@@ -278,11 +280,11 @@ export async function requestRemoteCompaction(
       try {
         // Endpoint overrides are same-origin HTTP routes; authentication remains assembled by Pi.
         const response =
-          actual === identity!.endpoint
+          actual === endpoint
             ? await baseFetch(input, init)
             : input instanceof Request
-              ? await baseFetch(new Request(identity!.endpoint, new Request(input, init)))
-              : await baseFetch(identity!.endpoint, init);
+              ? await baseFetch(new Request(endpoint, new Request(input, init)))
+              : await baseFetch(endpoint, init);
         turnState.observeResponse(response.status, response.headers);
         return attempt.observeResponse(response, request.signal, () => collector.completed);
       } catch (error) {

@@ -56,7 +56,11 @@
             "noUnusedVariables": "error"
           },
           "suspicious": {
-            "noEmptyBlockStatements": "error"
+            "noEmptyBlockStatements": "error",
+            "noExplicitAny": "error"
+          },
+          "style": {
+            "noNonNullAssertion": "error"
           }
         }
       }

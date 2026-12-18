@@ -108,6 +108,7 @@ export function normalizeRust2024Extern(source: string): RustExternNormalizeResu
       }
       return -1;
     }
+    // biome-ignore lint/style/noNonNullAssertion: the caller checked that pos + 1 is inside source.
     const cp = source.codePointAt(pos + 1)!;
     const cpLen = cp > 0xffff ? 2 : 1;
     if (pos + 1 + cpLen < n && source[pos + 1 + cpLen] === "'") {

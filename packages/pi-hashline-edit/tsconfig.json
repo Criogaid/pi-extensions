@@ -1,22 +1,9 @@
 {
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "target": "ESNext",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "noEmit": true,
-    "erasableSyntaxOnly": true,
-    "verbatimModuleSyntax": true,
-    "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true,
-    "allowUnreachableCode": false,
-    "allowUnusedLabels": false,
-    "esModuleInterop": true,
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "allowImportingTsExtensions": true,
-    "declaration": false
+    // Type-level tests declare values only to assert that construction fails to compile.
+    // Biome's noUnusedVariables still covers the shipped sources.
+    "noUnusedLocals": false
   },
-  "include": ["src/**/*.ts", "bench/**/*.ts", "scripts/**/*.ts"],
-  "exclude": ["node_modules"],
-  "extends": "../../tsconfig.base.json"
+  "include": ["src/**/*.ts", "bench/**/*.ts", "scripts/**/*.ts"]
 }

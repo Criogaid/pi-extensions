@@ -24,6 +24,7 @@ export function buildDottedIRegex(s: string): string | null {
       rx += "(?:i|\u0130)";
       idx += 1;
     } else {
+      // biome-ignore lint/style/noNonNullAssertion: idx is below lo.length inside this loop.
       const cp = lo.codePointAt(idx)!;
       const cpLen = cp > 0xffff ? 2 : 1;
       rx += escapeRegex(lo.slice(idx, idx + cpLen));
@@ -103,6 +104,7 @@ export function foldCase(s: string): string {
   const { foldByCp } = ensureCaseFoldTables();
   let out = "";
   for (const ch of s) {
+    // biome-ignore lint/style/noNonNullAssertion: a character produced by string iteration is never empty.
     const cp = ch.codePointAt(0)!;
     if (cp < 0x80) {
       out += ch.toLowerCase();

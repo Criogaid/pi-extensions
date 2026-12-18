@@ -42,6 +42,7 @@ export interface Candidate {
 
 /** A literal's characters as one rg pattern. */
 function literalPattern(literal: Literal): string {
+  // biome-ignore lint/style/noNonNullAssertion: a character produced by string iteration is never empty.
   const escapeChar = (char: string) => rgCodePoint(char.codePointAt(0)!);
   return literal
     .map((chars) =>

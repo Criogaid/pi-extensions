@@ -33,6 +33,7 @@ export function sliceHeadBytes(text: string, maxBytes: number): string {
   let bytes = 0;
   let end = 0;
   for (const char of text) {
+    // biome-ignore lint/style/noNonNullAssertion: a character produced by string iteration is never empty.
     bytes += codePointBytes(char.codePointAt(0)!);
     if (bytes > maxBytes) break;
     end += char.length;

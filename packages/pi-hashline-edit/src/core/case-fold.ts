@@ -8,6 +8,7 @@ import { MAX_UNIT, foldRanges } from "./character-set.ts";
 
 /** The characters a grep regex's ignoreCase matches for one character, itself included. */
 export function caseVariants(char: string): readonly string[] {
+  // biome-ignore lint/style/noNonNullAssertion: callers pass one non-empty character.
   const point = char.codePointAt(0)!;
   // Without u, ignoreCase never folds a supplementary character's surrogates.
   if (point > MAX_UNIT) return [char];

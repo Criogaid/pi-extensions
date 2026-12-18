@@ -212,6 +212,7 @@ function reuseContextSnapshot(
       if (!folded || fingerprintMessage(folded) !== fingerprintMessage(observed[0]))
         return messages;
       // The validated source prefix contains a system message, so the full transcript folds to a head.
+      // biome-ignore lint/style/noNonNullAssertion: the validated source prefix contains a system message.
       const head = getCurrentSystemMessage(messages)!;
       return [
         head,

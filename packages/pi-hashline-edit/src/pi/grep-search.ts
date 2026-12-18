@@ -327,6 +327,7 @@ export async function searchFiles(options: {
   const enqueue = async (candidate: Candidate) => {
     if (stopped()) return false;
     queue.push({ candidate, position: enqueued++ });
+    // biome-ignore lint/style/noNonNullAssertion: idle.length was checked on the same line.
     if (idle.length) idle.shift()!();
     else if (workers.length < SEARCH_WORKERS) workers.push(startWorker());
     // A slow early file holds back every later result; bound what waits behind it.

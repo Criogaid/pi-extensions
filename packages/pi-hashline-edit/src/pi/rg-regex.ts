@@ -195,6 +195,7 @@ function participates(group: AST.CapturingGroup, reference: AST.Backreference): 
   }
   if (common.type !== "Alternative") return false;
   let groupChild: AST.Node = group;
+  // biome-ignore lint/style/noNonNullAssertion: common is an ancestor of group, so the walk reaches it before the root.
   for (let node: AST.Node = group.parent; node !== common; node = node.parent!) {
     const kept =
       node.type === "Alternative" ||

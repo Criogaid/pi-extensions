@@ -245,8 +245,9 @@ export function stripCppBalancedTemplateArgs(text: string): string {
       i++;
       continue;
     }
-    if (c === ">" && stack.length > 0 && stack[stack.length - 1].ch === "<") {
-      const open = stack.pop()!;
+    const open = stack.at(-1);
+    if (c === ">" && open?.ch === "<") {
+      stack.pop();
       angleDepth--;
       let k = i + 1;
       while (k < n && (text[k] === " " || text[k] === "\t" || text[k] === "\n" || text[k] === "\r"))

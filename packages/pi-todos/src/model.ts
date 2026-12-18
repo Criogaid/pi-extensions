@@ -165,6 +165,7 @@ export function validateGraph(state: TaskState): void {
   for (let index = 0; index < ready.length; index++) {
     for (const id of dependents.get(ready[index]) ?? []) {
       // Every dependent was inserted into pending while validating the graph.
+      // biome-ignore lint/style/noNonNullAssertion: every dependent was inserted into pending while validating the graph.
       const count = pending.get(id)!;
       pending.set(id, count - 1);
       if (count === 1) ready.push(id);

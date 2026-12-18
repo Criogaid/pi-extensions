@@ -848,5 +848,6 @@ export function outlineMarkdown(path: string, source: string, maxDepth: number):
  * paragraph-bounded inline spans are all handled accurately.
  */
 export function maskMarkdownHtmlComments(source: string): string {
+  // biome-ignore lint/style/noNonNullAssertion: parseMarkdownDocument fills maskedLines when its masking argument is true.
   return parseMarkdownDocument("", source, 0, true).maskedLines!.join("\n");
 }

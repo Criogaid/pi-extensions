@@ -73,6 +73,7 @@ export function makeWriteOverride(env: MutationToolEnvironment) {
       },
     }),
     renderCall(args: WriteParams, theme: Theme, context: WriteRenderContext) {
+      // biome-ignore lint/style/noNonNullAssertion: Pi's built-in write tool always defines renderCall.
       return builtin.renderCall!(args, theme, context);
     },
     renderResult(
@@ -91,6 +92,7 @@ export function makeWriteOverride(env: MutationToolEnvironment) {
         ...(report ? reportLines(report, theme, MUTATION_CARD_SHOWN) : []),
       ];
       if (lines.length) return renderCardBody(lines, theme, context);
+      // biome-ignore lint/style/noNonNullAssertion: Pi's built-in write tool always defines renderResult.
       return builtin.renderResult!({ ...result, details: undefined }, options, theme, context);
     },
   };

@@ -32,6 +32,7 @@ export function buildOperatorFlexPattern(term: string): string | null {
     if (arrAlloc) {
       return `${prefix}operator[ \\t]+${escapeRegex(arrAlloc[1])}[ \\t]*\\[\\s*\\]`;
     }
+    // biome-ignore lint/style/noNonNullAssertion: rawTail is non-empty here, and the final alternatives match any character the others skip.
     const toks = rawTail.match(/::|[*&<>,]|[^\s*&<>:,]+|:/g)!;
     let body = "";
     for (let i = 0; i < toks.length; i++) {

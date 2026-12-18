@@ -12,9 +12,12 @@ export function buildJsUnicodeEscapeScanRegex(ident: string): string | null {
   const chars = allChars.length > 128 ? allChars.slice(0, 64) : allChars;
   const parts: string[] = hasPrivateHash ? ["#"] : [];
   for (const ch of chars) {
+    // biome-ignore lint/style/noNonNullAssertion: a character produced by string iteration is never empty.
     const origCp = ch.codePointAt(0)!;
     const foldedStr = foldCase(ch);
+    // biome-ignore lint/style/noNonNullAssertion: case folding never maps a character to the empty string.
     const lowerCp = foldedStr.codePointAt(0)!;
+    // biome-ignore lint/style/noNonNullAssertion: uppercasing never maps a character to the empty string.
     const upperCp = ch.toUpperCase().codePointAt(0)!;
     // Include the queried code point itself (e.g. titlecase `ǅ` U+01C5), its folded/upper variants,
     // and all Unicode simple case-folding equivalents (`K` U+212A for `k`, `ſ` U+017F for `s`, etc.).

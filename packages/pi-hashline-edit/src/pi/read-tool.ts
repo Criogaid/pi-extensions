@@ -260,6 +260,7 @@ export function makeReadOverride(
       if (context.isError) return renderToolError(result, "read", theme, expanded, context);
       const { content, report } = splitReport(result, "read");
       if (result.details?.nativeRead)
+        // biome-ignore lint/style/noNonNullAssertion: Pi's built-in read tool always defines renderResult.
         return builtin.renderResult!({ ...result, content }, options, theme, context);
       // Collapsed (not expanded): show nothing — the call line carries the
       // title, matching the built-in read's fold behavior.

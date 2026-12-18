@@ -125,6 +125,7 @@ function narrowPreview(
   if (preview.kept !== 0 || !text.length) return preview;
   let start = Math.min(column ?? 0, text.length - 1);
   if (LOW_SURROGATE.test(text[start])) start--;
+  // biome-ignore lint/style/noNonNullAssertion: start is clamped inside the non-empty text above.
   const character = String.fromCodePoint(text.codePointAt(start)!);
   const compact = {
     text: `${start ? "…" : ""}${character}${start + character.length < text.length ? "…" : ""}`,

@@ -1,14 +1,4 @@
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": {
-    "target": "ES2023",
-    "module": "NodeNext",
-    "noEmit": true,
-    "allowImportingTsExtensions": true,
-    "erasableSyntaxOnly": true
-  },
-  "include": [
-    "shared/**/*.ts",
-    "scripts/**/*.ts"
-  ]
+  "include": ["shared/**/*.ts", "scripts/**/*.ts"]
 }

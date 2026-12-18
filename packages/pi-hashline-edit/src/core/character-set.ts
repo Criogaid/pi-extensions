@@ -110,7 +110,9 @@ export function nativeCharacterRanges(source: string, flags: string): Ranges {
   if (start !== undefined) ranges.push([start, MAX_UNIT]);
   if (ranges.length <= MAX_CACHED_RANGES && source.length <= MAX_CACHED_SOURCE_UNITS) {
     while (nativeSets.size >= MAX_CACHED_SETS || cachedRanges + ranges.length > MAX_CACHED_RANGES) {
+      // biome-ignore lint/style/noNonNullAssertion: the loop condition implies the cache holds at least one entry.
       const oldest = nativeSets.keys().next().value!;
+      // biome-ignore lint/style/noNonNullAssertion: oldest was just read from the cache's own keys.
       cachedRanges -= nativeSets.get(oldest)!.length;
       nativeSets.delete(oldest);
     }

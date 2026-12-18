@@ -56,6 +56,7 @@ function expandReplacement(template: string, match: RegExpExecArray, regex: RegE
     if (capture === undefined || text[0] !== input[0]) return text;
 
     // Adding d to the same regex at offset zero yields this match with capture offsets.
+    // biome-ignore lint/style/noNonNullAssertion: the regex matched input at offset zero above, and the d flag always yields indices.
     const indices = match.indices ?? new RegExp(regex, `${regex.flags}d`).exec(input)!.indices!;
     const span = typeof capture === "number" ? indices[capture] : indices.groups?.[capture];
     return span?.[0] === 0 ? text.slice(1) : text;

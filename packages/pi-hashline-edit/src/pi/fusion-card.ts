@@ -222,6 +222,7 @@ export function registerFusionCards(pi: ExtensionAPI) {
           statusText.setText(
             `${theme.fg("toolTitle", theme.bold("then_run"))} · ${theme.fg(color, status + countdown)}`,
           );
+          // biome-ignore lint/style/noNonNullAssertion: Pi's built-in bash tool always defines renderCall.
           call = nativeBash.renderCall!(args, theme, { ...context, args, lastComponent: call });
           box.clear();
           box.addChild(statusText);
@@ -233,6 +234,7 @@ export function registerFusionCards(pi: ExtensionAPI) {
         renderResult(value, options, theme, context) {
           // Every command that ran or failed to start has a result; waiting and skipped ones do not.
           if (current().result) {
+            // biome-ignore lint/style/noNonNullAssertion: Pi's built-in bash tool always defines renderResult.
             result = nativeBash.renderResult!(value, options, theme, {
               ...context,
               args: { command: current().commandText, timeout: current().timing?.timeoutSeconds },
@@ -330,6 +332,7 @@ export function withMutationStatus<TParams extends TSchema, TDetails>(
       context.state.mutationShell ??= { box: new Box(context.outputPad, 1) };
       const shell = context.state.mutationShell;
       shell.box.setPaddingX(context.outputPad);
+      // biome-ignore lint/style/noNonNullAssertion: every mutation tool this card wraps defines renderCall.
       shell.call = tool.renderCall!(args, theme, { ...context, lastComponent: shell.call });
       shell.box.clear();
       shell.box.addChild(shell.call);
@@ -353,6 +356,7 @@ export function withMutationStatus<TParams extends TSchema, TDetails>(
       const file = details?.actionFusion ?? shell.fileState;
       const isPartial = mutationPending(options.isPartial, file);
       // The tool's renderer shows failures and the report's freshness facts.
+      // biome-ignore lint/style/noNonNullAssertion: every mutation tool this card wraps defines renderResult.
       shell.result = tool.renderResult!(result, { ...options, isPartial }, theme, {
         ...context,
         isPartial,

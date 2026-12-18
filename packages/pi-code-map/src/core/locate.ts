@@ -249,9 +249,12 @@ async function runPass(
       defs,
       refs,
       hasCodeResults: hasCodeRefs || (showDefs && defCount > 0),
-      // With `readDefs`, the loops above gave every file that still has an outline its text.
       inlineDefs: readDefs
-        ? pickInlineDefs(defs).map((def) => ({ def, source: def.file.source! }))
+        ? pickInlineDefs(defs).map((def) => ({
+            def,
+            // biome-ignore lint/style/noNonNullAssertion: with `readDefs`, the loops above gave every file that still has an outline its text.
+            source: def.file.source!,
+          }))
         : [],
     });
   }

@@ -374,6 +374,7 @@ export function renderCodeRows(
   // Blank rows show no indentation, so they do not limit the fold.
   let base = Infinity;
   for (const text of texts) {
+    // biome-ignore lint/style/noNonNullAssertion: /^ */ matches every string.
     const indent = /^ */.exec(text)![0].length;
     if (indent < text.length) base = Math.min(base, indent);
   }
