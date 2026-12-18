@@ -18,11 +18,11 @@ export const WORKFLOW_SKILL = "subagent-workflows";
 
 /** Thinking levels a run or a config may ask for. Not a key: Pi exports the type only, so the values live here. */
 export const THINKING_LEVELS = [
-	"off",
-	"minimal",
-	"low",
-	"medium",
-	"high",
-	"xhigh",
-	"max",
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
 ] as const satisfies readonly ThinkingLevel[];

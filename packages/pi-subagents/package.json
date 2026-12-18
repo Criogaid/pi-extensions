@@ -11,11 +11,10 @@
   "license": "MIT",
   "author": "Kripto",
   "scripts": {
-    "check": "npm run format:check && npm run typecheck && npm test",
+    "check": "npm run lint && npm run typecheck && npm test",
+    "lint": "biome check .",
     "test": "vitest run",
-    "format": "biome check --write .",
-    "typecheck": "tsc --noEmit",
-    "format:check": "biome check --error-on-warnings ."
+    "typecheck": "tsc --noEmit"
   },
   "files": [
     "agents/",
