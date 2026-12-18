@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { resizeImage } from "@earendil-works/pi-coding-agent";
 import { isInputImage, type JsonObject } from "./protocol.ts";
-import { approximateBytesForTokens } from "./text-budget.ts";
+import { approximateBytesForTokens } from "../core/text-budget.ts";
 
 export const RESIZED_IMAGE_BYTES_ESTIMATE = 7_373;
 const ORIGINAL_IMAGE_PATCH_SIZE_PX = 32;

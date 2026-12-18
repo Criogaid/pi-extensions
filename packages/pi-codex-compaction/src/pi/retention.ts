@@ -8,7 +8,7 @@ import {
   approximateTokenCount,
   approximateTokensFromBytes,
   truncateTextToTokenBudget,
-} from "./text-budget.ts";
+} from "../core/text-budget.ts";
 
 export const RETAINED_MESSAGE_TOKEN_BUDGET = 64_000;
 const IMAGE_OPEN_TAG = "<image>";

@@ -9,9 +9,9 @@ import type {
 import { hasPersistentDeclaration, persistentProtocol } from "./capability.ts";
 import type { CodexCheckpointDetails } from "./checkpoint.ts";
 import { selectedEffort } from "./effort-updates.ts";
-import { createPersistentFooter } from "./persistent-footer.ts";
+import { createPersistentFooter } from "./render/persistent-footer.ts";
 import { createClockTools } from "./persistent-clock.ts";
-import { BUDGET_HOURS, REFRESH_HOURS } from "./persistent-instructions.ts";
+import { BUDGET_HOURS, REFRESH_HOURS } from "../core/persistent-instructions.ts";
 import {
   PERSISTENT_MODEL,
   captureOutput,

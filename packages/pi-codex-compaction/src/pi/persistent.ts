@@ -6,7 +6,7 @@ import {
   BUDGET_HOURS,
   PERSISTENT_INSTRUCTIONS,
   turnInstructions,
-} from "./persistent-instructions.ts";
+} from "../core/persistent-instructions.ts";
 import { isObject, isObjectArray, type JsonObject } from "./protocol.ts";
 
 export const PERSISTENT_MODEL = "gpt-6.3-astra";

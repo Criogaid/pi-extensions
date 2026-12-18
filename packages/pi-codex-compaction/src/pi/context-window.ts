@@ -3,7 +3,7 @@
 import { type ImageEstimates, RESIZED_IMAGE_BYTES_ESTIMATE } from "./image-budget.ts";
 import { isInputImage, isObject, type JsonObject } from "./protocol.ts";
 import { historyGroups, type HistoryGroup } from "./history-groups.ts";
-import { approximateTokenCount, approximateTokensFromBytes } from "./text-budget.ts";
+import { approximateTokenCount, approximateTokensFromBytes } from "../core/text-budget.ts";
 
 const EFFECTIVE_CONTEXT_WINDOW_PERCENT = 95;
 const COMPACTION_ENCRYPTED_BYTES_PER_ESTIMATED_BYTE = 3;

@@ -20,7 +20,7 @@ import {
   type CompactionSwitches,
   loadCompactionSettings,
   type SummaryModel,
-} from "./fallback-settings.ts";
+} from "../fallback-settings.ts";
 
 const COMMAND_NAME = "codex-compaction";
 const REMOTE_LABEL = "Remote Compaction V2";
