@@ -84,6 +84,7 @@ export function registerTaskPanel(
   }
 
   if (settings.collapseKey !== COLLAPSE_KEY_OFF) {
+    // loadSettings accepts only collapse keys that isValidCollapseKeySpec recognizes.
     pi.registerShortcut(settings.collapseKey as KeyId, {
       description: "Collapse or expand the task overlay",
       handler: (ctx) => {

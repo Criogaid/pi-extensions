@@ -233,7 +233,7 @@ function cloneJsonValue(value: unknown, field: string, ancestors: Set<object>): 
       `must contain finite, acyclic JSON values within ${LIMITS.jsonDepth} nesting levels`,
     );
   if (
-    typeof (value as { toJSON?: unknown }).toJSON === "function" ||
+    ("toJSON" in value && typeof value.toJSON === "function") ||
     (!Array.isArray(value) &&
       Object.getPrototypeOf(value) !== Object.prototype &&
       Object.getPrototypeOf(value) !== null)
@@ -285,7 +285,8 @@ function checkOperations(value: unknown): void {
     const field = `write/operations/${index}`;
     const branch =
       typeof operation.action === "string" && Object.hasOwn(OPERATION_SCHEMAS, operation.action)
-        ? OPERATION_SCHEMAS[operation.action as keyof typeof OPERATION_SCHEMAS]
+        ? // Object.hasOwn checked that the action names one of the schemas.
+          OPERATION_SCHEMAS[operation.action as keyof typeof OPERATION_SCHEMAS]
         : undefined;
     if (!branch)
       throw new TaskError(

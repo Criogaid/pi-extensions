@@ -79,6 +79,7 @@ function parseSettings(raw: unknown): TaskSettings {
     raw,
     "config",
   );
+  // Every field the partial lacks has a schema default, so filling them yields complete settings.
   const settings = Value.Default(SettingsSchema, partial) as TaskSettings;
   if (settings.collapseKey !== COLLAPSE_KEY_OFF && !isValidCollapseKeySpec(settings.collapseKey))
     throw new TaskError(
