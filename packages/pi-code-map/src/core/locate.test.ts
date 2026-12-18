@@ -705,7 +705,7 @@ describe("locateSymbols", () => {
   });
 
   it("finds a multiline single-character owner past the parse cap", async (t) => {
-    const dir = createLocateFixture(t);
+    createLocateFixture(t);
     // Single-char owner with multi-space and newline separator survives >80 competing files
     const singleOwnerDir = mkdtempSync(join(tmpdir(), "pi-locate-single-owner-"));
     try {
@@ -2726,7 +2726,7 @@ describe("locateSymbols", () => {
     const r26RsOut = await outlineFile(join(dir, "r26_rs_char.rs"), { maxDepth: 4 });
     const oneEntry = r26RsOut.entries.find((e) => e.name === "one");
     assert.ok(
-      oneEntry && oneEntry.signature.includes("pub safe fn one()"),
+      oneEntry?.signature.includes("pub safe fn one()"),
       `lost safe modifier:\n${JSON.stringify(r26RsOut.entries)}`,
     );
     assert.equal(
@@ -2745,7 +2745,7 @@ describe("locateSymbols", () => {
     const r26TsOut = await outlineFile(join(dir, "r26_ts_regex.ts"), { maxDepth: 4 });
     const defCls = r26TsOut.entries.find((e) => e.name === "default");
     assert.ok(
-      defCls && defCls.signature.includes("export default abstract class extends Base"),
+      defCls?.signature.includes("export default abstract class extends Base"),
       `lost abstract modifier:\n${JSON.stringify(r26TsOut.entries)}`,
     );
     assert.equal(

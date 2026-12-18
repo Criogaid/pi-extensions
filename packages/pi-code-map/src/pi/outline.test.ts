@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "node:test";
-import { checkError, record, setup } from "../../tests/tool-fixture.ts";
+import { checkError, record, setup } from "./tool-fixture.testing.ts";
 
 it("uses a null signature slot for nested directory symbols and returns directly readable paths", async (t) => {
   const { cwd, write, run } = setup(t);

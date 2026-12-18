@@ -5,7 +5,7 @@ import type { ToolCall } from "@earendil-works/pi-ai";
 import { type ExtensionToolContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { wrapToolDefinitions } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/tool-definition-wrapper.js";
 import { createCodemodeToolDefinition } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/codemode/tool.js";
-import { record, setup } from "../../tests/tool-fixture.ts";
+import { record, setup } from "./tool-fixture.testing.ts";
 
 function sandbox(t: TestContext) {
   const fixture = setup(t);
@@ -104,7 +104,8 @@ it("advertises the new result keys in direct summaries", (t) => {
     ["read_slice", "files"],
   ]) {
     const summary = descriptions[name].split("resolves to").at(-1);
-    assert.ok(summary && summary.includes(key), descriptions[name]);
+    assert.ok(summary, descriptions[name]);
+    assert.ok(summary.includes(key), descriptions[name]);
     assert.doesNotMatch(
       summary,
       /\b(text|shownRanges|totalDefs|totalRefs|candidateFiles|succeeded)\b/,

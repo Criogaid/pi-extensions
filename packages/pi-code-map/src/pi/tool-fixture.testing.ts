@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Value } from "typebox/value";
-import { registerCodeMap } from "../src/pi/index.ts";
+import { registerCodeMap } from "./index.ts";
 
 type RegisteredTool = Parameters<ExtensionAPI["registerTool"]>[0];
 

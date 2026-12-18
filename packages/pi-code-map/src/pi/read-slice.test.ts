@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { CR_DISPLAY_NOTE, formatAnchor } from "../core/hash.ts";
 import { planSlices, pagePlan, readSlice, SLICE_PAGE_CHARS } from "../core/slice.ts";
-import { record, setup } from "../../tests/tool-fixture.ts";
+import { record, setup } from "./tool-fixture.testing.ts";
 
 it("keeps raw characters in merged slices and matches Hashline anchors on every line", async (t) => {
   const { write, run } = setup(t);

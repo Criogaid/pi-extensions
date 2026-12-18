@@ -133,7 +133,7 @@ it("renders numbered source rows for a file URI with an inherited extension name
     ranges: [{ start: 2, end: 2 }],
     anchors: true,
   });
-  assert.match(slice.text, /^2#[0-9A-HJKMNP-TV-Z]+§  return 42;$/m);
+  assert.match(slice.text, /^2#[0-9A-HJKMNP-TV-Z]+§ {2}return 42;$/m);
   assert.ok(slice.render(true).body.includes("   2: › return 42;"));
 });
 

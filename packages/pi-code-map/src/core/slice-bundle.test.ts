@@ -88,7 +88,7 @@ it("bundles the private method used by the selected code", async (t) => {
 
   const result = await readSlice(path, { symbols: ["Counter.run"], bundle: "local" });
   const [primary, dependencies] = result.text.split("=== LOCAL DEPENDENCIES ===\n");
-  assert.match(primary, /^  run\(\) \{ return this\.#step\(\); \}$/m);
-  assert.match(dependencies ?? "", /^  #step\(\) \{ return 1; \}$/m, result.text);
+  assert.match(primary, /^ {2}run\(\) \{ return this\.#step\(\); \}$/m);
+  assert.match(dependencies ?? "", /^ {2}#step\(\) \{ return 1; \}$/m, result.text);
   assert.doesNotMatch(result.text, /#unused/);
 });

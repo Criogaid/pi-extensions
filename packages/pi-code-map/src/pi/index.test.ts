@@ -6,7 +6,7 @@ import { after, before, describe, it } from "node:test";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
 import { registerCodeMap, resolveEffectiveHashLen } from "./index.ts";
-import { checkError } from "../../tests/tool-fixture.ts";
+import { checkError } from "./tool-fixture.testing.ts";
 
 function createMockPi() {
   const tools = new Map<string, any>();
@@ -42,6 +42,24 @@ describe("registerCodeMap Pi adapter validation", () => {
       assert.ok(tool, `expected tool ${name}`);
       assert.deepEqual(tool.constrainedSampling, { type: "json_schema", strict: "prefer" });
       assert.equal(tool.parameters.additionalProperties, false);
+    }
+  });
+
+  it("declares read-only, idempotent, closed-world annotations on all registered tools", () => {
+    const { pi, tools } = createMockPi();
+    registerCodeMap(pi);
+    for (const name of ["locate", "outline", "read_slice"]) {
+      const tool = tools.get(name);
+      assert.ok(tool, `expected tool ${name}`);
+      assert.deepEqual(
+        tool.annotations,
+        {
+          readOnlyHint: true,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+        name,
+      );
     }
   });
 
@@ -123,7 +141,7 @@ describe("registerCodeMap Pi adapter validation", () => {
         directory,
         "auth · 2 source files\nlogin.ts  handleLogin [L1-L1]\nsessions.ts  Session [L1-L1]",
       );
-      assert.match(file, /class Session\n  \[L1\] close\(\)/);
+      assert.match(file, /class Session\n {2}\[L1\] close\(\)/);
       assert.ok(Value.Check(outline.outputSchema, mixed.structuredContent));
       assert.deepEqual(mixed.structuredContent, {
         results: [
@@ -150,7 +168,7 @@ describe("registerCodeMap Pi adapter validation", () => {
         undefined,
         { cwd: dir },
       );
-      assert.match(filtered.content[0].text, /login\.ts  handleLogin/);
+      assert.match(filtered.content[0].text, /login\.ts {2}handleLogin/);
       assert.doesNotMatch(filtered.content[0].text, /sessions\.ts/);
       assert.deepEqual(filtered.structuredContent.results[0].files, [
         mixed.structuredContent.results[0].files[0],
@@ -175,7 +193,7 @@ describe("registerCodeMap Pi adapter validation", () => {
 
     assert.equal(result.isError, false);
     const text = result.content[0].text;
-    assert.match(text, /file59\.ts  symbol59/);
+    assert.match(text, /file59\.ts {2}symbol59/);
     assert.doesNotMatch(text, /file60\.ts/);
     assert.match(text, /1 files not scanned/);
     assert.ok(Array.isArray(result.structuredContent.results));

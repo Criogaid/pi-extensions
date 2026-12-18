@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { CR_DISPLAY_NOTE, formatAnchor } from "../core/hash.ts";
 import { LOCATE_MAX_CHARS, locateSymbols } from "../core/locate.ts";
-import { checkError, record, setup } from "../../tests/tool-fixture.ts";
+import { checkError, record, setup } from "./tool-fixture.testing.ts";
 
 it("groups trimmed unique queries in first-seen order and preserves requested empty results", async (t) => {
   const { write, run } = setup(t);
@@ -121,7 +121,7 @@ it("selects a live escaped reference without reusing its declaration or a neighb
   const second = "function other() { /* " + gap + " */ target(2); }";
   write(path, first + " " + second);
   const { data, text } = await run("locate", { queries: ["target"], include: "refs" });
-  const snippets = [...text.matchAll(/^    L1: (.+)$/gm)].map((match) => match[1]);
+  const snippets = [...text.matchAll(/^ {4}L1: (.+)$/gm)].map((match) => match[1]);
   assert.equal(snippets.length, 2);
   assert.match(snippets[0], /t\\u0061rget\(1\)/);
   assert.match(snippets[1], /target\(2\)/);
@@ -149,7 +149,7 @@ it("shares overlapping anchored bodies but gives adjacent declarations separate 
     readDefs: true,
     anchors: true,
   });
-  assert.equal(text.match(/2#47EV§  run\(\) \{\}/g)?.length, 1);
+  assert.equal(text.match(/2#47EV§ {2}run\(\) \{\}/g)?.length, 1);
   assert.deepEqual(data, {
     results: [
       { query: "Box", defs: [[path, ["Box", 1, 3, "class", "class Box"], 0]], omittedDefs: 1 },

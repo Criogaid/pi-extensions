@@ -66,7 +66,8 @@ for (const prefix of ["", "a"]) {
     assert.ok(result.text.length <= maxChars && result.text.length >= maxChars - 1);
     assert.deepEqual(result.shownRanges, []);
     const preview = result.text.split("\n").find((line) => line.includes("🙂"));
-    assert.ok(preview && preview.includes(prefix + "🙂") && preview.includes("…"));
+    assert.ok(preview);
+    assert.ok(preview.includes(prefix + "🙂") && preview.includes("…"));
     assert.match(preview, /1/);
     assert.doesNotMatch(preview, /1#/);
   });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { checkError, record, setup } from "../../tests/tool-fixture.ts";
+import { checkError, record, setup } from "./tool-fixture.testing.ts";
 
 it("shares the outline budget across files and preserves the complete small outline", async (t) => {
   const { write, run } = setup(t);
