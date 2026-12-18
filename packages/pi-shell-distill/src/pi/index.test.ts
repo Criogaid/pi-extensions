@@ -24,7 +24,7 @@ function createMockPi() {
   };
   const emit = (event: string, payload: any) => {
     const list = handlers.get(event) ?? [];
-    let last: any = undefined;
+    let last: any;
     for (const fn of list) last = fn(payload);
     return last;
   };
@@ -1142,7 +1142,7 @@ describe("registerShellDistill Pi hook integration", () => {
       details: { fullOutputPath: extBackup },
       isError: false,
     });
-    assert.ok(firstExt && firstExt.content[0].text.includes(extBackup));
+    assert.ok(firstExt?.content[0].text.includes(extBackup));
     const grepExt = emitGrep("tool_result", {
       toolName: "bash",
       toolCallId: "b-r47-ext2",

@@ -59,7 +59,7 @@ it("quickly rejects 1 MiB of interior LF as a diff's trailing newline run", () =
 });
 
 it("quickly rejects a 1 MiB non-passing pytest ID containing repeated double colons", () => {
-  checkLongInput(String.raw`
+  checkLongInput(`
     import { distillTestLines } from "./stages/test-runner.ts";
     const id = "x::".repeat(Math.ceil(inputBytes / 3)).slice(0, inputBytes);
     const line = id + " XPASSED";
