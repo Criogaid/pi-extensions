@@ -3,7 +3,7 @@ import { isAbsolute, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
-import { pluginConfigPath, readPluginConfig } from "./generated/config.ts";
+import { pluginConfigPath, readPluginConfig } from "../generated/config.ts";
 import { TASK_READ, TASK_WRITE } from "./names.ts";
 import { TaskError, validate } from "./schema.ts";
 

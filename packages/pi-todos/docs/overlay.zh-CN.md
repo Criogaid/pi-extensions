@@ -36,7 +36,7 @@
 通过 Pi 的工具输出展开功能，可以用键盘查看所有行。`/tasks` 也会显示完整列表。对于缺少 MouseRegion 的宿主，扩展没有安装替代处理逻辑。
 
 按配置的 `collapseKey` 可在展开面板和仅显示标题与快捷键提示之间切换。
-默认值定义在 [`config.ts`](../src/config.ts) 中，详见[配置项](configuration.zh-CN.md#配置项)。禁用快捷键后不会注册按键。
+默认值定义在 [`config.ts`](../src/pi/config.ts) 中，详见[配置项](configuration.zh-CN.md#配置项)。禁用快捷键后不会注册按键。
 
 ## /tasks 与工具结果
 

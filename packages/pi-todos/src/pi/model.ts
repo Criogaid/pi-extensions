@@ -1,7 +1,7 @@
 /** Pure task transitions and selectors. Only final candidate states can be committed. */
 import { isDeepStrictEqual } from "node:util";
 import type { Static } from "typebox";
-import { utf8Bytes } from "./generated/budgets.ts";
+import { utf8Bytes } from "../generated/budgets.ts";
 import { TASK_READ } from "./names.ts";
 import {
   DEFAULT_TASK_STATUS,

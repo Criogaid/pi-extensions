@@ -42,16 +42,18 @@ npm test -w packages/pi-todos -- src/persistence.integration.test.ts
 
 | 模块 | 职责 |
 | --- | --- |
-| `src/schema.ts` | 输入和结果模式、派生类型、限制、原始输入校验及任务错误。 |
-| `src/model.ts` | 在不修改原状态的前提下计算批量操作结果，校验依赖图，定义状态和依赖语义，提供有输出限制的选择器。 |
-| `src/persistence.ts` | 只支持一种快照格式，严格按分支恢复，不转换也不回退。 |
-| `src/store.ts` | 按会话保存实时状态和恢复失败状态，选择前台会话。 |
-| `src/tool.ts` | 注册两个工具，提交时先持久化再公开新状态，适配结果，处理 `/tasks`。 |
-| `src/context.ts` | 从首次可见的直接或嵌套任务写入之前的状态中提取有大小限制的任务视图，不保存持久状态。 |
-| `src/index.ts` | 接入配置和生命周期，清理界面资源。 |
-| `src/config.ts` | 定义唯一的严格配置模式，解析默认值。 |
-| `src/format.ts`、`src/sanitize.ts`、`src/overlay.ts` | 在终端呈现任务信息。 |
-| `src/host.ts`、`src/overlay-loader.ts` | 处理宿主生命周期和模块加载边界上的错误。 |
+| `src/pi/schema.ts` | 输入和结果模式、派生类型、限制、原始输入校验及任务错误。 |
+| `src/pi/model.ts` | 在不修改原状态的前提下计算批量操作结果，校验依赖图，定义状态和依赖语义，提供有输出限制的选择器。 |
+| `src/pi/persistence.ts` | 只支持一种快照格式，严格按分支恢复，不转换也不回退。 |
+| `src/pi/store.ts` | 按会话保存实时状态和恢复失败状态，选择前台会话。 |
+| `src/pi/tools/tasks.ts` | 注册两个工具，提交时先持久化再公开新状态，适配结果。 |
+| `src/pi/commands/tasks.ts` | 处理 `/tasks` 的任务汇总和详情。 |
+| `src/pi/context.ts`、`src/pi/hooks/task-context.ts` | 从首次可见的直接或嵌套任务写入之前的状态中提取有大小限制的任务视图，不保存持久状态。 |
+| `src/pi/hooks/task-panel.ts` | 在会话事件中按分支恢复任务，管理面板生命周期和折叠快捷键，清理界面资源。 |
+| `src/index.ts` | 读取配置并组装各项注册。 |
+| `src/pi/config.ts` | 定义唯一的严格配置模式，解析默认值。 |
+| `src/pi/render/format.ts`、`src/pi/render/overlay.ts` | 在终端呈现任务信息。 |
+| `src/pi/host.ts`、`src/pi/render/overlay-loader.ts` | 处理宿主生命周期和模块加载边界上的错误。 |
 
 只有已提交的 TaskWrite 或分支恢复才能替换实时任务状态。
 计算批量操作结果、追加快照、公开新状态之间没有 await，因此嵌套写入无法穿插执行。Pi 负责确保 JSONL 写入持久保存。

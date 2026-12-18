@@ -3,7 +3,7 @@
 [English](tool-schema.md) · 简体中文
 
 `TaskRead` 和 `TaskWrite` 共同操作当前会话独有的一份状态。
-工具模式、结果结构和限制定义在 [`schema.ts`](../src/schema.ts) 中，业务状态转换和共用选择器位于 [`model.ts`](../src/model.ts)。
+工具模式、结果结构和限制定义在 [`schema.ts`](../src/pi/schema.ts) 中，业务状态转换和共用选择器位于 [`model.ts`](../src/pi/model.ts)。
 
 ## 任务模型
 
@@ -104,7 +104,7 @@ type DetailPage = { view: "details", tasks: TaskDetail[], nextIds: string[] };
 
 ## 限制
 
-这些限制用于保障安全并控制模型需要关注的信息量，不能通过配置修改。请同步更新 [`LIMITS`](../src/schema.ts)、本节和关联的 README。
+这些限制用于保障安全并控制模型需要关注的信息量，不能通过配置修改。请同步更新 [`LIMITS`](../src/pi/schema.ts)、本节和关联的 README。
 输出预算按序列化 JSON 的 UTF-8 字节计算，存储任务的长度按 JavaScript 字符串长度（UTF-16 码元）计算，文本模式的长度限制和上下文字段的截短按 Unicode 码点计算。
 
 | 输入或视图 | 上限 |

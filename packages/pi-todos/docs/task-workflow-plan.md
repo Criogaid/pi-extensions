@@ -197,7 +197,7 @@ combinations of query arguments are rejected, not silently ignored.
 
 Define bounds for operations, selected IDs, input fields, and view output in one
 schema/policy owner. Derive types, parameter descriptions, and validation from
-those definitions. The implementation defines concrete limits in `src/schema.ts`, documented in
+those definitions. The implementation defines concrete limits in `src/pi/schema.ts`, documented in
 [tool bounds](tool-schema.md#bounds). Do not scatter unrelated magic numbers or
 expose tuning knobs without a demonstrated user need. Views must disclose truncation and provide
 bounded continuation rather than truncate stored data.

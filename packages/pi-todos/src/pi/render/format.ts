@@ -1,6 +1,6 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { countTasks, type Task, type TaskStatus } from "./model.ts";
-import { sanitizeInline } from "./generated/terminal-text.ts";
+import { countTasks, type Task, type TaskStatus } from "../model.ts";
+import { sanitizeInline } from "../../generated/terminal-text.ts";
 
 function idList(ids: readonly string[]): string {
   return ids.map((id) => `#${id}`).join(", ");

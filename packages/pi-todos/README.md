@@ -166,7 +166,7 @@ The view includes requirements and progress for work in progress, then summaries
 ## Limitations
 
 - The panel and `/tasks` require an interactive terminal. Task tools also work headlessly. There are no compatibility paths for older hosts.
-- Programmatic arrays must have an enumerable element at every index and no extra enumerable string keys. Invalid input is rejected before saving changes. [`LIMITS`](src/schema.ts) defines the input and output bounds.
+- Programmatic arrays must have an enumerable element at every index and no extra enumerable string keys. Invalid input is rejected before saving changes. [`LIMITS`](src/pi/schema.ts) defines the input and output bounds.
 
 ## Development
 

@@ -54,16 +54,18 @@ checks packaging without publishing anything.
 
 | Owner | Responsibility |
 | --- | --- |
-| `src/schema.ts` | Input/result schemas, derived types, limits, raw-input validation, and task errors. |
-| `src/model.ts` | Immutable batch evaluation, graph validation, status/dependency semantics, and bounded selectors. |
-| `src/persistence.ts` | One snapshot format; strict branch restoration, never conversion or fallback. |
-| `src/store.ts` | Session-keyed live state, restoration-failure state, and foreground selection. |
-| `src/tool.ts` | Two tool registrations, persist-before-publish commit, result adaptation, and `/tasks`. |
-| `src/context.ts` | Bounded carried-over projection before the first visible direct or wrapped task write. No persistent state. |
-| `src/index.ts` | Configuration and lifecycle wiring; UI resource cleanup. |
-| `src/config.ts` | One strict configuration schema and resolved defaults. |
-| `src/format.ts`, `src/sanitize.ts`, `src/overlay.ts` | Terminal presentation of task facts. |
-| `src/host.ts`, `src/overlay-loader.ts` | Host lifecycle and module-loading error boundaries. |
+| `src/pi/schema.ts` | Input/result schemas, derived types, limits, raw-input validation, and task errors. |
+| `src/pi/model.ts` | Immutable batch evaluation, graph validation, status/dependency semantics, and bounded selectors. |
+| `src/pi/persistence.ts` | One snapshot format; strict branch restoration, never conversion or fallback. |
+| `src/pi/store.ts` | Session-keyed live state, restoration-failure state, and foreground selection. |
+| `src/pi/tools/tasks.ts` | Two tool registrations, persist-before-publish commit and result adaptation. |
+| `src/pi/commands/tasks.ts` | `/tasks` summaries and details. |
+| `src/pi/context.ts`, `src/pi/hooks/task-context.ts` | Bounded carried-over projection before the first visible direct or wrapped task write. No persistent state. |
+| `src/pi/hooks/task-panel.ts` | Branch restoration on session events, overlay lifecycle and the collapse shortcut; UI resource cleanup. |
+| `src/index.ts` | Configuration loading and registration wiring. |
+| `src/pi/config.ts` | One strict configuration schema and resolved defaults. |
+| `src/pi/render/format.ts`, `src/pi/render/overlay.ts` | Terminal presentation of task facts. |
+| `src/pi/host.ts`, `src/pi/render/overlay-loader.ts` | Host lifecycle and module-loading error boundaries. |
 
 Only a committed TaskWrite or branch restoration replaces live task state.
 No await occurs between evaluating a batch, appending its snapshot, and

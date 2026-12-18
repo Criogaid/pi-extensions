@@ -3,8 +3,8 @@
 English · [简体中文](tool-schema.zh-CN.md)
 
 `TaskRead` and `TaskWrite` operate on one session-local state. Their schemas,
-result shapes, and limits live in [`schema.ts`](../src/schema.ts); domain
-transitions and shared selectors live in [`model.ts`](../src/model.ts).
+result shapes, and limits live in [`schema.ts`](../src/pi/schema.ts); domain
+transitions and shared selectors live in [`model.ts`](../src/pi/model.ts).
 
 ## Task model
 
@@ -136,7 +136,7 @@ type DetailPage = { view: "details", tasks: TaskDetail[], nextIds: string[] };
 ## Bounds
 
 These are safety and attention budgets, not configuration options. Update
-[`LIMITS`](../src/schema.ts), this section, and the linked README together.
+[`LIMITS`](../src/pi/schema.ts), this section, and the linked README together.
 Output budgets count UTF-8 bytes of the serialized JSON; the stored-task bound
 counts JavaScript string length (UTF-16 units); text schema bounds and context
 field shortening count Unicode code points.

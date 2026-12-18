@@ -47,7 +47,7 @@ all rows. `/tasks` also exposes the complete list. No fallback for hosts missing
 MouseRegion is installed.
 
 The configured `collapseKey` toggles a heading and shortcut hint. Its default is
-defined in [`config.ts`](../src/config.ts) and documented in
+defined in [`config.ts`](../src/pi/config.ts) and documented in
 [configuration](configuration.md#settings). A disabled shortcut registers no key.
 
 ## /tasks and tool results

@@ -5,7 +5,7 @@
  * Only snapshots preceding those calls supply the carried-over view, e.g. after compaction.
  * Its content and position stay fixed while messages are appended, preserving the shared prefix.
  */
-import { utf8Bytes } from "./generated/budgets.ts";
+import { utf8Bytes } from "../generated/budgets.ts";
 import { activeTasks, isRecord, openBlockers, type TaskState } from "./model.ts";
 import { TASK_READ, TASK_WRITE } from "./names.ts";
 import { decodeSnapshot, TASKS_SNAPSHOT_TYPE } from "./persistence.ts";

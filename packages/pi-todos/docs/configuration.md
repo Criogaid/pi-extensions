@@ -17,7 +17,7 @@ four tools are unsupported.
 
 ## Settings
 
-Defaults are defined in [`config.ts`](../src/config.ts); change this table and
+Defaults are defined in [`config.ts`](../src/pi/config.ts); change this table and
 that schema together.
 
 | Field | Rule | Default |
@@ -84,7 +84,7 @@ explicitly task data; the user's current instructions take precedence.
 Codemode only sends script output to the model: return or print TaskWrite results
 to retain their summary, or use TaskRead when that information was omitted.
 
-Limits live in [`LIMITS`](../src/schema.ts) and are documented in
+Limits live in [`LIMITS`](../src/pi/schema.ts) and are documented in
 [tool bounds](tool-schema.md#bounds). `truncatedFields` identifies shortened
 requirements or progress; the footer counts omitted tasks and directs the model
 to TaskRead. No response acknowledges the view away. The view is transient; no
