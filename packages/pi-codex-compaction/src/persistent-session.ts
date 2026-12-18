@@ -52,7 +52,7 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
   }
 
   pi.registerCommand("persistent", {
-    description: `Toggle persistent reasoning for ${PERSISTENT_MODEL} in this session`,
+    description: `Toggle persistent reasoning in this session for ${PERSISTENT_MODEL} or a model with compat.persistentReasoning`,
     handler: async (args, ctx) => {
       if (args.trim()) {
         ctx.ui.notify("Use /persistent without arguments to toggle persistent reasoning.", "warning");
@@ -65,7 +65,7 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
         return;
       }
       if (!supportsPersistent(ctx.model)) {
-        ctx.ui.notify(`Persistent reasoning requires ${PERSISTENT_MODEL} on openai-responses.`, "warning");
+        ctx.ui.notify(`Persistent reasoning requires ${PERSISTENT_MODEL} or a model with compat.persistentReasoning on openai-responses.`, "warning");
         return;
       }
       const protocol = persistentProtocol(ctx.model);
