@@ -80,6 +80,7 @@ function checkReplaceArguments(args: unknown, report: ReportArgumentIssue) {
   const rules = (args as { replacements?: unknown } | null)?.replacements;
   if (!Array.isArray(rules)) return noArgumentProduct;
   rules.forEach((rule, index) => {
+    // Destructuring a non-object rule gives undefined fields, which the checks below report.
     const { find, replace, literal, flags } = (rule ?? {}) as Record<string, unknown>;
     const item = `replacements[${index}]`;
     const unwritable = typeof replace === "string" ? unwritableTextError(replace) : undefined;

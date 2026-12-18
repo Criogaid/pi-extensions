@@ -369,6 +369,7 @@ export const MODEL_OMITTED_FIELDS: ReadonlySet<ModelOmittedField> = new Set<Mode
   "path",
   ...Object.entries(FACT_FIELDS)
     .filter(([, definition]) => definition.audience === "tui")
+    // Object.entries widens names to string; the filter kept only TUI-audience facts.
     .map(([name]) => name as TuiOnlyFactName),
 ]);
 
@@ -499,6 +500,7 @@ export const ERROR_DEFINITIONS = {
 
 type Definitions = typeof ERROR_DEFINITIONS;
 export type ErrorCode = keyof Definitions;
+// Object.keys widens to string; ERROR_DEFINITIONS is a const literal keyed by ErrorCode.
 export const ERROR_CODES = Object.keys(ERROR_DEFINITIONS) as ErrorCode[];
 /** The facts a failure of `code` carries. */
 export type ErrorFacts<C extends ErrorCode> = C extends ErrorCode
@@ -597,6 +599,7 @@ export const REPORT_SCHEMA = Type.Object({
   cause: opt(CAUSE_SCHEMA),
   ...(Object.fromEntries(
     Object.entries(FACT_FIELDS).map(([name, definition]) => [name, opt(definition.schema)]),
+    // Object.fromEntries loses per-key types; each entry wraps FACT_FIELDS[name].schema.
   ) as { [K in FactName]: ReturnType<typeof Type.Optional<FactSchema<K>>> }),
   next: opt(Type.String()),
 });
@@ -795,6 +798,7 @@ const MESSAGE_OPTIONAL = "INVALID_ARGUMENTS" satisfies ErrorCode;
 
 const REPORT_TOOLS = Object.keys(SCRIPT_OUTPUT_SCHEMAS) as ReportTool[];
 const isMutationTool = (tool: ReportTool): tool is MutationToolName =>
+  // Widen the tuple so includes accepts any report tool; MUTATION_TOOLS is a subset of ReportTool.
   (MUTATION_TOOLS as readonly ReportTool[]).includes(tool);
 const NON_MUTATION_TOOLS = REPORT_TOOLS.filter((tool) => !isMutationTool(tool));
 const COMMON_WIRE_FIELDS = {

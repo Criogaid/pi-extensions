@@ -61,9 +61,10 @@ export type ReportText<R extends Report = Report> = R extends unknown
 
 /** The fields a report states, in schema order; both renderers list them in this order. */
 export function reportEntries(report: ReportText): [string, unknown][] {
-  return Object.keys(REPORT_SCHEMA.properties).flatMap((key) => {
+  return Object.keys(REPORT_SCHEMA.properties).flatMap<[string, unknown]>((key) => {
+    // Reports are plain objects; the keys come from the same schema they follow.
     const value = (report as Record<string, unknown>)[key];
-    return value === undefined ? [] : [[key, value] as [string, unknown]];
+    return value === undefined ? [] : [[key, value]];
   });
 }
 
@@ -156,6 +157,7 @@ function boundFacts<R extends Partial<Report>>(report: R, budget: OutputBudgets)
     ? { ...report, missing: report.missing.map(serializeAbsolutePath) }
     : { ...report };
   for (const [list, omittedField] of BOUNDED_LISTS) {
+    // BOUNDED_LISTS names only array fields of the report.
     const entries = bounded[list] as readonly unknown[] | undefined;
     if (!entries) continue;
     const kept = leadingEntriesWithin(entries, budget.blockBytes);
@@ -163,6 +165,7 @@ function boundFacts<R extends Partial<Report>>(report: R, budget: OutputBudgets)
     bounded[list] = kept;
     bounded[omittedField] = entries.length - kept.length;
   }
+  // Only bounded lists and their omitted counts changed, and both are report fields.
   return bounded as R;
 }
 
@@ -199,6 +202,7 @@ export function reportResult<TDetails extends object | undefined>(
 ): AgentToolResult<TDetails & ReportDetails<SuccessReport>> {
   const bounded = boundFacts(outcome, budget);
   const command = bounded.then_run;
+  // reportEntries copies the stated fields of the report, so the copy keeps its shape.
   const complete = Object.fromEntries(reportEntries(bounded)) as SuccessReport;
   if (bounded.callShowsNextOffset) delete complete.nextOffset;
   if (bounded.payloadShowsCounts) {
@@ -212,6 +216,7 @@ export function reportResult<TDetails extends object | undefined>(
   const receipt =
     !inlineStatus &&
     (payload.length === 0 ||
+      // Set.has only tests membership, so any report key may be looked up.
       reportEntries(complete).some(([key]) => !MODEL_OMITTED_FIELDS.has(key as ModelOmittedField)))
       ? { type: "text" as const, text: renderReport(complete) }
       : undefined;
@@ -226,6 +231,7 @@ export function reportResult<TDetails extends object | undefined>(
       ...details,
       report: complete,
       ...(receipt ? { reportBlockIndex: mutation ? 0 : payload.length } : {}),
+      // The spread keeps the caller's details and adds the ReportDetails fields.
     } as TDetails & ReportDetails<SuccessReport>,
     // Only the settled schema fields go to scripts. "next" is a display instruction.
     ...(mutation
@@ -243,6 +249,7 @@ function failureResult(
   report: FailureReport,
   error: unknown,
 ): AgentToolResult<ReportDetails<FailureReport>> {
+  // reportEntries copies the stated fields of the report, so the copy keeps its shape.
   const complete = Object.fromEntries(reportEntries(report)) as FailureReport;
   const script = statedFields(complete);
   delete script.next;
@@ -295,6 +302,7 @@ function failureNext(
   if (publication === "PUBLISHED" || publication === "UNKNOWN")
     return PUBLICATION_NEXT[publication];
   if (!failure) return undefined;
+  // Only some definitions declare next, and failure.next names one of that code's variants.
   const next = (ERROR_DEFINITIONS[failure.errorCode] as { next?: Record<string, string> }).next;
   return next?.[(failure.next as string | undefined) ?? "default"];
 }
@@ -307,6 +315,7 @@ export function describeFailure(
   facts: MutationFailureFacts = {},
 ): FailureReport {
   const { budget, signal } = context;
+  // The report only reads the path; the cast drops readonly from the caller's list.
   const envelope = { tool, path: context.path as Report["path"] };
   try {
     const failure = classify(error, signal);
@@ -328,6 +337,7 @@ export function describeFailure(
     );
   } catch {
     // Preserve the original diagnostic and the mutation facts known before inspection failed.
+    // UNCLASSIFIED carries no facts beyond the envelope and mutation facts.
     return {
       ...envelope,
       ...facts,

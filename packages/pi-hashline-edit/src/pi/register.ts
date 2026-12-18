@@ -56,6 +56,7 @@ export function registerTools(pi: ExtensionAPI, ctx: ExtensionContext, config: H
   ) => {
     const { renderCall, renderResult } = tool;
     const coerce = createRenderArguments(tool.parameters);
+    // Renderers may see partial or invalid arguments while streaming; they read every field defensively.
     const view = (args: unknown) => coerce(args) as Static<TParams>;
     const registered: ToolDefinition<TParams, TDetails, TState> = {
       ...tool,

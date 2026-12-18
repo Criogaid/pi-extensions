@@ -65,6 +65,7 @@ const EDIT_OPS = {
   prepend: { meaning: "Add lines at the start of the file.", required: ["lines"] },
 } as const satisfies Record<Edit["op"], EditOpSpec>;
 type EditOpName = keyof typeof EDIT_OPS;
+// Object.keys widens to string; EDIT_OPS is a const literal with exactly these keys.
 const EDIT_OP_NAMES = Object.keys(EDIT_OPS) as EditOpName[];
 
 /** Operations in one call; constrained sampling ends a runaway batch at this bound. */
@@ -142,6 +143,7 @@ function editArgumentRules(item: EditOpSchema) {
         if (spec.optional?.includes(field)) return { field };
         return { field, present: { reason: "is not allowed", fix } };
       });
+      // Key the map by unknown so a raw argument value can look it up directly.
       return [action as unknown, { action, rules }] as const;
     }),
   );
@@ -255,6 +257,7 @@ function parseEditArguments(
   rules: ReturnType<typeof editArgumentRules>,
   report: ReportArgumentIssue,
 ): () => Edit[] {
+  // Raw arguments may be any JSON value; reading a field of a non-object gives undefined, which the checks reject.
   const steps = (args as { steps?: unknown } | null)?.steps;
   const drafts = Array.isArray(steps)
     ? steps.map((value: unknown, index) =>

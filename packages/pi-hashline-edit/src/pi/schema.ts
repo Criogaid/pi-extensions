@@ -32,6 +32,7 @@ export function literalUnion<const V extends string>(
   values: readonly V[],
   describe?: (value: V) => string,
 ) {
+  // Callers pass non-empty constant lists, and map keeps the length.
   return Type.Union(
     values.map((value) =>
       describe ? Type.Literal(value, { description: describe(value) }) : Type.Literal(value),

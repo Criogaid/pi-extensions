@@ -468,6 +468,7 @@ export function diffCardRenderers<TArgs>(
       theme: Theme,
       context: { lastComponent?: Component; state: MutationRenderState; cwd: string },
     ) {
+      // Pi passes back the component this renderCall returned last, which is always a Text.
       const text = (context.lastComponent as Text | undefined) ?? new Text("", 0, 0);
       context.state.callText = text;
       text.setText(header(args, theme, context.cwd, context.state.diffCounts));

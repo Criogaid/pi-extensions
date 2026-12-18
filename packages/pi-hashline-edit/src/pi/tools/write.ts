@@ -54,6 +54,7 @@ export function makeWriteOverride(env: MutationToolEnvironment) {
         "Write a complete file in create or overwrite mode. Creates missing parent directories. Use edit or replace for partial changes.",
       promptSnippet: "Write complete file content to a path",
       check: (args, report) => {
+        // Raw arguments may be any JSON value; reading a field of a non-object gives undefined, which the checks reject.
         const content = (args as { content?: unknown } | null)?.content;
         const unwritable = typeof content === "string" ? unwritableTextError(content) : undefined;
         if (unwritable) report("content", unwritable.message);

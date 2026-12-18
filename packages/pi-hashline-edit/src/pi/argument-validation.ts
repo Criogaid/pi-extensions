@@ -75,6 +75,7 @@ export function createRenderArguments(parameters: TSchema): (args: unknown) => u
 }
 
 function parsePathArguments(args: unknown, report: ReportArgumentIssue) {
+  // Raw arguments may be any JSON value; reading a field of a non-object gives undefined, which the checks reject.
   const path = (args as { path?: unknown } | null)?.path;
   const locals: { spelling: string; local: string }[] = [];
   const parse = (spelling: unknown, field: string) => {

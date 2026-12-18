@@ -104,8 +104,10 @@ function resolveSetting<T extends TSchema>(schema: T, value: unknown): Static<T>
         key,
         resolveSetting(property, source[key]),
       ]),
+      // Each property was resolved against its own schema, so the object matches the object schema.
     ) as Static<T>;
   }
+  // Value.Check passed, or the value is the schema's default or an absent optional.
   return (
     Value.Check(schema, value) ? value : Type.IsOptional(schema) ? undefined : Value.Create(schema)
   ) as Static<T>;

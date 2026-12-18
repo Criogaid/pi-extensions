@@ -135,6 +135,7 @@ function checkRecordSize(bytes: number): void {
 async function* nulDelimitedRecords(stream: Readable): AsyncGenerator<Buffer> {
   let pending: Buffer = Buffer.alloc(0);
   for await (const value of stream) {
+    // ripgrep's pipes have no encoding set, so they yield Buffer chunks.
     const chunk = value as Buffer;
     const buf = pending.length ? Buffer.concat([pending, chunk]) : chunk;
     let at = 0;
@@ -264,6 +265,7 @@ export function runRgLines(
     // Records are parsed synchronously; only a completed file waits for its consumer.
     for await (const value of stdout) {
       throwIfCancelled(signal);
+      // ripgrep's pipes have no encoding set, so they yield Buffer chunks.
       const chunk = value as Buffer;
       const buf = pending.length ? Buffer.concat([pending, chunk]) : chunk;
       let at = 0;
