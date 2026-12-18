@@ -6,7 +6,7 @@
  * and a lone CR. Each character encodes 5 bits, taken from the low end, and the first character taken
  * comes last. Check value: line 1, `é🙂`, length 4 gives `R2BJ`.
  */
-export const HASH_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const HASH_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 function fnv1a32(str: string): number {
   let h = 0x811c9dc5;
@@ -27,8 +27,8 @@ function toBase32(n: number, len: number): string {
 }
 
 /** The hash lengths `hashlineEdit.hashLen` accepts. */
-export const HASH_LEN_MIN = 2;
-export const HASH_LEN_MAX = 8;
+const HASH_LEN_MIN = 2;
+const HASH_LEN_MAX = 8;
 export const DEFAULT_HASH_LEN = 4;
 
 export function isHashLen(value: unknown): value is number {
