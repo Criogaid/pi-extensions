@@ -10,7 +10,7 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { projectConfigDirs } from "./agents.ts";
 import { SubagentError } from "./errors.ts";
 import { pluginConfigPath, readPluginConfig } from "../generated/config.ts";
-import { SUBAGENT_TOOL, THINKING_LEVELS } from "./names.ts";
+import { isThinkingLevel, SUBAGENT_TOOL, THINKING_LEVELS } from "./names.ts";
 
 const PLUGIN = "pi-subagents";
 const LEGACY_FILE = "subagent.json";
@@ -55,7 +55,7 @@ function parseModelChoices(config: unknown, file: string): ModelChoice[] {
         `${field}.description must say what the model is good for.`,
       );
     }
-    if (thinking !== undefined && !THINKING_LEVELS.includes(thinking as ThinkingLevel)) {
+    if (thinking !== undefined && !isThinkingLevel(thinking)) {
       throw new SubagentError(
         "INVALID_CONFIG",
         `${field}.thinking "${thinking}" is not one of ${THINKING_LEVELS.join(", ")}.`,
@@ -64,7 +64,7 @@ function parseModelChoices(config: unknown, file: string): ModelChoice[] {
     return {
       ref,
       description: description.trim(),
-      thinking: thinking as ThinkingLevel | undefined,
+      thinking,
     };
   });
 }

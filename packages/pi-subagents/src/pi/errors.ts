@@ -48,6 +48,7 @@ export function errorToolResult<TDetails>(
     isError: true,
     content: [{ type: "text", text: message }],
     details,
+    // The code, message and JSON facts make a JSON object; errorPayload only types the facts as unknown.
     structuredContent: errorPayload(code, message, facts) as JsonObject,
   };
 }

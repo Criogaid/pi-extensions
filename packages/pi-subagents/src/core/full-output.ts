@@ -18,7 +18,7 @@ export function saveFullOutput(session: string, text: string): string | undefine
     mkdirSync(DIRECTORY, { recursive: true });
     writeFileSync(path, text, { encoding: "utf8", flag: "wx" });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") return undefined;
+    if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) return undefined;
   }
   return path;
 }

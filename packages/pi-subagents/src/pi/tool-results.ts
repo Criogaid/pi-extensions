@@ -20,6 +20,7 @@ export function sessionResult(
     isError: true,
     content: [{ type: "text", text }],
     details,
+    // The code, message and JSON facts make a JSON object; errorPayload only types the facts as unknown.
     structuredContent: errorPayload(
       single ? "UNKNOWN_SESSION" : "BATCH_FAILED",
       single

@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { CONFIG_DIR_NAME, getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
-import { THINKING_LEVELS } from "./names.ts";
+import { isThinkingLevel, THINKING_LEVELS } from "./names.ts";
 
 type AgentScope = "bundled" | "user" | "project";
 
@@ -100,19 +100,16 @@ function parseAgent(content: string, scope: AgentScope): AgentDefinition | undef
   ) {
     throw new Error("tools must be a comma-separated string, a list of strings, or null.");
   }
-  if (
-    thinking !== undefined &&
-    thinking !== null &&
-    !THINKING_LEVELS.includes(thinking as ThinkingLevel)
-  ) {
-    throw new Error(`thinking "${thinking}" is not one of ${THINKING_LEVELS.join(", ")}.`);
+  const level = thinking ?? undefined;
+  if (level !== undefined && !isThinkingLevel(level)) {
+    throw new Error(`thinking "${level}" is not one of ${THINKING_LEVELS.join(", ")}.`);
   }
   return {
     name,
     description: frontmatter.description,
     tools: nameList(tools),
     model: model ?? undefined,
-    thinking: (thinking ?? undefined) as ThinkingLevel | undefined,
+    thinking: level,
     role: body.trim(),
     scope,
   };

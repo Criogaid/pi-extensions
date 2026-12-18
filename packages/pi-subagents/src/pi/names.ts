@@ -26,3 +26,7 @@ export const THINKING_LEVELS = [
   "xhigh",
   "max",
 ] as const satisfies readonly ThinkingLevel[];
+
+export function isThinkingLevel(value: unknown): value is ThinkingLevel {
+  return THINKING_LEVELS.some((level) => level === value);
+}
