@@ -9,4 +9,4 @@
 "@criogaid/pi-todos": patch
 ---
 
-The npm package includes technical guides in English and Simplified Chinese. Follow the links in either README to read them offline.
+Include English and Simplified Chinese technical guides in the npm package.

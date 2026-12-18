@@ -2,4 +2,4 @@
 "@criogaid/pi-codex-compaction": patch
 ---
 
-Local clock execution events now include structured results. `clock.curr_time` reports the UTC instant in `utc`, and `clock.sleep` reports measured `elapsedMs` and whether steering interrupted the wait in `interrupted`. Both tools keep their existing model-only exposure and text.
+Clock execution events include structured results: `utc` from `clock.curr_time`, and `elapsedMs` and `interrupted` from `clock.sleep`. Model-only exposure and text are unchanged.

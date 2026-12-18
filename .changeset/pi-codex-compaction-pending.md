@@ -2,20 +2,21 @@
 "@criogaid/pi-codex-compaction": minor
 ---
 
-Added persistent reasoning and updated remote compaction and reasoning effort switching.
+Add persistent reasoning and update V2 transport, retries and reasoning effort handling.
 
-- With the default `openai-responses` endpoint, V2 follows Pi’s transport settings and supports incremental compaction over the same WebSocket connection. Custom compaction endpoints and `openai-codex-responses` continue to use SSE.
-- Relative imports in the source now point directly to `.ts` files, reducing the time Pi spends looking for nonexistent files during startup and plugin reloads.
-- Added the `/persistent` session command to toggle persistent reasoning for `gpt-6.3-astra` on `openai-responses`. Pi’s native footer shows the mode and countdown in place of the thinking level. Turning the mode off restores Pi’s current thinking level.
-- When `/persistent` is enabled, the model’s `baseUrl` determines the protocol. URLs with the same origin as `https://api.openai.com` use the public Responses protocol, with the server managing the clock and deadline. Other URLs default to the Codex protocol. To override the default, set `compat.persistentReasoning.protocol` to `"responses"` or `"codex"` in a model or `modelOverrides` entry in `models.json`. Switching between SSE and WebSocket preserves persistent mode and history.
-- The Codex protocol uses local UTC time reminders, interruptible `clock.sleep`, and `clock.curr_time`. For every 12 hours that elapse on the same task, the next reasoning step refreshes the local 24-hour budget.
-- Reasoning effort rewriting now reads Pi’s updates directly. Regular chat, V2 retries, and checkpoint replay each preserve the initial effort for their own context window. Toggling Codex persistent mode preserves the existing input prefix so providers that support WebSocket continuation can send only new content.
-- Fixed a bug where toggling `/persistent` or loading tools after another extension inserted a task moved subsequent system updates to the start of the request. Re-enabling persistent mode after a reload also keeps local clock declarations consistent across the history.
-- By default, V2 requests omit the echoed tool list, per-item usage attribution, delta sequence numbers, and initial reasoning ciphertext. Regular requests eligible for WebSocket reuse and V2 requests use the same feature and response reduction headers. Explicit response reduction headers in model and authentication settings are preserved.
-- Manual compaction and overflow recovery that requires retrying the current chat request use the full number of retries configured in Pi’s `retry.provider.maxRetries`. Other automatic compactions still allow at most 2 additional attempts. The default is 2 retries when unset. Setting it to 0 disables retries.
-- V2 compaction omits the regular chat JSON Schema for the GPT-5, GPT-5.1, GPT-5.2 (excluding GPT-5.2-Codex), and GPT-5.4-Nano families so the final answer format does not constrain the summary. Other text settings and regular chat are unchanged.
-- While `openai-codex-responses` waits for V2 response headers, a `DOMException` named `TimeoutError` from the adapter timer can trigger a retry if the retry budget allows. With standard `openai-responses`, an SDK timeout waiting for headers produces an `AbortError`, which never triggers a retry. Both adapters classify network errors the same way when reading response bodies and waiting for headers. Canceling compaction still stops it immediately.
-- When a reasoning effort update moves into history with the assistant’s reply, V2 sends only one update for that change and continues to reuse the regular request’s prefix, cache key, and request parameters. If the origin of trailing items is ambiguous, V2 uses Pi’s serialization for the current request.
-- With reasoning effort rewriting enabled, regular Codex Responses requests and V2 requests on Pi 1.7.0 preserve Pi’s initial reasoning effort and subsequent changes recorded in history.
-- When an earlier request hook appends user items that prevent V2 from matching messages to their sources, V2 rebuilds the history to keep hidden messages out of the plaintext portion of the checkpoint.
-- When V2 is off or unavailable, Pi warns users before text compaction would discard encrypted history from the previous V2 checkpoint and explains how to use `/tree` to return to the point before compaction.
+- Add `/persistent` to toggle persistent reasoning in a session for `gpt-6.3-astra`, or another model that declares `compat.persistentReasoning`, on `openai-responses`. Pi's footer shows the mode and remaining time in place of the thinking level. Turning it off restores Pi's thinking level.
+- Models on the `https://api.openai.com` origin use the Responses protocol with a server-managed deadline. Other URLs use the Codex protocol. `compat.persistentReasoning.protocol` (`"responses"` or `"codex"`) in `models.json` overrides the choice.
+- The Codex protocol adds UTC time reminders and local `clock.curr_time` and interruptible `clock.sleep` tools. Each task has a 24-hour budget, renewed on the first request after 12 hours.
+- Persistent mode turns off with a notice when text compaction or a branch switch drops the task's deadline, or when the model or provider changes. Switching between SSE and WebSocket keeps it.
+- On `openai-responses` without a custom compaction endpoint, V2 uses Pi's transport, including WebSocket. Other routes use SSE.
+- V2 requests, and regular requests on a custom transport while V2 is on, omit the echoed tool list, usage attribution, delta sequence numbers and initial reasoning ciphertext. Same-name headers in model or authentication settings take precedence.
+- V2 requests omit `max_output_tokens`.
+- V2 omits the `json_schema` text format for GPT-5, GPT-5.1, GPT-5.2 (except GPT-5.2-Codex) and GPT-5.4-Nano.
+- Manual compaction, and overflow recovery that retries the current request, use `retry.provider.maxRetries`. Other automatic compactions retry at most twice. The default is 2.
+- On `openai-codex-responses`, V2 retries a timeout while waiting for response headers.
+- Reasoning effort rewriting keeps each context window's initial effort for regular requests, V2 retries and checkpoint replay, and does not resend an effort update already in history.
+- Toggling persistent mode or loading tools keeps the request prefix unchanged.
+- When V2 is off or unavailable, warn before text compaction drops encrypted history from a V2 checkpoint.
+- V2 keeps user items it cannot match to Pi messages out of the checkpoint plaintext.
+- Reject settings with an invalid `version` even when no other field is set.
+- Load faster by importing `.ts` source files directly.

@@ -7,8 +7,8 @@
 "@criogaid/pi-subagents": minor
 ---
 
-**Breaking:** Plugin settings now live in `extensions/<plugin>/config.json` under the user's Pi directory or a trusted project's `.pi` directory. On first use, plugins verify the new configuration before removing the old file or the corresponding settings key. If both configurations exist, a valid new configuration takes precedence. Code Map and Hashline use the same line anchor length.
+**Breaking:** Plugin settings move to `extensions/<plugin>/config.json` in the Pi agent directory or a trusted project's `.pi` directory. Old settings migrate on first load after the new file is verified. A valid new file takes precedence over old settings.
 
-- Migration rewrites files in trusted projects: it removes the `hashlineEdit` and `shellDistill` keys from `.pi/settings.json`, deletes `.pi/subagent.json`, and creates the new files. Teams that commit `.pi/` should upgrade together, because older versions no longer find those settings.
-- Migration is one-way. Downgrading after it runs falls back to defaults; restore the old file or key by hand if needed.
-- Once migrated, plugins ignore the old location. Edit only the new `config.json`.
+- In trusted projects, Hashline and Shell Distill remove their `hashlineEdit` and `shellDistill` keys from `.pi/settings.json`, and Subagents deletes `.pi/subagent.json`.
+- Migration is one-way. Old locations are no longer read after migration.
+- Code Map reads Hashline's `hashLen` from the same files and reads project values only in trusted projects.

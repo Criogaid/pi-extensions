@@ -7,4 +7,4 @@
 "@criogaid/pi-todos": patch
 ---
 
-Plugin messages now appear in English.
+Show plugin messages in English.
