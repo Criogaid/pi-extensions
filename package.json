@@ -15,7 +15,7 @@
     "test": "npm test --workspaces",
     "typecheck": "npm run typecheck --workspaces",
     "check": "npm run check:root && npm run check --workspaces",
-    "check:root": "tsc --noEmit && biome check scripts shared && node --test \"scripts/*.test.ts\" \"scripts/automation/*.test.ts\"",
+    "check:root": "tsc --noEmit && biome check scripts shared && node --test \"shared/*.test.ts\" \"scripts/*.test.ts\" \"scripts/automation/*.test.ts\"",
     "changeset": "changeset",
     "version-packages": "changeset version && npm install --package-lock-only --ignore-scripts"
   },

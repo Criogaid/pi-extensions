@@ -43,11 +43,11 @@ A result has three readers. Build all three from the same facts.
 - `structuredContent` is what codemode scripts receive. Declare `outputSchema` for a tool that returns data, and build the value directly, never by parsing display text.
 - `details` is plain JSON for renderers and replay. Keep script data out of it.
 
-Report a failure with `isError: true` and `structuredContent` shaped `{ error, message, ...facts }`, plus a readable sentence in `content`. `error` is an UPPER_SNAKE code. Use the shared codes for shared situations (`INVALID_ARGUMENTS`, `INVALID_CONFIG`, `ABORTED`, `STORAGE_ERROR`) and a package code such as `FILE_CHANGED` otherwise. Name the failing argument path `field` and the failing batch item `index`.
+Report a failure with `isError: true` and `structuredContent` shaped `{ error, message, ...facts }`, plus a readable sentence in `content`. `error` is an UPPER_SNAKE code. Use the shared codes for shared situations (`INVALID_ARGUMENTS`, `INVALID_CONFIG`, `ABORTED`, `STORAGE_ERROR`) and a package code such as `FILE_CHANGED` otherwise. Name the failing argument path `field` and the failing batch item `index`. Build the object with `errorPayload` from `shared/errors.ts`.
 
 ## Output limits
 
-- Bound every model-facing output, counted in UTF-8 bytes. Size budgets from the model's context window, giving each tool a share and falling back to Pi's 50 KB when the window is unknown. Deviation: Pi suggests a fixed 50 KB or 2000 lines; windows range from 128K to 1M tokens, so a fixed size is either cramped or wasteful.
+- Bound every model-facing output, counted in UTF-8 bytes. Size budgets from the model's context window, giving each tool a share with `windowShareBytes` from `shared/budgets.ts`, which falls back to Pi's 50 KB when the window is unknown. Deviation: Pi suggests a fixed 50 KB or 2000 lines; windows range from 128K to 1M tokens, so a fixed size is either cramped or wasteful.
 - A pageable tool, such as file reads, slices, searches, outlines and task lists, returns a continuation position and states what remains. Deviation: Pi's pattern saves the full output to a temporary file; the source stays readable, so another page serves better than a copy.
 - Streamed or log-like output, such as command output and subagent transcripts, keeps the tail with `truncateTail`, saves the full text to a file and names its path.
 - Name limits with their units, and distinguish bytes, UTF-16 code units and tokens. Keep BOM, CRLF, lone CR and surrogate pairs intact at every cut.
@@ -56,7 +56,7 @@ Report a failure with `isError: true` and `structuredContent` shaped `{ error, m
 ## Rendering
 
 - Prefer Pi's exported pieces: `truncateToVisualLines` for collapsed previews, `renderDiff` for diffs, and `context.keyHint()` or `context.keyText()` for key hints, because an imported `keyHint` can resolve another copy of Pi and print empty keys. Reuse `context.lastComponent` and use `Text` with zero padding.
-- Pi's `Text` keeps control characters, so pass every string from the model, files or other processes through the shared sanitizers before display: `escapeControls` for multi-line text, `sanitizeInline` for single-line fields.
+- Pi's `Text` keeps control characters, so pass every string from the model, files or other processes through the sanitizers in `shared/terminal-text.ts` before display: `escapeControls` for multi-line text, `sanitizeInline` for single-line fields.
 - Before slicing `content` with offsets or segments stored in `details`, compare the text hash recorded in `details`. On a mismatch, show `content` as is, because another extension's `tool_result` hook may have rewritten it.
 - Pi's HTML export draws `bash`, `read`, `write`, `edit` and `ls` from its own template and every other tool with its renderer.
 
