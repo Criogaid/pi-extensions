@@ -108,7 +108,7 @@ Pi 在 Linux 下运行，且环境中同时有 `WSL_DISTRO_NAME` 和 `WT_SESSION
 npm run check -w packages/pi-file-links
 ```
 
-使用 Node.js 22.19 或更新版本，开发依赖对齐 Pi 1.10.0。Pi 根据 [package.json](package.json) 中的 `pi.extensions` 加载 [插件入口](extensions/file-links.ts)，运行时使用 Pi 提供的模块。
+需要 Pi 0.84.0 或更新版本，该版本加入了 `pi.registerMarkdownTransformer`；更旧的版本会在加载时报错并指出缺少的接口。使用 Node.js 22.19 或更新版本，开发依赖对齐 Pi 1.10.0。Pi 根据 [package.json](package.json) 中的 `pi.extensions` 加载 [插件入口](extensions/file-links.ts)，运行时使用 Pi 提供的模块。
 
 在 WSL 里运行测试时，[扩展测试](https://github.com/Criogaid/pi-extensions/blob/main/packages/pi-file-links/test/extension.test.ts) 还会用系统自带的 `wslpath -w` 核对 Pi 发给终端的链接目标。
 

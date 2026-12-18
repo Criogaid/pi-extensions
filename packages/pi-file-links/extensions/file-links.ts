@@ -26,6 +26,9 @@ function existingFileUrl(text: string, context: FileContext): string | undefined
  * Display only: the saved session keeps the original Markdown.
  */
 export default function (pi: ExtensionAPI) {
+  if (typeof pi.registerMarkdownTransformer !== "function") {
+    throw new Error("pi-file-links requires Pi 0.84.0 or later (pi.registerMarkdownTransformer).");
+  }
   let files: FileContext = { cwd: process.cwd(), home: homedir(), wsl: detectWslPaths() };
 
   pi.on("session_start", (_event, ctx) => {
