@@ -4,7 +4,9 @@
  * these first.
  */
 
-const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+// C0 and C1 controls except tab and LF, Unicode line separators, and bidi controls.
+const CONTROL =
+  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
 // CSI, OSC/DCS/SOS/PM/APC with their payload, and two-byte ESC sequences, in one pass so a bare
 // ESC before a sequence cannot consume the next character.
 const ESCAPE_SEQUENCE =
@@ -16,7 +18,8 @@ const BIDI = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 /**
  * For multi-line content shown verbatim, such as source, command or subagent output: show each
- * control character as `\uXXXX`, keeping tab and LF for layout.
+ * control, Unicode line separator and bidi control character as `\uXXXX`, keeping tab and LF for
+ * layout, so the text can neither drive the terminal nor reorder how it reads.
  */
 export function escapeControls(text: string): string {
   return text.replace(CONTROL, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
