@@ -160,6 +160,7 @@ export function parseCheckpointDetails(value: unknown): CodexCheckpointDetails |
   }
   try {
     const item = validateCompactionItem(value.replacementHistory.at(-1));
+    // Every field was checked above and the last history item was just validated.
     const parsed = structuredClone(value) as unknown as CodexCheckpointDetails;
     parsed.replacementHistory[parsed.replacementHistory.length - 1] = item;
     return parsed;

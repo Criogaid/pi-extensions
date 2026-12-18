@@ -694,16 +694,17 @@ function withoutImages(messages: Message[]): Message[] {
       .map((part) =>
         part.type === "image" ? { type: "text" as const, text: BLOCKED_IMAGE_TEXT } : part,
       )
-      .filter(
-        (part, index, parts) =>
-          !(
-            part.type === "text" &&
-            part.text === BLOCKED_IMAGE_TEXT &&
-            index > 0 &&
-            parts[index - 1].type === "text" &&
-            (parts[index - 1] as { text: string }).text === BLOCKED_IMAGE_TEXT
-          ),
-      );
+      .filter((part, index, parts) => {
+        const previous = parts[index - 1];
+        return !(
+          part.type === "text" &&
+          part.text === BLOCKED_IMAGE_TEXT &&
+          previous?.type === "text" &&
+          previous.text === BLOCKED_IMAGE_TEXT
+        );
+      });
+    // The role is user or toolResult and the parts are text or image, which both roles accept;
+    // TypeScript loses the role-to-content pairing when the union is spread.
     return { ...message, content } as Message;
   });
 }

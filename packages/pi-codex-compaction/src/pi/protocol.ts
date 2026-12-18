@@ -171,6 +171,7 @@ function replaceMarker(
   replacementHistory: readonly JsonObject[],
   onReplay?: (items: readonly JsonObject[]) => void,
 ): JsonObject[] {
+  // The caller passes the only item where markerCount found a marker, which needs a content array.
   const content = item.content as unknown[];
   const index = content.findIndex(
     (part) =>
@@ -179,6 +180,7 @@ function replaceMarker(
       typeof part.text === "string" &&
       part.text.includes(marker),
   );
+  // markerCount found the marker in this item, so findIndex matched a text part.
   const part = content[index] as JsonObject & { text: string };
   const at = part.text.indexOf(marker);
   const text = (value: string) => (value.trim() ? [{ ...part, text: value }] : []);
