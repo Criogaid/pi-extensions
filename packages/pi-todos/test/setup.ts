@@ -5,10 +5,10 @@ import { afterAll, beforeEach } from "vitest";
 
 const testHome = mkdtempSync(join(tmpdir(), "pi-todos-test-home-"));
 const originalEnv = {
-	HOME: process.env.HOME,
-	USERPROFILE: process.env.USERPROFILE,
-	PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
-	XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+  HOME: process.env.HOME,
+  USERPROFILE: process.env.USERPROFILE,
+  PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
+  XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
 };
 process.env.HOME = testHome;
 process.env.USERPROFILE = testHome;
@@ -17,19 +17,19 @@ process.env.PI_CODING_AGENT_DIR = agentDir;
 delete process.env.XDG_CONFIG_HOME;
 
 beforeEach(async () => {
-	process.env.PI_CODING_AGENT_DIR = agentDir;
-	delete process.env.XDG_CONFIG_HOME;
-	// Import after setting the isolated home so config reads and test mocks use it.
-	const store = await import("../src/store.js");
-	store.__resetState();
-	rmSync(join(testHome, ".config", "pi-todos", "config.json"), { force: true });
-	rmSync(join(agentDir, "extensions", "pi-todos", "config.json"), { force: true });
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  delete process.env.XDG_CONFIG_HOME;
+  // Import after setting the isolated home so config reads and test mocks use it.
+  const store = await import("../src/store.js");
+  store.__resetState();
+  rmSync(join(testHome, ".config", "pi-todos", "config.json"), { force: true });
+  rmSync(join(agentDir, "extensions", "pi-todos", "config.json"), { force: true });
 });
 
 afterAll(() => {
-	for (const [key, value] of Object.entries(originalEnv)) {
-		if (value === undefined) delete process.env[key];
-		else process.env[key] = value;
-	}
-	rmSync(testHome, { recursive: true, force: true });
+  for (const [key, value] of Object.entries(originalEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  rmSync(testHome, { recursive: true, force: true });
 });

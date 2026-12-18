@@ -15,47 +15,47 @@ const sessions = new Map<string, TaskState | Error>();
 let foreground: string | undefined;
 
 export function getTaskState(sessionId: string): TaskState {
-	const state = sessions.get(sessionId);
-	if (state instanceof Error)
-		throw new TaskError(
-			"unavailable",
-			"session",
-			"task restoration failed; start a new session or select a valid branch",
-		);
-	return state ?? EMPTY_STATE;
+  const state = sessions.get(sessionId);
+  if (state instanceof Error)
+    throw new TaskError(
+      "unavailable",
+      "session",
+      "task restoration failed; start a new session or select a valid branch",
+    );
+  return state ?? EMPTY_STATE;
 }
 
 export function setTaskState(sessionId: string, state: TaskState): void {
-	sessions.set(sessionId, state);
+  sessions.set(sessionId, state);
 }
 
 export function failSession(sessionId: string, error: Error): void {
-	sessions.set(sessionId, error);
+  sessions.set(sessionId, error);
 }
 
 export function evictSession(sessionId: string): void {
-	sessions.delete(sessionId);
+  sessions.delete(sessionId);
 }
 
 export function getForeground(): string | undefined {
-	return foreground;
+  return foreground;
 }
 
 export function setForeground(sessionId: string): void {
-	foreground = sessionId;
+  foreground = sessionId;
 }
 
 export function clearForeground(): void {
-	foreground = undefined;
+  foreground = undefined;
 }
 
 export function getForegroundState(): TaskState {
-	const state = foreground === undefined ? undefined : sessions.get(foreground);
-	return state === undefined || state instanceof Error ? EMPTY_STATE : state;
+  const state = foreground === undefined ? undefined : sessions.get(foreground);
+  return state === undefined || state instanceof Error ? EMPTY_STATE : state;
 }
 
 /** Drop all module state. The store is process-global, so test isolation needs this. */
 export function __resetState(): void {
-	sessions.clear();
-	foreground = undefined;
+  sessions.clear();
+  foreground = undefined;
 }

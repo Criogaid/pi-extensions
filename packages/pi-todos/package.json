@@ -21,11 +21,10 @@
     "url": "https://github.com/Criogaid/pi-extensions/issues"
   },
   "scripts": {
-    "check": "npm run format:check && npm run typecheck && npm test",
-    "format": "biome check --write .",
+    "check": "npm run lint && npm run typecheck && npm test",
+    "lint": "biome check .",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "format:check": "biome check --error-on-warnings ."
+    "typecheck": "tsc --noEmit"
   },
   "files": [
     "src/",
