@@ -9,7 +9,7 @@ import { EXT_TO_KEY, LANG_SPECS, normalizeOutlineExt } from "./outline/languages
 import { outlineMarkdown } from "./outline/markdown.ts";
 import { parseEntries } from "./outline/parse.ts";
 import type { FileOutline, OutlineEntry } from "./outline/types.ts";
-import { clampText } from "./text.ts";
+import { clampText, utf8Bytes } from "./text.ts";
 
 export const MAX_OUTLINE_DEPTH = 64;
 
@@ -123,18 +123,18 @@ export async function outlineFile(
 
 export function formatOutline(
   outline: FileOutline,
-  options: { readonly maxChars?: number } = {},
+  options: { readonly maxBytes?: number } = {},
 ): string {
   const symNote = outline.filter
     ? `${outline.entries.length}/${outline.totalSymbols} symbols matching "${outline.filter}"`
     : `${outline.entries.length} symbols`;
   const header = `${outline.path} · ${outline.totalLines} lines (${outline.language}, ${symNote})`;
-  const maxChars = options.maxChars;
+  const maxBytes = options.maxBytes;
   if (outline.entries.length === 0) {
-    return maxChars !== undefined ? clampText(header, maxChars) : header;
+    return maxBytes !== undefined ? clampText(header, maxBytes) : header;
   }
   const outRows: string[] = [header];
-  let used = header.length;
+  let used = utf8Bytes(header);
   let omitted = 0;
 
   // Detect duplicate short names so disambiguating qualified names are visible when needed.
@@ -153,13 +153,13 @@ export function formatOutline(
         : "";
     let row = `${indent}[${span}] ${e.signature}${qNote}`;
 
-    if (maxChars !== undefined && used + row.length + 1 > maxChars) {
+    if (maxBytes !== undefined && used + utf8Bytes(row) + 1 > maxBytes) {
       if (i === 0) {
-        // Bound even the first row strictly within maxChars while preserving the span locator.
-        const avail = Math.max(24, maxChars - used - 2);
+        // Bound even the first row strictly within maxBytes while preserving the span locator.
+        const avail = Math.max(24, maxBytes - used - 2);
         row = clampText(row, avail);
         outRows.push(row);
-        used += row.length + 1;
+        used += utf8Bytes(row) + 1;
         omitted = outline.entries.length - 1;
         break;
       }
@@ -167,28 +167,28 @@ export function formatOutline(
       break;
     }
     outRows.push(row);
-    used += row.length + 1;
+    used += utf8Bytes(row) + 1;
   }
 
-  if (maxChars !== undefined && omitted > 0) {
-    const note = `[... ${omitted} symbols omitted by ${maxChars}c budget; pass filter to narrow]`;
-    while (outRows.length > 1 && outRows.join("\n").length + note.length + 1 > maxChars) {
+  if (maxBytes !== undefined && omitted > 0) {
+    const note = `[... ${omitted} symbols omitted by ${maxBytes}-byte budget; pass filter to narrow]`;
+    while (outRows.length > 1 && utf8Bytes(outRows.join("\n")) + utf8Bytes(note) + 1 > maxBytes) {
       outRows.pop();
       omitted++;
     }
-    const finalNote = `[... ${omitted} symbols omitted by ${maxChars}c budget; pass filter to narrow]`;
-    if (outRows.join("\n").length + finalNote.length + 1 <= maxChars) {
+    const finalNote = `[... ${omitted} symbols omitted by ${maxBytes}-byte budget; pass filter to narrow]`;
+    if (utf8Bytes(outRows.join("\n")) + utf8Bytes(finalNote) + 1 <= maxBytes) {
       outRows.push(finalNote);
     } else {
       const shortNote = `[... +${omitted} omitted]`;
-      if (outRows.join("\n").length + shortNote.length + 1 <= maxChars) {
+      if (utf8Bytes(outRows.join("\n")) + utf8Bytes(shortNote) + 1 <= maxBytes) {
         outRows.push(shortNote);
       }
     }
   }
   const finalOut = outRows.join("\n");
-  if (maxChars !== undefined && finalOut.length > maxChars) {
-    return clampText(finalOut, maxChars);
+  if (maxBytes !== undefined && utf8Bytes(finalOut) > maxBytes) {
+    return clampText(finalOut, maxBytes);
   }
   return finalOut;
 }

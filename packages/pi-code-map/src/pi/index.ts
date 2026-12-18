@@ -17,9 +17,10 @@ import { LOCAL_BUNDLE } from "../core/local-dependencies.ts";
 import { locateSymbolsWithLayout } from "../core/locate.ts";
 import { formatOutline, outlineFile } from "../core/outline.ts";
 import { FILE_BLOCK_SEPARATOR, joinFileBlocks, type OutputBlock } from "../core/output-layout.ts";
-import { pagePlan, planSlices, renderPlan, SLICE_PAGE_CHARS } from "../core/slice.ts";
-import { clampText, splitBudget } from "../core/text.ts";
+import { pagePlan, planSlices, renderPlan } from "../core/slice.ts";
+import { clampText, splitBudget, utf8Bytes } from "../core/text.ts";
 import { readPluginConfig } from "../generated/config.ts";
+import { codeMapBudgets } from "./budgets.ts";
 import { cardDetails, codeMapRenderers } from "./render.ts";
 import {
   directoryOutput,
@@ -33,8 +34,6 @@ import {
   sliceOutput,
   textContent,
 } from "./script-output.ts";
-
-const DEFAULT_OUTLINE_BUDGET_CHARS = 24_000;
 
 /** Request provider strict JSON Schema sampling when supported; fall back gracefully otherwise. */
 const STRICT_SAMPLING = {
@@ -79,19 +78,16 @@ function batchFailure(failures: readonly Failure[]): Failure {
       };
 }
 
-/** Budget per block of a batch joined by blank lines. */
-function allocateBlockBudgets(lengths: readonly number[], totalChars: number): number[] {
-  const separatorChars = (lengths.length - 1) * FILE_BLOCK_SEPARATOR.length;
-  return splitBudget(lengths, totalChars - separatorChars);
+/** Budget in bytes per block of a batch joined by blank lines. */
+function allocateBlockBudgets(sizes: readonly number[], totalBytes: number): number[] {
+  const separatorBytes = (sizes.length - 1) * FILE_BLOCK_SEPARATOR.length;
+  return splitBudget(sizes, totalBytes - separatorBytes);
 }
 
 /** Text of a failed batch: the failure of the whole batch first, then that of each item. */
-function failedBatchText(failure: Failure, itemTexts: readonly string[], maxChars: number): string {
+function failedBatchText(failure: Failure, itemTexts: readonly string[], maxBytes: number): string {
   const heading = itemTexts.length > 1 ? `${formatFailure(failure)}\n` : "";
-  const budgets = allocateBlockBudgets(
-    itemTexts.map((text) => text.length),
-    maxChars - heading.length,
-  );
+  const budgets = allocateBlockBudgets(itemTexts.map(utf8Bytes), maxBytes - utf8Bytes(heading));
   return (
     heading + itemTexts.map((text, i) => clampText(text, budgets[i])).join(FILE_BLOCK_SEPARATOR)
   );
@@ -208,9 +204,11 @@ export function registerCodeMap(pi: ExtensionAPI): void {
     ...codeMapRenderers("locate"),
     async execute(_id, params, signal, _onUpdate, ctx) {
       const { cwd } = ctx;
+      const { locateBytes } = codeMapBudgets(ctx.model?.contextWindow);
       try {
         const hashLen = getSessionHashLen(ctx);
         const res = await locateSymbolsWithLayout({
+          maxBytes: locateBytes,
           cwd,
           queries: params.queries,
           path: params.path,
@@ -226,7 +224,11 @@ export function registerCodeMap(pi: ExtensionAPI): void {
         const { text, files, report, ...facts } = res;
         return {
           content: textContent(text),
-          structuredContent: locateOutput(report, { anchors: params.anchors ?? false, hashLen }),
+          structuredContent: locateOutput(
+            report,
+            { anchors: params.anchors ?? false, hashLen },
+            locateBytes,
+          ),
           details: { ...facts, ...cardDetails(text, files) },
         };
       } catch (err) {
@@ -259,6 +261,7 @@ export function registerCodeMap(pi: ExtensionAPI): void {
     ...codeMapRenderers("outline"),
     async execute(_id, params, signal, _onUpdate, ctx) {
       const { cwd } = ctx;
+      const { outlineBytes } = codeMapBudgets(ctx.model?.contextWindow);
       const parsed = await Promise.all(
         params.paths.map(async (rawPath) => {
           throwIfAborted(signal);
@@ -267,16 +270,18 @@ export function registerCodeMap(pi: ExtensionAPI): void {
             if (statSync(abs, { throwIfNoEntry: false })?.isDirectory()) {
               const { maxDepth, filter } = params;
               const res = await outlineDirectory(abs, rawPath, { cwd, maxDepth, filter, signal });
-              const render = (maxChars?: number) => formatDirectoryOutline(res, maxChars);
-              return { path: rawPath, output: directoryOutput(res), render, fullText: render() };
+              const render = (maxBytes?: number) => formatDirectoryOutline(res, maxBytes);
+              const output = directoryOutput(res, outlineBytes);
+              return { path: rawPath, output, render, fullText: render() };
             }
             const res = await outlineFile(abs, {
               displayPath: rawPath,
               maxDepth: params.maxDepth,
               filter: params.filter,
             });
-            const render = (maxChars?: number) => formatOutline(res, { maxChars });
-            return { path: rawPath, output: fileOutlineOutput(res), render, fullText: render() };
+            const render = (maxBytes?: number) => formatOutline(res, { maxBytes });
+            const output = fileOutlineOutput(res, outlineBytes);
+            return { path: rawPath, output, render, fullText: render() };
           } catch (err) {
             throwIfAborted(signal);
             const failure = failureOf(err);
@@ -301,7 +306,7 @@ export function registerCodeMap(pi: ExtensionAPI): void {
             failedBatchText(
               failure,
               parsed.map((p) => p.fullText),
-              DEFAULT_OUTLINE_BUDGET_CHARS,
+              outlineBytes,
             ),
           ),
           structuredContent: outlineOutput(results, failure),
@@ -310,13 +315,13 @@ export function registerCodeMap(pi: ExtensionAPI): void {
       }
 
       const budgets = allocateBlockBudgets(
-        parsed.map((p) => p.fullText.length),
-        DEFAULT_OUTLINE_BUDGET_CHARS,
+        parsed.map((p) => utf8Bytes(p.fullText)),
+        outlineBytes,
       );
       const joined = joinFileBlocks(
         parsed.map((p, i): OutputBlock => {
           if (p.failure) return { text: clampText(p.fullText, budgets[i]) };
-          const text = p.fullText.length > budgets[i] ? p.render(budgets[i]) : p.fullText;
+          const text = utf8Bytes(p.fullText) > budgets[i] ? p.render(budgets[i]) : p.fullText;
           return { text, file: { path: p.path } };
         }),
       );
@@ -358,6 +363,7 @@ export function registerCodeMap(pi: ExtensionAPI): void {
     async execute(_id, params, signal, _onUpdate, ctx) {
       const { cwd } = ctx;
       const hashLen = getSessionHashLen(ctx);
+      const { sliceBytes } = codeMapBudgets(ctx.model?.contextWindow);
 
       // Each file's targets and dependency options belong in its files[] entry.
       if (params.files) {
@@ -385,8 +391,8 @@ export function registerCodeMap(pi: ExtensionAPI): void {
               });
               return {
                 plan,
-                output: sliceFileOutput(plan, pagePlan(plan)),
-                full: renderPlan(plan, SLICE_PAGE_CHARS),
+                output: sliceFileOutput(plan, pagePlan(plan, sliceBytes)),
+                full: renderPlan(plan, sliceBytes, sliceBytes),
               };
             } catch (err) {
               throwIfAborted(signal);
@@ -408,15 +414,15 @@ export function registerCodeMap(pi: ExtensionAPI): void {
           const errorTexts = preliminary.flatMap((p) => (p.failure ? [p.errorText] : []));
           return {
             isError: true,
-            content: textContent(failedBatchText(failure, errorTexts, SLICE_PAGE_CHARS)),
+            content: textContent(failedBatchText(failure, errorTexts, sliceBytes)),
             structuredContent: sliceOutput(files, failure),
             details: { files: files.length, succeeded: 0, error: formatFailure(failure) },
           };
         }
 
         const budgets = allocateBlockBudgets(
-          preliminary.map((p) => (p.failure ? p.errorText.length : p.full.text.length)),
-          SLICE_PAGE_CHARS,
+          preliminary.map((p) => utf8Bytes(p.failure ? p.errorText : p.full.text)),
+          sliceBytes,
         );
         const blocks: OutputBlock[] = [];
         let totalSlices = 0;
@@ -428,7 +434,10 @@ export function registerCodeMap(pi: ExtensionAPI): void {
             if (text !== p.errorText) anyTruncated = true;
             continue;
           }
-          const res = p.full.text.length > budgets[i] ? renderPlan(p.plan, budgets[i]) : p.full;
+          const res =
+            utf8Bytes(p.full.text) > budgets[i]
+              ? renderPlan(p.plan, budgets[i], sliceBytes)
+              : p.full;
           blocks.push(res);
           totalSlices += res.resolvedRanges.length;
           if (res.truncated) anyTruncated = true;
@@ -463,11 +472,11 @@ export function registerCodeMap(pi: ExtensionAPI): void {
           ...readRequestOf({ ...params, path }, {}),
           hashLen,
         });
-        const res = renderPlan(plan, SLICE_PAGE_CHARS);
+        const res = renderPlan(plan, sliceBytes, sliceBytes);
         throwIfAborted(signal);
         return {
           content: textContent(res.text),
-          structuredContent: sliceOutput([sliceFileOutput(plan, pagePlan(plan))]),
+          structuredContent: sliceOutput([sliceFileOutput(plan, pagePlan(plan, sliceBytes))]),
           details: {
             slices: res.resolvedRanges.length,
             truncated: res.truncated,

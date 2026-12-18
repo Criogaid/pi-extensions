@@ -35,7 +35,7 @@ import { scanCandidates } from "./locate/scan-rg.ts";
 import { SnapshotLoader } from "./locate/snapshots.ts";
 import type { OutlineEntry } from "./outline/types.ts";
 import type { FilePlacement } from "./output-layout.ts";
-import { clampText } from "./text.ts";
+import { clampText, utf8Bytes } from "./text.ts";
 
 export interface LocateOptions {
   readonly cwd: string;
@@ -49,7 +49,8 @@ export interface LocateOptions {
   readonly anchors?: boolean;
   readonly hashLen?: number;
   readonly maxRefsPerQuery?: number;
-  readonly maxChars?: number;
+  /** In UTF-8 bytes. */
+  readonly maxBytes?: number;
   readonly signal?: AbortSignal;
 }
 
@@ -98,7 +99,8 @@ export interface LocateReport {
 
 const DEFAULT_MAX_REFS_PER_QUERY = 20;
 /** UTF-16 code units of one call's text, and separately of its bodies as records. */
-export const LOCATE_MAX_CHARS = 24_000;
+/** What one locate call returns at most, in UTF-8 bytes, unless the caller passes `maxBytes`. */
+export const LOCATE_MAX_BYTES = 24_000;
 /** Share of the text that notes about failed files and partial scans may take from the index. */
 const MAX_NOTES_SHARE = 0.25;
 
@@ -116,7 +118,8 @@ interface LocateRequest {
   readonly anchors: boolean;
   readonly hashLen: number;
   readonly maxRefsPerQuery: number;
-  readonly maxChars: number;
+  /** In UTF-8 bytes. */
+  readonly maxBytes: number;
   readonly signal: AbortSignal | undefined;
 }
 
@@ -156,7 +159,7 @@ function resolveRequest(options: LocateOptions): LocateRequest {
     anchors: options.anchors ?? false,
     hashLen: options.hashLen ?? DEFAULT_HASH_LEN,
     maxRefsPerQuery: options.maxRefsPerQuery ?? DEFAULT_MAX_REFS_PER_QUERY,
-    maxChars: options.maxChars ?? LOCATE_MAX_CHARS,
+    maxBytes: options.maxBytes ?? LOCATE_MAX_BYTES,
     signal: options.signal,
   };
 }
@@ -380,7 +383,7 @@ export async function locateSymbolsWithLayout(
 > {
   throwIfAborted(options.signal);
   const request = resolveRequest(options);
-  const { cwd, targetPath, maxChars } = request;
+  const { cwd, targetPath, maxBytes } = request;
   const target = statSync(targetPath, { throwIfNoEntry: false });
   if (!target)
     throw new CodeMapError("PATH_NOT_FOUND", options.path ?? targetPath, {
@@ -405,7 +408,7 @@ export async function locateSymbolsWithLayout(
   const format = { anchors: request.anchors, hashLen: request.hashLen };
   const inlineFiles = groupByText(results.flatMap((r) => r.inlineDefs));
   const failedFiles = [...new Map(passes.flatMap((p) => [...p.inlineErrors])).values()];
-  const paged = pageBodies(inlineFiles, format, LOCATE_MAX_CHARS);
+  const paged = pageBodies(inlineFiles, format, maxBytes);
   const report: LocateReport = {
     queries: results.map((result) => reportQuery(result, request, paged.indexOf)),
     ...(request.readDefs ? { bodies: paged.bodies } : {}),
@@ -419,7 +422,7 @@ export async function locateSymbolsWithLayout(
   if (passes.every((p) => p.rawMatchCount === 0)) {
     const lines = [`No matches found for: ${request.queries.join(", ")}`];
     if (partialNote) lines.push(partialNote);
-    const index = renderIndex(lines, maxChars, 0);
+    const index = renderIndex(lines, maxBytes, 0);
     return {
       text: index.text,
       totalDefs: 0,
@@ -446,13 +449,13 @@ export async function locateSymbolsWithLayout(
     failedFiles
       .map((failure) => `\n\n[failed to inline ${failure.path}: ${formatFailure(failure)}]`)
       .join(""),
-    Math.floor(maxChars * MAX_NOTES_SHARE),
+    Math.floor(maxBytes * MAX_NOTES_SHARE),
   );
   const notes = `${failureNotes}${partialNote ? `\n\n${partialNote}` : ""}`;
   // Keep every definition that fits. Body text and its omission notice share only the space left by the index.
-  const index = renderIndex(lines, Math.max(0, maxChars - notes.length));
-  const indexText = clampText(`${index.text}${notes}`, maxChars);
-  const bodies = await renderBodies(inlineFiles, format, maxChars - indexText.length);
+  const index = renderIndex(lines, Math.max(0, maxBytes - utf8Bytes(notes)));
+  const indexText = clampText(`${index.text}${notes}`, maxBytes);
+  const bodies = await renderBodies(inlineFiles, format, maxBytes - utf8Bytes(indexText));
   return {
     text: `${indexText}${bodies.text}`,
     ...counts,

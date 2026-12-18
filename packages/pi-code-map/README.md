@@ -173,7 +173,7 @@ Check `error` first. A failed call returns a stable code such as `PATH_NOT_FOUND
 
 #### Read a long file in pages
 
-A script gets up to 32,000 characters per file, even in a batch. `remaining` uses the same objects as `ranges`. Send at most 32 at a time and keep the rest for later calls.
+A script gets up to the `read_slice` budget per file, even in a batch: a quarter of the model's context window in UTF-8 bytes, or 32,000 bytes when the window is unknown. `remaining` uses the same objects as `ranges`. Send at most 32 at a time and keep the rest for later calls.
 
 ```js
 let ranges = [{ start: 1, end: 5000 }];

@@ -1,16 +1,16 @@
 import { CR_DISPLAY_NOTE, formatLineContent } from "./hash.ts";
 import type { SourceSpan } from "./output-layout.ts";
 import type { PlannedSlice, SourceRange } from "./slice-page.ts";
-import { clampText } from "./text.ts";
+import { clampText, utf8Bytes } from "./text.ts";
 
 export const SLICE_ANCHORED_NOTE = ", anchored";
 
-const MAX_LABEL_CHARS = 120;
-const MAX_UNBUDGETED_LABEL_CHARS = 160;
-/** Characters kept free for a missing-symbols line that is longer than this. */
-const MISSING_RESERVE_CHARS = 48;
-/** Shortest preview of a long line worth showing. */
-const MIN_PREVIEW_CHARS = 8;
+const MAX_LABEL_BYTES = 120;
+const MAX_UNBUDGETED_LABEL_BYTES = 160;
+/** Bytes kept free for a missing-symbols line that is longer than this. */
+const MISSING_RESERVE_BYTES = 48;
+/** Shortest preview of a long line worth showing, in bytes. */
+const MIN_PREVIEW_BYTES = 8;
 
 interface SliceSource {
   readonly path: string;
@@ -23,10 +23,11 @@ interface SliceSource {
   readonly rawLine: (line: number) => string;
 }
 
+/** Sizes in UTF-8 bytes. */
 interface SliceBudget {
-  readonly maxChars: number;
+  readonly maxBytes: number;
   /** What a call for this file alone may return, to tell a long line from a small share of a batch. */
-  readonly pageChars: number;
+  readonly pageBytes: number;
 }
 
 export interface SliceText {
@@ -49,44 +50,49 @@ interface Row {
   readonly line: number;
   /** Number of chunks through this row. */
   readonly chunkCount: number;
-  /** Output length through this row. */
-  readonly endChars: number;
+  /** Output size in bytes through this row. */
+  readonly endBytes: number;
 }
 
 function formatRange({ start, end }: SourceRange): string {
   return start === end ? `L${start}` : `L${start}-L${end}`;
 }
 
-function listRanges(ranges: readonly SourceRange[], maxChars: number): string {
+/** Ranges are ASCII, so their length is their size in bytes. */
+function listRanges(ranges: readonly SourceRange[], maxBytes: number): string {
   let text = "";
   for (const [i, range] of ranges.entries()) {
     const piece = i === 0 ? formatRange(range) : `, ${formatRange(range)}`;
-    if (i > 0 && text.length + piece.length > maxChars)
+    if (i > 0 && text.length + piece.length > maxBytes)
       return `${text}, +${ranges.length - i} more`;
     text += piece;
   }
   return text;
 }
 
-/** The missing-symbols line in at most `maxChars`, naming as many symbols as fit. Empty when nothing fits. */
-function fitMissingSymbols(names: readonly string[], maxChars: number): string {
+/** The missing-symbols line in at most `maxBytes`, naming as many symbols as fit. Empty when nothing fits. */
+function fitMissingSymbols(names: readonly string[], maxBytes: number): string {
   const full = `[missing symbols: ${names.join(", ")}]`;
-  if (full.length <= maxChars) return full;
+  if (utf8Bytes(full) <= maxBytes) return full;
   const compact = `[missing: ${names.length}]`;
-  if (maxChars < `[missing symbols: … (+${names.length} more)]`.length)
-    return compact.length <= maxChars ? compact : "";
+  if (maxBytes < utf8Bytes(`[missing symbols: … (+${names.length} more)]`))
+    return compact.length <= maxBytes ? compact : "";
 
   const prefix = "[missing symbols: ";
   const shown: string[] = [];
-  let remaining = Math.max(0, maxChars - prefix.length - (`… (+${names.length} more)]`.length + 2));
+  let remaining = Math.max(
+    0,
+    maxBytes - prefix.length - (utf8Bytes(`… (+${names.length} more)]`) + 2),
+  );
   for (const name of names) {
     const piece = shown.length === 0 ? name : `, ${name}`;
-    if (piece.length > remaining) {
+    const pieceBytes = utf8Bytes(piece);
+    if (pieceBytes > remaining) {
       if (shown.length === 0 && remaining > 4) shown.push(clampText(name, remaining));
       break;
     }
     shown.push(name);
-    remaining -= piece.length;
+    remaining -= pieceBytes;
   }
   const omitted = names.length - shown.length;
   const tail = omitted > 0 ? `${shown.length > 0 ? ", " : ""}… (+${omitted} more)` : "";
@@ -98,20 +104,21 @@ function describeRemaining(
   slices: readonly PlannedSlice[],
   primaryCount: number,
   { sliceIndex, line }: Row,
-  maxChars: number,
+  maxBytes: number,
 ): string {
   const rest = slices.map(({ start, end }, i) => ({ start: i === sliceIndex ? line : start, end }));
   const primary = rest.slice(sliceIndex, Math.max(sliceIndex, primaryCount));
   const dependencies = rest.slice(Math.max(sliceIndex, primaryCount));
-  const listChars = Math.floor(maxChars / 8);
+  const listBytes = Math.floor(maxBytes / 8);
   return [
-    ...(primary.length > 0 ? [`remaining: ${listRanges(primary, listChars)}`] : []),
+    ...(primary.length > 0 ? [`remaining: ${listRanges(primary, listBytes)}`] : []),
     ...(dependencies.length > 0
-      ? [`remainingDependencies: ${listRanges(dependencies, listChars)}`]
+      ? [`remainingDependencies: ${listRanges(dependencies, listBytes)}`]
       : []),
   ].join("; ");
 }
 
+/** Offsets in the output's UTF-16 code units, for slicing the text in JavaScript. */
 function layoutOf(chunks: readonly Chunk[]): Pick<SliceText, "shownRanges" | "spans"> {
   const shownRanges: Array<{ start: number; end: number }> = [];
   const spans: Array<{ -readonly [Key in keyof SourceSpan]: SourceSpan[Key] }> = [];
@@ -139,111 +146,114 @@ function layoutOf(chunks: readonly Chunk[]): Pick<SliceText, "shownRanges" | "sp
 }
 
 /** Lay out a plan as text. Over budget, whole lines are dropped from the end and the rest is listed as remaining. */
-export function renderSlices(source: SliceSource, { maxChars, pageChars }: SliceBudget): SliceText {
+export function renderSlices(source: SliceSource, { maxBytes, pageBytes }: SliceBudget): SliceText {
   const { primary, dependencies, missingSymbols } = source;
   const slices = [...primary, ...dependencies];
   const anchoredNote = source.anchors ? SLICE_ANCHORED_NOTE : "";
   const header = `${source.path} · ${source.totalLines} lines (${slices.length} slice${slices.length === 1 ? "" : "s"}${anchoredNote})`;
-  const maxLabelChars = Number.isFinite(maxChars)
-    ? Math.min(MAX_LABEL_CHARS, Math.max(16, Math.floor(maxChars * 0.25)))
-    : MAX_UNBUDGETED_LABEL_CHARS;
+  const maxLabelBytes = Number.isFinite(maxBytes)
+    ? Math.min(MAX_LABEL_BYTES, Math.max(16, Math.floor(maxBytes * 0.25)))
+    : MAX_UNBUDGETED_LABEL_BYTES;
   const sliceHeader = (index: number): string => {
     const { start, end, label } = slices[index];
     const section = index === primary.length ? "=== LOCAL DEPENDENCIES ===\n" : "";
-    return `${section}--- L${start}-L${end}${label ? ` (${clampText(label, maxLabelChars)})` : ""} ---`;
+    return `${section}--- L${start}-L${end}${label ? ` (${clampText(label, maxLabelBytes)})` : ""} ---`;
   };
 
   const chunks: Chunk[] = [{ text: header }];
   const rows: Row[] = [];
   // Charge the header note to the first affected row so dropping that row frees the space.
   let firstCrChunk: number | undefined;
-  let used = header.length;
-  let overflowed = used > maxChars;
+  let used = utf8Bytes(header);
+  let overflowed = used > maxBytes;
   for (let i = 0; i < slices.length && !overflowed; i++) {
     const text = sliceHeader(i);
     chunks.push({ text });
-    used += text.length + 1;
+    used += utf8Bytes(text) + 1;
     for (let line = slices[i].start; line <= slices[i].end && !overflowed; line++) {
       const lineText = source.formatLine(line);
       if (firstCrChunk === undefined && source.rawLine(line).includes("\r")) {
         firstCrChunk = chunks.length;
-        used += CR_DISPLAY_NOTE.length;
+        used += utf8Bytes(CR_DISPLAY_NOTE);
       }
       chunks.push({ text: lineText, line });
-      used += lineText.length + 1;
-      rows.push({ sliceIndex: i, line, chunkCount: chunks.length, endChars: used });
-      overflowed = used > maxChars;
+      used += utf8Bytes(lineText) + 1;
+      rows.push({ sliceIndex: i, line, chunkCount: chunks.length, endBytes: used });
+      overflowed = used > maxBytes;
     }
   }
 
   const missing =
     missingSymbols.length > 0 ? `[missing symbols: ${missingSymbols.join(", ")}]` : "";
-  const missingChars = missing ? missing.length + 1 : 0;
+  const missingBytes = missing ? utf8Bytes(missing) + 1 : 0;
   const finish = (kept: readonly Chunk[], isCut: boolean): SliceText => {
     if (firstCrChunk !== undefined && kept[firstCrChunk]?.line !== undefined) {
       kept = [{ text: header + CR_DISPLAY_NOTE }, ...kept.slice(1)];
     }
     const body = kept.map((chunk) => chunk.text).join("\n");
-    const note = missing ? fitMissingSymbols(missingSymbols, maxChars - body.length - 1) : "";
+    const note = missing ? fitMissingSymbols(missingSymbols, maxBytes - utf8Bytes(body) - 1) : "";
     return {
       text: note ? `${body}\n${note}` : body,
       ...layoutOf(kept),
       truncated: isCut || note !== missing,
     };
   };
-  if (!overflowed && (used + missingChars <= maxChars || rows.length === 0))
+  if (!overflowed && (used + missingBytes <= maxBytes || rows.length === 0))
     return finish(chunks, false);
 
-  const room = maxChars - Math.min(missingChars, MISSING_RESERVE_CHARS);
+  const room = maxBytes - Math.min(missingBytes, MISSING_RESERVE_BYTES);
   if (!overflowed && used <= room) return finish(chunks, false);
 
   // Drop whole lines until the notice fits. Naming every remaining range comes before keeping one more line.
   const shortNote = ({ line }: Row) => `[... truncated at L${line}]`;
   const fullNote = (row: Row) =>
-    `[... truncated at L${row.line} by ${maxChars}c budget; ${describeRemaining(slices, primary.length, row, maxChars)}; read these as ranges with contextLines:0]`;
+    `[... truncated at L${row.line} by ${maxBytes}-byte budget; ${describeRemaining(slices, primary.length, row, maxBytes)}; read these as ranges with contextLines:0]`;
   for (const note of [fullNote, shortNote]) {
     for (let next = rows.length - 1; next > 0; next--) {
-      const { endChars, chunkCount } = rows[next - 1];
-      if (endChars > room) continue;
+      const { endBytes, chunkCount } = rows[next - 1];
+      if (endBytes > room) continue;
       const text = note(rows[next]);
-      if (endChars + text.length + 1 <= room)
+      if (endBytes + utf8Bytes(text) + 1 <= room)
         return finish([...chunks.slice(0, chunkCount), { text }], true);
     }
   }
 
   // Not even the first line fits beside the notice.
   if (slices.length === 0)
-    return { text: clampText(header, maxChars), shownRanges: [], spans: [], truncated: true };
-  const first = rows[0] ?? { sliceIndex: 0, line: slices[0].start, chunkCount: 0, endChars: 0 };
+    return { text: clampText(header, maxBytes), shownRanges: [], spans: [], truncated: true };
+  const first = rows[0] ?? { sliceIndex: 0, line: slices[0].start, chunkCount: 0, endBytes: 0 };
   const firstHeader = sliceHeader(first.sliceIndex);
   const line = source.rawLine(first.line);
-  const formattedChars = source.formatLine(first.line).length;
+  const formattedBytes = utf8Bytes(source.formatLine(first.line));
   const base = `${header}\n${firstHeader}`;
-  const available = Math.max(0, room - base.length - 1);
-  const remaining = describeRemaining(slices, primary.length, first, maxChars);
-  const size = `single line L${first.line} is ${line.length} chars`;
+  const baseBytes = utf8Bytes(base);
+  const available = Math.max(0, room - baseBytes - 1);
+  const remaining = describeRemaining(slices, primary.length, first, maxBytes);
+  const size = `single line L${first.line} is ${utf8Bytes(line)} bytes`;
   const reason =
-    formattedChars > available
-      ? `${size} (${formattedChars}c formatted, exceeds ${available}c remaining in ${maxChars}c budget)`
+    formattedBytes > available
+      ? `${size} (${formattedBytes} formatted, exceeds ${available} remaining in ${maxBytes}-byte budget)`
       : `${size} and leaves no space for the continuation`;
   // Only the formatted line itself can exceed a full page. A long path, labels or a
   // small batch share can crowd it out of this display without making the line too long.
   const advice =
-    formattedChars > pageChars
+    formattedBytes > pageBytes
       ? "use bash/python to inspect the full line"
-      : base.length + 1 + formattedChars > pageChars
+      : baseBytes + 1 + formattedBytes > pageBytes
         ? "use read for this line"
         : "read just this range in a separate call";
   for (const note of [
     `[... ${reason}; ${advice}; ${remaining}]`,
     `[... truncated at L${first.line}, ${size}]`,
   ]) {
-    if (base.length + note.length + 1 > room) continue;
+    const noteBytes = utf8Bytes(note);
+    if (baseBytes + noteBytes + 1 > room) continue;
     const prefix = `${first.line} [preview] `;
-    const previewChars = room - base.length - note.length - 2 - prefix.length;
-    let preview = previewChars < line.length ? clampText(line, previewChars) : "";
-    if (preview.includes("\r")) preview = clampText(line, previewChars - CR_DISPLAY_NOTE.length);
-    if (preview.length < MIN_PREVIEW_CHARS) preview = "";
+    const previewBytes = room - baseBytes - noteBytes - 2 - prefix.length;
+    let preview = previewBytes < utf8Bytes(line) ? clampText(line, previewBytes) : "";
+    if (preview.includes("\r"))
+      preview = clampText(line, previewBytes - utf8Bytes(CR_DISPLAY_NOTE));
+    if (utf8Bytes(preview) < MIN_PREVIEW_BYTES) preview = "";
     const displayHeader = preview.includes("\r") ? header + CR_DISPLAY_NOTE : header;
     return finish(
       [
@@ -257,11 +267,11 @@ export function renderSlices(source: SliceSource, { maxChars, pageChars }: Slice
   }
   // A long path or range label can crowd out the resume point.
   const note = shortNote(first);
-  if (note.length > maxChars)
-    return { text: clampText(header, maxChars), shownRanges: [], spans: [], truncated: true };
-  const headerChars = maxChars - note.length - 1;
+  if (note.length > maxBytes)
+    return { text: clampText(header, maxBytes), shownRanges: [], spans: [], truncated: true };
+  const headerBytes = maxBytes - note.length - 1;
   return finish(
-    [...(headerChars > 0 ? [{ text: clampText(header, headerChars) }] : []), { text: note }],
+    [...(headerBytes > 0 ? [{ text: clampText(header, headerBytes) }] : []), { text: note }],
     true,
   );
 }

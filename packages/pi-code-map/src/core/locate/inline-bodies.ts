@@ -3,7 +3,7 @@ import { logicalSeparator, splitLines } from "../lines.ts";
 import { FILE_BLOCK_SEPARATOR, type FilePlacement, joinFileBlocks } from "../output-layout.ts";
 import { fitLines, type SourceRange } from "../slice-page.ts";
 import { readSliceWithLayout } from "../slice.ts";
-import { splitBudget } from "../text.ts";
+import { splitBudget, utf8Bytes } from "../text.ts";
 import type { LocatedDef } from "./definitions.ts";
 
 /** A definition and the file text its span refers to. */
@@ -18,8 +18,8 @@ export interface BodyFormat {
 }
 
 const BODY_HEADER = "\n\n=== DEFINITION BODIES ===\n";
-/** Smallest share of the budget at which a file's bodies are still worth showing. */
-const MIN_FILE_CHARS = 200;
+/** Smallest share of the budget, in bytes, at which a file's bodies are still worth showing. */
+const MIN_FILE_BYTES = 200;
 
 /** The selected definitions of one text of a file. */
 export interface FileBodies {
@@ -78,7 +78,7 @@ function omittedBodiesNote(count: number): string {
 export async function renderBodies(
   files: readonly FileBodies[],
   format: BodyFormat,
-  maxChars: number,
+  maxBytes: number,
 ): Promise<{
   readonly text: string;
   readonly files: readonly FilePlacement[];
@@ -87,14 +87,14 @@ export async function renderBodies(
 }> {
   const count = files.reduce((total, file) => total + file.ranges.length, 0);
   if (count === 0) return { text: "", files: [], omitted: 0, truncated: false };
-  const available = maxChars - BODY_HEADER.length;
+  const available = maxBytes - BODY_HEADER.length;
 
   const slice = ({ absPath, ...bodies }: FileBodies, budget: number) =>
-    readSliceWithLayout(absPath, { ...bodies, ...format, maxChars: budget });
+    readSliceWithLayout(absPath, { ...bodies, ...format, maxBytes: budget });
   // Measure every file first, so small ones leave their unused share to the larger ones.
   const full: Awaited<ReturnType<typeof slice>>[] = [];
   if (available > 0) for (const file of files) full.push(await slice(file, available));
-  const lengths = full.map((block) => (block.truncated ? Infinity : block.text.length));
+  const lengths = full.map((block) => (block.truncated ? Infinity : utf8Bytes(block.text)));
   const fullLength = lengths.reduce((total, length) => total + length, 0);
   const refit = (i: number, budget: number) =>
     budget === available || lengths[i] <= budget ? full[i] : slice(files[i], budget);
@@ -106,27 +106,33 @@ export async function renderBodies(
   } else {
     let remaining = available - omittedBodiesNote(count).length;
     const sharedBudget = remaining - separators;
-    if (sharedBudget >= files.length * MIN_FILE_CHARS) {
+    if (sharedBudget >= files.length * MIN_FILE_BYTES) {
       for (const [i, share] of splitBudget(lengths, sharedBudget).entries())
         blocks.push(await refit(i, share));
     } else {
-      for (let i = 0; i < files.length && remaining >= MIN_FILE_CHARS; i++) {
+      for (let i = 0; i < files.length && remaining >= MIN_FILE_BYTES; i++) {
         const block = await refit(
           i,
-          Math.max(MIN_FILE_CHARS, Math.floor(remaining / (files.length - i))),
+          Math.max(MIN_FILE_BYTES, Math.floor(remaining / (files.length - i))),
         );
         blocks.push(block);
-        remaining -= block.text.length + FILE_BLOCK_SEPARATOR.length;
+        remaining -= utf8Bytes(block.text) + FILE_BLOCK_SEPARATOR.length;
       }
     }
   }
   const omitted = countOmitted(files, (i) => blocks[i]?.shownRanges ?? []);
   const bodies = joinFileBlocks(blocks, BODY_HEADER);
   const note = omitted > 0 ? omittedBodiesNote(omitted) : "";
-  const room = maxChars - bodies.text.length;
+  const room = maxBytes - utf8Bytes(bodies.text);
   const compact = "\n[bodies…]";
   const suffix =
-    note.length <= room ? note : compact.length <= room ? compact : room > 0 ? "…" : "";
+    note.length <= room
+      ? note
+      : utf8Bytes(compact) <= room
+        ? compact
+        : utf8Bytes("…") <= room
+          ? "…"
+          : "";
   return {
     text: `${bodies.text}${suffix}`,
     files: bodies.files,
@@ -174,41 +180,44 @@ function mergeOverlapping(ranges: readonly SourceRange[]): SourceRange[] {
 export function pageBodies(
   files: readonly FileBodies[],
   format: BodyFormat,
-  maxChars: number,
+  maxBytes: number,
 ): PagedBodies {
   const sources = files.map(({ source, ranges }) => {
     const lines = splitLines(source);
-    const lineChars = (line: number) =>
-      format.anchors
-        ? formatAnchoredLine(line, lines[line - 1], format.hashLen).length
-        : lines[line - 1].length;
-    const joinChars = (prevLine: number) =>
+    const lineBytes = (line: number) =>
+      utf8Bytes(
+        format.anchors
+          ? formatAnchoredLine(line, lines[line - 1], format.hashLen)
+          : lines[line - 1],
+      );
+    // Separators are ASCII, so their length is their size.
+    const joinBytes = (prevLine: number) =>
       format.anchors ? 1 : logicalSeparator(lines[prevLine - 1]).length;
     const merged = mergeOverlapping(ranges).map(({ start, end }) => ({
       start,
       end: Math.min(end, lines.length),
     }));
-    const chars = merged.reduce(
+    const bytes = merged.reduce(
       (total, range, i) =>
-        total + (i > 0 ? 1 : 0) + fitLines(range, lineChars, Infinity, joinChars).used,
+        total + (i > 0 ? 1 : 0) + fitLines(range, lineBytes, Infinity, joinBytes).used,
       0,
     );
-    return { lines, lineChars, joinChars, merged, chars };
+    return { lines, lineBytes, joinBytes, merged, bytes };
   });
 
   const bodies: BodyPage[] = [];
   const shown: Array<SourceRange & { readonly fileIndex: number; readonly bodyIndex: number }> = [];
   let omitted = files.reduce((total, file) => total + file.ranges.length, 0);
   const shares = splitBudget(
-    sources.map(({ chars }) => chars),
-    maxChars,
+    sources.map(({ bytes }) => bytes),
+    maxBytes,
   );
-  for (const [fileIndex, { lines, lineChars, joinChars, merged }] of sources.entries()) {
+  for (const [fileIndex, { lines, lineBytes, joinBytes, merged }] of sources.entries()) {
     let remaining = shares[fileIndex];
     let shownInFile = 0;
     for (const { start, end } of merged) {
       const gap = shownInFile > 0 ? 1 : 0;
-      const { last, used } = fitLines({ start, end }, lineChars, remaining - gap, joinChars);
+      const { last, used } = fitLines({ start, end }, lineBytes, remaining - gap, joinBytes);
       if (last < start) continue;
       remaining -= gap + used;
       shownInFile++;

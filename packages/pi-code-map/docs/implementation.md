@@ -36,19 +36,21 @@ Some grammars use one node for functions and methods. Code Map then looks at the
 
 ## Output and anchors
 
-Batch output uses water filling. Small files that fit get their full results. The remaining space is redistributed among larger files. `outline` shares 24,000 UTF-16 code units across the batch and `read_slice` shares 32,000. `locate` has its own 24,000-unit budget for the index and bodies. A direct call gets the same text with or without CodeMode.
+Budgets count UTF-8 bytes and scale with the active model's declared context window, counted up to 4 MiB: `read_slice` gets a quarter, `outline` and `locate` an eighth, and no budget falls below 4,096 bytes. When the window is unknown, `outline` and `locate` get 24,000 bytes and `read_slice` 32,000. The same call on the same files returns the same bytes for the same window.
+
+Batch output uses water filling. Small files that fit get their full results. The remaining space is redistributed among larger files. `outline` and `read_slice` share their budget across the batch; `locate` spends its budget on the index and bodies. A direct call gets the same text with or without CodeMode. Line positions in card layouts stay in UTF-16 code units, since they slice JavaScript strings; snippet and signature widths are display caps in characters, not output budgets.
 
 Text keeps whole lines only. When a file is cut, its notice lists the unread ranges as `remaining` and `remainingDependencies`. If not even the first unread line fits, a preview shows its line number without a hash. The notice says whether that line fits in a call of its own.
 
 ### Data for scripts
 
-[Script results](../README.md#codemode-results) come from the same parse and file snapshot as the text, without reading the file again. They have their own budgets, so a script can receive more than the text shows. Sizes are in UTF-16 code units.
+[Script results](../README.md#codemode-results) come from the same parse and file snapshot as the text, without reading the file again. They have their own budgets, so a script can receive more than the text shows. Sizes are in UTF-8 bytes of the serialized records, using the same window-scaled values as the text.
 
 | Tool | Budget |
 | --- | --- |
-| `read_slice` | 32,000 per file, counting lines as the text would display them. |
-| `outline` | 24,000 of serialized records per requested path. |
-| `locate` | 24,000 of serialized definitions and references per call, shared by the queries, and another 24,000 for body lines, shared by the files. |
+| `read_slice` | The `read_slice` budget per file, counting lines as the text would display them. |
+| `outline` | The `outline` budget of serialized records per requested path. |
+| `locate` | The `locate` budget of serialized definitions and references per call, shared by the queries, and another for body lines, shared by the files. |
 
 Only complete records are returned, always from the start of each list. The last group of references may keep just its first lines. Repeating a call on unchanged files gives the same result.
 

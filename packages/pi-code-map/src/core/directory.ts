@@ -6,7 +6,7 @@ import { resolveToolPath } from "./lines.ts";
 import { outlineFile } from "./outline.ts";
 import { isOutlineSupportedPath } from "./outline/languages.ts";
 import type { OutlineEntry } from "./outline/types.ts";
-import { clampText } from "./text.ts";
+import { clampText, utf8Bytes } from "./text.ts";
 
 const MAX_DIRECTORY_FILES = 60;
 const MAX_SYMBOLS_PER_FILE = 6;
@@ -119,7 +119,8 @@ function formatFileRow(file: DirectoryFile): string {
 
 const NEXT_STEP = "open a file or narrower directory]";
 
-export function formatDirectoryOutline(outline: DirectoryOutline, maxChars = Infinity): string {
+/** The directory outline in at most `maxBytes` UTF-8 bytes. */
+export function formatDirectoryOutline(outline: DirectoryOutline, maxBytes = Infinity): string {
   const { files, unscannedFiles } = outline;
   const header = `${outline.path} · ${outline.fileCount} source file${outline.fileCount === 1 ? "" : "s"}`;
   const rows = files.map(formatFileRow);
@@ -129,23 +130,24 @@ export function formatDirectoryOutline(outline: DirectoryOutline, maxChars = Inf
   const full = [header, ...rows, ...(unscanned ? [`[... ${unscanned}; ${NEXT_STEP}`] : [])].join(
     "\n",
   );
-  if (full.length <= maxChars) return full;
+  if (utf8Bytes(full) <= maxBytes) return full;
 
   const cutNote = (hiddenFiles: number) =>
     `[... directory outline truncated: ${hiddenFiles} scanned files not shown${unscanned ? `, ${unscanned}` : ""}; ${NEXT_STEP}`;
   // The count only shrinks from here, so the final note fits where this one does.
-  const reserved = cutNote(files.length).length + 1;
-  const lines = [clampText(header, Math.max(0, maxChars - reserved))];
-  let remaining = maxChars - reserved - lines[0].length;
+  const reserved = utf8Bytes(cutNote(files.length)) + 1;
+  const lines = [clampText(header, Math.max(0, maxBytes - reserved))];
+  let remaining = maxBytes - reserved - utf8Bytes(lines[0]);
   let shownFiles = 0;
   for (const row of rows) {
-    if (row.length + 1 > remaining) break;
+    const rowBytes = utf8Bytes(row) + 1;
+    if (rowBytes > remaining) break;
     lines.push(row);
-    remaining -= row.length + 1;
+    remaining -= rowBytes;
     shownFiles++;
   }
   return clampText(
     [...lines, cutNote(Math.max(0, files.length - shownFiles))].join("\n"),
-    maxChars,
+    maxBytes,
   );
 }

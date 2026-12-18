@@ -1,5 +1,5 @@
 import { splitLines } from "../lines.ts";
-import { clampText } from "../text.ts";
+import { clampChars } from "../text.ts";
 import { MAX_SIGNATURE_CHARS } from "./signature.ts";
 import type { FileOutline, OutlineEntry } from "./types.ts";
 
@@ -812,7 +812,7 @@ function parseMarkdownDocument(
         break;
       }
     }
-    const displayTitle = clampText(cur.text, MAX_SIGNATURE_CHARS);
+    const displayTitle = clampChars(cur.text, MAX_SIGNATURE_CHARS);
     entries.push({
       kind: `h${cur.level}`,
       name: cur.text,

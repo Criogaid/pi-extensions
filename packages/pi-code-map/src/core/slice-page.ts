@@ -37,20 +37,20 @@ export interface SlicePage {
 }
 
 /**
- * The last line of `[start, end]` that fits in `budget`, charging `joinChars(line - 1)` only at
+ * The last line of `[start, end]` that fits in `budget`, charging `joinSize(line - 1)` only at
  * internal joins (`line > start`), or `start - 1` when `start` alone exceeds `budget`.
  */
 export function fitLines(
   { start, end }: SourceRange,
-  lineChars: (line: number) => number,
+  lineSize: (line: number) => number,
   budget: number,
-  joinChars: (prevLine: number) => number = () => 1,
+  joinSize: (prevLine: number) => number = () => 1,
 ): { readonly last: number; readonly used: number } {
   let used = 0;
   for (let line = start; line <= end; line++) {
-    const chars = (line > start ? joinChars(line - 1) : 0) + lineChars(line);
-    if (used + chars > budget) return { last: line - 1, used };
-    used += chars;
+    const size = (line > start ? joinSize(line - 1) : 0) + lineSize(line);
+    if (used + size > budget) return { last: line - 1, used };
+    used += size;
   }
   return { last: end, used };
 }
@@ -58,11 +58,11 @@ export function fitLines(
 export function pageSlices(
   primary: readonly PlannedSlice[],
   dependencies: readonly PlannedSlice[],
-  lineChars: (line: number) => number,
-  maxChars: number,
-  joinChars: (prevLine: number) => number = () => 1,
+  lineSize: (line: number) => number,
+  maxSize: number,
+  joinSize: (prevLine: number) => number = () => 1,
 ): SlicePage {
-  let budget = maxChars;
+  let budget = maxSize;
   let isCut = false;
   let deliveredCount = 0;
   const pendingSymbols = new Map<string, SymbolSpan>();
@@ -74,7 +74,7 @@ export function pageSlices(
       const sliceGap = deliveredCount > 0 ? 1 : 0;
       const { last, used } = isCut
         ? { last: start - 1, used: 0 }
-        : fitLines({ start, end }, lineChars, budget - sliceGap, joinChars);
+        : fitLines({ start, end }, lineSize, budget - sliceGap, joinSize);
       if (last >= start) {
         budget -= sliceGap + used;
         delivered.push({ start, end: last, symbols });

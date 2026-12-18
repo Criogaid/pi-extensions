@@ -19,9 +19,11 @@ import {
   type SymbolSpan,
 } from "./slice-page.ts";
 import { renderSlices, type SliceText } from "./slice-text.ts";
+import { utf8Bytes } from "./text.ts";
 
 /** UTF-16 code units one `read_slice` call returns: for the whole call as text, for each file as script data. */
-export const SLICE_PAGE_CHARS = 32_000;
+/** What one read_slice call returns at most, in UTF-8 bytes, when the context window is unknown. */
+export const SLICE_PAGE_BYTES = 32_000;
 
 export interface LineRange {
   readonly start: number;
@@ -40,7 +42,7 @@ export interface ReadSliceOptions {
   readonly anchors?: boolean;
   readonly hashLen?: number;
   readonly contextLines?: number;
-  readonly maxChars?: number;
+  readonly maxBytes?: number;
   readonly source?: string;
   /** Verified pre/post disk fingerprint paired with `source` so callers can reuse the AST cache safely. */
   readonly fingerprint?: FileFingerprint | null;
@@ -192,7 +194,7 @@ function findSymbol(
 /** Read one snapshot of a file and resolve the requested symbols, ranges and local dependencies against it. */
 export async function planSlices(
   filePath: string,
-  options: Omit<ReadSliceOptions, "maxChars">,
+  options: Omit<ReadSliceOptions, "maxBytes">,
 ): Promise<SlicePlan> {
   const displayPath = options.displayPath ?? filePath;
   const symbols = options.symbols ?? [];
@@ -281,10 +283,12 @@ function formatLine(plan: SlicePlan, line: number): string {
     : displayLine(plan, line);
 }
 
-/** The model-facing text of a plan within `maxChars`. */
+/** The model-facing text of a plan within `maxBytes`. */
 export function renderPlan(
   plan: SlicePlan,
-  maxChars?: number,
+  maxBytes?: number,
+  /** What a call for this file alone may return. */
+  pageBytes = SLICE_PAGE_BYTES,
 ): ReadSliceResult & { readonly file: FileLayout } {
   const { text, shownRanges, spans, truncated }: SliceText = renderSlices(
     {
@@ -293,7 +297,7 @@ export function renderPlan(
       formatLine: (line) => formatLine(plan, line),
       rawLine: (line) => plan.lines[line - 1],
     },
-    { maxChars: maxChars ?? Infinity, pageChars: SLICE_PAGE_CHARS },
+    { maxBytes: maxBytes ?? Infinity, pageBytes },
   );
   return {
     path: plan.path,
@@ -309,16 +313,17 @@ export function renderPlan(
   };
 }
 
-/** The script-facing rows of a plan: complete lines only, up to `maxChars` counted as the rows would be delivered. */
-export function pagePlan(plan: SlicePlan, maxChars = SLICE_PAGE_CHARS): SlicePage {
-  const joinChars = (prevLine: number) =>
+/** The script-facing rows of a plan: complete lines only, up to `maxBytes` counted as the rows would be delivered. */
+export function pagePlan(plan: SlicePlan, maxBytes = SLICE_PAGE_BYTES): SlicePage {
+  // Separators are ASCII, so their length is their size.
+  const joinBytes = (prevLine: number) =>
     plan.anchors ? 1 : logicalSeparator(plan.lines[prevLine - 1]).length;
   return pageSlices(
     plan.primary,
     plan.dependencies,
-    (line) => formatLine(plan, line).length,
-    maxChars,
-    joinChars,
+    (line) => utf8Bytes(formatLine(plan, line)),
+    maxBytes,
+    joinBytes,
   );
 }
 
@@ -338,6 +343,6 @@ export async function readSliceWithLayout(
   filePath: string,
   options: ReadSliceOptions,
 ): Promise<ReadSliceResult & { readonly file: FileLayout }> {
-  const { maxChars, ...request } = options;
-  return renderPlan(await planSlices(filePath, request), maxChars);
+  const { maxBytes, ...request } = options;
+  return renderPlan(await planSlices(filePath, request), maxBytes);
 }

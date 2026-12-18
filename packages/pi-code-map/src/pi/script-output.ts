@@ -8,12 +8,12 @@ import type { RefGroup } from "../core/locate/render.ts";
 import type { FileOutline, OutlineEntry } from "../core/outline/types.ts";
 import type { DeliveredSlice, SlicePage, SourceRange, SymbolSpan } from "../core/slice-page.ts";
 import type { SlicePlan } from "../core/slice.ts";
-import { splitBudget } from "../core/text.ts";
+import { splitBudget, utf8Bytes } from "../core/text.ts";
 
-/** UTF-16 code units of the serialized symbols or files returned for one requested path. */
-const OUTLINE_PATH_CHARS = 24_000;
-/** UTF-16 code units of the serialized definitions and references of one `locate` call, without its bodies. */
-const LOCATE_INDEX_CHARS = 24_000;
+/** Default UTF-8 bytes of the serialized symbols or files returned for one requested path. */
+const OUTLINE_PATH_BYTES = 24_000;
+/** Default UTF-8 bytes of the serialized definitions and references of one `locate` call, without its bodies. */
+const LOCATE_INDEX_BYTES = 24_000;
 
 const EXACT = { additionalProperties: false } as const;
 const COUNT = Type.Integer({ minimum: 0 });
@@ -283,16 +283,16 @@ export function sliceOutput(
   return { files, ...(failure ? { error: failure.error, message: failure.message } : {}) };
 }
 
-/** Serialized size of a record in an array. */
-function recordChars(record: unknown): number {
-  return JSON.stringify(record).length + 1;
+/** Serialized size of a record in an array, in UTF-8 bytes. */
+function recordBytes(record: unknown): number {
+  return utf8Bytes(JSON.stringify(record)) + 1;
 }
 
-/** Leading records that fit in `maxChars`. */
-function takeRecords<T>(records: readonly T[], maxChars: number): T[] {
-  let remaining = maxChars;
+/** Leading records that fit in `maxBytes`. */
+function takeRecords<T>(records: readonly T[], maxBytes: number): T[] {
+  let remaining = maxBytes;
   const end = records.findIndex((record) => {
-    remaining -= recordChars(record);
+    remaining -= recordBytes(record);
     return remaining < 0;
   });
   return end === -1 ? [...records] : records.slice(0, end);
@@ -362,12 +362,11 @@ function outlineSymbol({
     : [qualifiedName, startLine, endLine, kind, signature];
 }
 
-export function fileOutlineOutput({
-  path,
-  language,
-  entries,
-}: FileOutline): Static<typeof FILE_OUTLINE_SCHEMA> {
-  const symbols = takeRecords(entries.map(outlineSymbol), OUTLINE_PATH_CHARS);
+export function fileOutlineOutput(
+  { path, language, entries }: FileOutline,
+  maxBytes = OUTLINE_PATH_BYTES,
+): Static<typeof FILE_OUTLINE_SCHEMA> {
+  const symbols = takeRecords(entries.map(outlineSymbol), maxBytes);
   const omitted = entries.length - symbols.length;
   return {
     path,
@@ -393,8 +392,9 @@ function directoryFile(file: DirectoryFile): Static<typeof DIRECTORY_FILE_SCHEMA
 
 export function directoryOutput(
   directory: DirectoryOutline,
+  maxBytes = OUTLINE_PATH_BYTES,
 ): Static<typeof DIRECTORY_OUTLINE_SCHEMA> {
-  const files = takeRecords(directory.files.map(directoryFile), OUTLINE_PATH_CHARS);
+  const files = takeRecords(directory.files.map(directoryFile), maxBytes);
   const omitted = directory.files.length - files.length;
   return {
     path: directory.path,
@@ -419,17 +419,17 @@ function refOutput({ path, enclosing, isOverloaded, lines }: RefGroup): RefOutpu
     : [path, [qualifiedName, startLine, endLine, kind], rows];
 }
 
-/** Leading reference groups that fit in `maxChars`. The last one may keep only its leading lines. */
-function takeRefs(refs: readonly RefOutput[], maxChars: number): RefOutput[] {
-  const taken = takeRecords(refs, maxChars);
+/** Leading reference groups that fit in `maxBytes`. The last one may keep only its leading lines. */
+function takeRefs(refs: readonly RefOutput[], maxBytes: number): RefOutput[] {
+  const taken = takeRecords(refs, maxBytes);
   const next = refs[taken.length];
   if (next) {
     const [path, enclosing, rows] = next;
     const used = taken.reduce(
-      (total, ref) => total + recordChars(ref),
-      recordChars([path, enclosing, []]),
+      (total, ref) => total + recordBytes(ref),
+      recordBytes([path, enclosing, []]),
     );
-    const fitting = takeRecords(rows, maxChars - used);
+    const fitting = takeRecords(rows, maxBytes - used);
     if (fitting.length > 0) taken.push([path, enclosing, fitting]);
   }
   return taken;
@@ -439,7 +439,10 @@ function countRefLines(refs: readonly RefOutput[]): number {
   return refs.reduce((total, [, , rows]) => total + rows.length, 0);
 }
 
-function queryOutputs(queries: readonly QueryReport[]): {
+function queryOutputs(
+  queries: readonly QueryReport[],
+  indexBytes: number,
+): {
   readonly results: QueryOutput[];
   readonly truncated: boolean;
 } {
@@ -448,10 +451,10 @@ function queryOutputs(queries: readonly QueryReport[]): {
     refs: refs?.map(refOutput),
   }));
   const sizeOf = (list: readonly unknown[] = []) =>
-    list.reduce<number>((total, record) => total + recordChars(record), 0);
+    list.reduce<number>((total, record) => total + recordBytes(record), 0);
   const budgets = splitBudget(
     records.flatMap(({ defs, refs }) => [sizeOf(defs), sizeOf(refs)]),
-    LOCATE_INDEX_CHARS,
+    indexBytes,
   );
   let truncated = false;
   const results = queries.map((report, i): QueryOutput => {
@@ -472,8 +475,12 @@ function queryOutputs(queries: readonly QueryReport[]): {
   return { results, truncated };
 }
 
-export function locateOutput(report: LocateReport, format: RowFormat): ScriptOutput<"locate"> {
-  const { results, truncated } = queryOutputs(report.queries);
+export function locateOutput(
+  report: LocateReport,
+  format: RowFormat,
+  indexBytes = LOCATE_INDEX_BYTES,
+): ScriptOutput<"locate"> {
+  const { results, truncated } = queryOutputs(report.queries, indexBytes);
   // Index and body budgets are independent. If a definition was cut, keep its body only when
   // another returned definition points to it. The tuples here belong to this result.
   const byBody = Map.groupBy(

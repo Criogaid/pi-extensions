@@ -1,6 +1,6 @@
 import { CR_DISPLAY_NOTE, formatLineContent } from "../hash.ts";
 import type { OutlineEntry } from "../outline/types.ts";
-import { clampAround, clampText } from "../text.ts";
+import { clampAround, clampText, sliceHeadBytes, utf8Bytes } from "../text.ts";
 import type { QueryDefs } from "./definitions.ts";
 import { MAX_REF_SNIPPET_CHARS, type RankedRefs, type RefHit } from "./refs.ts";
 import { MAX_SCAN_FILE_BYTES } from "./scan.ts";
@@ -11,37 +11,41 @@ const INDEX_CUT_NOTE = "\n[... index truncated; narrow path/glob or queries]";
 const EMPTY_DEFS = "DEFS (0)";
 const EMPTY_REFS = "REFS (0)";
 
-function fitIndex(index: string, maxChars: number): string {
-  if (index.length <= maxChars) return index;
-  const cut = index.lastIndexOf("\n", maxChars - INDEX_CUT_NOTE.length);
+/** Whole rows of `index` within `maxBytes` UTF-8 bytes, closed by a truncation notice when cut. */
+function fitIndex(index: string, maxBytes: number): string {
+  if (utf8Bytes(index) <= maxBytes) return index;
+  const head = sliceHeadBytes(index, Math.max(0, maxBytes - INDEX_CUT_NOTE.length));
+  const cut = index[head.length] === "\n" ? head.length : head.lastIndexOf("\n");
   if (cut > index.indexOf("\n")) return `${index.slice(0, cut)}${INDEX_CUT_NOTE}`;
   // Even when the full truncation notice won't fit, keep the first CR warning and its row together.
-  const end = index.indexOf("\n", maxChars);
+  const fits = sliceHeadBytes(index, maxBytes).length;
+  const end = index.indexOf("\n", fits);
   if (index.endsWith(CR_DISPLAY_NOTE, end < 0 ? index.length : end)) {
-    const start = index.lastIndexOf("\n", maxChars - 1) + 1;
-    return clampText(index, Math.min(maxChars, start + 1));
+    const start = index.lastIndexOf("\n", fits - 1) + 1;
+    // The rows before the CR row, then an ellipsis where that row starts.
+    return clampText(index, Math.min(maxBytes, utf8Bytes(index.slice(0, start)) + 3));
   }
-  return clampText(index, maxChars);
+  return clampText(index, maxBytes);
 }
 
 export function renderIndex(
   lines: readonly string[],
-  maxChars: number,
+  maxBytes: number,
   sizeNoteAfter = lines.findIndex((line) => line === EMPTY_DEFS || line === EMPTY_REFS),
 ) {
   if (sizeNoteAfter < 0) {
     const index = lines.join("\n");
-    return { text: fitIndex(index, maxChars), truncated: index.length > maxChars };
+    return { text: fitIndex(index, maxBytes), truncated: utf8Bytes(index) > maxBytes };
   }
 
   const before = lines.slice(0, sizeNoteAfter + 1).join("\n");
   const throughNote = `${before}\n${SIZE_NOTE}`;
   const index = [throughNote, ...lines.slice(sizeNoteAfter + 1)].join("\n");
-  const text = fitIndex(index, maxChars);
-  if (text.startsWith(throughNote)) return { text, truncated: index.length > maxChars };
+  const text = fitIndex(index, maxBytes);
+  if (text.startsWith(throughNote)) return { text, truncated: utf8Bytes(index) > maxBytes };
 
   // Reserve space for the size note when its usual position falls past the cut.
-  const remaining = maxChars - SIZE_NOTE.length - 1;
+  const remaining = maxBytes - utf8Bytes(SIZE_NOTE) - 1;
   return {
     text: `${fitIndex(lines.join("\n"), remaining)}\n${SIZE_NOTE}`,
     truncated: true,
