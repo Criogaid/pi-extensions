@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { utf8Bytes } from "../core/text.ts";
 import { it } from "node:test";
 import { checkError, record, setup } from "./tool-fixture.testing.ts";
 
@@ -14,12 +15,12 @@ it("shares the outline budget across files and preserves the complete small outl
   const right = await run("outline", { paths: ["right.ts"] });
   assert.match(left.text, /leftTail/);
   assert.match(right.text, /rightTail/);
-  assert.ok(left.text.length + right.text.length > 24_000);
+  assert.ok(utf8Bytes(left.text) + utf8Bytes(right.text) > 24_000);
 
   const small = await run("outline", { paths: ["small.ts"] });
   const batch = await run("outline", { paths: ["left.ts", "small.ts", "right.ts"] });
   assert.equal(batch.isError, false);
-  assert.ok(batch.text.length <= 24_000);
+  assert.ok(utf8Bytes(batch.text) <= 24_000);
   assert.match(batch.text, /leftItem0[\s\S]+smallMarker[\s\S]+rightItem0/);
   assert.ok(batch.text.includes(small.text));
   assert.doesNotMatch(batch.text, /leftTail|rightTail/);
@@ -45,13 +46,13 @@ it("shares the outline budget across files and preserves the complete small outl
 it("keeps the preceding outline row when a following row exactly fills its batch budget", async (t) => {
   const { write, run } = setup(t);
   const path = "boundary.md";
-  // Line eight exactly fills the first block's 1,199-character budget.
+  // Line eight exactly fills the first block's 1,199-byte budget.
   write(
     path,
     [
       ...Array.from({ length: 6 }, (_, i) => `# ${`Heading${i}`.padEnd(158, "x")}`),
-      `# ${"KeepThisHeading".padEnd(87, "x")}`,
-      `# ${"BoundaryHeading".padEnd(55, "x")}`,
+      `# ${"KeepThisHeading".padEnd(77, "x")}`,
+      `# ${"BoundaryHeading".padEnd(64, "x")}`,
       ...Array.from({ length: 9 }, (_, i) => `# Omitted${i}`),
     ].join("\n"),
   );
@@ -60,7 +61,7 @@ it("keeps the preceding outline row when a following row exactly fills its batch
   assert.equal(batch.isError, false);
   const first = batch.text.split("\n\n")[0];
   assert.match(first, /\[L7\] # KeepThisHeading/);
-  assert.match(first, /\[\.\.\. \+10 omitted\]$/);
+  assert.match(first, /\[\.\.\. 10 symbols omitted by 1199-byte budget; pass filter to narrow\]$/);
 });
 
 it("returns outline results alongside missing-file errors in request order", async (t) => {
@@ -100,7 +101,7 @@ it("shares the slice budget across files and preserves the complete small slice"
   const right = await run("read_slice", { files: [{ path: "right.txt" }] });
   assert.match(left.text, /leftTail/);
   assert.match(right.text, /rightTail/);
-  assert.ok(left.text.length + right.text.length > 32_000);
+  assert.ok(utf8Bytes(left.text) + utf8Bytes(right.text) > 32_000);
 
   const small = await run("read_slice", { files: [{ path: "small.txt" }] });
   const batch = await run("read_slice", {
@@ -113,7 +114,7 @@ it("shares the slice budget across files and preserves the complete small slice"
     slices: 3,
     truncated: true,
   });
-  assert.ok(batch.text.length <= 32_000);
+  assert.ok(utf8Bytes(batch.text) <= 32_000);
   assert.match(batch.text, /leftLine0[\s\S]+smallMarker[\s\S]+rightLine0/);
   assert.ok(batch.text.includes(small.text));
   assert.doesNotMatch(batch.text, /leftTail|rightTail/);
@@ -176,7 +177,7 @@ it("keeps a preview out of editable slices and stops retries on an oversized fir
     ranges: [{ start: 1, end: 1 }],
     anchors: true,
   });
-  assert.ok(result.text.length <= 32_000 && result.text.isWellFormed());
+  assert.ok(utf8Bytes(result.text) <= 32_000 && result.text.isWellFormed());
   assert.match(result.text, /^[^#\n]*1[^#\n]*😀.+…/mu);
   assert.doesNotMatch(result.text, /1#[0-9A-Z]+/);
   assert.match(result.text, /remaining[^\n]*1/i);

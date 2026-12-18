@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { utf8Bytes } from "./text.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -51,19 +52,19 @@ it("expands context at file boundaries and merges only ranges that touch after e
 });
 
 for (const prefix of ["", "a"]) {
-  it(`keeps whole emoji in a non-editable preview with ${prefix.length} extra ASCII characters`, async () => {
-    const maxChars = 32_000;
+  it(`keeps whole emoji in a non-editable preview with ${prefix.length} extra ASCII bytes`, async () => {
+    const maxBytes = 32_000;
     const result = await readSlice("a", {
       source: prefix + "🙂".repeat(20_000),
       wholeFile: true,
       anchors: true,
-      maxChars,
+      maxBytes,
     });
 
     assert.equal(result.truncated, true);
     assert.ok(result.text.isWellFormed(), "the preview must keep complete UTF-16 surrogate pairs");
-    // Depending on prefix parity the last available code unit may not fit another emoji.
-    assert.ok(result.text.length <= maxChars && result.text.length >= maxChars - 1);
+    // Up to three bytes may be unused when another four-byte emoji does not fit.
+    assert.ok(utf8Bytes(result.text) <= maxBytes && utf8Bytes(result.text) >= maxBytes - 3);
     assert.deepEqual(result.shownRanges, []);
     const preview = result.text.split("\n").find((line) => line.includes("🙂"));
     assert.ok(preview);
@@ -89,24 +90,24 @@ it("prints a numbered preview only when a whole source character fits", async (t
   assert.ok(anchor, full.text);
 
   // Find the transition without fixing the length of the recovery message.
-  let tightBudgetChars = 1;
-  let previewBudgetChars = 400;
-  while (previewBudgetChars - tightBudgetChars > 1) {
-    const maxChars = Math.floor((previewBudgetChars + tightBudgetChars) / 2);
-    const sample = await readSlice(path, { ...options, maxChars });
-    if (sample.text.includes("x…")) previewBudgetChars = maxChars;
-    else tightBudgetChars = maxChars;
+  let tightBudgetBytes = 1;
+  let previewBudgetBytes = 400;
+  while (previewBudgetBytes - tightBudgetBytes > 1) {
+    const maxBytes = Math.floor((previewBudgetBytes + tightBudgetBytes) / 2);
+    const sample = await readSlice(path, { ...options, maxBytes });
+    if (sample.text.includes("x…")) previewBudgetBytes = maxBytes;
+    else tightBudgetBytes = maxBytes;
   }
-  const tight = await readSlice(path, { ...options, maxChars: tightBudgetChars });
+  const tight = await readSlice(path, { ...options, maxBytes: tightBudgetBytes });
   assert.equal(tight.truncated, true);
-  assert.ok(tight.text.length <= tightBudgetChars, tight.text);
-  assert.match(tight.text, /single line L1 is 500 chars/);
+  assert.ok(utf8Bytes(tight.text) <= tightBudgetBytes, tight.text);
+  assert.match(tight.text, /single line L1 is 500 bytes/);
   assert.doesNotMatch(tight.text, /^1#|x…/m);
   assert.deepEqual(tight.shownRanges, []);
 
-  const preview = await readSlice(path, { ...options, maxChars: previewBudgetChars });
+  const preview = await readSlice(path, { ...options, maxBytes: previewBudgetBytes });
   assert.equal(preview.truncated, true);
-  assert.equal(preview.text.length, previewBudgetChars, preview.text);
+  assert.equal(utf8Bytes(preview.text), previewBudgetBytes, preview.text);
   assert.match(preview.text, /^[^#\n]*1[^#\n]*x…/m);
   assert.doesNotMatch(preview.text, /1#/);
   assert.deepEqual(preview.shownRanges, []);
@@ -128,12 +129,35 @@ it("reads an empty file as zero lines without emitting a phantom anchor", async 
   assert.equal(result.text, "empty.txt · 0 lines (0 slices, anchored)");
 });
 
-it("fits a Unicode source line at the exact character budget", async () => {
+it("fits a Unicode source line at the exact byte budget", async () => {
   const options = { source: "😀 é\n", wholeFile: true } as const;
   const full = await readSlice("sample.txt", options);
-  const budgeted = await readSlice("sample.txt", { ...options, maxChars: full.text.length });
+  const budgeted = await readSlice("sample.txt", { ...options, maxBytes: utf8Bytes(full.text) });
 
   assert.equal(budgeted.truncated, false);
   assert.deepEqual(budgeted.shownRanges, [{ start: 1, end: 1 }]);
+  assert.equal(budgeted.text, full.text);
+});
+
+it("keeps whole CJK source lines within a tight byte budget and preserves the ASCII result", async () => {
+  const maxBytes = 240;
+  const lines = Array.from({ length: 10 }, (_, i) => `${i + 1} ${"中文".repeat(8)}`);
+  const source = lines.join("\n");
+  const result = await readSlice("sample.txt", { source, wholeFile: true, maxBytes });
+  assert.ok(utf8Bytes(result.text) <= maxBytes);
+  assert.equal(result.truncated, true);
+  const [shown] = result.shownRanges;
+  assert.ok(shown && shown.start === 1 && shown.end < lines.length);
+  assert.match(
+    result.text,
+    new RegExp(`truncated at L${shown.end + 1} by ${maxBytes}-byte budget`),
+  );
+  assert.deepEqual(result.text.split("\n").slice(2, -1), lines.slice(0, shown.end));
+
+  const ascii = source.replaceAll("中文", "ab");
+  const full = await readSlice("sample.txt", { source: ascii, wholeFile: true });
+  const budgeted = await readSlice("sample.txt", { source: ascii, wholeFile: true, maxBytes });
+  assert.ok(utf8Bytes(full.text) <= maxBytes);
+  assert.equal(budgeted.truncated, false);
   assert.equal(budgeted.text, full.text);
 });

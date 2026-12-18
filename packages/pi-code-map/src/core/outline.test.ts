@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { utf8Bytes } from "./text.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -154,14 +155,14 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     assert.equal(filtered.totalSymbols, 2);
   });
 
-  it("enforces maxChars budget on formatOutline without truncating mid-line", async () => {
+  it("enforces maxBytes budget on formatOutline without truncating mid-line", async () => {
     const funcs = Array.from(
       { length: 40 },
       (_, i) => `export function fnNumber${i}(arg: string) {\n  return arg;\n}`,
     ).join("\n");
     const out = await outlineFile("many.ts", { source: funcs });
-    const text = formatOutline(out, { maxChars: 420 });
-    assert.ok(text.length <= 420, `expected <= 420 chars, got ${text.length}`);
+    const text = formatOutline(out, { maxBytes: 420 });
+    assert.ok(utf8Bytes(text) <= 420, `expected <= 420 bytes, got ${utf8Bytes(text)}`);
     assert.ok(text.includes("omitted"));
   });
 
@@ -402,7 +403,7 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
 
   it("bounds the formatted header of an empty file", async () => {
     assert.equal(
-      formatOutline(await outlineFile("empty.bin", { source: "" }), { maxChars: 10 }).length,
+      utf8Bytes(formatOutline(await outlineFile("empty.bin", { source: "" }), { maxBytes: 10 })),
       10,
     );
   });
@@ -1338,11 +1339,11 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     const giantSlice = await readSlice("x.txt", {
       source: "x".repeat(31980),
       wholeFile: true,
-      maxChars: 32000,
+      maxBytes: 32000,
     });
     assert.equal(giantSlice.truncated, true);
     assert.ok(
-      giantSlice.text.includes("remaining in 32000c budget"),
+      giantSlice.text.includes("remaining in 32000-byte budget"),
       `expected truthful remaining note:\n${giantSlice.text}`,
     );
   });
@@ -1402,7 +1403,7 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
       source: "x".repeat(31945),
       wholeFile: true,
       anchors: true,
-      maxChars: 32000,
+      maxBytes: 32000,
     });
     assert.equal(anchoredGiant.truncated, true);
     assert.ok(
@@ -1434,7 +1435,7 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
     const compactNoticeSlice = await readSlice("a", {
       source: `${"x".repeat(31940)}\n${"y".repeat(90)}`,
       wholeFile: true,
-      maxChars: 32000,
+      maxBytes: 32000,
     });
     assert.equal(compactNoticeSlice.truncated, true);
     assert.ok(
@@ -1584,13 +1585,13 @@ describe("readSlice", () => {
     const bounded = await readSlice("giant.txt", {
       source: giant,
       ranges: [{ start: 1, end: 1 }],
-      maxChars: 1000,
+      maxBytes: 1000,
     });
     assert.equal(bounded.truncated, true);
     assert.ok(bounded.text.includes("xxx"));
-    assert.ok(bounded.text.includes("single line L1 is 33000 chars"));
+    assert.ok(bounded.text.includes("single line L1 is 33000 bytes"));
 
-    // Large missingSymbols list must obey maxChars strictly even when combined with a giant single line.
+    // Large missingSymbols list must obey maxBytes strictly even when combined with a giant single line.
     const longMissing = Array.from(
       { length: 32 },
       (_, i) => `MissingSymbol_${i}_${"Z".repeat(200)}`,
@@ -1598,12 +1599,12 @@ describe("readSlice", () => {
     const missingRes = await readSlice("dup.ts", {
       source: src,
       symbols: longMissing,
-      maxChars: 600,
+      maxBytes: 600,
     });
     assert.equal(missingRes.truncated, true);
     assert.ok(
-      missingRes.text.length <= 600,
-      `expected <= 600 chars, got ${missingRes.text.length}`,
+      utf8Bytes(missingRes.text) <= 600,
+      `expected <= 600 bytes, got ${utf8Bytes(missingRes.text)}`,
     );
     assert.ok(missingRes.text.includes("missing symbols:"));
 
@@ -1611,18 +1612,18 @@ describe("readSlice", () => {
       source: giant,
       ranges: [{ start: 1, end: 1 }],
       symbols: longMissing,
-      maxChars: 600,
+      maxBytes: 600,
     });
     assert.equal(combinedRes.truncated, true);
     assert.ok(
-      combinedRes.text.length <= 600,
-      `expected <= 600 chars, got ${combinedRes.text.length}`,
+      utf8Bytes(combinedRes.text) <= 600,
+      `expected <= 600 bytes, got ${utf8Bytes(combinedRes.text)}`,
     );
 
-    // Tight maxChars must never exceed budget even on headers, and popped lines must report exact resume line.
-    const tiny = await readSlice("x", { source: "y", wholeFile: true, maxChars: 10 });
+    // Tight maxBytes must never exceed budget even on headers, and popped lines must report exact resume line.
+    const tiny = await readSlice("x", { source: "y", wholeFile: true, maxBytes: 10 });
     assert.equal(tiny.truncated, true);
-    assert.ok(tiny.text.length <= 10);
+    assert.ok(utf8Bytes(tiny.text) <= 10);
 
     const hundred = Array.from({ length: 100 }, (_, i) => String(i + 1).padStart(4, "0")).join(
       "\n",
@@ -1630,10 +1631,10 @@ describe("readSlice", () => {
     const popped = await readSlice("x", {
       source: hundred,
       ranges: [{ start: 1, end: 100 }],
-      maxChars: 160,
+      maxBytes: 160,
     });
     assert.equal(popped.truncated, true);
-    assert.ok(popped.text.length <= 160);
+    assert.ok(utf8Bytes(popped.text) <= 160);
     const visibleNums = popped.text
       .split("\n")
       .filter((l) => /^\d{4}$/.test(l))
@@ -1650,15 +1651,15 @@ describe("readSlice", () => {
     const hugeSlice = await readSlice("huge.md", {
       source: hugeMd,
       symbols: [hugeHeading],
-      maxChars: 4000,
+      maxBytes: 4000,
     });
     assert.equal(hugeSlice.truncated, true);
     assert.ok(
-      hugeSlice.text.length <= 4000,
-      `expected <= 4000 chars, got ${hugeSlice.text.length}`,
+      utf8Bytes(hugeSlice.text) <= 4000,
+      `expected <= 4000 bytes, got ${utf8Bytes(hugeSlice.text)}`,
     );
     assert.ok(hugeSlice.text.includes("# zzz"), "expected bounded preview of giant heading line");
-    assert.ok(hugeSlice.text.includes("single line L1 is 35002 chars"), "expected recovery hint");
+    assert.ok(hugeSlice.text.includes("single line L1 is 35002 bytes"), "expected recovery hint");
 
     // Multi-range budget truncation between slices must emit a truthful textual resume note.
     const twoSliceSrc = `${"x".repeat(100)}\n\nlast\n`;
@@ -1668,13 +1669,35 @@ describe("readSlice", () => {
         { start: 1, end: 1 },
         { start: 3, end: 3 },
       ],
-      maxChars: 137,
+      maxBytes: 137,
     });
     assert.equal(twoSlice.truncated, true);
-    assert.ok(twoSlice.text.length <= 137);
+    assert.ok(utf8Bytes(twoSlice.text) <= 137);
     assert.ok(
       /truncated (?:at|before) L[13]/.test(twoSlice.text),
       `expected textual resume point:\n${twoSlice.text}`,
     );
   });
+});
+
+it("keeps complete CJK outline rows within a tight byte budget and preserves the ASCII result", async () => {
+  const maxBytes = 320;
+  const source = Array.from({ length: 10 }, (_, i) => `# ${i + 1} ${"中文".repeat(8)}`).join("\n");
+  const outline = await outlineFile("sample.md", { source });
+  const full = formatOutline(outline);
+  const text = formatOutline(outline, { maxBytes });
+  assert.ok(utf8Bytes(text) <= maxBytes);
+  const rows = text.split("\n");
+  const shown = rows.length - 2;
+  assert.ok(shown > 0 && shown < outline.entries.length);
+  assert.deepEqual(rows.slice(0, -1), full.split("\n").slice(0, shown + 1));
+  assert.equal(
+    rows.at(-1),
+    `[... ${outline.entries.length - shown} symbols omitted by ${maxBytes}-byte budget; pass filter to narrow]`,
+  );
+
+  const ascii = await outlineFile("sample.md", { source: source.replaceAll("中文", "ab") });
+  const asciiFull = formatOutline(ascii);
+  assert.ok(utf8Bytes(asciiFull) <= maxBytes);
+  assert.equal(formatOutline(ascii, { maxBytes }), asciiFull);
 });

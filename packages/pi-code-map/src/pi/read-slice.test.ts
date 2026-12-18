@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { utf8Bytes } from "../core/text.ts";
 import { it } from "node:test";
 import { CR_DISPLAY_NOTE, formatAnchor } from "../core/hash.ts";
-import { planSlices, pagePlan, readSlice, SLICE_PAGE_CHARS } from "../core/slice.ts";
+import { planSlices, pagePlan, readSlice, SLICE_PAGE_BYTES } from "../core/slice.ts";
 import { record, setup } from "./tool-fixture.testing.ts";
 
 it("keeps raw characters in merged slices and matches Hashline anchors on every line", async (t) => {
@@ -133,7 +134,7 @@ it("resumes only complete requested and dependency lines and keeps later symbol 
     "function check() { return true; }",
     "",
     "function first() {",
-    "  // " + "😀".repeat(10_000),
+    "  // " + "😀".repeat(5_000),
     "  // " + "x".repeat(18_000),
     "  return check();",
     "}",
@@ -143,7 +144,7 @@ it("resumes only complete requested and dependency lines and keeps later symbol 
   const ranges = [{ start: 5, end: 8 }];
   const cold = await run("read_slice", { path, ranges, contextLines: 0 });
   const result = await run("read_slice", { path, symbols: ["first", "second"], bundle: "local" });
-  assert.ok(result.text.length <= 32_000 && result.text.isWellFormed());
+  assert.ok(utf8Bytes(result.text) <= 32_000 && result.text.isWellFormed());
   assert.match(result.text, /remaining\b[^\n]*5[^\n]*8/i);
   assert.match(result.text, /remainingDependencies[^\n]*1/i);
   assert.deepEqual(result.data, {
@@ -312,8 +313,8 @@ it("joins plain slices with CRLF only after CR-ending lines, without trailing ex
 
 it("budgets the extra CR only at actual internal joins and avoids false lineTooLong on exact fit", async (t) => {
   const { write, run } = setup(t);
-  const exactLine = "x".repeat(SLICE_PAGE_CHARS - 1) + "\r";
-  assert.equal(exactLine.length, SLICE_PAGE_CHARS);
+  const exactLine = "x".repeat(SLICE_PAGE_BYTES - 3) + "\r";
+  assert.equal(utf8Bytes(exactLine.replace("\r", "␍")), SLICE_PAGE_BYTES);
   write("exact.txt", `${exactLine}\r\ny\r\n`);
 
   const exactRes = await run("read_slice", { path: "exact.txt", ranges: [{ start: 1, end: 2 }] });
@@ -330,9 +331,9 @@ it("budgets the extra CR only at actual internal joins and avoids false lineTooL
   record(exactRes.data);
   assert.ok(Array.isArray(exactRes.data.files) && !("lineTooLong" in exactRes.data.files[0]));
 
-  // When line 1 ends with CR, an internal join with line 2 uses CRLF (2 chars), so L1 + 1 + L2 === SLICE_PAGE_CHARS
-  // overflows by 1 char on a contiguous slice, whereas disjoint slices have no internal join and both fit.
-  const line1 = "a".repeat(SLICE_PAGE_CHARS - 3) + "\r"; // length 31,998
+  // When line 1 ends with CR, an internal join with line 2 uses CRLF (2 bytes), so formatted L1 + 1 + L2 === SLICE_PAGE_BYTES
+  // overflows by 1 byte on a contiguous slice, whereas disjoint slices have no internal join and both fit.
+  const line1 = "a".repeat(SLICE_PAGE_BYTES - 5) + "\r"; // 31,998 formatted bytes
   const line2 = "b"; // 31,998 + 2 (\r\n) + 1 = 32,001 > 32,000
   write("join-budget.txt", `${line1}\r\n${line2}\r\n${line2}\r\n`);
 
@@ -375,8 +376,8 @@ it("budgets the extra CR only at actual internal joins and avoids false lineTooL
     ranges: [{ start: 1, end: 2 }],
     anchors: false,
   });
-  assert.equal(pagePlan(smallPlan, 5).remaining.length, 1);
-  assert.equal(pagePlan(smallPlan, 6).remaining.length, 0);
+  assert.equal(pagePlan(smallPlan, 7).remaining.length, 1);
+  assert.equal(pagePlan(smallPlan, 8).remaining.length, 0);
 });
 
 it("adds the header CR note only when visible raw CR is mapped, never on literal U+240D or truncated-away CR", async (t) => {
@@ -399,7 +400,7 @@ it("adds the header CR note only when visible raw CR is mapped, never on literal
   assert.ok(mappedRes.text.includes("anchors:true"));
   assert.match(mappedRes.text, /may be CR.*raw/);
 
-  // CR only on L20 truncated out by maxChars must not emit the note.
+  // CR only on L20 truncated out by maxBytes must not emit the note.
   const lateCrSrc = [
     ...Array.from({ length: 19 }, (_, i) => `clean line ${i + 1} ${"x".repeat(20)}`),
     "tail\rcr",
@@ -407,10 +408,10 @@ it("adds the header CR note only when visible raw CR is mapped, never on literal
   const cutBeforeCr = await readSlice("late.txt", {
     source: lateCrSrc,
     wholeFile: true,
-    maxChars: 260,
+    maxBytes: 260,
   });
   assert.equal(cutBeforeCr.truncated, true);
-  assert.ok(cutBeforeCr.text.length <= 260);
+  assert.ok(utf8Bytes(cutBeforeCr.text) <= 260);
   assert.ok(!cutBeforeCr.text.includes("␍"));
   assert.ok(!cutBeforeCr.text.includes(CR_DISPLAY_NOTE));
 
@@ -419,26 +420,37 @@ it("adds the header CR note only when visible raw CR is mapped, never on literal
   const tightRes = await readSlice("tight.txt", {
     source: tightSrc,
     wholeFile: true,
-    maxChars: 175,
+    maxBytes: 175,
   });
-  assert.ok(tightRes.text.length <= 175);
+  assert.ok(utf8Bytes(tightRes.text) <= 175);
   assert.equal(tightRes.text.includes(CR_DISPLAY_NOTE), tightRes.text.includes("b␍c"));
 
   // Giant-line preview budgets CR_DISPLAY_NOTE iff the clamped preview itself contains a mapped raw CR.
   const previewWithCr = await readSlice("giant-cr.txt", {
     source: `a\r${"x".repeat(5000)}`,
     wholeFile: true,
-    maxChars: 400,
+    maxBytes: 400,
   });
-  assert.ok(previewWithCr.text.length <= 400);
+  assert.ok(utf8Bytes(previewWithCr.text) <= 400);
   assert.ok(previewWithCr.text.includes("[preview] a␍"));
   assert.ok(previewWithCr.text.split("\n")[0].endsWith(CR_DISPLAY_NOTE));
+
+  const maxBytes = 400;
+  const previewManyCr = await readSlice("giant-many-cr.txt", {
+    source: "a\r".repeat(5000),
+    wholeFile: true,
+    maxBytes,
+  });
+  assert.equal(previewManyCr.truncated, true);
+  assert.ok(utf8Bytes(previewManyCr.text) <= maxBytes);
+  assert.deepEqual(previewManyCr.shownRanges, []);
+  assert.equal(previewManyCr.text.includes(CR_DISPLAY_NOTE), previewManyCr.text.includes("␍"));
 
   const previewPastCr = await readSlice("giant-tail-cr.txt", {
     source: `${"x".repeat(5000)}\rz`,
     wholeFile: true,
-    maxChars: 400,
+    maxBytes: 400,
   });
-  assert.ok(previewPastCr.text.length <= 400);
+  assert.ok(utf8Bytes(previewPastCr.text) <= 400);
   assert.ok(!previewPastCr.text.includes(CR_DISPLAY_NOTE));
 });

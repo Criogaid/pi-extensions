@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { utf8Bytes } from "./text.ts";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -134,10 +135,10 @@ it("places the size notice after the first requested empty kind in a batch", asy
   const refsOnly = await locateSymbols({ cwd, queries: ["Called"], include: "refs" });
   assert.ok(!refsOnly.text.includes(notice), refsOnly.text);
 
-  const maxChars = 100;
-  const cut = await locateSymbols({ cwd, queries: ["Defined", "Called", "Used"], maxChars });
+  const maxBytes = 100;
+  const cut = await locateSymbols({ cwd, queries: ["Defined", "Called", "Used"], maxBytes });
   assert.equal(cut.truncated, true);
-  assert.ok(cut.text.length <= maxChars, cut.text);
+  assert.ok(utf8Bytes(cut.text) <= maxBytes, cut.text);
   assert.ok(cut.text.endsWith(`\n${notice}`), cut.text);
 });
 
@@ -160,9 +161,9 @@ it("rejects backslashes in positive and negated globs before scanning", async (t
 it("uses the index budget first and counts definitions with no source line shown", async (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "pi-locate-body-budget-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const partialBodyChars = 270;
+  const partialBodyBytes = 270;
   // A long query header leaves room for a body when the index stops at the preceding line.
-  const third = `Third${"x".repeat(partialBodyChars)}`;
+  const third = `Third${"x".repeat(partialBodyBytes)}`;
   const thirdSource = `function ${third}() { return 3; }`;
   writeFileSync(
     join(cwd, "sample.ts"),
@@ -185,24 +186,24 @@ it("uses the index budget first and counts definitions with no source line shown
   const firstIndexLines = index.text.split("\n").slice(0, 3);
   assert.match(firstIndexLines[2], /sample\.ts \[L1-22\]/);
   const expectedCutIndex = [...firstIndexLines, indexCutNote].join("\n");
-  const indexBudget = expectedCutIndex.length;
+  const indexBudget = utf8Bytes(expectedCutIndex);
 
   await t.test("keeps the narrowing advice within the index budget without readDefs", async () => {
-    const cutIndex = await locateSymbols({ ...options, maxChars: indexBudget });
+    const cutIndex = await locateSymbols({ ...options, maxBytes: indexBudget });
     assert.equal(cutIndex.truncated, true);
     assert.equal(cutIndex.text, expectedCutIndex);
-    assert.ok(cutIndex.text.length <= indexBudget, cutIndex.text);
+    assert.ok(utf8Bytes(cutIndex.text) <= indexBudget, cutIndex.text);
   });
 
-  const cutWithBodies = await locateSymbols({ ...options, readDefs: true, maxChars: indexBudget });
+  const cutWithBodies = await locateSymbols({ ...options, readDefs: true, maxBytes: indexBudget });
   assert.equal(cutWithBodies.truncated, true);
   assert.equal(cutWithBodies.text, expectedCutIndex);
-  assert.ok(cutWithBodies.text.length <= indexBudget, cutWithBodies.text);
+  assert.ok(utf8Bytes(cutWithBodies.text) <= indexBudget, cutWithBodies.text);
   assert.equal(cutWithBodies.omittedBodies, 3);
 
   for (const suffix of ["…", "\n[bodies…]", "\n[... 3 definition bodies omitted]"]) {
-    const maxChars = index.text.length + suffix.length;
-    const result = await locateSymbols({ ...options, readDefs: true, maxChars });
+    const maxBytes = utf8Bytes(index.text + suffix);
+    const result = await locateSymbols({ ...options, readDefs: true, maxBytes });
     assert.equal(result.text, index.text + suffix);
     assert.equal(result.omittedBodies, 3);
     assert.equal(result.truncated, true);
@@ -210,13 +211,13 @@ it("uses the index budget first and counts definitions with no source line shown
 
   const beforeThird = index.text.split(`\n=== locate: ${third} ===`)[0];
   const partialIndex = `${beforeThird}\n${indexCutNote}`;
-  const maxChars = partialIndex.length + partialBodyChars;
-  const partial = await locateSymbols({ ...options, readDefs: true, maxChars });
+  const maxBytes = utf8Bytes(partialIndex) + partialBodyBytes;
+  const partial = await locateSymbols({ ...options, readDefs: true, maxBytes });
   assert.ok(
     partial.text.startsWith(`${partialIndex}\n\n=== DEFINITION BODIES ===\n`),
     partial.text,
   );
-  assert.ok(partial.text.length <= maxChars, partial.text);
+  assert.ok(utf8Bytes(partial.text) <= maxBytes, partial.text);
   assert.equal(partial.truncated, true);
   const body = partial.text.slice(partialIndex.length);
   assert.match(body, /^function First\(\) \{$/m);

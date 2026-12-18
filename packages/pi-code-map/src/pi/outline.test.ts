@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { utf8Bytes } from "../core/text.ts";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -68,7 +69,7 @@ it("distinguishes unscanned files from scanned directory rows omitted by the dis
   ).join("\n");
   for (let i = 60; i >= 0; i--) write("row" + String(i).padStart(2, "0") + ".ts", source);
   const { text, data } = await run("outline", { paths: ["."] });
-  assert.ok(text.length <= 24_000);
+  assert.ok(utf8Bytes(text) <= 24_000);
   const displayed = text.match(/^row\d+\.ts /gm)?.length ?? 0;
   assert.ok(displayed > 0 && displayed < 60);
   assert.match(text, /1 files? (?:not scanned|unscanned)/i);

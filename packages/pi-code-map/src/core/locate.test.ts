@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { utf8Bytes } from "./text.ts";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -119,7 +120,7 @@ describe("locateSymbols", () => {
     }
   });
 
-  it("handles multiple queries in one call, respects maxChars budget, and rejects missing scope path", async () => {
+  it("handles multiple queries in one call, respects maxBytes budget, and rejects missing scope path", async () => {
     const dir = mkdtempSync(join(tmpdir(), "pi-locate-multi-"));
     try {
       writeFileSync(
@@ -148,14 +149,17 @@ describe("locateSymbols", () => {
       assert.ok(res.text.includes("service.go :: Alpha [L3-5]"));
       assert.ok(res.text.split("\n").includes("  return x * 2"));
 
-      // Verify maxChars budget is actually honored on real results.
+      // Verify maxBytes budget is actually honored on real results.
       const budgeted = await locateSymbols({
         cwd: dir,
         queries: ["Alpha", "Beta"],
         readDefs: true,
-        maxChars: 240,
+        maxBytes: 240,
       });
-      assert.ok(budgeted.text.length <= 240, `expected <= 240 chars, got ${budgeted.text.length}`);
+      assert.ok(
+        utf8Bytes(budgeted.text) <= 240,
+        `expected <= 240 bytes, got ${utf8Bytes(budgeted.text)}`,
+      );
       assert.equal(budgeted.truncated, true);
 
       // Missing path throws clear PATH_NOT_FOUND
@@ -664,9 +668,9 @@ describe("locateSymbols", () => {
 
   it("bounds the result for an oversized missing query", async (t) => {
     const dir = createLocateFixture(t);
-    // Strict maxChars budget even with huge missing query
-    const huge = await locateSymbols({ cwd: dir, queries: ["x".repeat(5000)], maxChars: 1000 });
-    assert.ok(huge.text.length <= 1000);
+    // Strict maxBytes budget even with huge missing query
+    const huge = await locateSymbols({ cwd: dir, queries: ["x".repeat(5000)], maxBytes: 1000 });
+    assert.ok(utf8Bytes(huge.text) <= 1000);
     assert.equal(huge.truncated, true);
   });
 
@@ -1608,7 +1612,7 @@ describe("locateSymbols", () => {
         queries: ["WfRun"],
         include: "defs",
         readDefs: true,
-        maxChars: 1000,
+        maxBytes: 1000,
       });
       assert.equal(wfRes.truncated, false, `expected untruncated water-fill:\n${wfRes.text}`);
 
@@ -1619,7 +1623,7 @@ describe("locateSymbols", () => {
         queries: ["TinyK"],
         include: "defs",
         readDefs: true,
-        maxChars: 150,
+        maxBytes: 150,
       });
       assert.equal(
         tinyRes.truncated,
