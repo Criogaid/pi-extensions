@@ -6,14 +6,16 @@ import { codeFileTarget, type FileContext, rewriteFileLinks, toFileUrl } from ".
 import { detectWslPaths } from "../src/wsl.ts";
 
 function existingFileUrl(text: string, context: FileContext): string | undefined {
-	const target = codeFileTarget(text, context);
-	if (!target?.localPath) return undefined;
-	try {
-		return statSync(target.localPath, { throwIfNoEntry: false })?.isFile() ? target.href : undefined;
-	} catch {
-		// An inaccessible or invalid path should leave the code span and other links usable.
-		return undefined;
-	}
+  const target = codeFileTarget(text, context);
+  if (!target?.localPath) return undefined;
+  try {
+    return statSync(target.localPath, { throwIfNoEntry: false })?.isFile()
+      ? target.href
+      : undefined;
+  } catch {
+    // An inaccessible or invalid path should leave the code span and other links usable.
+    return undefined;
+  }
 }
 
 /**
@@ -24,21 +26,21 @@ function existingFileUrl(text: string, context: FileContext): string | undefined
  * Display only: the saved session keeps the original Markdown.
  */
 export default function (pi: ExtensionAPI) {
-	let files: FileContext = { cwd: process.cwd(), home: homedir(), wsl: detectWslPaths() };
+  let files: FileContext = { cwd: process.cwd(), home: homedir(), wsl: detectWslPaths() };
 
-	pi.on("session_start", (_event, ctx) => {
-		files = { ...files, cwd: ctx.cwd };
-	});
+  pi.on("session_start", (_event, ctx) => {
+    files = { ...files, cwd: ctx.cwd };
+  });
 
-	pi.registerMarkdownTransformer((markdown, context) => {
-		// Without hyperlink support Pi prints the destination inline, where the short relative path reads better.
-		if (context.messageType === "user" || !getCapabilities().hyperlinks) return markdown;
-		// Never probe the filesystem on each streaming update.
-		const inferFiles = context.messageType === "assistant" && !context.isStreaming;
-		return rewriteFileLinks(
-			markdown,
-			(href) => toFileUrl(href, files),
-			inferFiles ? (text) => existingFileUrl(text, files) : undefined,
-		);
-	});
+  pi.registerMarkdownTransformer((markdown, context) => {
+    // Without hyperlink support Pi prints the destination inline, where the short relative path reads better.
+    if (context.messageType === "user" || !getCapabilities().hyperlinks) return markdown;
+    // Never probe the filesystem on each streaming update.
+    const inferFiles = context.messageType === "assistant" && !context.isStreaming;
+    return rewriteFileLinks(
+      markdown,
+      (href) => toFileUrl(href, files),
+      inferFiles ? (text) => existingFileUrl(text, files) : undefined,
+    );
+  });
 }
