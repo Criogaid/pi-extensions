@@ -247,7 +247,7 @@ export async function scanCandidates(
     try {
       return { ...(await scanWithRg(rgBin, request)), usedRipgrep: true };
     } catch (err) {
-      if (!(err instanceof Error) || (err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+      if (!(err instanceof Error && "code" in err && err.code === "ENOENT")) throw err;
       // The cached binary is gone: look for another one, and give up when the same one comes back.
       cachedRgBin = undefined;
       if (resolveRgBinary() === rgBin) cachedRgBin = null;

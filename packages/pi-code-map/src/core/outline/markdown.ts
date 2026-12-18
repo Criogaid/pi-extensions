@@ -136,12 +136,11 @@ function parseMarkdownDocument(
   };
   const sameContainers = (a: readonly MdContainer[], b: readonly MdContainer[]): boolean =>
     a.length === b.length &&
-    a.every(
-      (c, idx) =>
-        c.kind === b[idx].kind &&
-        (c.kind === "bq" ||
-          c.contentIndent === (b[idx] as { contentIndent: number }).contentIndent),
-    );
+    a.every((c, idx) => {
+      const other = b[idx];
+      if (c.kind === "bq") return other.kind === "bq";
+      return other.kind === "list" && c.contentIndent === other.contentIndent;
+    });
 
   const THEMATIC_BREAK_RE = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
   const HTML_TYPE1_START_RE = /^ {0,3}<(?:pre|script|style|textarea)(?:[ \t>]|$)/i;

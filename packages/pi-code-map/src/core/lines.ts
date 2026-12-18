@@ -95,6 +95,7 @@ export function readUtf8TextFile(filePath: string, displayPath = filePath): stri
   try {
     buf = readFileSync(filePath);
   } catch (err) {
+    // readFileSync throws Node system errors, which carry a string `code`.
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === "ENOENT") {
       throw new CodeMapError("PATH_NOT_FOUND", `File not found: ${displayPath}`);
