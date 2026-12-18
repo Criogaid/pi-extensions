@@ -10,7 +10,7 @@ import type {
   ToolInfo,
 } from "@earendil-works/pi-coding-agent";
 import { type Mock, mock } from "node:test";
-import type { MockTheme } from "./theme.testing.ts";
+import type { MockTheme } from "./render/theme.testing.ts";
 
 /** A captured `registerShortcut` registration (KeyId → handler). */
 export interface CapturedShortcut {

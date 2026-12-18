@@ -1,10 +1,10 @@
 import "./setup.testing.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { buildTaskContext } from "./context.ts";
-import { LIMITS } from "./schema.ts";
-import { getTaskState } from "./store.ts";
-import { registerTaskTools } from "./tool.ts";
+import { buildTaskContext } from "./pi/context.ts";
+import { LIMITS } from "./pi/schema.ts";
+import { getTaskState } from "./pi/store.ts";
+import { registerTaskTools } from "./pi/tools/tasks.ts";
 import { createMockCtx, createMockPi } from "./fixtures.testing.ts";
 
 it("executes a planning and handoff scenario with bounded recurring context", async () => {

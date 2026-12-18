@@ -1,16 +1,23 @@
-import "./setup.testing.ts";
+import "../../setup.testing.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { describeToolOutput, renderToolOutputType } from "@earendil-works/pi-codemode/declarations";
 import type { Theme, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Value } from "typebox/value";
-import { createMockCtx, createMockPi, makeState, makeTask, makeTheme } from "./fixtures.testing.ts";
-import { formatTaskDetails } from "./format.ts";
-import { isRecord } from "./model.ts";
-import { decodeSnapshot, TASKS_SNAPSHOT_VERSION } from "./persistence.ts";
-import { LIMITS, parseRead, parseWrite, TaskError } from "./schema.ts";
-import { failSession, getTaskState, setForeground, setTaskState } from "./store.ts";
-import { registerTasksCommand, registerTaskTools } from "./tool.ts";
+import {
+  createMockCtx,
+  createMockPi,
+  makeState,
+  makeTask,
+  makeTheme,
+} from "../../fixtures.testing.ts";
+import { formatTaskDetails } from "../render/format.ts";
+import { isRecord } from "../model.ts";
+import { decodeSnapshot, TASKS_SNAPSHOT_VERSION } from "../persistence.ts";
+import { LIMITS, parseRead, parseWrite, TaskError } from "../schema.ts";
+import { failSession, getTaskState, setForeground, setTaskState } from "../store.ts";
+import { registerTasksCommand } from "../commands/tasks.ts";
+import { registerTaskTools } from "./tasks.ts";
 
 const create = {
   operations: [

@@ -1,8 +1,8 @@
-import "./setup.testing.ts";
+import "../../setup.testing.ts";
 import assert from "node:assert/strict";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { describe, it } from "node:test";
-import { makeTask, makeTheme } from "./fixtures.testing.ts";
+import { makeTask, makeTheme } from "../../fixtures.testing.ts";
 import {
   formatCommandLine,
   formatCountsHeader,

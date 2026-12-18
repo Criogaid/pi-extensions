@@ -1,8 +1,8 @@
-import "./setup.testing.ts";
+import "../setup.testing.ts";
 import assert from "node:assert/strict";
 import { inspect } from "node:util";
 import { describe, it } from "node:test";
-import { makeSnapshotEntry, makeState, makeTask } from "./fixtures.testing.ts";
+import { makeSnapshotEntry, makeState, makeTask } from "../fixtures.testing.ts";
 import { applyOperations, EMPTY_STATE, type TaskState, validateGraph } from "./model.ts";
 import {
   decodeSnapshot,

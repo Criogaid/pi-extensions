@@ -1,4 +1,4 @@
-import "./setup.testing.ts";
+import "../../setup.testing.ts";
 import assert from "node:assert/strict";
 import type { ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
 import {
@@ -9,10 +9,10 @@ import {
   visibleWidth,
 } from "@earendil-works/pi-tui";
 import { describe, it, mock } from "node:test";
-import { createMockUI, makeState, makeTask, makeTheme } from "./fixtures.testing.ts";
-import type { Task } from "./model.ts";
+import { createMockUI, makeState, makeTask, makeTheme } from "../../fixtures.testing.ts";
+import type { Task } from "../model.ts";
 import { TodoOverlay, windowTasks } from "./overlay.ts";
-import { setForeground, setTaskState } from "./store.ts";
+import { setForeground, setTaskState } from "../store.ts";
 
 function numberedTasks(completed = 0, active?: number): Task[] {
   return Array.from({ length: 15 }, (_, index) =>

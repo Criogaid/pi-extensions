@@ -2,8 +2,8 @@ import "./setup.testing.ts";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { it } from "node:test";
-import { applyOperations, isRecord, type TaskState } from "./model.ts";
-import { parseWrite } from "./schema.ts";
+import { applyOperations, isRecord, type TaskState } from "./pi/model.ts";
+import { parseWrite } from "./pi/schema.ts";
 
 it("keeps documented JSON TaskWrite examples valid", () => {
   const root = new URL("../", import.meta.url);

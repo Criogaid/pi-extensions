@@ -1,7 +1,7 @@
-import "./setup.testing.ts";
+import "../setup.testing.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { makeState, makeTask } from "./fixtures.testing.ts";
+import { makeState, makeTask } from "../fixtures.testing.ts";
 import { EMPTY_STATE } from "./model.ts";
 import {
   __resetState,

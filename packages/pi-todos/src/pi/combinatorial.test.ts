@@ -1,7 +1,7 @@
-import "./setup.testing.ts";
+import "../setup.testing.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { makeSnapshotEntry, makeState, makeTask } from "./fixtures.testing.ts";
+import { makeSnapshotEntry, makeState, makeTask } from "../fixtures.testing.ts";
 import { applyOperations, openBlockers, readTasks } from "./model.ts";
 import { replayFromBranch } from "./persistence.ts";
 import { TASK_STATUSES } from "./schema.ts";

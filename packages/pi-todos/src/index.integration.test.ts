@@ -15,12 +15,13 @@ import {
   makeToolResult,
   makeUserMessage,
 } from "./fixtures.testing.ts";
-import { configPath } from "./config.ts";
-import { buildTaskContext, TASK_CONTEXT_TYPE } from "./context.ts";
-import registerExtension, { PREWARM_DELAY_MS } from "./index.ts";
-import { isRecord, type TaskState } from "./model.ts";
-import * as overlayModule from "./overlay.ts";
-import { getForeground, getForegroundState, getTaskState, setTaskState } from "./store.ts";
+import { configPath } from "./pi/config.ts";
+import { buildTaskContext, TASK_CONTEXT_TYPE } from "./pi/context.ts";
+import registerExtension from "./index.ts";
+import { PREWARM_DELAY_MS } from "./pi/hooks/task-panel.ts";
+import { isRecord, type TaskState } from "./pi/model.ts";
+import * as overlayModule from "./pi/render/overlay.ts";
+import { getForeground, getForegroundState, getTaskState, setTaskState } from "./pi/store.ts";
 
 const pending = () =>
   makeState([makeTask("1", { status: "in_progress", progress: "Next: run tests" })]);

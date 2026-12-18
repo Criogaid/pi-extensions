@@ -21,7 +21,7 @@ beforeEach(
     process.env.PI_CODING_AGENT_DIR = agentDir;
     delete process.env.XDG_CONFIG_HOME;
     // Import after setting the isolated home so config reads and test mocks use it.
-    const store = await import("./store.ts");
+    const store = await import("./pi/store.ts");
     store.__resetState();
     rmSync(join(testHome, ".config", "pi-todos", "config.json"), { force: true });
     rmSync(join(agentDir, "extensions", "pi-todos", "config.json"), { force: true });

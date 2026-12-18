@@ -1,4 +1,4 @@
-import "./setup.testing.ts";
+import "../../setup.testing.ts";
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 import * as overlayModule from "./overlay.ts";

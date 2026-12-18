@@ -1,4 +1,4 @@
-import "./setup.testing.ts";
+import "../setup.testing.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";

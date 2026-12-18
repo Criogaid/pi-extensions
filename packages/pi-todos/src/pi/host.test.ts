@@ -1,4 +1,4 @@
-import "./setup.testing.ts";
+import "../setup.testing.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { formatError, isStaleCtxError, sessionIdOf, unlessStale } from "./host.ts";
