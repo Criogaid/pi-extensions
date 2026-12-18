@@ -33,7 +33,8 @@
         "noUndeclaredDependencies": "error"
       },
       "style": {
-        "noNonNullAssertion": "off"
+        "noNonNullAssertion": "off",
+        "useTemplate": "off"
       },
       "suspicious": {
         "noControlCharactersInRegex": "off"
