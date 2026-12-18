@@ -18,7 +18,7 @@ Apply these conventions to every package in this repository. Pi's guides in `nod
 
 ## Layout
 
-- Put logic that needs no Pi API, such as parsing, computation, formatting and state machines, in `src/core/`. Put registration, event handlers and host interaction in `src/pi/`. A package with little such logic keeps one layer instead of adding forwarding modules. Code in `src/core/` imports nothing from `@earendil-works/*`, file or process I/O, or test code.
+- Put logic that needs no Pi API, such as parsing, computation, formatting and state machines, in `src/core/`. Put registration, event handlers and host interaction in `src/pi/`. A package with little such logic keeps one layer instead of adding forwarding modules. Code in `src/core/` imports nothing from `@earendil-works/*` or test code. Keep its decisions apart from file, process and cache operations.
 - Each tarball loads on its own, so share code between packages through `shared/`: `npm run prepare` copies it into each package's `src/generated/`. Edit the `shared/` source, never a generated copy, and never import a sibling plugin.
 - Let orchestrators choose phases and enforce the total budget. Keep phases stateless, and separate decisions from file, process and cache operations.
 

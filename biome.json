@@ -1,18 +1,102 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.5.14/schema.json",
-  "formatter": {
-    "indentStyle": "space",
-    "lineWidth": 100
-  },
-  "linter": {
-    "rules": {
-      "preset": "recommended"
-    }
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
   },
   "files": {
-    "includes": [
-      "scripts/**",
-      "shared/**"
-    ]
-  }
+    "includes": ["**", "!**/src/generated", "!**/dist", "!**/coverage"]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineEnding": "lf",
+    "lineWidth": 100
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double",
+      "semicolons": "always"
+    }
+  },
+  "assist": {
+    "enabled": false
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "correctness": {
+        "noUnusedImports": "error",
+        "noUndeclaredDependencies": "error"
+      },
+      "style": {
+        "noNonNullAssertion": "off"
+      },
+      "suspicious": {
+        "noControlCharactersInRegex": "off"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "**/src/**",
+        "!**/*.test.ts",
+        "!**/*.testing.ts",
+        "!**/src/integration/**",
+        "!**/src/testing/**"
+      ],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUnusedVariables": "error"
+          },
+          "suspicious": {
+            "noEmptyBlockStatements": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["**/*.test.ts", "**/*.testing.ts", "**/tests/**", "**/test/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noExplicitAny": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["**/src/core/**", "!**/*.test.ts", "!**/*.testing.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@earendil-works/*",
+                      "../pi/**",
+                      "node:test",
+                      "**/*.test.ts",
+                      "**/*.testing.ts",
+                      "**/testing/**",
+                      "**/integration/**"
+                    ],
+                    "message": "Keep src/core independent of Pi and tests."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
