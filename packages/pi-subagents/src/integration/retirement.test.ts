@@ -16,20 +16,21 @@ import type {
   CreateAgentSessionOptions,
   ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import subagent from "../../src/index.js";
-import { CONTROL_TOOL, SESSION_ENTRY_TYPE, SUBAGENT_TOOL, UI_KEY } from "../../src/names.js";
-import { spec } from "../fixtures.js";
-import { launchedSessions } from "./fixtures/launch-receipt.js";
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
+import { CONTROL_TOOL, SESSION_ENTRY_TYPE, SUBAGENT_TOOL, UI_KEY } from "../names.ts";
+import { spec } from "../fixtures.testing.ts";
+import { launchedSessions } from "./fixtures/launch-receipt.ts";
 
-const injected = vi.hoisted(() => ({
+const originalDir = process.env.PI_CODING_AGENT_DIR;
+const injected = {
   modelRuntime: undefined as ModelRuntime | undefined,
   childShutdown: undefined as (() => Promise<void>) | undefined,
-}));
+};
 
-vi.mock("@earendil-works/pi-coding-agent", async (original) => {
-  const sdk = await original<typeof import("@earendil-works/pi-coding-agent")>();
-  return {
+import * as sdk from "@earendil-works/pi-coding-agent";
+mock.module("@earendil-works/pi-coding-agent", {
+  namedExports: {
     ...sdk,
     DefaultResourceLoader: class extends sdk.DefaultResourceLoader {
       constructor(options: ConstructorParameters<typeof sdk.DefaultResourceLoader>[0]) {
@@ -53,12 +54,9 @@ vi.mock("@earendil-works/pi-coding-agent", async (original) => {
     },
     createAgentSession: (options: CreateAgentSessionOptions) =>
       sdk.createAgentSession({ ...options, modelRuntime: injected.modelRuntime }),
-  };
+  },
 });
-
-const sdk = await vi.importActual<typeof import("@earendil-works/pi-coding-agent")>(
-  "@earendil-works/pi-coding-agent",
-);
+const { default: subagent } = await import("../index.ts");
 
 function dispatch(id: string) {
   return fauxAssistantMessage(fauxToolCall(SUBAGENT_TOOL, { runs: [{ task: id }] }, { id }), {
@@ -116,94 +114,102 @@ describe("subagent retirement through the SDK parent", () => {
     return session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
   }
 
-  beforeEach(async () => {
-    shutdownEntered = Promise.withResolvers<void>();
-    releaseShutdown = Promise.withResolvers<void>();
-    injected.childShutdown = async () => {
-      shutdownEntered.resolve();
-      await releaseShutdown.promise;
-    };
-    extensionErrors = [];
-    footer = undefined;
-    root = await mkdtemp(join(tmpdir(), "pi-subagent-retirement-"));
-    const cwd = join(root, "workspace");
-    const agentDir = join(root, "agent");
-    await Promise.all([mkdir(cwd), mkdir(agentDir)]);
-    vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
-    await writeFile(
-      join(agentDir, "settings.json"),
-      JSON.stringify({
-        cacheWarming: { mode: "off" },
-        compaction: { enabled: false },
-        retry: { enabled: false },
-      }),
-    );
-    faux = fauxProvider({ models: [{ id: "faux-1" }] });
-    const modelRuntime = await sdk.ModelRuntime.create({
-      authPath: join(agentDir, "auth.json"),
-      modelsPath: join(agentDir, "models.json"),
-      modelsStorePath: join(agentDir, "models-cache.json"),
-      allowModelNetwork: false,
-    });
-    modelRuntime.registerNativeProvider(faux.provider);
-    await modelRuntime.setRuntimeApiKey(faux.provider.id, "offline-test-key");
-    injected.modelRuntime = modelRuntime;
-    const settingsManager = sdk.SettingsManager.create(cwd, agentDir);
-    const resourceLoader = new sdk.DefaultResourceLoader({
-      cwd,
-      agentDir,
-      settingsManager,
-      noThemes: true,
-      extensionFactories: [
-        (pi) =>
-          pi.on("session_tree", async () => {
-            await beforeTree?.();
-          }),
-        subagent,
-      ],
-    });
-    await resourceLoader.reload();
-    manager = sdk.SessionManager.inMemory();
-    ({ session: parent } = await sdk.createAgentSession({
-      cwd,
-      agentDir,
-      settingsManager,
-      resourceLoader,
-      modelRuntime,
-      model: faux.getModel(),
-      sessionManager: manager,
-    }));
-    sdk.initTheme("dark", false);
-    await parent.bindExtensions({
-      uiContext: {
-        ...parent.extensionRunner.getUIContext(),
-        setStatus(key, text) {
-          if (key === UI_KEY) footer = text;
+  beforeEach(
+    async () => {
+      shutdownEntered = Promise.withResolvers<void>();
+      releaseShutdown = Promise.withResolvers<void>();
+      injected.childShutdown = async () => {
+        shutdownEntered.resolve();
+        await releaseShutdown.promise;
+      };
+      extensionErrors = [];
+      footer = undefined;
+      root = await mkdtemp(join(tmpdir(), "pi-subagent-retirement-"));
+      const cwd = join(root, "workspace");
+      const agentDir = join(root, "agent");
+      await Promise.all([mkdir(cwd), mkdir(agentDir)]);
+      process.env.PI_CODING_AGENT_DIR = agentDir;
+      await writeFile(
+        join(agentDir, "settings.json"),
+        JSON.stringify({
+          cacheWarming: { mode: "off" },
+          compaction: { enabled: false },
+          retry: { enabled: false },
+        }),
+      );
+      faux = fauxProvider({ models: [{ id: "faux-1" }] });
+      const modelRuntime = await sdk.ModelRuntime.create({
+        authPath: join(agentDir, "auth.json"),
+        modelsPath: join(agentDir, "models.json"),
+        modelsStorePath: join(agentDir, "models-cache.json"),
+        allowModelNetwork: false,
+      });
+      modelRuntime.registerNativeProvider(faux.provider);
+      await modelRuntime.setRuntimeApiKey(faux.provider.id, "offline-test-key");
+      injected.modelRuntime = modelRuntime;
+      const settingsManager = sdk.SettingsManager.create(cwd, agentDir);
+      const resourceLoader = new sdk.DefaultResourceLoader({
+        cwd,
+        agentDir,
+        settingsManager,
+        noThemes: true,
+        extensionFactories: [
+          (pi) =>
+            pi.on("session_tree", async () => {
+              await beforeTree?.();
+            }),
+          subagent,
+        ],
+      });
+      await resourceLoader.reload();
+      manager = sdk.SessionManager.inMemory();
+      ({ session: parent } = await sdk.createAgentSession({
+        cwd,
+        agentDir,
+        settingsManager,
+        resourceLoader,
+        modelRuntime,
+        model: faux.getModel(),
+        sessionManager: manager,
+      }));
+      sdk.initTheme("dark", false);
+      await parent.bindExtensions({
+        uiContext: {
+          ...parent.extensionRunner.getUIContext(),
+          setStatus(key, text) {
+            if (key === UI_KEY) footer = text;
+          },
         },
-      },
-      onError: (error) => extensionErrors.push(error.error),
-    });
-  });
+        onError: (error) => extensionErrors.push(error.error),
+      });
+    },
+    { timeout: 30000 },
+  );
 
-  afterEach(async () => {
-    releaseShutdown.resolve();
-    try {
-      if (parent) await shutdown(parent);
-      expect(extensionErrors).toEqual([]);
-    } finally {
-      parent?.dispose();
-      parent = undefined;
-      beforeTree = undefined;
-      injected.modelRuntime = undefined;
-      injected.childShutdown = undefined;
-      vi.unstubAllEnvs();
-      await rm(root, { recursive: true, force: true });
-    }
-  });
+  afterEach(
+    async () => {
+      releaseShutdown.resolve();
+      try {
+        if (parent) await shutdown(parent);
+        assert.deepEqual(extensionErrors, []);
+      } finally {
+        parent?.dispose();
+        parent = undefined;
+        beforeTree = undefined;
+        injected.modelRuntime = undefined;
+        injected.childShutdown = undefined;
+        if (originalDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+        else process.env.PI_CODING_AGENT_DIR = originalDir;
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    { timeout: 30000 },
+  );
 
-  it.each(["tree navigation", "parent shutdown"] as const)(
-    "makes later %s await the child retired by an earlier tree",
-    async (laterEvent) => {
+  for (const laterEvent of ["tree navigation", "parent shutdown"] as const)
+    it(`makes later ${laterEvent} await the child retired by an earlier tree`, {
+      timeout: 30000,
+    }, async () => {
       if (!parent) throw new Error("Expected an SDK parent session");
       const session = parent;
       const secondTarget = manager.appendCustomEntry("test-branch", "second tree target");
@@ -219,39 +225,45 @@ describe("subagent retirement through the SDK parent", () => {
       };
       faux.setResponses([dispatch("old-child"), reply, reply, reply]);
       await session.prompt("Run the child before moving branches");
-      expect(session.messages).toContainEqual(
-        expect.objectContaining({
+      assert.partialDeepStrictEqual(
+        session.messages.find(
+          (message) => message.role === "toolResult" && message.toolCallId === "wait",
+        ),
+        {
           role: "toolResult",
           toolCallId: "wait",
           isError: false,
           details: {
-            runs: [expect.objectContaining({ status: "done", output: "Old child completed" })],
+            runs: [{ status: "done", output: "Old child completed" }],
           },
-        }),
+        },
       );
 
       const first = session.navigateTree(firstTarget);
       let later: Promise<unknown> | undefined;
       try {
-        expect(await startedBeforeCompletion(shutdownEntered.promise, first)).toBe(true);
-        expect(
+        assert.equal(await startedBeforeCompletion(shutdownEntered.promise, first), true);
+        assert.equal(
           await completedThisTurn(first),
+          false,
           "first tree is waiting for the child shutdown hook",
-        ).toBe(false);
+        );
         later =
           laterEvent === "tree navigation" ? session.navigateTree(secondTarget) : shutdown(session);
-        expect(
+        assert.equal(
           await completedThisTurn(later),
+          false,
           "later lifecycle event completed before the retired child closed",
-        ).toBe(false);
+        );
       } finally {
         releaseShutdown.resolve();
         await Promise.all([first, later]);
       }
-    },
-  );
+    });
 
-  it("aborts and closes a background child when the host footer throws on shutdown", async () => {
+  it("aborts and closes a background child when the host footer throws on shutdown", {
+    timeout: 30000,
+  }, async (t) => {
     if (!parent) throw new Error("Expected an SDK parent session");
     const session = parent;
     const child = heldResponse("Child response");
@@ -261,41 +273,51 @@ describe("subagent retirement through the SDK parent", () => {
         : child.respond();
     faux.setResponses([dispatch("child"), respond, respond]);
 
-    const abort = vi.spyOn(sdk.AgentSession.prototype, "abort");
-    const dispose = vi.spyOn(sdk.AgentSession.prototype, "dispose");
+    const abort = mock.method(sdk.AgentSession.prototype, "abort");
+    const dispose = mock.method(sdk.AgentSession.prototype, "dispose");
     const turn = session.prompt("Launch a background child");
     let closing: Promise<unknown> | undefined;
     try {
-      expect(await startedBeforeCompletion(child.entered, turn)).toBe(true);
-      await vi.waitFor(() => expect(session.getLastAssistantText()).toBe("Parent response"));
-      expect(session.isStreaming).toBe(true);
+      assert.equal(await startedBeforeCompletion(child.entered, turn), true);
+      await t.waitFor(() => assert.equal(session.getLastAssistantText(), "Parent response"));
+      assert.equal(session.isStreaming, true);
       const footerError = new Error("Failed to clear host footer");
-      vi.spyOn(session.extensionRunner.getUIContext(), "setStatus").mockImplementationOnce(() => {
-        throw footerError;
-      });
+      mock.method(
+        session.extensionRunner.getUIContext(),
+        "setStatus",
+        () => {
+          throw footerError;
+        },
+        { times: 1 },
+      );
       closing = shutdown(session);
       child.release();
       releaseShutdown.resolve();
       await Promise.all([turn, closing]);
       const shutdownErrors = extensionErrors.splice(0);
 
-      expect(abort).toHaveBeenCalledTimes(1);
-      expect(abort.mock.contexts[0]).not.toBe(session);
-      expect(dispose.mock.contexts).toEqual([abort.mock.contexts[0]]);
-      expect(shutdownErrors).toEqual([footerError.message]);
+      assert.equal(abort.mock.callCount(), 1);
+      assert.notEqual(abort.mock.calls[0].this, session);
+      assert.deepEqual(
+        dispose.mock.calls.map((call) => call.this),
+        [abort.mock.calls[0].this],
+      );
+      assert.deepEqual(shutdownErrors, [footerError.message]);
     } finally {
       child.release();
       releaseShutdown.resolve();
       try {
         await Promise.all([turn, closing]);
       } finally {
-        abort.mockRestore();
-        dispose.mockRestore();
+        abort.mock.restore();
+        dispose.mock.restore();
       }
     }
   });
 
-  it("waits for child cleanup when a tree arrives during shutdown", async () => {
+  it("waits for child cleanup when a tree arrives during shutdown", {
+    timeout: 30000,
+  }, async () => {
     if (!parent) throw new Error("Expected an SDK parent session");
     const session = parent;
     const target = manager.appendCustomEntry("test-branch", "tree target");
@@ -315,28 +337,31 @@ describe("subagent retirement through the SDK parent", () => {
     let closing: Promise<unknown> | undefined;
     let tree: Promise<unknown> | undefined;
     try {
-      expect(await startedBeforeCompletion(oldResponse.entered, oldTurn)).toBe(true);
-      expect(footer).toContain("1 subagent");
+      assert.equal(await startedBeforeCompletion(oldResponse.entered, oldTurn), true);
+      assert.ok(footer?.includes("1 subagent"));
       closing = shutdown(session);
-      expect(footer).toBeUndefined();
+      assert.equal(footer, undefined);
       oldResponse.release();
-      expect(await startedBeforeCompletion(shutdownEntered.promise, closing)).toBe(true);
+      assert.equal(await startedBeforeCompletion(shutdownEntered.promise, closing), true);
       await oldTurn;
 
       tree = session.navigateTree(target);
-      expect(
+      assert.equal(
         await completedThisTurn(tree),
+        false,
         "tree completed before the child shutdown hook was released",
-      ).toBe(false);
+      );
     } finally {
       oldResponse.release();
       releaseShutdown.resolve();
       await Promise.all([oldTurn, closing, tree]);
     }
-    expect(footer).toBeUndefined();
+    assert.equal(footer, undefined);
   });
 
-  it("keeps shutdown final when an earlier extension delays session_tree", async () => {
+  it("keeps shutdown final when an earlier extension delays session_tree", {
+    timeout: 30000,
+  }, async () => {
     if (!parent) throw new Error("Expected an SDK parent session");
     const session = parent;
     const saved = spec({ id: "late-tree" });
@@ -351,7 +376,7 @@ describe("subagent retirement through the SDK parent", () => {
 
     const tree = session.navigateTree(target);
     try {
-      expect(await startedBeforeCompletion(entered.promise, tree)).toBe(true);
+      assert.equal(await startedBeforeCompletion(entered.promise, tree), true);
       await shutdown(session);
     } finally {
       release.resolve();
@@ -369,8 +394,8 @@ describe("subagent retirement through the SDK parent", () => {
       undefined,
       runner.createToolContext("list", undefined),
     );
-    expect.soft(listed.content).toEqual([{ type: "text", text: "No subagent sessions." }]);
-    expect(
+    assert.deepEqual(listed.content, [{ type: "text", text: "No subagent sessions." }]);
+    assert.deepEqual(
       await launch.execute(
         "launch",
         { runs: [{ task: "run after shutdown" }] },
@@ -378,14 +403,15 @@ describe("subagent retirement through the SDK parent", () => {
         undefined,
         runner.createToolContext("launch", undefined),
       ),
-    ).toEqual({
-      isError: true,
-      content: [{ type: "text", text: "Subagent sessions were shut down." }],
-      details: { runs: [] },
-      structuredContent: {
-        error: "SESSIONS_SHUT_DOWN",
-        message: "Subagent sessions were shut down.",
+      {
+        isError: true,
+        content: [{ type: "text", text: "Subagent sessions were shut down." }],
+        details: { runs: [] },
+        structuredContent: {
+          error: "SESSIONS_SHUT_DOWN",
+          message: "Subagent sessions were shut down.",
+        },
       },
-    });
+    );
   });
 });

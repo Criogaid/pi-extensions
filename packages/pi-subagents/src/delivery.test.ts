@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
-import { Delivery } from "../src/delivery.js";
-import type { ActiveRun, RunRecord } from "../src/runner.js";
-import { usage } from "./fixtures.js";
+import assert from "node:assert/strict";
+import { beforeEach, describe, it, type Mock, mock } from "node:test";
+import { Delivery } from "./delivery.ts";
+import type { ActiveRun, RunRecord } from "./runner.ts";
+import { usage } from "./fixtures.testing.ts";
 
 function run(overrides: Partial<RunRecord> = {}): RunRecord {
   return {
@@ -34,7 +35,7 @@ describe("Delivery", () => {
   let delivery: Delivery;
 
   beforeEach(() => {
-    send = vi.fn();
+    send = mock.fn((_runs: RunRecord[], _triggerTurn: boolean) => {});
     delivery = new Delivery(send);
   });
 
@@ -42,46 +43,55 @@ describe("Delivery", () => {
     const first = run();
     const second = run({ session: "session-2" });
     const third = run({ session: "session-3" });
-    expect(delivery.hasPending).toBe(false);
-    expect(delivery.take()).toEqual([]);
+    assert.equal(delivery.hasPending, false);
+    assert.deepEqual(delivery.take(), []);
 
     delivery.finish(first);
-    expect(send).toHaveBeenCalledExactlyOnceWith([first], true);
-    expect(delivery.hasPending).toBe(false);
+    assert.deepEqual(
+      send.mock.calls.map((call) => call.arguments),
+      [[[first], true]],
+    );
+    assert.equal(delivery.hasPending, false);
 
     delivery.finish(second);
     delivery.finish(third);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(delivery.hasPending).toBe(true);
+    assert.equal(send.mock.callCount(), 1);
+    assert.equal(delivery.hasPending, true);
 
     delivery.settled(false);
-    expect(send.mock.calls).toEqual([
-      [[first], true],
-      [[second, third], true],
-    ]);
-    expect(delivery.hasPending).toBe(false);
+    assert.deepEqual(
+      send.mock.calls.map((call) => call.arguments),
+      [
+        [[first], true],
+        [[second, third], true],
+      ],
+    );
+    assert.equal(delivery.hasPending, false);
     delivery.settled(false);
-    expect(send).toHaveBeenCalledTimes(2);
+    assert.equal(send.mock.callCount(), 2);
   });
 
   it("is busy and has drained the batch before invoking send", () => {
     const first = run();
     const second = run({ session: "session-2" });
-    send.mockImplementationOnce((runs) => {
-      expect(runs).toEqual([first]);
-      expect(delivery.hasPending).toBe(false);
+    send.mock.mockImplementationOnce((runs) => {
+      assert.deepEqual(runs, [first]);
+      assert.equal(delivery.hasPending, false);
       delivery.finish(second);
     });
 
     delivery.finish(first);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(delivery.hasPending).toBe(true);
+    assert.equal(send.mock.callCount(), 1);
+    assert.equal(delivery.hasPending, true);
     delivery.settled(false);
-    expect(send.mock.calls).toEqual([
-      [[first], true],
-      [[second], true],
-    ]);
-    expect(delivery.hasPending).toBe(false);
+    assert.deepEqual(
+      send.mock.calls.map((call) => call.arguments),
+      [
+        [[first], true],
+        [[second], true],
+      ],
+    );
+    assert.equal(delivery.hasPending, false);
   });
 
   it("holds completions after started and flushes them in enqueue order on normal settlement", () => {
@@ -90,27 +100,32 @@ describe("Delivery", () => {
     delivery.started();
     delivery.finish(first);
     delivery.finish(second);
-    expect(delivery.hasPending).toBe(true);
-    expect(send).not.toHaveBeenCalled();
+    assert.equal(delivery.hasPending, true);
+    assert.equal(send.mock.callCount(), 0);
 
     delivery.settled(false);
-    expect(send).toHaveBeenCalledExactlyOnceWith([first, second], true);
-    expect(delivery.hasPending).toBe(false);
+    assert.deepEqual(
+      send.mock.calls.map((call) => call.arguments),
+      [[[first, second], true]],
+    );
+    assert.equal(delivery.hasPending, false);
   });
 
-  it.each([false, true])(
-    "only wakes the parent for a late result after a normal settlement, aborted=%s",
-    (aborted) => {
+  for (const aborted of [false, true]) {
+    it(`only wakes the parent for a late result after a normal settlement, aborted=${aborted}`, () => {
       const next = run();
       delivery.started();
       delivery.settled(aborted);
-      expect(send).not.toHaveBeenCalled();
-      expect(delivery.hasPending).toBe(false);
+      assert.equal(send.mock.callCount(), 0);
+      assert.equal(delivery.hasPending, false);
 
       delivery.finish(next);
-      expect(send).toHaveBeenCalledExactlyOnceWith([next], !aborted);
-    },
-  );
+      assert.deepEqual(
+        send.mock.calls.map((call) => call.arguments),
+        [[[next], !aborted]],
+      );
+    });
+  }
 
   it("takes and clears the pending batch without sending or ending the busy period", () => {
     const first = run();
@@ -121,17 +136,20 @@ describe("Delivery", () => {
     delivery.finish(second);
 
     const taken = delivery.take();
-    expect(taken).toEqual([first, second]);
-    expect(delivery.hasPending).toBe(false);
-    expect(delivery.take()).toEqual([]);
-    expect(send).not.toHaveBeenCalled();
+    assert.deepEqual(taken, [first, second]);
+    assert.equal(delivery.hasPending, false);
+    assert.deepEqual(delivery.take(), []);
+    assert.equal(send.mock.callCount(), 0);
 
     delivery.finish(third);
-    expect(taken).toEqual([first, second]);
-    expect(delivery.hasPending).toBe(true);
-    expect(send).not.toHaveBeenCalled();
+    assert.deepEqual(taken, [first, second]);
+    assert.equal(delivery.hasPending, true);
+    assert.equal(send.mock.callCount(), 0);
     delivery.settled(false);
-    expect(send).toHaveBeenCalledExactlyOnceWith([third], true);
+    assert.deepEqual(
+      send.mock.calls.map((call) => call.arguments),
+      [[[third], true]],
+    );
   });
 
   it("takes only waited run objects and preserves the remaining order", async () => {
@@ -143,22 +161,25 @@ describe("Delivery", () => {
     delivery.finish(returned);
     delivery.finish(third);
 
-    expect((await delivery.awaitRuns([returned, run()])).finished).toContain(returned);
-    expect(delivery.hasPending).toBe(true);
-    expect(send).not.toHaveBeenCalled();
+    assert.ok((await delivery.awaitRuns([returned, run()])).finished.includes(returned));
+    assert.equal(delivery.hasPending, true);
+    assert.equal(send.mock.callCount(), 0);
     delivery.settled(false);
-    expect(send).toHaveBeenCalledExactlyOnceWith([first, third], true);
+    assert.deepEqual(
+      send.mock.calls.map((call) => call.arguments),
+      [[[first, third], true]],
+    );
   });
 
   it("does not send a batch after a wait takes all pending runs", async () => {
     const returned = run();
     delivery.started();
     delivery.finish(returned);
-    expect((await delivery.awaitRuns([returned])).finished).toEqual([returned]);
-    expect(delivery.hasPending).toBe(false);
-    expect(delivery.take()).toEqual([]);
+    assert.deepEqual((await delivery.awaitRuns([returned])).finished, [returned]);
+    assert.equal(delivery.hasPending, false);
+    assert.deepEqual(delivery.take(), []);
     delivery.settled(false);
-    expect(send).not.toHaveBeenCalled();
+    assert.equal(send.mock.callCount(), 0);
   });
 
   it("drains pending completions in finish order without triggering a turn on abort", () => {
@@ -167,12 +188,15 @@ describe("Delivery", () => {
     delivery.started();
     delivery.finish(first);
     delivery.finish(second);
-    expect(send).not.toHaveBeenCalled();
+    assert.equal(send.mock.callCount(), 0);
 
     delivery.settled(true);
-    expect(send).toHaveBeenCalledExactlyOnceWith([first, second], false);
-    expect(delivery.hasPending).toBe(false);
-    expect(delivery.pendingRuns()).toEqual([]);
+    assert.deepEqual(
+      send.mock.calls.map((call) => call.arguments),
+      [[[first, second], false]],
+    );
+    assert.equal(delivery.hasPending, false);
+    assert.deepEqual(delivery.pendingRuns(), []);
   });
 
   it("records late results silently after Esc until the next parent run", () => {
@@ -183,17 +207,20 @@ describe("Delivery", () => {
     delivery.finish(pending);
     delivery.settled(true);
     delivery.finish(late);
-    expect(send.mock.calls).toEqual([
-      [[pending], false],
-      [[late], false],
-    ]);
-    expect(delivery.hasPending).toBe(false);
+    assert.deepEqual(
+      send.mock.calls.map((call) => call.arguments),
+      [
+        [[pending], false],
+        [[late], false],
+      ],
+    );
+    assert.equal(delivery.hasPending, false);
 
     delivery.started();
     delivery.finish(next);
-    expect(send).toHaveBeenCalledTimes(2);
+    assert.equal(send.mock.callCount(), 2);
     delivery.settled(false);
-    expect(send).toHaveBeenLastCalledWith([next], true);
+    assert.deepEqual(send.mock.calls.at(-1)?.arguments, [[next], true]);
   });
 
   it("discards pending runs and becomes idle on reset", () => {
@@ -202,14 +229,17 @@ describe("Delivery", () => {
     delivery.started();
     delivery.finish(previous);
     delivery.reset([]);
-    expect(delivery.hasPending).toBe(false);
-    expect(delivery.take()).toEqual([]);
-    expect(send).not.toHaveBeenCalled();
+    assert.equal(delivery.hasPending, false);
+    assert.deepEqual(delivery.take(), []);
+    assert.equal(send.mock.callCount(), 0);
 
     delivery.finish(next);
-    expect(send).toHaveBeenCalledExactlyOnceWith([next], true);
+    assert.deepEqual(
+      send.mock.calls.map((call) => call.arguments),
+      [[[next], true]],
+    );
     delivery.settled(false);
-    expect(send).toHaveBeenCalledTimes(1);
+    assert.equal(send.mock.callCount(), 1);
   });
 
   it("sums every usage field without turns or contextTokens and claims only fresh runs across calls", async () => {
@@ -223,23 +253,23 @@ describe("Delivery", () => {
       usage: { ...usage(4), turns: 5, contextTokens: 400 },
     });
 
-    expect((await delivery.awaitRuns([])).usage).toEqual(usage(0));
-    expect((await delivery.awaitRuns([first, second])).usage).toEqual(usage(3));
-    expect((await delivery.awaitRuns([second, first])).usage).toEqual(usage(0));
-    expect((await delivery.awaitRuns([second, third])).usage).toEqual(usage(4));
-    expect((await delivery.awaitRuns([first, second, third])).usage).toEqual(usage(0));
-    expect(first.usage).toEqual({ ...usage(), turns: 1, contextTokens: 100 });
-    expect(second.usage).toEqual({ ...usage(2), turns: 3, contextTokens: 200 });
-    expect(third.usage).toEqual({ ...usage(4), turns: 5, contextTokens: 400 });
+    assert.deepEqual((await delivery.awaitRuns([])).usage, usage(0));
+    assert.deepEqual((await delivery.awaitRuns([first, second])).usage, usage(3));
+    assert.deepEqual((await delivery.awaitRuns([second, first])).usage, usage(0));
+    assert.deepEqual((await delivery.awaitRuns([second, third])).usage, usage(4));
+    assert.deepEqual((await delivery.awaitRuns([first, second, third])).usage, usage(0));
+    assert.deepEqual(first.usage, { ...usage(), turns: 1, contextTokens: 100 });
+    assert.deepEqual(second.usage, { ...usage(2), turns: 3, contextTokens: 200 });
+    assert.deepEqual(third.usage, { ...usage(4), turns: 5, contextTokens: 400 });
   });
 
   it("claims separate runs in the same session independently and preserves claims across reset", async () => {
     const first = run();
     const next = run();
-    expect((await delivery.awaitRuns([first])).usage).toEqual(usage());
+    assert.deepEqual((await delivery.awaitRuns([first])).usage, usage());
     delivery.reset([]);
-    expect((await delivery.awaitRuns([first, next])).usage).toEqual(usage());
-    expect((await delivery.awaitRuns([first, next])).usage).toEqual(usage(0));
+    assert.deepEqual((await delivery.awaitRuns([first, next])).usage, usage());
+    assert.deepEqual((await delivery.awaitRuns([first, next])).usage, usage(0));
   });
 
   it("counts sent, batched and pending runs when their usage is first claimed", async () => {
@@ -248,11 +278,11 @@ describe("Delivery", () => {
     const forgotten = run({ session: "session-3" });
     delivery.finish(delivered);
     delivery.finish(taken);
-    expect(delivery.take()).toEqual([taken]);
+    assert.deepEqual(delivery.take(), [taken]);
     delivery.finish(forgotten);
 
-    expect((await delivery.awaitRuns([delivered, taken, forgotten])).usage).toEqual(usage(3));
-    expect((await delivery.awaitRuns([delivered, taken, forgotten])).usage).toEqual(usage(0));
+    assert.deepEqual((await delivery.awaitRuns([delivered, taken, forgotten])).usage, usage(3));
+    assert.deepEqual((await delivery.awaitRuns([delivered, taken, forgotten])).usage, usage(0));
   });
 
   it("returns a copy of pending runs without draining them", () => {
@@ -263,10 +293,10 @@ describe("Delivery", () => {
     delivery.finish(second);
 
     const pending = delivery.pendingRuns();
-    expect(pending).toEqual([first, second]);
-    expect(delivery.hasPending).toBe(true);
-    expect(delivery.take()).toEqual([first, second]);
-    expect(delivery.pendingRuns()).toEqual([]);
+    assert.deepEqual(pending, [first, second]);
+    assert.equal(delivery.hasPending, true);
+    assert.deepEqual(delivery.take(), [first, second]);
+    assert.deepEqual(delivery.pendingRuns(), []);
   });
 
   it("resolves until='any' as soon as the first active run finishes and leaves remaining runs deliverable", async () => {
@@ -282,17 +312,20 @@ describe("Delivery", () => {
 
     delivery.finish(second.run);
     const result = await waiting;
-    expect(result).toEqual({
+    assert.deepEqual(result, {
       reason: "any",
       finished: [second.run],
       unfinished: [first],
       usage: usage(3),
     });
-    expect(send).not.toHaveBeenCalled();
+    assert.equal(send.mock.callCount(), 0);
 
     // Unsubscribed run still reaches follow-up delivery when it finishes later.
     delivery.finish(first.run);
-    expect(send).toHaveBeenCalledExactlyOnceWith([first.run], true);
+    assert.deepEqual(
+      send.mock.calls.map((call) => call.arguments),
+      [[[first.run], true]],
+    );
   });
 
   it("returns immediately for until='any' when one target already finished, claiming only it", async () => {
@@ -313,25 +346,28 @@ describe("Delivery", () => {
       AbortSignal.abort(),
       "any",
     );
-    expect(result).toEqual({
+    assert.deepEqual(result, {
       reason: "any",
       finished: [doneRun],
       unfinished: [stillRunning],
       usage: usage(2),
     });
-    expect(delivery.hasPending).toBe(false);
+    assert.equal(delivery.hasPending, false);
 
     delivery.finish(stillRunning.run);
-    expect(delivery.pendingRuns()).toEqual([stillRunning.run]);
+    assert.deepEqual(delivery.pendingRuns(), [stillRunning.run]);
     delivery.settled(false);
-    expect(send).toHaveBeenCalledExactlyOnceWith([stillRunning.run], true);
+    assert.deepEqual(
+      send.mock.calls.map((call) => call.arguments),
+      [[[stillRunning.run], true]],
+    );
   });
 
   it("reports reason='complete' for until='any' when no targeted run remains unfinished", async () => {
     const only = active({ session: "session-1" });
     const waiting = delivery.awaitRuns([only], undefined, undefined, "any");
     delivery.finish(only.run);
-    expect(await waiting).toEqual({
+    assert.deepEqual(await waiting, {
       reason: "complete",
       finished: [only.run],
       unfinished: [],
@@ -347,15 +383,25 @@ describe("Delivery", () => {
 
     delivery.finish(first.run);
     const anyResult = await anyWait;
-    expect(anyResult).toMatchObject({ reason: "any", finished: [first.run], unfinished: [second] });
+    assert.deepEqual(
+      { reason: anyResult.reason, finished: anyResult.finished, unfinished: anyResult.unfinished },
+      {
+        reason: "any",
+        finished: [first.run],
+        unfinished: [second],
+      },
+    );
 
     delivery.finish(second.run);
     const allResult = await allWait;
-    expect(allResult).toMatchObject({
-      reason: "complete",
-      finished: [first.run, second.run],
-      unfinished: [],
-    });
-    expect(send).not.toHaveBeenCalled();
+    assert.deepEqual(
+      { reason: allResult.reason, finished: allResult.finished, unfinished: allResult.unfinished },
+      {
+        reason: "complete",
+        finished: [first.run, second.run],
+        unfinished: [],
+      },
+    );
+    assert.equal(send.mock.callCount(), 0);
   });
 });

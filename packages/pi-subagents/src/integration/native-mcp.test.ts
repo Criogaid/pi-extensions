@@ -21,26 +21,24 @@ import type {
   ToolCallEvent,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import subagent from "../../src/index.js";
-import type { NewRun } from "../../src/spec.js";
-import { usage } from "../fixtures.js";
-import { launchedSessions } from "./fixtures/launch-receipt.js";
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it, mock, type TestContext } from "node:test";
+import * as sdk from "@earendil-works/pi-coding-agent";
+import type { NewRun } from "../spec.ts";
+import { usage } from "../fixtures.testing.ts";
+import { launchedSessions } from "./fixtures/launch-receipt.ts";
 
-const injected = vi.hoisted(() => {
-  const state: {
-    modelRuntime?: ModelRuntime;
-    model?: Model<Api>;
-    children: AgentSession[];
-    beforeReturn?: () => Promise<void>;
-  } = { children: [] };
-  return state;
-});
+const injected: {
+  modelRuntime?: ModelRuntime;
+  model?: Model<Api>;
+  children: AgentSession[];
+  beforeReturn?: () => Promise<void>;
+} = { children: [] };
 
 // Only inject the offline model; session creation, extensions, tools, and transports stay real.
-vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
-  const sdk = await importOriginal<typeof import("@earendil-works/pi-coding-agent")>();
-  return {
+const originalEnv = process.env;
+mock.module("@earendil-works/pi-coding-agent", {
+  namedExports: {
     ...sdk,
     createAgentSession: async (options: CreateAgentSessionOptions) => {
       if (!injected.modelRuntime || !injected.model)
@@ -54,12 +52,9 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
       await injected.beforeReturn?.();
       return result;
     },
-  };
+  },
 });
-
-const sdk = await vi.importActual<typeof import("@earendil-works/pi-coding-agent")>(
-  "@earendil-works/pi-coding-agent",
-);
+const { default: subagent } = await import("../index.ts");
 const SERVER_NAMES = ["alpha", "beta", "gamma"];
 const SERVER_READY_TIMEOUT_MS = 10000;
 const FAUX_RESPONSE_BUDGET = 50;
@@ -150,8 +145,8 @@ describe("native MCP through the parent session", () => {
       }
       return fauxAssistantMessage("Parent acknowledged the result");
     }
-    expect(tools).not.toContain("subagent");
-    expect(tools).not.toContain("subagent_control");
+    assert.ok(!tools.includes("subagent"));
+    assert.ok(!tools.includes("subagent_control"));
     const last = context.messages.at(-1);
     if (last?.role === "toolResult") {
       return fauxAssistantMessage(
@@ -159,7 +154,7 @@ describe("native MCP through the parent session", () => {
       );
     }
     const namespace = dispatch.tool.slice(0, dispatch.tool.lastIndexOf("__"));
-    expect(tools.filter((name) => name.startsWith("mcp__")).sort()).toEqual([
+    assert.deepEqual(tools.filter((name) => name.startsWith("mcp__")).sort(), [
       `${namespace}__ping`,
       `${namespace}__write`,
     ]);
@@ -168,6 +163,7 @@ describe("native MCP through the parent session", () => {
   }
 
   async function openParent(
+    t: TestContext,
     file?: string,
     codemode = true,
     waitReady = true,
@@ -213,7 +209,7 @@ describe("native MCP through the parent session", () => {
       ],
     });
     await resourceLoader.reload();
-    expect(resourceLoader.getExtensions().errors).toEqual([]);
+    assert.deepEqual(resourceLoader.getExtensions().errors, []);
     const { session } = await sdk.createAgentSession({
       cwd,
       agentDir,
@@ -236,13 +232,11 @@ describe("native MCP through the parent session", () => {
     session.extensionRunner.onError((error) => errors.push(error.error));
     await session.bindExtensions({});
     if (waitReady) {
-      await vi.waitFor(
+      await t.waitFor(
         () => {
-          expect(session.getCallableToolNames()).toEqual(
-            expect.arrayContaining(
-              SERVER_NAMES.flatMap((name) => [`mcp__${name}__ping`, `mcp__${name}__write`]),
-            ),
-          );
+          for (const name of SERVER_NAMES)
+            for (const suffix of ["ping", "write"])
+              assert.ok(session.getCallableToolNames().includes(`mcp__${name}__${suffix}`));
         },
         { timeout: SERVER_READY_TIMEOUT_MS },
       );
@@ -297,6 +291,11 @@ describe("native MCP through the parent session", () => {
     return message;
   }
 
+  function assertRunCount({ details }: ReturnType<typeof result>, count: number) {
+    assert.ok(object(details) && Array.isArray(details.runs));
+    assert.equal(details.runs.length, count);
+  }
+
   function waitForLaunch(receipt: Parameters<typeof launchedSessions>[0], id: string) {
     return fauxAssistantMessage(
       fauxToolCall(
@@ -308,88 +307,98 @@ describe("native MCP through the parent session", () => {
     );
   }
 
-  beforeEach(async () => {
-    parents.length = 0;
-    closed.clear();
-    calls.length = 0;
-    errors.length = 0;
-    injected.children.length = 0;
-    injected.beforeReturn = undefined;
-    pendingGates.length = 0;
-    dispatch = undefined;
-    root = await mkdtemp(join(tmpdir(), "pi-subagent-mcp-test-"));
-    agentDir = join(root, "agent");
-    cwd = join(root, "workspace");
-    logPath = join(root, "servers.jsonl");
-    await Promise.all([mkdir(agentDir), mkdir(cwd), writeFile(logPath, "")]);
-    vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
-    sdk.initTheme("dark", false);
-    const serverPath = fileURLToPath(new URL("./mcp-server.ts", import.meta.url));
-    await writeFile(
-      join(agentDir, "mcp.json"),
-      JSON.stringify({
-        mcpServers: Object.fromEntries(
-          SERVER_NAMES.map((name, index) => [
-            name,
-            {
-              command: process.execPath,
-              args: [serverPath, name, logPath],
-              exposure: ["deferred", "codemode", "direct"][index],
-            },
-          ]),
-        ),
-      }),
-    );
-    await writeFile(
-      join(agentDir, "settings.json"),
-      JSON.stringify({
-        cacheWarming: { mode: "off" },
-        compaction: { enabled: false },
-        retry: { enabled: false },
-      }),
-    );
-    faux = fauxProvider({ models: [{ id: "faux-1" }] });
-    modelRuntime = await sdk.ModelRuntime.create({
-      authPath: join(agentDir, "auth.json"),
-      modelsPath: join(agentDir, "models.json"),
-      modelsStorePath: join(agentDir, "models-cache.json"),
-      allowModelNetwork: false,
-    });
-    modelRuntime.registerNativeProvider(faux.provider);
-    await modelRuntime.setRuntimeApiKey(faux.provider.id, "offline-test-key");
-    injected.modelRuntime = modelRuntime;
-    injected.model = faux.getModel();
-    faux.setResponses(Array.from({ length: FAUX_RESPONSE_BUDGET }, () => respond));
-  });
-
-  afterEach(async () => {
-    dispatch?.gate?.release();
-    for (const pending of pendingGates) pending.release();
-    try {
-      for (const parent of parents) await closeParent(parent);
-      await vi.waitFor(
-        async () => {
-          const events = await serverEvents();
-          const starts = events
-            .filter((event) => event.event === "start")
-            .map((event) => event.pid)
-            .sort();
-          const ends = events
-            .filter((event) => event.event === "end")
-            .map((event) => event.pid)
-            .sort();
-          expect(ends).toEqual(starts);
-        },
-        { timeout: SERVER_READY_TIMEOUT_MS },
+  beforeEach(
+    async () => {
+      parents.length = 0;
+      closed.clear();
+      calls.length = 0;
+      errors.length = 0;
+      injected.children.length = 0;
+      injected.beforeReturn = undefined;
+      pendingGates.length = 0;
+      dispatch = undefined;
+      root = await mkdtemp(join(tmpdir(), "pi-subagent-mcp-test-"));
+      agentDir = join(root, "agent");
+      cwd = join(root, "workspace");
+      logPath = join(root, "servers.jsonl");
+      await Promise.all([mkdir(agentDir), mkdir(cwd), writeFile(logPath, "")]);
+      process.env = { ...originalEnv };
+      process.env.PI_CODING_AGENT_DIR = agentDir;
+      sdk.initTheme("dark", false);
+      const serverPath = fileURLToPath(new URL("./mcp-server.testing.ts", import.meta.url));
+      await writeFile(
+        join(agentDir, "mcp.json"),
+        JSON.stringify({
+          mcpServers: Object.fromEntries(
+            SERVER_NAMES.map((name, index) => [
+              name,
+              {
+                command: process.execPath,
+                args: [serverPath, name, logPath],
+                exposure: ["deferred", "codemode", "direct"][index],
+              },
+            ]),
+          ),
+        }),
       );
-      expect(errors).toEqual([]);
-    } finally {
-      vi.unstubAllEnvs();
-      await rm(root, { recursive: true, force: true });
-    }
-  });
+      await writeFile(
+        join(agentDir, "settings.json"),
+        JSON.stringify({
+          cacheWarming: { mode: "off" },
+          compaction: { enabled: false },
+          retry: { enabled: false },
+        }),
+      );
+      faux = fauxProvider({ models: [{ id: "faux-1" }] });
+      modelRuntime = await sdk.ModelRuntime.create({
+        authPath: join(agentDir, "auth.json"),
+        modelsPath: join(agentDir, "models.json"),
+        modelsStorePath: join(agentDir, "models-cache.json"),
+        allowModelNetwork: false,
+      });
+      modelRuntime.registerNativeProvider(faux.provider);
+      await modelRuntime.setRuntimeApiKey(faux.provider.id, "offline-test-key");
+      injected.modelRuntime = modelRuntime;
+      injected.model = faux.getModel();
+      faux.setResponses(Array.from({ length: FAUX_RESPONSE_BUDGET }, () => respond));
+    },
+    { timeout: 30000 },
+  );
 
-  it("rejects a continuation after setup is stopped and the target project's trust is revoked", async () => {
+  afterEach(
+    async (t) => {
+      dispatch?.gate?.release();
+      for (const pending of pendingGates) pending.release();
+      try {
+        for (const parent of parents) await closeParent(parent);
+        assert.ok("waitFor" in t);
+        await t.waitFor(
+          async () => {
+            const events = await serverEvents();
+            const starts = events
+              .filter((event) => event.event === "start")
+              .map((event) => event.pid)
+              .sort();
+            const ends = events
+              .filter((event) => event.event === "end")
+              .map((event) => event.pid)
+              .sort();
+            assert.deepEqual(ends, starts);
+          },
+          { timeout: SERVER_READY_TIMEOUT_MS },
+        );
+        assert.deepEqual(errors, []);
+      } finally {
+        process.env = originalEnv;
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    { timeout: 30000 },
+  );
+
+  it("rejects a continuation after setup is stopped and the target project's trust is revoked", {
+    timeout: 30000,
+  }, async (t) => {
     const target = join(root, "other-workspace");
     await mkdir(join(target, ".pi", "extensions"), { recursive: true });
     await writeFile(
@@ -401,7 +410,7 @@ describe("native MCP through the parent session", () => {
     const opening = gate();
     pendingGates.push(opening);
     injected.beforeReturn = () => opening.promise;
-    const parent = await openParent();
+    const parent = await openParent(t);
     faux.setResponses([
       fauxAssistantMessage(
         fauxToolCall(
@@ -416,14 +425,14 @@ describe("native MCP through the parent session", () => {
     const turn = parent.prompt("Start a background agent in the target project");
     let id: string;
     try {
-      await vi.waitFor(
+      await t.waitFor(
         () => {
-          expect(injected.children).toHaveLength(1);
-          expect(parent.getLastAssistantText()).toBe("Started");
+          assert.equal(injected.children.length, 1);
+          assert.equal(parent.getLastAssistantText(), "Started");
         },
         { timeout: SERVER_READY_TIMEOUT_MS },
       );
-      expect(parent.isStreaming).toBe(true);
+      assert.equal(parent.isStreaming, true);
       [id] = launchedSessions(result(parent, "launch"));
       faux.setResponses([
         fauxAssistantMessage(
@@ -437,8 +446,12 @@ describe("native MCP through the parent session", () => {
         fauxAssistantMessage("Stopped"),
       ]);
       await parent.steer("Stop the background agent during setup");
-      await vi.waitFor(
-        () => expect(calls.some((call) => call.toolCallId === "stop-setup")).toBe(true),
+      await t.waitFor(
+        () =>
+          assert.equal(
+            calls.some((call) => call.toolCallId === "stop-setup"),
+            true,
+          ),
         {
           timeout: SERVER_READY_TIMEOUT_MS,
         },
@@ -447,7 +460,8 @@ describe("native MCP through the parent session", () => {
       opening.release();
       await turn;
     }
-    expect(result(parent, "stop-setup")).toMatchObject({
+    assertRunCount(result(parent, "stop-setup"), 1);
+    assert.partialDeepStrictEqual(result(parent, "stop-setup"), {
       isError: false,
       details: { runs: [{ status: "aborted" }] },
     });
@@ -464,14 +478,19 @@ describe("native MCP through the parent session", () => {
       fauxAssistantMessage("Continuation result"),
     ]);
     await parent.prompt("Continue the saved agent");
-    expect(result(parent, "resume-untrusted").isError).toBe(true);
-    expect(injected.children[0].messages.some((message) => message.role === "user")).toBe(false);
+    assert.equal(result(parent, "resume-untrusted").isError, true);
+    assert.equal(
+      injected.children[0].messages.some((message) => message.role === "user"),
+      false,
+    );
   });
 
-  it("counts concurrent MCP usage once when a codemode script launches and waits for a child", async () => {
+  it("counts concurrent MCP usage once when a codemode script launches and waits for a child", {
+    timeout: 30000,
+  }, async (t) => {
     const finish = gate();
     pendingGates.push(finish);
-    const parent = await openParent(undefined, true, true, (pi) => {
+    const parent = await openParent(t, undefined, true, true, (pi) => {
       pi.registerTool({
         name: "mcp__cost__ping",
         label: "Costed MCP tool",
@@ -521,15 +540,15 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
     );
     const pending = parent.prompt("Launch and wait for a child in codemode");
     try {
-      await vi.waitFor(
+      await t.waitFor(
         () => {
-          expect(calls.filter((call) => call.toolName === "mcp__cost__ping")).toHaveLength(2);
-          expect(calls).toContainEqual(
-            expect.objectContaining({
+          assert.equal(calls.filter((call) => call.toolName === "mcp__cost__ping").length, 2);
+          assert.partialDeepStrictEqual(calls, [
+            {
               toolName: "subagent_control",
               parentToolCallId: "accounting-script",
-            }),
-          );
+            },
+          ]);
         },
         { timeout: SERVER_READY_TIMEOUT_MS },
       );
@@ -538,17 +557,19 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
       await pending;
     }
     const script = result(parent, "accounting-script");
-    expect(script.isError, contentText(script.content)).toBe(false);
-    expect(contentText(script.content)).toContain("Child finished");
+    assert.equal(script.isError, false, contentText(script.content));
+    assert.ok(contentText(script.content).includes("Child finished"));
     const modelTokens = injected.children[0].messages.reduce(
       (total, message) => total + (message.role === "assistant" ? message.usage.totalTokens : 0),
       0,
     );
-    expect(script.usage?.totalTokens).toBe(modelTokens + usage(2).totalTokens);
-    expect(script.usage?.cost.total).toBe(usage(2).cost.total);
+    assert.equal(script.usage?.totalTokens, modelTokens + usage(2).totalTokens);
+    assert.equal(script.usage?.cost.total, usage(2).cost.total);
   });
 
-  it("preserves usage for forwarded calls with the same nested ID across a control wait timeout", async () => {
+  it("preserves usage for forwarded calls with the same nested ID across a control wait timeout", {
+    timeout: 30000,
+  }, async (t) => {
     const tool = "mcp__cost__probe";
     const tokens = { A: 11, B: 29, ordinary: 7 };
     const firstStarted = gate();
@@ -557,7 +578,7 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
     pendingGates.push(firstStarted, timedWaitReturned, finish);
     const events: string[] = [];
     const parentUsage: Array<{ parentId: string | undefined; tokens: number | undefined }> = [];
-    const parent = await openParent(undefined, true, true, (pi) => {
+    const parent = await openParent(t, undefined, true, true, (pi) => {
       pi.registerTool({
         name: tool,
         label: "Costed tool",
@@ -646,17 +667,19 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
 
     const pending = parent.prompt("Dispatch A and B and collect their usage");
     try {
-      await vi.waitFor(() => expect(events).toContain("B started"), {
+      await t.waitFor(() => assert.ok(events.includes("B started")), {
         timeout: SERVER_READY_TIMEOUT_MS,
       });
-      expect(events).toEqual([
+      assert.deepEqual(events, [
         "A started",
         "dispatch returned",
         "timed wait returned",
         "B started",
       ]);
-      expect(parentUsage).toEqual([]);
-      expect(result(parent, "dispatch")).toMatchObject({
+      assert.deepEqual(parentUsage, []);
+      assertRunCount(result(parent, "dispatch"), 2);
+      assert.equal(result(parent, "dispatch").nestedCalls?.calls.length, 1);
+      assert.partialDeepStrictEqual(result(parent, "dispatch"), {
         isError: false,
         details: { runs: [{ task: "A" }, { task: "B" }] },
         nestedCalls: {
@@ -664,14 +687,15 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
           complete: false,
         },
       });
-      expect(result(parent, "dispatch").usage).toBeUndefined();
+      assert.equal(result(parent, "dispatch").usage, undefined);
       const timedWait = result(parent, "timed-wait");
-      expect(timedWait).toMatchObject({
+      assertRunCount(timedWait, 0);
+      assert.partialDeepStrictEqual(timedWait, {
         isError: false,
         details: { runs: [] },
         usage: { totalTokens: 0 },
       });
-      expect(contentText(timedWait.content)).toContain("Waited 1s; 2 run(s) are still running");
+      assert.ok(contentText(timedWait.content).includes("Waited 1s; 2 run(s) are still running"));
     } finally {
       firstStarted.release();
       timedWaitReturned.release();
@@ -682,8 +706,8 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
     const forwarded = calls.filter(
       (call) => call.toolName === tool && call.parentToolCallId === "dispatch",
     );
-    expect(forwarded).toHaveLength(2);
-    expect(forwarded[0].toolCallId).toBe(forwarded[1].toolCallId);
+    assert.equal(forwarded.length, 2);
+    assert.equal(forwarded[0].toolCallId, forwarded[1].toolCallId);
     const childResults = ["A", "B"].map((label) => {
       const id = `child-${label}`;
       const child = injected.children.find((session) =>
@@ -691,8 +715,8 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
       );
       if (!child) throw new Error(`Missing child session for ${label}`);
       const message = result(child, id);
-      expect(message.isError).toBe(false);
-      expect(contentText(message.content)).toBe(label);
+      assert.equal(message.isError, false);
+      assert.equal(contentText(message.content), label);
       return message;
     });
     const modelTokens = injected.children.reduce(
@@ -705,35 +729,39 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
       0,
     );
     const wait = result(parent, "wait");
+    assertRunCount(wait, 2);
+    assertRunCount(result(parent, "repeat-wait"), 2);
+    assert.equal(result(parent, "ordinary").nestedCalls?.calls.length, 1);
     const finishedRuns = { runs: [{ status: "done" }, { status: "done" }] };
-    expect(wait).toMatchObject({ isError: false, details: finishedRuns });
-    expect(result(parent, "repeat-wait")).toMatchObject({
+    assert.partialDeepStrictEqual(wait, { isError: false, details: finishedRuns });
+    assert.partialDeepStrictEqual(result(parent, "repeat-wait"), {
       isError: false,
       details: finishedRuns,
       usage: { totalTokens: 0 },
     });
-    expect(result(parent, "ordinary")).toMatchObject({
+    assert.partialDeepStrictEqual(result(parent, "ordinary"), {
       isError: false,
       usage: { totalTokens: tokens.ordinary },
       nestedCalls: { calls: [{ name: tool, status: "ok" }], complete: true },
     });
-    expect(parentUsage).toEqual([
+    assert.deepEqual(parentUsage, [
       { parentId: "dispatch", tokens: 0 },
       { parentId: "dispatch", tokens: 0 },
       { parentId: "ordinary", tokens: tokens.ordinary },
     ]);
-    expect
-      .soft(wait.usage && wait.usage.totalTokens - modelTokens, "forwarded tokens claimed by wait")
-      .toBe(tokens.A + tokens.B);
-    expect
-      .soft(
-        childResults.map((message) => message.usage?.totalTokens),
-        "forwarded tokens on child results A and B",
-      )
-      .toEqual([tokens.A, tokens.B]);
+    assert.equal(
+      wait.usage && wait.usage.totalTokens - modelTokens,
+      tokens.A + tokens.B,
+      "forwarded tokens claimed by wait",
+    );
+    assert.deepEqual(
+      childResults.map((message) => message.usage?.totalTokens),
+      [tokens.A, tokens.B],
+      "forwarded tokens on child results A and B",
+    );
   });
 
-  it.each([
+  for (const { case: scenario, server, scope, toolName, session } of [
     {
       case: "empty-session dispatch",
       server: "s",
@@ -747,18 +775,19 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
       scope: "mcp__foo__*",
       toolName: "read",
     },
-  ])(
-    "declares pending MCP tools in the first request with $case",
-    async ({ server, scope, toolName, session }) => {
+  ]) {
+    it(`declares pending MCP tools in the first request with ${scenario}`, {
+      timeout: 30000,
+    }, async (t) => {
       const id = "pending-mcp";
       const namespace = `mcp__${server}`;
       const tool = `${namespace}__${toolName}`;
       const listGatePath = join(root, "release-tools");
-      const parent = await openParent(undefined, true, true, (pi) => {
+      const parent = await openParent(t, undefined, true, true, (pi) => {
         pi.registerMcpServer(server, {
           command: process.execPath,
           args: [
-            fileURLToPath(new URL("./mcp-server.ts", import.meta.url)),
+            fileURLToPath(new URL("./mcp-server.testing.ts", import.meta.url)),
             server,
             logPath,
             listGatePath,
@@ -792,13 +821,13 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
       let preflightReachedServer = false;
       const getAllTools = parent.getAllTools.bind(parent);
       // Observe what the native MCP hook reads without changing its reach or replacing the hook.
-      const observer = vi.spyOn(parent, "getAllTools").mockImplementation(() =>
+      const observer = mock.method(parent, "getAllTools", () =>
         getAllTools().map((definition) => {
           const { reachesTools } = definition;
           if (definition.name !== "subagent" || !reachesTools) return definition;
           return {
             ...definition,
-            reachesTools: (input) => {
+            reachesTools: (input: Parameters<typeof reachesTools>[0]) => {
               const reach = reachesTools(input);
               preflightReachedServer ||=
                 reach === "all" || reach.some((entry) => entry.includes(namespace));
@@ -809,83 +838,86 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
       );
       let pending: Promise<void> | undefined;
       try {
-        await vi.waitFor(
+        await t.waitFor(
           async () =>
-            expect(await serverEvents()).toContainEqual(
-              expect.objectContaining({ event: "tools/list", server }),
-            ),
+            assert.partialDeepStrictEqual(await serverEvents(), [{ event: "tools/list", server }]),
           { timeout: SERVER_READY_TIMEOUT_MS },
         );
-        expect(parent.getCallableToolNames()).not.toContain(tool);
+        assert.ok(!parent.getCallableToolNames().includes(tool));
         pending = parent.prompt(`Start a subagent with tools matching ${scope}`);
         // If preflight misses the server, keep its list blocked until the child's first request.
-        await vi.waitFor(
-          () => expect(preflightReachedServer || firstChildTools !== undefined).toBe(true),
+        await t.waitFor(
+          () => assert.equal(preflightReachedServer || firstChildTools !== undefined, true),
           {
             timeout: SERVER_READY_TIMEOUT_MS,
           },
         );
       } finally {
-        observer.mockRestore();
+        observer.mock.restore();
         await writeFile(listGatePath, "");
         await pending;
       }
-      expect(result(parent, id).isError).not.toBe(true);
-      expect(result(parent, `${id}-wait`)).toMatchObject({
+      assert.notEqual(result(parent, id).isError, true);
+      assertRunCount(result(parent, `${id}-wait`), 1);
+      assert.partialDeepStrictEqual(result(parent, `${id}-wait`), {
         isError: false,
         details: { runs: [{ status: "done" }] },
       });
-      await vi.waitFor(() => expect(parent.getCallableToolNames()).toContain(tool), {
+      await t.waitFor(() => assert.ok(parent.getCallableToolNames().includes(tool)), {
         timeout: SERVER_READY_TIMEOUT_MS,
       });
-      expect(firstChildTools).toContain(tool);
-    },
-  );
+      assert.ok(firstChildTools?.includes(tool));
+    });
+  }
 
-  it("forwards all exposure modes through parent hooks and delivers background results after the dispatch ends", async () => {
-    const parent = await openParent(undefined, true, false);
+  it("forwards all exposure modes through parent hooks and delivers background results after the dispatch ends", {
+    timeout: 30000,
+  }, async (t) => {
+    const parent = await openParent(t, undefined, true, false);
     for (const name of SERVER_NAMES) {
       const id = `launch-${name}`;
       const tool = `mcp__${name}__ping`;
       plan(id, tool);
       await parent.prompt(id);
-      expect(contentText(result(parent, `${id}-wait`).content)).toContain(
-        `${name}/ping: server result`,
+      assert.ok(
+        contentText(result(parent, `${id}-wait`).content).includes(`${name}/ping: server result`),
       );
-      expect(calls).toContainEqual(
-        expect.objectContaining({ toolName: tool, parentToolCallId: id }),
-      );
-      expect(injected.children.at(-1)?.messages).toContainEqual(
-        expect.objectContaining({ role: "toolResult", toolName: tool, isError: false }),
-      );
+      assert.partialDeepStrictEqual(calls, [{ toolName: tool, parentToolCallId: id }]);
+      assert.partialDeepStrictEqual(injected.children.at(-1)?.messages, [
+        { role: "toolResult", toolName: tool, isError: false },
+      ]);
     }
 
     plan("blocked", "mcp__alpha__write");
     await parent.prompt("blocked");
-    expect(contentText(result(parent, "blocked-wait").content)).toContain(BLOCK_REASON);
-    expect(injected.children.at(-1)?.messages).toContainEqual(
-      expect.objectContaining({ role: "toolResult", toolName: "mcp__alpha__write", isError: true }),
-    );
-    expect(
+    assert.ok(contentText(result(parent, "blocked-wait").content).includes(BLOCK_REASON));
+    assert.partialDeepStrictEqual(injected.children.at(-1)?.messages, [
+      { role: "toolResult", toolName: "mcp__alpha__write", isError: true },
+    ]);
+    assert.deepEqual(
       (await serverEvents()).filter((event) => event.event === "call" && event.tool === "write"),
-    ).toEqual([]);
+      [],
+    );
 
     const pending = gate();
     plan("background", "mcp__alpha__ping", { gate: pending });
     const turn = parent.prompt("background");
     let backgroundSession: string;
     try {
-      await vi.waitFor(
-        () => expect(parent.getLastAssistantText()).toBe("Parent finished dispatching"),
+      await t.waitFor(
+        () => assert.equal(parent.getLastAssistantText(), "Parent finished dispatching"),
         {
           timeout: SERVER_READY_TIMEOUT_MS,
         },
       );
-      expect(parent.isStreaming).toBe(true);
+      assert.equal(parent.isStreaming, true);
       const receipt = result(parent, "background");
-      expect(contentText(receipt.content)).toContain("Started 1 background run");
+      assert.ok(contentText(receipt.content).includes("Started 1 background run"));
       [backgroundSession] = launchedSessions(receipt);
-      expect(calls.some((call) => call.parentToolCallId === "background")).toBe(false);
+      assert.equal(
+        calls.some((call) => call.parentToolCallId === "background"),
+        false,
+      );
     } finally {
       pending.release();
       await turn;
@@ -897,21 +929,23 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
         contentText(message.content).includes(`session ${backgroundSession}`) &&
         contentText(message.content).includes("alpha/ping: server result"),
     );
-    expect(followUp).toBeGreaterThanOrEqual(0);
-    expect(parent.messages.slice(followUp + 1)).toContainEqual(
-      expect.objectContaining({
+    assert.ok(followUp >= 0);
+    assert.partialDeepStrictEqual(parent.messages.slice(followUp + 1), [
+      {
         role: "assistant",
-        content: expect.arrayContaining([{ type: "text", text: "Parent acknowledged the result" }]),
-      }),
-    );
-    expect(calls).toContainEqual(
-      expect.objectContaining({ toolName: "mcp__alpha__ping", parentToolCallId: "background" }),
-    );
-    expect(parent.getLastAssistantText()).toBe("Parent acknowledged the result");
-    expect((await serverEvents()).filter((event) => event.event === "start")).toHaveLength(3);
+        content: [{ type: "text", text: "Parent acknowledged the result" }],
+      },
+    ]);
+    assert.partialDeepStrictEqual(calls, [
+      { toolName: "mcp__alpha__ping", parentToolCallId: "background" },
+    ]);
+    assert.equal(parent.getLastAssistantText(), "Parent acknowledged the result");
+    assert.equal((await serverEvents()).filter((event) => event.event === "start").length, 3);
   });
 
-  it("excludes discovered MCP providers from children while retaining unrelated extensions", async () => {
+  it("excludes discovered MCP providers from children while retaining unrelated extensions", {
+    timeout: 30000,
+  }, async (t) => {
     const providerPath = fileURLToPath(new URL("./fixtures/mcp-provider.ts", import.meta.url));
     const retainedPath = fileURLToPath(
       new URL("./fixtures/retained-extension.ts", import.meta.url),
@@ -919,37 +953,45 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
     const settings = sdk.SettingsManager.create(cwd, agentDir, { projectTrusted: true });
     settings.setExtensionPaths([providerPath, retainedPath]);
     await settings.flush();
-    const parent = await openParent();
+    const parent = await openParent(t);
     const provider = parent.getAllTools().find((tool) => tool.name === "mcp__fixture__ping");
-    expect(provider).toBeDefined();
+    assert.notEqual(provider, undefined);
     const parentExtensions = parent.resourceLoader.getExtensions().extensions;
     const retained = parentExtensions.find((item) => item.tools.has("fixture_helper"));
-    expect(retained).toBeDefined();
+    assert.notEqual(retained, undefined);
     if (!provider || !retained) throw new Error("Discovered fixture extensions were not loaded");
-    expect(parentExtensions.map((item) => item.sourceInfo.path)).toContain(
-      provider.sourceInfo.path,
+    assert.ok(
+      parentExtensions.map((item) => item.sourceInfo.path).includes(provider.sourceInfo.path),
     );
     plan("filtered-extensions", "mcp__alpha__ping");
     await parent.prompt("filtered-extensions");
-    expect(contentText(result(parent, "filtered-extensions-wait").content)).toContain(
-      "alpha/ping: server result",
+    assert.ok(
+      contentText(result(parent, "filtered-extensions-wait").content).includes(
+        "alpha/ping: server result",
+      ),
     );
-    expect(injected.children).toHaveLength(1);
+    assert.equal(injected.children.length, 1);
     const child = injected.children[0];
-    expect(child.resourceLoader).toBeInstanceOf(sdk.DefaultResourceLoader);
-    expect(child.resourceLoader.getExtensions().errors).toEqual([]);
+    assert.ok(child.resourceLoader instanceof sdk.DefaultResourceLoader);
+    assert.deepEqual(child.resourceLoader.getExtensions().errors, []);
     const childPaths = child.resourceLoader
       .getExtensions()
       .extensions.map((item) => item.sourceInfo.path);
-    expect(childPaths).not.toContain(provider.sourceInfo.path);
-    expect(childPaths).toContain(retained.sourceInfo.path);
-    expect(child.getAllTools().some((tool) => tool.name === "mcp__fixture__ping")).toBe(false);
-    expect(
+    assert.ok(!childPaths.includes(provider.sourceInfo.path));
+    assert.ok(childPaths.includes(retained.sourceInfo.path));
+    assert.equal(
+      child.getAllTools().some((tool) => tool.name === "mcp__fixture__ping"),
+      false,
+    );
+    assert.equal(
       child.getAllTools().find((tool) => tool.name === "mcp__alpha__ping")?.sourceInfo.path,
-    ).toBe("<inline:pi-subagent-parent-tools>");
+      "<inline:pi-subagent-parent-tools>",
+    );
   });
 
-  it("freezes declarations on first open and replays only callable recorded names on restart", async () => {
+  it("freezes declarations on first open and replays only callable recorded names on restart", {
+    timeout: 30000,
+  }, async (t) => {
     const settings = sdk.SettingsManager.create(cwd, agentDir, { projectTrusted: true });
     settings.setExtensionPaths([
       fileURLToPath(new URL("./fixtures/retained-extension.ts", import.meta.url)),
@@ -963,11 +1005,11 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
       if (!api) throw new Error("Parent extension was not loaded");
       api.registerMcpServer(name, {
         command: process.execPath,
-        args: [fileURLToPath(new URL("./mcp-server.ts", import.meta.url)), name, logPath],
+        args: [fileURLToPath(new URL("./mcp-server.testing.ts", import.meta.url)), name, logPath],
         exposure: "deferred",
       });
-      await vi.waitFor(
-        () => expect(parent.getCallableToolNames()).toContain(`mcp__${name}__write`),
+      await t.waitFor(
+        () => assert.ok(parent.getCallableToolNames().includes(`mcp__${name}__write`)),
         {
           timeout: SERVER_READY_TIMEOUT_MS,
         },
@@ -1016,14 +1058,15 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
         ...Array.from({ length: 4 }, () => reply),
       ]);
       await parent.prompt(id);
-      expect(result(parent, id).isError).not.toBe(true);
-      expect(result(parent, `${id}-wait`)).toMatchObject({
+      assert.notEqual(result(parent, id).isError, true);
+      assertRunCount(result(parent, `${id}-wait`), 1);
+      assert.partialDeepStrictEqual(result(parent, `${id}-wait`), {
         isError: false,
         details: { runs: [{ status: "done" }] },
       });
       return requests.at(-1)?.map(({ name }) => name);
     };
-    const first = await openParent(undefined, true, true, capture);
+    const first = await openParent(t, undefined, true, true, capture);
     await connect(first, "recorded");
     await connect(first, "second");
     await connect(first, "dropped");
@@ -1036,118 +1079,125 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
     const dropped = ["mcp__dropped__ping", "mcp__dropped__write"];
     const local = ["read", "edit", "fixture_helper"];
     const initial = [...local, ...recorded, ...dropped];
-    expect(await run(first, "freeze-first", { tools })).toEqual(initial);
+    assert.deepEqual(await run(first, "freeze-first", { tools }), initial);
     const session = childId(first);
     const file = first.sessionFile;
     if (!file) throw new Error("Expected a persisted parent session");
-    expect(await run(first, "freeze-empty", { tools: ["mcp__late__*"] })).toEqual([]);
+    assert.deepEqual(await run(first, "freeze-empty", { tools: ["mcp__late__*"] }), []);
     const emptySession = childId(first);
     await connect(first, "late");
-    expect(await run(first, "freeze-live", { session }, recorded[0])).toEqual(initial);
-    expect(requests[2]).toEqual(requests[0]);
-    expect(calls).toContainEqual(
-      expect.objectContaining({ toolName: recorded[0], parentToolCallId: "freeze-live" }),
-    );
-    expect(await run(first, "freeze-new", { tools })).toEqual([
+    assert.deepEqual(await run(first, "freeze-live", { session }, recorded[0]), initial);
+    assert.deepEqual(requests[2], requests[0]);
+    assert.partialDeepStrictEqual(calls, [
+      { toolName: recorded[0], parentToolCallId: "freeze-live" },
+    ]);
+    assert.deepEqual(await run(first, "freeze-new", { tools }), [
       ...initial,
       "mcp__late__ping",
       "mcp__late__write",
     ]);
     if (!api) throw new Error("Parent extension was not loaded");
     api.unregisterMcpServer("dropped");
-    await vi.waitFor(() => expect(first.getCallableToolNames()).not.toContain(dropped[0]));
-    expect(await run(first, "freeze-unavailable", { session }, dropped[0])).toEqual(initial);
-    expect(injected.children[0].messages).toContainEqual(
-      expect.objectContaining({ role: "toolResult", toolName: dropped[0], isError: true }),
-    );
+    await t.waitFor(() => assert.ok(!first.getCallableToolNames().includes(dropped[0])));
+    assert.deepEqual(await run(first, "freeze-unavailable", { session }, dropped[0]), initial);
+    assert.partialDeepStrictEqual(injected.children[0].messages, [
+      { role: "toolResult", toolName: dropped[0], isError: true },
+    ]);
     await closeParent(first);
 
-    const resumed = await openParent(file, true, true, capture);
+    const resumed = await openParent(t, file, true, true, capture);
     await connect(resumed, "late");
     await connect(resumed, "second");
     await connect(resumed, "recorded");
-    expect(await run(resumed, "freeze-reopened", { session })).toEqual([...local, ...recorded]);
+    assert.deepEqual(await run(resumed, "freeze-reopened", { session }), [...local, ...recorded]);
     const parentTools = resumed.getCallableToolNames();
-    expect(parentTools.indexOf(recorded[2])).toBeLessThan(parentTools.indexOf(recorded[0]));
-    expect(requests[5]).toEqual(requests[0].slice(0, -dropped.length));
-    expect(await run(resumed, "freeze-empty-reopened", { session: emptySession })).toEqual([]);
+    assert.ok(parentTools.indexOf(recorded[2]) < parentTools.indexOf(recorded[0]));
+    assert.deepEqual(requests[5], requests[0].slice(0, -dropped.length));
+    assert.deepEqual(await run(resumed, "freeze-empty-reopened", { session: emptySession }), []);
   });
 
-  it("continues persisted children through a reopened parent and refuses a changed built-in runtime", async () => {
-    const first = await openParent();
+  it("continues persisted children through a reopened parent and refuses a changed built-in runtime", {
+    timeout: 30000,
+  }, async (t) => {
+    const first = await openParent(t);
     plan("first-run", "mcp__alpha__ping");
     await first.prompt("first-run");
-    expect(contentText(result(first, "first-run-wait").content)).toContain(
-      "alpha/ping: server result",
+    assert.ok(
+      contentText(result(first, "first-run-wait").content).includes("alpha/ping: server result"),
     );
     const id = childId(first);
     // Captured from a real dispatch's session entry before declaration freezing.
-    expect(first.sessionManager.getBranch()).toContainEqual(
-      expect.objectContaining({
+    assert.partialDeepStrictEqual(first.sessionManager.getBranch(), [
+      {
         customType: "pi-subagent-session",
-        data: expect.objectContaining({
+        data: {
           id,
           runtime: "ad92a34668ee94aabbb1396bd3e3b3f5878157e75b6a5d2f345cb2a8786ceb3e",
-        }),
-      }),
-    );
+        },
+      },
+    ]);
     const file = first.sessionFile;
     if (!file) throw new Error("Expected a persisted parent session");
     const firstChild = injected.children[0];
     const childFile = firstChild.sessionFile;
     if (!childFile) throw new Error("Expected a persisted child session");
-    expect(await readFile(childFile, "utf8")).toContain("first-run");
+    assert.ok((await readFile(childFile, "utf8")).includes("first-run"));
     await closeParent(first);
 
-    const resumed = await openParent(file);
+    const resumed = await openParent(t, file);
     plan("continued-run", "mcp__alpha__ping", { session: id });
     await resumed.prompt("continued-run");
-    expect(contentText(result(resumed, "continued-run-wait").content)).toContain(
-      "alpha/ping: server result",
+    assert.ok(
+      contentText(result(resumed, "continued-run-wait").content).includes(
+        "alpha/ping: server result",
+      ),
     );
-    expect(injected.children).toHaveLength(2);
-    expect(injected.children[1].sessionFile).toBe(childFile);
-    expect(injected.children[1].sessionId).toBe(firstChild.sessionId);
-    expect(injected.children[1].messages).toContainEqual(
-      expect.objectContaining({
+    assert.equal(injected.children.length, 2);
+    assert.equal(injected.children[1].sessionFile, childFile);
+    assert.equal(injected.children[1].sessionId, firstChild.sessionId);
+    assert.partialDeepStrictEqual(injected.children[1].messages, [
+      {
         role: "user",
-        content: expect.arrayContaining([
-          expect.objectContaining({ type: "text", text: "first-run" }),
-        ]),
-      }),
-    );
-    expect(calls).toContainEqual(
-      expect.objectContaining({ toolName: "mcp__alpha__ping", parentToolCallId: "continued-run" }),
-    );
+        content: [{ type: "text", text: "first-run" }],
+      },
+    ]);
+    assert.partialDeepStrictEqual(calls, [
+      { toolName: "mcp__alpha__ping", parentToolCallId: "continued-run" },
+    ]);
     await closeParent(resumed);
 
-    const changed = await openParent(file, false);
-    expect(changed.getAllTools().some((tool) => tool.sourceInfo.path === "builtin:codemode")).toBe(
+    const changed = await openParent(t, file, false);
+    assert.equal(
+      changed.getAllTools().some((tool) => tool.sourceInfo.path === "builtin:codemode"),
       false,
     );
     plan("refused-continuation", "mcp__alpha__ping", { session: id });
     await changed.prompt("refused-continuation");
-    expect(result(changed, "refused-continuation")).toMatchObject({ isError: true });
-    expect(contentText(result(changed, "refused-continuation").content)).toContain(
-      "was created under settings that have changed since",
+    assert.partialDeepStrictEqual(result(changed, "refused-continuation"), { isError: true });
+    assert.ok(
+      contentText(result(changed, "refused-continuation").content).includes(
+        "was created under settings that have changed since",
+      ),
     );
-    expect(injected.children).toHaveLength(2);
-    expect((await serverEvents()).filter((event) => event.event === "start")).toHaveLength(9);
+    assert.equal(injected.children.length, 2);
+    assert.equal((await serverEvents()).filter((event) => event.event === "start").length, 9);
   });
 
-  it.each([
+  for (const { fileState } of [
     { fileState: "missing" },
     { fileState: "in a missing directory" },
     { fileState: "empty" },
     { fileState: "replaced by a different valid session" },
     { fileState: "replaced by a different legacy session" },
-  ])(
-    "refuses to resume a persisted child whose session file is $fileState",
-    async ({ fileState }) => {
-      const first = await openParent();
+  ]) {
+    it(`refuses to resume a persisted child whose session file is ${fileState}`, {
+      timeout: 30000,
+    }, async (t) => {
+      const first = await openParent(t);
       plan("original-child", "mcp__alpha__ping");
       await first.prompt("Dispatch the original child");
-      expect(result(first, "original-child-wait")).toMatchObject({
+      assertRunCount(result(first, "original-child-wait"), 1);
+      assert.partialDeepStrictEqual(result(first, "original-child-wait"), {
         isError: false,
         details: { runs: [{ status: "done" }] },
       });
@@ -1157,7 +1207,7 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
       if (!parentFile || !childFile)
         throw new Error("Expected persisted parent and child session files");
       await closeParent(first);
-      expect(sdk.SessionManager.open(childFile).getSessionId()).toBe(id);
+      assert.equal(sdk.SessionManager.open(childFile).getSessionId(), id);
       await rm(childFile);
 
       let resumeFile = parentFile;
@@ -1198,47 +1248,48 @@ return await tools.subagent_control({ action: "wait", sessions: [session] });`,
         if (!replacementFile) throw new Error("Expected a persisted replacement session file");
         await rename(replacementFile, childFile);
         const replacementId = sdk.SessionManager.open(childFile).getSessionId();
-        expect(replacementId).toBe(replacement.getSessionId());
-        expect(replacementId).not.toBe(id);
+        assert.equal(replacementId, replacement.getSessionId());
+        assert.notEqual(replacementId, id);
         replacementContents = await readFile(childFile);
       }
 
-      const resumed = await openParent(resumeFile);
-      expect(childId(resumed)).toBe(id);
+      const resumed = await openParent(t, resumeFile);
+      assert.equal(childId(resumed), id);
       plan("resume-child", "mcp__alpha__ping", { session: id });
       await resumed.prompt("Continue the recorded child");
       const { isError, content } = result(resumed, "resume-child");
       const text = contentText(content);
-      expect.soft(isError, text).toBe(true);
-      expect.soft(text).toMatch(/\b(?:missing|belongs to another session)\b/i);
-      expect.soft(text.replace(childFile, "")).toContain(id);
-      expect.soft(text).toContain(childFile);
+      assert.equal(isError, true, text);
+      assert.match(text, /\b(?:missing|belongs to another session)\b/i);
+      assert.ok(text.replace(childFile, "").includes(id));
+      assert.ok(text.includes(childFile));
       await closeParent(resumed);
-      expect
-        .soft(injected.children, "No child SDK session should be created on resume")
-        .toHaveLength(1);
+      assert.equal(injected.children.length, 1, "No child SDK session should be created on resume");
       if (replacementContents === undefined) {
-        await expect
-          .soft(access(childFile), "The missing file should stay missing")
-          .rejects.toMatchObject({
+        await assert.rejects(
+          access(childFile),
+          {
             code: "ENOENT",
-          });
+          },
+          "The missing file should stay missing",
+        );
         if (fileState === "in a missing directory") {
-          await expect
-            .soft(access(dirname(childFile)), "The session directory should stay missing")
-            .rejects.toMatchObject({
+          await assert.rejects(
+            access(dirname(childFile)),
+            {
               code: "ENOENT",
-            });
+            },
+            "The session directory should stay missing",
+          );
         }
       } else {
         const actual = await readFile(childFile);
-        expect
-          .soft(
-            actual.equals(replacementContents),
-            "The replacement file should remain byte-for-byte intact",
-          )
-          .toBe(true);
+        assert.equal(
+          actual.equals(replacementContents),
+          true,
+          "The replacement file should remain byte-for-byte intact",
+        );
       }
-    },
-  );
+    });
+  }
 });

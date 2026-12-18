@@ -13,7 +13,7 @@
   "scripts": {
     "check": "npm run lint && npm run typecheck && npm test",
     "lint": "biome check .",
-    "test": "vitest run",
+    "test": "node --experimental-test-module-mocks --test \"src/*.test.ts\" && node --experimental-test-module-mocks --test --test-concurrency=1 --test-timeout=30000 \"src/integration/**/*.test.ts\"",
     "typecheck": "tsc --noEmit"
   },
   "files": [
@@ -22,6 +22,7 @@
     "src/",
     "!src/**/*.test.ts",
     "!src/**/*.testing.ts",
+    "!src/integration/",
     "skills/",
     "LICENSE",
     "README.md",

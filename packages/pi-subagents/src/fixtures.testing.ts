@@ -1,8 +1,8 @@
 import type { Api, AssistantMessage, Model, Usage } from "@earendil-works/pi-ai";
 import type { ExtensionToolContext, ModelRegistry } from "@earendil-works/pi-coding-agent";
-import { vi } from "vitest";
-import type { Host } from "../src/runner.js";
-import type { SessionSpec } from "../src/spec.js";
+import { mock } from "node:test";
+import type { Host } from "./runner.ts";
+import type { SessionSpec } from "./spec.ts";
 
 export function stub<T extends object>(members: Partial<T>): T {
   // SDK objects have unrelated members; fail immediately if the tested path needs an unmocked one.
@@ -29,11 +29,14 @@ export function model(id = "unique", provider = "openai"): Model<Api> {
   };
 }
 
-export function modelRegistry(models = [model()]): ModelRegistry {
-  return stub<ModelRegistry>({
-    find: vi.fn((provider, id) => models.find((m) => m.provider === provider && m.id === id)),
-    getAvailable: vi.fn(() => models),
-  });
+export function modelRegistry(models = [model()]) {
+  const methods = {
+    find: mock.fn<ModelRegistry["find"]>((provider, id) =>
+      models.find((m) => m.provider === provider && m.id === id),
+    ),
+    getAvailable: mock.fn(() => models),
+  };
+  return stub<ModelRegistry & typeof methods>(methods);
 }
 
 export function parentContext(overrides: Partial<ExtensionToolContext> = {}): ExtensionToolContext {
@@ -50,7 +53,7 @@ export function parentContext(overrides: Partial<ExtensionToolContext> = {}): Ex
       getBranch: () => [],
     }),
     tools: [],
-    executeTool: vi.fn<ExtensionToolContext["executeTool"]>(async (name) => ({
+    executeTool: mock.fn<ExtensionToolContext["executeTool"]>(async (name) => ({
       toolCall: { type: "toolCall", id: "parent-call/1", name, arguments: {} },
       result: { content: [{ type: "text", text: "Parent result" }], details: {} },
       isError: false,

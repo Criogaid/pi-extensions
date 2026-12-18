@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import {
   type Dirent,
   mkdirSync,
@@ -12,16 +13,19 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { discoverAgents, findNearestConfig, userAgentsDir } from "../src/agents.js";
-import { THINKING_LEVELS } from "../src/names.js";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
+import { THINKING_LEVELS } from "./names.ts";
 
-vi.mock("node:fs", async (importOriginal) => {
-  const fs = await importOriginal<typeof import("node:fs")>();
-  return { ...fs, readdirSync: vi.fn(fs.readdirSync), readFileSync: vi.fn(fs.readFileSync) };
+import original from "node:fs";
+const readAgent = mock.fn<(path: string, encoding: "utf8") => string>(readFileSync);
+const readDirectory =
+  mock.fn<(dir: string, options: { withFileTypes: true }) => Dirent[]>(readdirSync);
+mock.module("node:fs", {
+  defaultExport: { ...original },
+  namedExports: { ...original, readFileSync: readAgent, readdirSync: readDirectory },
 });
 // Discovery must exercise the real environment-based directory resolver, bypassing the shared SDK mock.
-vi.unmock("@earendil-works/pi-coding-agent");
+const { discoverAgents, findNearestConfig, userAgentsDir } = await import("./agents.ts");
 
 function markdown(name: string, description: string, fields = "", role = "Agent role"): string {
   return `---\nname: ${JSON.stringify(name)}\ndescription: ${JSON.stringify(description)}\n${fields}\n---\n\n${role}\n`;
@@ -32,6 +36,7 @@ function writeFixture(file: string, content: string): void {
   writeFileSync(file, content);
 }
 
+const previousDir = process.env.PI_CODING_AGENT_DIR;
 describe("agent files", () => {
   let root: string;
   let userDir: string;
@@ -40,13 +45,14 @@ describe("agent files", () => {
     root = mkdtempSync(join(tmpdir(), "pi-subagent-agents-test-"));
     const agentDir = join(root, "user-config");
     userDir = join(agentDir, "agents");
-    vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
+    process.env.PI_CODING_AGENT_DIR = agentDir;
   });
 
   afterEach(() => {
-    vi.mocked(readdirSync).mockReset();
-    vi.mocked(readFileSync).mockReset();
-    vi.unstubAllEnvs();
+    readDirectory.mock.restore();
+    readAgent.mock.restore();
+    if (previousDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousDir;
     rmSync(root, { recursive: true, force: true });
   });
 
@@ -55,7 +61,7 @@ describe("agent files", () => {
     return discoverAgents(root, false, problems).find(({ scope }) => scope === "user");
   }
 
-  it.each([
+  for (const [_label, fields] of [
     ["numeric name", "name: 42\ndescription: Valid"],
     ["boolean name", "name: false\ndescription: Valid"],
     ["boolean description", "name: scout\ndescription: false"],
@@ -65,20 +71,23 @@ describe("agent files", () => {
     ["array description", "name: scout\ndescription: [Valid]"],
     ["object name", "name: {text: scout}\ndescription: Valid"],
     ["object description", "name: scout\ndescription: {text: Valid}"],
-  ])("rejects %s", (_label, fields) => {
-    expect(discoverUserAgent(`---\n${fields}\n---\nRole`)).toBeUndefined();
-  });
+  ] as const) {
+    it(`rejects ${_label}`, () => {
+      assert.equal(discoverUserAgent(`---\n${fields}\n---\nRole`), undefined);
+    });
+  }
 
   it("skips markdown without a name without recording a diagnostic", () => {
     const problems: string[] = [];
-    expect(
+    assert.equal(
       discoverUserAgent("---\ndescription: Reference notes\n---\nNotes", problems),
-    ).toBeUndefined();
-    expect(problems).toEqual([]);
+      undefined,
+    );
+    assert.deepEqual(problems, []);
   });
 
   it("rejects content without frontmatter", () => {
-    expect(discoverUserAgent("Only a role")).toBeUndefined();
+    assert.equal(discoverUserAgent("Only a role"), undefined);
   });
 
   it("trims the name and role while preserving quoted description and scope", () => {
@@ -91,39 +100,46 @@ describe("agent files", () => {
         " \n First line\n\nSecond line \n ",
       ),
     );
-    expect(discoverAgents(root, true, []).find(({ scope }) => scope === "project")).toEqual({
-      name: "scout",
-      description: " Finds code ",
-      tools: undefined,
-      model: "provider/model",
-      thinking: "high",
-      role: "First line\n\nSecond line",
-      scope: "project",
+    assert.deepEqual(
+      discoverAgents(root, true, []).find(({ scope }) => scope === "project"),
+      {
+        name: "scout",
+        description: " Finds code ",
+        tools: undefined,
+        model: "provider/model",
+        thinking: "high",
+        role: "First line\n\nSecond line",
+        scope: "project",
+      },
+    );
+  });
+
+  for (const name of ["", " \t\n "]) {
+    it(`rejects blank name ${JSON.stringify(name)}`, () => {
+      const problems: string[] = [];
+      assert.equal(discoverUserAgent(markdown(name, "Finds code"), problems), undefined);
+      assert.equal(problems.length, 1);
+      assert.ok(problems[0].includes("name must not be blank"));
     });
-  });
+  }
 
-  it.each(["", " \t\n "])("rejects blank name %j", (name) => {
-    const problems: string[] = [];
-    expect(discoverUserAgent(markdown(name, "Finds code"), problems)).toBeUndefined();
-    expect(problems).toEqual([expect.stringContaining("name must not be blank")]);
-  });
-
-  it.each([".", "..", " . ", " .. ", "folder/scout", "folder\\scout", " ./ ", " ../ "])(
-    "accepts and trims path-like display name %j",
-    (name) => {
-      expect(discoverUserAgent(markdown(name, "Finds code"))).toMatchObject({ name: name.trim() });
-    },
-  );
+  for (const name of [".", "..", " . ", " .. ", "folder/scout", "folder\\scout", " ./ ", " ../ "]) {
+    it(`accepts and trims path-like display name ${JSON.stringify(name)}`, () => {
+      assert.partialDeepStrictEqual(discoverUserAgent(markdown(name, "Finds code")), {
+        name: name.trim(),
+      });
+    });
+  }
 
   it("accepts an empty description and an empty role", () => {
-    expect(discoverUserAgent(markdown("scout", "", "", " \n "))).toMatchObject({
+    assert.partialDeepStrictEqual(discoverUserAgent(markdown("scout", "", "", " \n ")), {
       name: "scout",
       description: "",
       role: "",
     });
   });
 
-  it.each([
+  for (const row of [
     { label: "CSV", value: '" read, , grep , "', expected: ["read", "grep"] },
     { label: "YAML flow array", value: '[" read ", "", "grep", " "]', expected: ["read", "grep"] },
     {
@@ -134,10 +150,14 @@ describe("agent files", () => {
     { label: "empty array", value: "[]", expected: [] },
     { label: "empty CSV", value: '", ,"', expected: [] },
     { label: "null", value: "null", expected: undefined },
-  ])("parses tools from $label", ({ value, expected }) => {
-    const agent = discoverUserAgent(markdown("scout", "Finds code", `tools: ${value}`));
-    expect(agent).toMatchObject({ tools: expected });
-  });
+  ]) {
+    it(`parses tools from ${JSON.stringify(row.label)}`, () => {
+      const { value, expected } = row;
+      const agent = discoverUserAgent(markdown("scout", "Finds code", `tools: ${value}`));
+      assert.ok(agent && "tools" in agent);
+      assert.deepEqual(agent.tools, expected);
+    });
+  }
 
   it("ignores obsolete memory, origin, and excludeTools frontmatter", () => {
     const fields = "tools: read, grep";
@@ -149,45 +169,52 @@ describe("agent files", () => {
         `${fields}\nmemory: false\norigin: agent\nexcludeTools: [read, bash]`,
       ),
     );
-    expect(baseline).toMatchObject({ tools: ["read", "grep"] });
-    expect(parsed).toEqual(baseline);
-    expect(parsed).not.toHaveProperty("memory");
-    expect(parsed).not.toHaveProperty("origin");
-    expect(parsed).not.toHaveProperty("excludeTools");
+    assert.deepEqual(baseline?.tools, ["read", "grep"]);
+    assert.deepEqual(parsed, baseline);
+    assert.ok(parsed);
+    assert.ok(!("memory" in parsed));
+    assert.ok(!("origin" in parsed));
+    assert.ok(!("excludeTools" in parsed));
   });
 
-  it.each(THINKING_LEVELS)("accepts thinking level %s", (thinking) => {
-    expect(
-      discoverUserAgent(markdown("scout", "Finds code", `thinking: ${thinking}`)),
-    ).toMatchObject({
-      thinking,
+  for (const thinking of THINKING_LEVELS) {
+    it(`accepts thinking level ${thinking}`, () => {
+      assert.partialDeepStrictEqual(
+        discoverUserAgent(markdown("scout", "Finds code", `thinking: ${thinking}`)),
+        {
+          thinking,
+        },
+      );
     });
-  });
+  }
 
-  it.each(["", "thinking: null"])("accepts absent or null thinking: %j", (fields) => {
-    expect(discoverUserAgent(markdown("scout", "Finds code", fields))).toMatchObject({
-      thinking: undefined,
+  for (const fields of ["", "thinking: null"]) {
+    it(`accepts absent or null thinking: ${JSON.stringify(fields)}`, () => {
+      assert.partialDeepStrictEqual(discoverUserAgent(markdown("scout", "Finds code", fields)), {
+        thinking: undefined,
+      });
     });
-  });
+  }
 
-  it.each(["42", "false", "[high]", "{level: high}", "hihg", '""'])(
-    "rejects invalid thinking %s",
-    (value) => {
+  for (const value of ["42", "false", "[high]", "{level: high}", "hihg", '""']) {
+    it(`rejects invalid thinking ${value}`, () => {
       const problems: string[] = [];
-      expect(
+      assert.equal(
         discoverUserAgent(markdown("scout", "Finds code", `thinking: ${value}`), problems),
-      ).toBeUndefined();
-      expect(problems).toEqual([expect.stringContaining("thinking")]);
-    },
-  );
+        undefined,
+      );
+      assert.equal(problems.length, 1);
+      assert.ok(problems[0].includes("thinking"));
+    });
+  }
   describe("user agent discovery", () => {
     const userAgents = (problems: string[] = []) =>
       discoverAgents(root, false, problems).filter(({ scope }) => scope === "user");
 
     it("finds no user agents in a missing or empty directory", () => {
-      expect(userAgents()).toEqual([]);
+      assert.deepEqual(userAgents(), []);
       mkdirSync(userDir, { recursive: true });
-      expect(userAgents()).toEqual([]);
+      assert.deepEqual(userAgents(), []);
     });
 
     it("loads only direct markdown files and skips invalid agents, history, and proposals", () => {
@@ -203,12 +230,13 @@ describe("agent files", () => {
       ]) {
         writeFixture(join(userDir, relative), markdown("ignored", relative));
       }
-      expect(userAgents()).toEqual([
-        expect.objectContaining({ name: "scout", description: "Finds code" }),
-      ]);
+      assert.deepEqual(
+        userAgents().map(({ name, description }) => ({ name, description })),
+        [{ name: "scout", description: "Finds code" }],
+      );
     });
 
-    it.each([
+    for (const row of [
       {
         label: "missing description",
         content: "---\nname: invalid\n---\nRole",
@@ -229,9 +257,9 @@ describe("agent files", () => {
         content: markdown(" \t ", "Invalid agent"),
         error: "name must not be blank.",
       },
-    ])(
-      "collects the diagnostic for $label while discovering neighboring agents",
-      ({ content, error }) => {
+    ]) {
+      it(`collects the diagnostic for ${JSON.stringify(row.label)} while discovering neighboring agents`, () => {
+        const { content, error } = row;
         const before = join(userDir, "a-valid.md");
         const invalid = join(userDir, "b-invalid.md");
         const after = join(userDir, "z-valid.md");
@@ -240,14 +268,16 @@ describe("agent files", () => {
         writeFixture(after, markdown("after", "After invalid file"));
         const message = `Agent file ${invalid}: ${error}`;
         const problems = ["Earlier problem"];
-        expect(userAgents(problems).map(({ name }) => name)).toEqual(["after", "before"]);
-        expect(problems).toEqual(["Earlier problem", message]);
-      },
-    );
+        assert.deepEqual(
+          userAgents(problems).map(({ name }) => name),
+          ["after", "before"],
+        );
+        assert.deepEqual(problems, ["Earlier problem", message]);
+      });
+    }
 
-    it.for(["file", "directory", "missing target"] as const)(
-      "handles a markdown symlink to a %s alongside a regular agent",
-      (kind, { skip }) => {
+    for (const kind of ["file", "directory", "missing target"] as const) {
+      it(`handles a markdown symlink to a ${kind} alongside a regular agent`, (t) => {
         const file = join(userDir, "z-regular.md");
         writeFixture(file, markdown("regular", "Regular agent"));
         const target = join(root, "target.md");
@@ -257,42 +287,42 @@ describe("agent files", () => {
         try {
           symlinkSync(target, link, kind === "directory" ? "dir" : "file");
         } catch (error) {
-          if (error instanceof Error && "code" in error && error.code === "EPERM") return skip();
+          if (error instanceof Error && "code" in error && error.code === "EPERM") return t.skip();
           throw error;
         }
 
-        const expected = [
-          expect.objectContaining({ name: "regular", description: "Regular agent" }),
-        ];
+        const expected = [{ name: "regular", description: "Regular agent" }];
         if (kind === "file") {
-          expected.unshift(
-            expect.objectContaining({ name: "linked", description: "Linked agent" }),
-          );
+          expected.unshift({ name: "linked", description: "Linked agent" });
         }
-        expect(userAgents()).toEqual(expected);
-      },
-    );
+        assert.deepEqual(
+          userAgents().map(({ name, description }) => ({ name, description })),
+          expected,
+        );
+      });
+    }
   });
 
   describe("findNearestConfig", () => {
-    it.each(["file", "directory"] as const)("finds a %s in cwd before ancestors", (kind) => {
-      const name = basename(root);
-      const cwd = join(root, "project");
-      const outer = join(root, CONFIG_DIR_NAME, name);
-      const local = join(cwd, CONFIG_DIR_NAME, name);
-      if (kind === "file") {
-        writeFixture(outer, "outer");
-        writeFixture(local, "local");
-      } else {
-        mkdirSync(outer, { recursive: true });
-        mkdirSync(local, { recursive: true });
-      }
-      expect(findNearestConfig(cwd, name, kind)).toBe(local);
-    });
+    for (const kind of ["file", "directory"] as const) {
+      it(`finds a ${kind} in cwd before ancestors`, () => {
+        const name = basename(root);
+        const cwd = join(root, "project");
+        const outer = join(root, CONFIG_DIR_NAME, name);
+        const local = join(cwd, CONFIG_DIR_NAME, name);
+        if (kind === "file") {
+          writeFixture(outer, "outer");
+          writeFixture(local, "local");
+        } else {
+          mkdirSync(outer, { recursive: true });
+          mkdirSync(local, { recursive: true });
+        }
+        assert.equal(findNearestConfig(cwd, name, kind), local);
+      });
+    }
 
-    it.each(["file", "directory"] as const)(
-      "finds the closest ancestor %s across missing levels",
-      (kind) => {
+    for (const kind of ["file", "directory"] as const) {
+      it(`finds the closest ancestor ${kind} across missing levels`, () => {
         const name = basename(root);
         const project = join(root, "project");
         const cwd = join(project, "missing", "nested");
@@ -306,13 +336,12 @@ describe("agent files", () => {
           mkdirSync(outer, { recursive: true });
           mkdirSync(nearest, { recursive: true });
         }
-        expect(findNearestConfig(cwd, name, kind)).toBe(nearest);
-      },
-    );
+        assert.equal(findNearestConfig(cwd, name, kind), nearest);
+      });
+    }
 
-    it.each(["file", "directory"] as const)(
-      "skips a wrong-type candidate in cwd for a %s ancestor",
-      (kind) => {
+    for (const kind of ["file", "directory"] as const) {
+      it(`skips a wrong-type candidate in cwd for a ${kind} ancestor`, () => {
         const name = basename(root);
         const cwd = join(root, "project");
         const outer = join(root, CONFIG_DIR_NAME, name);
@@ -324,15 +353,17 @@ describe("agent files", () => {
           mkdirSync(outer, { recursive: true });
           writeFixture(local, "local");
         }
-        expect(findNearestConfig(cwd, name, kind)).toBe(outer);
-      },
-    );
+        assert.equal(findNearestConfig(cwd, name, kind), outer);
+      });
+    }
 
-    it.each(["file", "directory"] as const)("returns undefined when no %s matches", (kind) => {
-      const cwd = join(root, "project");
-      mkdirSync(cwd, { recursive: true });
-      expect(findNearestConfig(cwd, basename(root), kind)).toBeUndefined();
-    });
+    for (const kind of ["file", "directory"] as const) {
+      it(`returns undefined when no ${kind} matches`, () => {
+        const cwd = join(root, "project");
+        mkdirSync(cwd, { recursive: true });
+        assert.equal(findNearestConfig(cwd, basename(root), kind), undefined);
+      });
+    }
   });
 
   describe("agent directories", () => {
@@ -341,14 +372,14 @@ describe("agent files", () => {
       const expected = discoverAgents(root, false, []);
       try {
         process.chdir(root);
-        expect(discoverAgents(root, false, [])).toEqual(expected);
+        assert.deepEqual(discoverAgents(root, false, []), expected);
       } finally {
         process.chdir(originalCwd);
       }
     });
 
     it("uses PI_CODING_AGENT_DIR for the real user directory", () => {
-      expect(userAgentsDir()).toBe(userDir);
+      assert.equal(userAgentsDir(), userDir);
     });
 
     it("finds the nearest directory from cwd or its ancestors", () => {
@@ -361,7 +392,10 @@ describe("agent files", () => {
       mkdirSync(cwd, { recursive: true });
       for (const from of [project, cwd]) {
         const found = discoverAgents(from, true, []).filter(({ scope }) => scope === "project");
-        expect(found.map(({ name }) => name)).toEqual(["nearest"]);
+        assert.deepEqual(
+          found.map(({ name }) => name),
+          ["nearest"],
+        );
       }
     });
 
@@ -374,14 +408,16 @@ describe("agent files", () => {
         markdown("outer", "Outer project"),
       );
       const found = discoverAgents(cwd, true, []).filter(({ scope }) => scope === "project");
-      expect(found.map(({ name }) => name)).toEqual(["outer"]);
+      assert.deepEqual(
+        found.map(({ name }) => name),
+        ["outer"],
+      );
     });
   });
 
   describe("discoverAgents", () => {
-    it.each(["model:", "model: null"])(
-      "discovers an agent with no model override for %j",
-      (fields) => {
+    for (const fields of ["model:", "model: null"]) {
+      it(`discovers an agent with no model override for ${JSON.stringify(fields)}`, () => {
         writeFixture(
           join(userDir, "default-model.md"),
           markdown("default-model", "Uses the parent model", fields),
@@ -389,14 +425,17 @@ describe("agent files", () => {
         const problems: string[] = [];
         const found = discoverAgents(root, false, problems);
 
-        expect(found.find(({ name }) => name === "default-model")).toMatchObject({
-          model: undefined,
-        });
-        expect(problems).toEqual([]);
-      },
-    );
+        assert.partialDeepStrictEqual(
+          found.find(({ name }) => name === "default-model"),
+          {
+            model: undefined,
+          },
+        );
+        assert.deepEqual(problems, []);
+      });
+    }
 
-    it.each([
+    for (const row of [
       { field: "model", value: "42", allowed: "string or empty." },
       { field: "model", value: "false", allowed: "string or empty." },
       { field: "model", value: "[provider, id]", allowed: "string or empty." },
@@ -404,16 +443,20 @@ describe("agent files", () => {
       { field: "tools", value: "{read: true}", allowed: "list of strings" },
       { field: "tools", value: "[read, false]", allowed: "list of strings" },
       { field: "tools", value: "42", allowed: "comma-separated string" },
-    ])("skips files with invalid $field: $value", ({ field, value, allowed }) => {
-      const file = join(userDir, "invalid.md");
-      writeFixture(file, markdown("invalid", "Invalid agent", `${field}: ${value}`));
-      const problems: string[] = [];
-      const found = discoverAgents(root, false, problems);
+    ]) {
+      it(`skips files with invalid ${JSON.stringify(row.field)}: ${JSON.stringify(row.value)}`, () => {
+        const { field, value, allowed } = row;
+        const file = join(userDir, "invalid.md");
+        writeFixture(file, markdown("invalid", "Invalid agent", `${field}: ${value}`));
+        const problems: string[] = [];
+        const found = discoverAgents(root, false, problems);
 
-      expect(found.map(({ name }) => name)).not.toContain("invalid");
-      expect(problems).toEqual([expect.stringContaining(`Agent file ${file}: ${field} must be`)]);
-      expect(problems[0]).toContain(allowed);
-    });
+        assert.ok(!found.map(({ name }) => name).includes("invalid"));
+        assert.equal(problems.length, 1);
+        assert.ok(problems[0].includes(`Agent file ${file}: ${field} must be`));
+        assert.ok(problems[0].includes(allowed));
+      });
+    }
 
     it("names the file in the malformed YAML diagnostic", () => {
       const file = join(userDir, "invalid-yaml.md");
@@ -422,44 +465,46 @@ describe("agent files", () => {
       const problems: string[] = [];
       const found = discoverAgents(root, false, problems);
 
-      expect(found.filter(({ scope }) => scope === "user").map(({ name }) => name)).toEqual([
-        "valid",
-      ]);
-      expect(problems).toEqual([expect.stringContaining(file)]);
-      expect(problems[0]).toContain("line 3");
+      assert.deepEqual(
+        found.filter(({ scope }) => scope === "user").map(({ name }) => name),
+        ["valid"],
+      );
+      assert.equal(problems.length, 1);
+      assert.ok(problems[0].includes(file));
+      assert.ok(problems[0].includes("line 3"));
     });
 
     it("loads the five packaged agents with their tools and no model", () => {
       const agents = discoverAgents(root, false, []);
-      expect(
+      assert.deepEqual(
         agents.map(({ name, scope, tools, model }) => ({ name, scope, tools, model })),
-      ).toEqual([
-        {
-          name: "researcher",
-          scope: "bundled",
-          tools: ["read", "grep", "find", "ls", "bash", "*search*", "*fetch*"],
-          model: undefined,
-        },
-        {
-          name: "reviewer",
-          scope: "bundled",
-          tools: ["read", "grep", "find", "ls", "bash"],
-          model: undefined,
-        },
-        {
-          name: "scout",
-          scope: "bundled",
-          tools: ["read", "grep", "find", "ls"],
-          model: undefined,
-        },
-        { name: "test-writer", scope: "bundled", tools: undefined, model: undefined },
-        { name: "worker", scope: "bundled", tools: undefined, model: undefined },
-      ]);
+        [
+          {
+            name: "researcher",
+            scope: "bundled",
+            tools: ["read", "grep", "find", "ls", "bash", "*search*", "*fetch*"],
+            model: undefined,
+          },
+          {
+            name: "reviewer",
+            scope: "bundled",
+            tools: ["read", "grep", "find", "ls", "bash"],
+            model: undefined,
+          },
+          {
+            name: "scout",
+            scope: "bundled",
+            tools: ["read", "grep", "find", "ls"],
+            model: undefined,
+          },
+          { name: "test-writer", scope: "bundled", tools: undefined, model: undefined },
+          { name: "worker", scope: "bundled", tools: undefined, model: undefined },
+        ],
+      );
     });
 
-    it.each(["bundled", "user", "project"] as const)(
-      "skips invalid %s files and collects their diagnostics",
-      async (scope) => {
+    for (const scope of ["bundled", "user", "project"] as const) {
+      it(`skips invalid ${scope} files and collects their diagnostics`, async () => {
         const project = join(root, "project");
         const projectDir = join(project, CONFIG_DIR_NAME, "agents");
         const file =
@@ -469,9 +514,7 @@ describe("agent files", () => {
         const fixture = join(root, "invalid-scout.md");
         writeFixture(fixture, markdown("scout", "Invalid scout", "thinking: hihg"));
         if (scope === "bundled") {
-          const original = await vi.importActual<typeof import("node:fs")>("node:fs");
-          const readAgent: (path: string, encoding: "utf8") => string = readFileSync;
-          vi.mocked(readAgent).mockImplementation((path, encoding) =>
+          readAgent.mock.mockImplementation((path, encoding) =>
             original.readFileSync(path === file ? fixture : path, encoding),
           );
         } else {
@@ -486,20 +529,22 @@ describe("agent files", () => {
 
         const problems: string[] = [];
         const found = discoverAgents(project, true, problems);
-        expect(problems).toEqual([message]);
-        expect(found).toHaveLength(scope === "bundled" ? 6 : 7);
-        expect(found).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({ name: "reviewer", scope: "bundled" }),
-            expect.objectContaining({ name: "user-valid", scope: "user" }),
-            expect.objectContaining({ name: "project-valid", scope: "project" }),
-          ]),
+        assert.deepEqual(problems, [message]);
+        assert.equal(found.length, scope === "bundled" ? 6 : 7);
+        for (const expected of [
+          { name: "reviewer", scope: "bundled" },
+          { name: "user-valid", scope: "user" },
+          { name: "project-valid", scope: "project" },
+        ])
+          assert.ok(
+            found.some((agent) => agent.name === expected.name && agent.scope === expected.scope),
+          );
+        assert.partialDeepStrictEqual(
+          found.find(({ name }) => name === "scout"),
+          scope === "bundled" ? undefined : { scope: "bundled" },
         );
-        expect(found.find(({ name }) => name === "scout")).toEqual(
-          scope === "bundled" ? undefined : expect.objectContaining({ scope: "bundled" }),
-        );
-      },
-    );
+      });
+    }
 
     it("ignores invalid project files when the project is untrusted", () => {
       const project = join(root, "project");
@@ -508,32 +553,34 @@ describe("agent files", () => {
         markdown(" ", "Invalid agent"),
       );
       const problems: string[] = [];
-      expect(discoverAgents(project, false, problems)).toEqual(discoverAgents(root, false, []));
-      expect(problems).toEqual([]);
+      assert.deepEqual(discoverAgents(project, false, problems), discoverAgents(root, false, []));
+      assert.deepEqual(problems, []);
     });
 
-    it.each([false, true])(
-      "applies bundled, user and trusted project precedence: trusted=%s",
-      (trusted) => {
+    for (const trusted of [false, true]) {
+      it(`applies bundled, user and trusted project precedence: trusted=${trusted}`, () => {
         const project = join(root, "project");
         const projectDir = join(project, CONFIG_DIR_NAME, "agents");
         writeFixture(join(userDir, "scout.md"), markdown("scout", "User scout"));
         writeFixture(join(projectDir, "scout.md"), markdown("scout", "Project scout"));
         writeFixture(join(projectDir, "reviewer.md"), markdown("reviewer", "Project reviewer"));
         const found = discoverAgents(project, trusted, []);
-        expect(found.find(({ name }) => name === "scout")).toMatchObject({
-          scope: trusted ? "project" : "user",
-          description: trusted ? "Project scout" : "User scout",
-        });
-        expect(found.find(({ name }) => name === "reviewer")?.scope).toBe(
+        assert.partialDeepStrictEqual(
+          found.find(({ name }) => name === "scout"),
+          {
+            scope: trusted ? "project" : "user",
+            description: trusted ? "Project scout" : "User scout",
+          },
+        );
+        assert.equal(
+          found.find(({ name }) => name === "reviewer")?.scope,
           trusted ? "project" : "bundled",
         );
-      },
-    );
+      });
+    }
 
-    it.each([false, true])(
-      "merges sorted user agents with only the nearest trusted project: trusted=%s",
-      (trusted) => {
+    for (const trusted of [false, true]) {
+      it(`merges sorted user agents with only the nearest trusted project: trusted=${trusted}`, () => {
         const project = join(root, "project");
         const cwd = join(project, "src");
         const nearest = join(project, CONFIG_DIR_NAME, "agents");
@@ -551,7 +598,8 @@ describe("agent files", () => {
         );
 
         const found = discoverAgents(cwd, trusted, []);
-        expect(found.map(({ name }) => name)).toEqual(
+        assert.deepEqual(
+          found.map(({ name }) => name),
           trusted
             ? [
                 "alpha",
@@ -565,19 +613,28 @@ describe("agent files", () => {
               ]
             : ["researcher", "reviewer", "scout", "shared", "test-writer", "worker", "zulu"],
         );
-        expect(found.filter(({ scope }) => scope === "bundled")).toHaveLength(5);
-        expect(found.find(({ name }) => name === "shared")).toMatchObject({
-          description: trusted ? "Project shared" : "User shared",
-          scope: trusted ? "project" : "user",
-        });
-        expect(found.find(({ name }) => name === "zulu")).toMatchObject({
-          scope: "user",
-          description: "User only",
-        });
+        assert.equal(found.filter(({ scope }) => scope === "bundled").length, 5);
+        assert.partialDeepStrictEqual(
+          found.find(({ name }) => name === "shared"),
+          {
+            description: trusted ? "Project shared" : "User shared",
+            scope: trusted ? "project" : "user",
+          },
+        );
+        assert.partialDeepStrictEqual(
+          found.find(({ name }) => name === "zulu"),
+          {
+            scope: "user",
+            description: "User only",
+          },
+        );
         if (trusted)
-          expect(found[0]).toMatchObject({ scope: "project", description: "Project only" });
-      },
-    );
+          assert.partialDeepStrictEqual(found[0], {
+            scope: "project",
+            description: "Project only",
+          });
+      });
+    }
   });
 
   it("sorts filenames and discovers the last duplicate name", async () => {
@@ -587,18 +644,22 @@ describe("agent files", () => {
     writeFixture(first, markdown("scout", "First"));
     writeFixture(middle, markdown("alpha", "Middle"));
     writeFixture(last, markdown("scout", "Last"));
-    const readDirectory: (dir: string, options: { withFileTypes: true }) => Dirent[] = readdirSync;
     const entries = readDirectory(userDir, { withFileTypes: true }).sort((a, b) =>
       b.name.localeCompare(a.name),
     );
-    expect(entries.map(({ name }) => name)).toEqual(["z.md", "m.md", "a.md"]);
-    const original = await vi.importActual<typeof import("node:fs")>("node:fs");
-    vi.mocked(readDirectory).mockImplementation((dir, options) =>
+    assert.deepEqual(
+      entries.map(({ name }) => name),
+      ["z.md", "m.md", "a.md"],
+    );
+    readDirectory.mock.mockImplementation((dir, options) =>
       dir === userDir ? entries : original.readdirSync(dir, options),
     );
 
-    expect(discoverAgents(root, false, []).find(({ name }) => name === "scout")).toMatchObject({
-      description: "Last",
-    });
+    assert.partialDeepStrictEqual(
+      discoverAgents(root, false, []).find(({ name }) => name === "scout"),
+      {
+        description: "Last",
+      },
+    );
   });
 });

@@ -13,29 +13,32 @@ import type {
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { type TSchema, Type } from "typebox";
-import { vi } from "vitest";
-import { type assistant, model, stub } from "./fixtures.js";
+import { mock } from "node:test";
+import { type assistant, model, stub } from "./fixtures.testing.ts";
 
-const { calculateContextTokens } = await vi.importActual<
-  typeof import("@earendil-works/pi-coding-agent")
->("@earendil-works/pi-coding-agent");
+import { calculateContextTokens } from "@earendil-works/pi-coding-agent";
 
 export type MockTool = Pick<
   ToolDefinition<TSchema, unknown, unknown>,
   "name" | "label" | "description" | "parameters" | "outputSchema" | "execute" | "exposure"
 >;
 type ToolInfo = ReturnType<AgentSession["getAllTools"]>[number];
-export const trustGet = vi.fn<ProjectTrustStore["get"]>(() => null);
+export const trustGet = mock.fn<ProjectTrustStore["get"]>(() => null);
 
+export const loaders: MockResourceLoader[] = [];
 export class MockResourceLoader {
   readonly tools = new Map<string, MockTool>();
   readonly toolInfo = new Map<string, ToolInfo>();
   readonly resourceHooks = new Set<() => void>();
-  readonly registerTool = vi.fn((tool: MockTool) => {
+  readonly registerTool = mock.fn((tool: MockTool) => {
     this.tools.set(tool.name, tool);
   });
-  constructor(readonly options: ConstructorParameters<typeof DefaultResourceLoader>[0]) {}
-  readonly reload = vi.fn(async () => {
+  readonly options: ConstructorParameters<typeof DefaultResourceLoader>[0];
+  constructor(options: ConstructorParameters<typeof DefaultResourceLoader>[0]) {
+    this.options = options;
+    loaders.push(this);
+  }
+  readonly reload = mock.fn(async () => {
     for (const entry of this.options?.extensionFactories ?? []) {
       if (typeof entry === "function") throw new Error("Expected a named extension factory");
       if (entry.builtin && this.options?.disabledBuiltinExtensions?.includes(entry.name)) continue;
@@ -92,10 +95,10 @@ export class MockAgentSession implements SessionSurface {
   readonly listeners = new Set<Parameters<AgentSession["subscribe"]>[0]>();
   readonly extensionErrors = new Set<(error: ExtensionError) => void>();
   readonly extensionRunner = {
-    emit: vi.fn<(event: Parameters<AgentSession["extensionRunner"]["emit"]>[0]) => Promise<void>>(
+    emit: mock.fn<(event: Parameters<AgentSession["extensionRunner"]["emit"]>[0]) => Promise<void>>(
       async () => {},
     ),
-    onError: vi.fn<AgentSession["extensionRunner"]["onError"]>((listener) => {
+    onError: mock.fn<AgentSession["extensionRunner"]["onError"]>((listener) => {
       this.extensionErrors.add(listener);
       return () => {
         this.extensionErrors.delete(listener);
@@ -103,36 +106,43 @@ export class MockAgentSession implements SessionSurface {
     }),
   };
   private complete: (() => void) | undefined;
+  readonly sessionFile: string | undefined;
+  readonly tools: Map<string, MockTool>;
+  readonly toolInfo: Map<string, ToolInfo>;
   constructor(
-    readonly sessionFile: string | undefined,
-    readonly tools = new Map<string, MockTool>(),
-    readonly toolInfo = new Map<string, ToolInfo>(),
-  ) {}
-  readonly prompt = vi.fn<AgentSession["prompt"]>(
+    sessionFile: string | undefined,
+    tools = new Map<string, MockTool>(),
+    toolInfo = new Map<string, ToolInfo>(),
+  ) {
+    this.sessionFile = sessionFile;
+    this.tools = tools;
+    this.toolInfo = toolInfo;
+  }
+  readonly prompt = mock.fn<AgentSession["prompt"]>(
     () =>
       new Promise<void>((resolve) => {
         this.complete = resolve;
       }),
   );
-  readonly steer = vi.fn<AgentSession["steer"]>(async () => "queued");
-  readonly clearQueue = vi.fn<AgentSession["clearQueue"]>(() => ({ steering: [], followUp: [] }));
-  readonly subscribe = vi.fn<AgentSession["subscribe"]>((listener) => {
+  readonly steer = mock.fn<AgentSession["steer"]>(async () => "queued");
+  readonly clearQueue = mock.fn<AgentSession["clearQueue"]>(() => ({ steering: [], followUp: [] }));
+  readonly subscribe = mock.fn<AgentSession["subscribe"]>((listener) => {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
     };
   });
-  readonly abort = vi.fn<AgentSession["abort"]>(async () => {
+  readonly abort = mock.fn<AgentSession["abort"]>(async () => {
     this.finish();
   });
-  readonly dispose = vi.fn<AgentSession["dispose"]>();
-  readonly bindExtensions = vi.fn<AgentSession["bindExtensions"]>(async () => {});
-  readonly setSessionName = vi.fn<AgentSession["setSessionName"]>();
-  readonly setModel = vi.fn<AgentSession["setModel"]>(async () => {});
-  readonly setThinkingLevel = vi.fn<AgentSession["setThinkingLevel"]>();
-  readonly setActiveToolsByName = vi.fn<AgentSession["setActiveToolsByName"]>();
-  readonly getAllTools = vi.fn<AgentSession["getAllTools"]>(() => [...this.toolInfo.values()]);
-  readonly getContextUsage = vi.fn<AgentSession["getContextUsage"]>(() => {
+  readonly dispose = mock.fn<AgentSession["dispose"]>(() => {});
+  readonly bindExtensions = mock.fn<AgentSession["bindExtensions"]>(async () => {});
+  readonly setSessionName = mock.fn<AgentSession["setSessionName"]>(() => {});
+  readonly setModel = mock.fn<AgentSession["setModel"]>(async () => {});
+  readonly setThinkingLevel = mock.fn<AgentSession["setThinkingLevel"]>(() => {});
+  readonly setActiveToolsByName = mock.fn<AgentSession["setActiveToolsByName"]>(() => {});
+  readonly getAllTools = mock.fn<AgentSession["getAllTools"]>(() => [...this.toolInfo.values()]);
+  readonly getContextUsage = mock.fn<AgentSession["getContextUsage"]>(() => {
     for (let index = this.messages.length - 1; index >= 0; index--) {
       const message = this.messages[index];
       if (
@@ -178,7 +188,7 @@ const manager = (file?: string) =>
 
 export const sdk = {
   AgentSession: MockAgentSession,
-  createAgentSession: vi.fn(async (options: CreateAgentSessionOptions = {}) => {
+  createAgentSession: mock.fn(async (options: CreateAgentSessionOptions = {}) => {
     const loader = options.resourceLoader;
     if (!(loader instanceof MockResourceLoader))
       throw new Error("Expected the mock resource loader");
@@ -187,13 +197,13 @@ export const sdk = {
       loader.tools,
       loader.toolInfo,
     );
-    session.bindExtensions.mockImplementation(async () => {
+    session.bindExtensions.mock.mockImplementation(async () => {
       for (const discover of loader.resourceHooks) discover();
     });
     sessions.push(session);
     return { session };
   }),
-  createCodemodeExtension: vi.fn(
+  createCodemodeExtension: mock.fn(
     (): ExtensionFactory => (pi) => {
       pi.registerTool({
         name: "codemode",
@@ -204,7 +214,7 @@ export const sdk = {
       });
     },
   ),
-  createToolSearchExtension: vi.fn(
+  createToolSearchExtension: mock.fn(
     (): ExtensionFactory => (pi) => {
       pi.registerTool({
         name: "tool_search",
@@ -215,21 +225,24 @@ export const sdk = {
       });
     },
   ),
-  getAgentDir: vi.fn(() => "/agent"),
-  hasTrustRequiringProjectResources: vi.fn((_cwd: string) => false),
-  ProjectTrustStore: vi.fn(
-    class {
-      constructor(readonly agentDir: string) {}
-      readonly get = trustGet;
-    },
-  ),
-  SettingsManager: { create: vi.fn(() => stub<SettingsManager>({})) },
+  getAgentDir: mock.fn(() => "/agent"),
+  hasTrustRequiringProjectResources: mock.fn((_cwd: string) => false),
+  ProjectTrustStore: class {
+    readonly agentDir: string;
+    constructor(agentDir: string) {
+      this.agentDir = agentDir;
+    }
+    readonly get = trustGet;
+  },
+  SettingsManager: {
+    create: mock.fn<typeof SettingsManager.create>(() => stub<SettingsManager>({})),
+  },
   SessionManager: {
-    open: vi.fn((file: string) => manager(file)),
-    create: vi.fn((_cwd: string, dir: string, options: { id: string }) =>
+    open: mock.fn((file: string) => manager(file)),
+    create: mock.fn((_cwd: string, dir: string, options: { id: string }) =>
       manager(`${dir}/${options.id}.jsonl`),
     ),
-    inMemory: vi.fn(() => manager()),
+    inMemory: mock.fn(() => manager()),
   },
-  DefaultResourceLoader: vi.fn(MockResourceLoader),
+  DefaultResourceLoader: MockResourceLoader,
 };

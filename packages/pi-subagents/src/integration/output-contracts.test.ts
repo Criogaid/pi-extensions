@@ -1,6 +1,6 @@
 /// <reference lib="es2024.promise" />
 
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -18,22 +18,22 @@ import type {
   ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
 import { Check } from "typebox/value";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import subagent from "../../src/index.js";
-import { CONTROL_TOOL, RESULT_MESSAGE_TYPE, SUBAGENT_TOOL } from "../../src/names.js";
-import { ControlOutputSchema, SubagentOutputSchema } from "../../src/output.js";
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
+import { CONTROL_TOOL, RESULT_MESSAGE_TYPE, SUBAGENT_TOOL } from "../names.ts";
 
-const injected = vi.hoisted(() => ({
+const originalDir = process.env.PI_CODING_AGENT_DIR;
+const injected = {
   modelRuntime: undefined as ModelRuntime | undefined,
   model: undefined as Model<Api> | undefined,
   children: [] as AgentSession[],
   beforeRead: undefined as ((session: AgentSession) => Promise<void>) | undefined,
   commandDir: undefined as string | undefined,
-}));
+};
 
-vi.mock("@earendil-works/pi-coding-agent", async (original) => {
-  const sdk = await original<typeof import("@earendil-works/pi-coding-agent")>();
-  return {
+import * as sdk from "@earendil-works/pi-coding-agent";
+mock.module("@earendil-works/pi-coding-agent", {
+  namedExports: {
     ...sdk,
     DefaultResourceLoader: class extends sdk.DefaultResourceLoader {
       constructor(options: ConstructorParameters<typeof sdk.DefaultResourceLoader>[0]) {
@@ -72,12 +72,10 @@ vi.mock("@earendil-works/pi-coding-agent", async (original) => {
       injected.children.push(result.session);
       return result;
     },
-  };
+  },
 });
-
-const sdk = await vi.importActual<typeof import("@earendil-works/pi-coding-agent")>(
-  "@earendil-works/pi-coding-agent",
-);
+const { ControlOutputSchema, SubagentOutputSchema } = await import("../output.ts");
+const { default: subagent } = await import("../index.ts");
 
 describe("subagent structured and direct-call output contracts", () => {
   let root: string;
@@ -86,86 +84,93 @@ describe("subagent structured and direct-call output contracts", () => {
   let parent: AgentSession | undefined;
   let faux: ReturnType<typeof fauxProvider>;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), "pi-subagent-contracts-"));
-    cwd = join(root, "workspace");
-    agentDir = join(root, "agent");
-    await Promise.all([mkdir(cwd), mkdir(agentDir)]);
-    await writeFile(join(cwd, "sample.txt"), "fixture\n");
-    vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
-    await writeFile(
-      join(agentDir, "settings.json"),
-      JSON.stringify({
-        cacheWarming: "off",
-        compaction: { enabled: false },
-        retry: { enabled: false },
-      }),
-    );
+  beforeEach(
+    async () => {
+      root = await mkdtemp(join(tmpdir(), "pi-subagent-contracts-"));
+      cwd = join(root, "workspace");
+      agentDir = join(root, "agent");
+      await Promise.all([mkdir(cwd), mkdir(agentDir)]);
+      await writeFile(join(cwd, "sample.txt"), "fixture\n");
+      process.env.PI_CODING_AGENT_DIR = agentDir;
+      await writeFile(
+        join(agentDir, "settings.json"),
+        JSON.stringify({
+          cacheWarming: "off",
+          compaction: { enabled: false },
+          retry: { enabled: false },
+        }),
+      );
 
-    faux = fauxProvider({ models: [{ id: "faux-1" }] });
-    const modelRuntime = await sdk.ModelRuntime.create({
-      authPath: join(agentDir, "auth.json"),
-      modelsPath: join(agentDir, "models.json"),
-      modelsStorePath: join(agentDir, "models-cache.json"),
-      allowModelNetwork: false,
-    });
-    modelRuntime.registerNativeProvider(faux.provider);
-    await modelRuntime.setRuntimeApiKey(faux.provider.id, "offline-test-key");
-    injected.modelRuntime = modelRuntime;
-    injected.model = faux.getModel();
+      faux = fauxProvider({ models: [{ id: "faux-1" }] });
+      const modelRuntime = await sdk.ModelRuntime.create({
+        authPath: join(agentDir, "auth.json"),
+        modelsPath: join(agentDir, "models.json"),
+        modelsStorePath: join(agentDir, "models-cache.json"),
+        allowModelNetwork: false,
+      });
+      modelRuntime.registerNativeProvider(faux.provider);
+      await modelRuntime.setRuntimeApiKey(faux.provider.id, "offline-test-key");
+      injected.modelRuntime = modelRuntime;
+      injected.model = faux.getModel();
 
-    const settingsManager = sdk.SettingsManager.create(cwd, agentDir, { projectTrusted: true });
-    const resourceLoader = new sdk.DefaultResourceLoader({
-      cwd,
-      agentDir,
-      settingsManager,
-      noSkills: true,
-      noThemes: true,
-      noPromptTemplates: true,
-      noContextFiles: true,
-      extensionFactories: [
-        {
-          name: "codemode",
-          factory: sdk.createCodemodeExtension(),
-          builtin: true,
-          replaceable: true,
-        },
-        subagent,
-      ],
-    });
-    await resourceLoader.reload();
-    const created = await sdk.createAgentSession({
-      cwd,
-      agentDir,
-      settingsManager,
-      resourceLoader,
-      modelRuntime,
-      model: faux.getModel(),
-      sessionManager: sdk.SessionManager.inMemory(cwd),
-      tools: ["subagent", "subagent_control", "codemode", "read"],
-    });
-    parent = created.session;
-    // Remove the parent itself from `injected.children` so only subagent sessions remain.
-    injected.children.length = 0;
-    await parent.bindExtensions({});
-  });
-
-  afterEach(async () => {
-    try {
-      await parent?.abort();
-      await parent?.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-    } finally {
-      parent?.dispose();
-      parent = undefined;
-      injected.modelRuntime = undefined;
-      injected.model = undefined;
+      const settingsManager = sdk.SettingsManager.create(cwd, agentDir, { projectTrusted: true });
+      const resourceLoader = new sdk.DefaultResourceLoader({
+        cwd,
+        agentDir,
+        settingsManager,
+        noSkills: true,
+        noThemes: true,
+        noPromptTemplates: true,
+        noContextFiles: true,
+        extensionFactories: [
+          {
+            name: "codemode",
+            factory: sdk.createCodemodeExtension(),
+            builtin: true,
+            replaceable: true,
+          },
+          subagent,
+        ],
+      });
+      await resourceLoader.reload();
+      const created = await sdk.createAgentSession({
+        cwd,
+        agentDir,
+        settingsManager,
+        resourceLoader,
+        modelRuntime,
+        model: faux.getModel(),
+        sessionManager: sdk.SessionManager.inMemory(cwd),
+        tools: ["subagent", "subagent_control", "codemode", "read"],
+      });
+      parent = created.session;
+      // Remove the parent itself from `injected.children` so only subagent sessions remain.
       injected.children.length = 0;
-      injected.beforeRead = undefined;
-      injected.commandDir = undefined;
-      vi.unstubAllEnvs();
-      await rm(root, { recursive: true, force: true });
-    }
-  });
+      await parent.bindExtensions({});
+    },
+    { timeout: 30000 },
+  );
+
+  afterEach(
+    async () => {
+      try {
+        await parent?.abort();
+        await parent?.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+      } finally {
+        parent?.dispose();
+        parent = undefined;
+        injected.modelRuntime = undefined;
+        injected.model = undefined;
+        injected.children.length = 0;
+        injected.beforeRead = undefined;
+        injected.commandDir = undefined;
+        if (originalDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+        else process.env.PI_CODING_AGENT_DIR = originalDir;
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    { timeout: 30000 },
+  );
 
   function parentSession(): AgentSession {
     if (!parent) throw new Error("Expected a bound parent session");
@@ -190,13 +195,15 @@ describe("subagent structured and direct-call output contracts", () => {
       runner.createToolContext(name, undefined),
     );
     if (name === SUBAGENT_TOOL)
-      expect(Check(SubagentOutputSchema, result.structuredContent)).toBe(true);
+      assert.equal(Check(SubagentOutputSchema, result.structuredContent), true);
     if (name === CONTROL_TOOL)
-      expect(Check(ControlOutputSchema, result.structuredContent)).toBe(true);
+      assert.equal(Check(ControlOutputSchema, result.structuredContent), true);
     return result;
   }
 
-  it("exposes typed api() declarations and resolves structured success and error objects in CodeMode", async () => {
+  it("exposes typed api() declarations and resolves structured success and error objects in CodeMode", {
+    timeout: 30000,
+  }, async () => {
     const childReply = (context: TranscriptContext) => {
       const prompt = userInputs(context)[0] ?? "";
       return fauxAssistantMessage(prompt.includes("First child") ? "Alpha done" : "Beta done");
@@ -235,9 +242,9 @@ return { docs, badLaunch, badSteer, badWait, agentNames: agents.agents.map((a) =
       (message) => message.role === "toolResult" && message.toolCallId === "cm-probe",
     );
     if (toolResult?.role !== "toolResult") throw new Error("Missing codemode toolResult");
-    expect(toolResult.isError, contentText(toolResult.content)).toBe(false);
+    assert.equal(toolResult.isError, false, contentText(toolResult.content));
 
-    expect(contentText(toolResult.content.slice(0, 1))).toContain("Script completed");
+    assert.ok(contentText(toolResult.content.slice(0, 1)).includes("Script completed"));
     const payload = JSON.parse(contentText(toolResult.content.slice(1))) as {
       docs: string;
       badLaunch: { error: string; message: string };
@@ -257,44 +264,47 @@ return { docs, badLaunch, badSteer, badWait, agentNames: agents.agents.map((a) =
       };
     };
 
-    expect(payload.docs).toContain("tools.subagent(");
-    expect(payload.docs).toContain("dispatchId: string");
-    expect(payload.docs).toContain("tools.subagent_control(");
-    expect(payload.docs).not.toContain("unknown[][]");
+    assert.ok(payload.docs.includes("tools.subagent("));
+    assert.ok(payload.docs.includes("dispatchId: string"));
+    assert.ok(payload.docs.includes("tools.subagent_control("));
+    assert.ok(!payload.docs.includes("unknown[][]"));
 
-    expect(payload.badLaunch).toEqual({
+    assert.deepEqual(payload.badLaunch, {
       error: "INVALID_ARGUMENTS",
       message: "Run 1 has a blank task; say what it should do.",
     });
-    expect(payload.badSteer).toEqual({
+    assert.deepEqual(payload.badSteer, {
       error: "UNKNOWN_SESSION",
       session: "missing",
       message: 'Unknown subagent session "missing".',
     });
-    expect(payload.badWait).toMatchObject({
+    assert.partialDeepStrictEqual(payload.badWait, {
       error: "BATCH_FAILED",
       runs: [
         { session: "missing-a", error: "UNKNOWN_SESSION" },
         { session: "missing-b", error: "UNKNOWN_SESSION" },
       ],
     });
-    expect(payload.agentNames).toEqual([
+    assert.deepEqual(payload.agentNames, [
       "researcher",
       "reviewer",
       "scout",
       "test-writer",
       "worker",
     ]);
-    expect(payload.launched.dispatchId).toMatch(/^[0-9a-f]{8}$/);
-    expect(payload.launched.sessions).toHaveLength(2);
+    assert.match(payload.launched.dispatchId, /^[0-9a-f]{8}$/);
+    assert.equal(payload.launched.sessions.length, 2);
 
     const [s0, s1] = payload.launched.sessions;
-    expect(payload.listed.sessions.map((entry) => entry.session)).toEqual([s1, "ghost", s0]);
-    expect(payload.listed.sessions[1]).toMatchObject({
+    assert.deepEqual(
+      payload.listed.sessions.map((entry) => entry.session),
+      [s1, "ghost", s0],
+    );
+    assert.partialDeepStrictEqual(payload.listed.sessions[1], {
       session: "ghost",
       error: "UNKNOWN_SESSION",
     });
-    expect(payload.waited).toEqual({
+    assert.deepEqual(payload.waited, {
       runs: [
         {
           dispatchId: payload.launched.dispatchId,
@@ -314,7 +324,9 @@ return { docs, badLaunch, badSteer, badWait, agentNames: agents.agents.map((a) =
     });
   });
 
-  it("distinguishes pending d1 from running d2 on the same session A and preserves dispatchId on replay and auto-delivery", async () => {
+  it("distinguishes pending d1 from running d2 on the same session A and preserves dispatchId on replay and auto-delivery", {
+    timeout: 30000,
+  }, async (t) => {
     const readEntered = Promise.withResolvers<void>();
     const releaseRead = Promise.withResolvers<void>();
     injected.beforeRead = async () => {
@@ -347,11 +359,11 @@ return { docs, badLaunch, badSteer, badWait, agentNames: agents.agents.map((a) =
       sessions: [sessionA],
     } = firstLaunch.structuredContent as { dispatchId: string; sessions: [string] };
 
-    await vi.waitFor(async () => {
+    await t.waitFor(async () => {
       const listed = await callTool(CONTROL_TOOL, { action: "list", sessions: [sessionA] });
       const sessions = (listed.structuredContent as { sessions: Array<{ status: string }> })
         .sessions;
-      expect(sessions[0]?.status).toBe("idle");
+      assert.equal(sessions[0]?.status, "idle");
     });
 
     const secondLaunch = await callTool(SUBAGENT_TOOL, {
@@ -361,13 +373,13 @@ return { docs, badLaunch, badSteer, badWait, agentNames: agents.agents.map((a) =
       dispatchId: d2,
       sessions: [continuedA],
     } = secondLaunch.structuredContent as { dispatchId: string; sessions: [string] };
-    expect(continuedA).toBe(sessionA);
-    expect(d2).not.toBe(d1);
+    assert.equal(continuedA, sessionA);
+    assert.notEqual(d2, d1);
 
     try {
       await readEntered.promise;
       const firstWait = await callTool(CONTROL_TOOL, { action: "wait", until: "any" });
-      expect(firstWait.structuredContent).toEqual({
+      assert.deepEqual(firstWait.structuredContent, {
         reason: "any",
         runs: [
           { dispatchId: d1, session: sessionA, name: "check", status: "done", output: "OK" },
@@ -375,16 +387,16 @@ return { docs, badLaunch, badSteer, badWait, agentNames: agents.agents.map((a) =
         ],
       });
       const firstWaitText = contentText(firstWait.content);
-      expect(firstWaitText).toContain("wait (any)");
-      expect(firstWaitText).toContain(`- check (session ${sessionA}, dispatchId ${d1}) done`);
-      expect(firstWaitText).toContain(`- check (session ${sessionA}, dispatchId ${d2}) running`);
-      expect(firstWaitText).toContain(`[output ${sessionA} ${d1}]\nOK`);
+      assert.ok(firstWaitText.includes("wait (any)"));
+      assert.ok(firstWaitText.includes(`- check (session ${sessionA}, dispatchId ${d1}) done`));
+      assert.ok(firstWaitText.includes(`- check (session ${sessionA}, dispatchId ${d2}) running`));
+      assert.ok(firstWaitText.includes(`[output ${sessionA} ${d1}]\nOK`));
     } finally {
       releaseRead.resolve();
     }
 
     const secondWait = await callTool(CONTROL_TOOL, { action: "wait" });
-    expect(secondWait.structuredContent).toEqual({
+    assert.deepEqual(secondWait.structuredContent, {
       runs: [
         {
           dispatchId: d2,
@@ -401,7 +413,7 @@ return { docs, badLaunch, badSteer, badWait, agentNames: agents.agents.map((a) =
       sessions: [sessionA],
       until: "any",
     });
-    expect(replay.structuredContent).toEqual({
+    assert.deepEqual(replay.structuredContent, {
       runs: [
         {
           dispatchId: d2,
@@ -412,7 +424,7 @@ return { docs, badLaunch, badSteer, badWait, agentNames: agents.agents.map((a) =
         },
       ],
     });
-    expect(replay.usage?.totalTokens).toBe(0);
+    assert.equal(replay.usage?.totalTokens, 0);
 
     // Also verify automatic follow-up delivery carries dispatchId in its heading.
     faux.setResponses([
@@ -423,27 +435,70 @@ return { docs, badLaunch, badSteer, badWait, agentNames: agents.agents.map((a) =
       runs: [{ session: sessionA, task: "Third pass" }],
     });
     const { dispatchId: d3 } = thirdLaunch.structuredContent as { dispatchId: string };
-    await vi.waitFor(async () => {
+    await t.waitFor(async () => {
       const listed = await callTool(CONTROL_TOOL, { action: "list", sessions: [sessionA] });
       const sessions = (listed.structuredContent as { sessions: Array<{ status: string }> })
         .sessions;
-      expect(sessions[0]?.status).toBe("idle");
+      assert.equal(sessions[0]?.status, "idle");
     });
     await parentSession().extensionRunner.emit({ type: "agent_settled", aborted: false });
-    await vi.waitFor(() => {
+    await t.waitFor(() => {
       const custom = parentSession().messages.find(
         (message) => message.role === "custom" && message.customType === RESULT_MESSAGE_TYPE,
       );
-      expect(custom).toBeDefined();
+      assert.notEqual(custom, undefined);
       if (custom?.role === "custom") {
-        expect(contentText(custom.content)).toContain(
-          `### check (session ${sessionA}, dispatchId ${d3}): done\n\nAuto delivered answer`,
+        assert.ok(
+          contentText(custom.content).includes(
+            `### check (session ${sessionA}, dispatchId ${d3}): done\n\nAuto delivered answer`,
+          ),
         );
       }
     });
   });
 
-  it("disambiguates spoofed output headings and labels token-limit partial output in direct wait", async () => {
+  it("keeps the opening and links the complete reply when wait truncates output", {
+    timeout: 30000,
+  }, async (t) => {
+    const opening = "a".repeat(50 * 1024);
+    const full = `${opening}尾`;
+    faux.setResponses([fauxAssistantMessage(full)]);
+    const launch = await callTool(SUBAGENT_TOOL, {
+      runs: [{ name: "writer", task: "Write a long reply", tools: [] }],
+    });
+    const { sessions, dispatchId } = launch.structuredContent as {
+      sessions: string[];
+      dispatchId: string;
+    };
+    const waited = await callTool(CONTROL_TOOL, { action: "wait", sessions });
+    const { fullOutputPath } = (waited.structuredContent as { runs: { fullOutputPath?: string }[] })
+      .runs[0];
+    assert.ok(fullOutputPath);
+    t.after(() => rm(fullOutputPath, { force: true }), { timeout: 30000 });
+    assert.deepEqual(waited.structuredContent, {
+      runs: [
+        {
+          dispatchId,
+          session: sessions[0],
+          name: "writer",
+          status: "done",
+          output: opening,
+          truncated: true,
+          fullOutputPath,
+        },
+      ],
+    });
+    assert.ok(
+      contentText(waited.content).includes(
+        `${opening}\n\n[Output truncated: 3 bytes omitted. Full output: ${fullOutputPath}.`,
+      ),
+    );
+    assert.equal(await readFile(fullOutputPath, "utf8"), full);
+  });
+
+  it("disambiguates spoofed output headings and labels token-limit partial output in direct wait", {
+    timeout: 30000,
+  }, async () => {
     const holdLaunch = Promise.withResolvers<void>();
     let spoofBody = "";
     const spoofOrTruncate = async (context: TranscriptContext) => {
@@ -475,8 +530,8 @@ return { docs, badLaunch, badSteer, badWait, agentNames: agents.agents.map((a) =
     holdLaunch.resolve();
 
     const waited = await callTool(CONTROL_TOOL, { action: "wait", sessions: [sA, sB] });
-    expect(waited.isError).toBeUndefined();
-    expect(waited.structuredContent).toEqual({
+    assert.equal(waited.isError, undefined);
+    assert.deepEqual(waited.structuredContent, {
       runs: [
         { dispatchId, session: sA, name: "spoofer", status: "done", output: spoofBody },
         {
@@ -492,7 +547,8 @@ return { docs, badLaunch, badSteer, badWait, agentNames: agents.agents.map((a) =
     });
 
     const text = contentText(waited.content);
-    expect(text).toBe(
+    assert.equal(
+      text,
       [
         "wait",
         `- spoofer (session ${sA}, dispatchId ${dispatchId}) done`,
@@ -507,7 +563,9 @@ return { docs, badLaunch, badSteer, badWait, agentNames: agents.agents.map((a) =
     );
   });
 
-  it("isolates an SDK steering rejection without dropping sibling targets", async () => {
+  it("isolates an SDK steering rejection without dropping sibling targets", {
+    timeout: 30000,
+  }, async (t) => {
     // Only this child's SDK recognizes the extension command, which cannot be queued via steer().
     injected.commandDir = join(cwd, "with-command");
     await mkdir(injected.commandDir);
@@ -549,9 +607,9 @@ return { docs, badLaunch, badSteer, badWait, agentNames: agents.agents.map((a) =
     } = launched.structuredContent as { sessions: [string, string, string] };
 
     try {
-      await vi.waitFor(() => {
-        expect(bothReading.has(goodId)).toBe(true);
-        expect(bothReading.has(brokenId)).toBe(true);
+      await t.waitFor(() => {
+        assert.equal(bothReading.has(goodId), true);
+        assert.equal(bothReading.has(brokenId), true);
       });
       await callTool(CONTROL_TOOL, { action: "wait", sessions: [doneId] });
 
@@ -560,15 +618,18 @@ return { docs, badLaunch, badSteer, badWait, agentNames: agents.agents.map((a) =
         sessions: [goodId, brokenId, doneId, goodId],
         message: "/local-only",
       });
-      expect(steered.isError).toBeUndefined();
-      expect(steered.structuredContent).toEqual({
+      assert.equal(steered.isError, undefined);
+      const { message } = (steered.structuredContent as { failures: { message: string }[] })
+        .failures[0];
+      assert.ok(message.includes('"/local-only" cannot be queued'));
+      assert.deepEqual(steered.structuredContent, {
         steered: [goodId],
         skipped: [doneId],
         failures: [
           {
             session: brokenId,
             error: "STEER_FAILED",
-            message: expect.stringContaining('"/local-only" cannot be queued'),
+            message,
           },
         ],
       });

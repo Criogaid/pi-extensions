@@ -16,18 +16,19 @@ import type {
   CreateAgentSessionOptions,
   ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
-import { expect, it, vi } from "vitest";
-import subagent from "../../src/index.js";
-import { RESULT_MESSAGE_TYPE } from "../../src/names.js";
-import { launchedSessions } from "./fixtures/launch-receipt.js";
+import assert from "node:assert/strict";
+import { it, mock } from "node:test";
+import * as sdk from "@earendil-works/pi-coding-agent";
+import { RESULT_MESSAGE_TYPE } from "../names.ts";
+import { launchedSessions } from "./fixtures/launch-receipt.ts";
 
-const injected = vi.hoisted(() => ({
+const injected = {
   modelRuntime: undefined as ModelRuntime | undefined,
   child: undefined as AgentSession | undefined,
-}));
-vi.mock("@earendil-works/pi-coding-agent", async (original) => {
-  const sdk = await original<typeof import("@earendil-works/pi-coding-agent")>();
-  return {
+};
+const originalEnv = process.env;
+mock.module("@earendil-works/pi-coding-agent", {
+  namedExports: {
     ...sdk,
     createAgentSession: async (options: CreateAgentSessionOptions) => {
       const result = await sdk.createAgentSession({
@@ -37,11 +38,9 @@ vi.mock("@earendil-works/pi-coding-agent", async (original) => {
       injected.child = result.session;
       return result;
     },
-  };
+  },
 });
-const sdk = await vi.importActual<typeof import("@earendil-works/pi-coding-agent")>(
-  "@earendil-works/pi-coding-agent",
-);
+const { default: subagent } = await import("../index.ts");
 
 async function withHeadlessParent(
   run: (parent: AgentSession, faux: ReturnType<typeof fauxProvider>) => Promise<void>,
@@ -51,7 +50,8 @@ async function withHeadlessParent(
     const cwd = join(root, "workspace");
     const agentDir = join(root, "agent");
     await Promise.all([mkdir(cwd), mkdir(agentDir)]);
-    vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
+    process.env = { ...originalEnv };
+    process.env.PI_CODING_AGENT_DIR = agentDir;
     await writeFile(
       join(agentDir, "settings.json"),
       JSON.stringify({
@@ -92,7 +92,7 @@ async function withHeadlessParent(
     });
     try {
       await parent.bindExtensions({});
-      expect(parent.extensionRunner.hasUI()).toBe(false);
+      assert.equal(parent.extensionRunner.hasUI(), false);
       await run(parent, faux);
     } finally {
       try {
@@ -104,14 +104,15 @@ async function withHeadlessParent(
   } finally {
     injected.modelRuntime = undefined;
     injected.child = undefined;
-    vi.unstubAllEnvs();
+    process.env = originalEnv;
     await rm(root, { recursive: true, force: true });
   }
 }
 
-it.each(["stop", "error"] as const)(
-  "reports a subagent %s reply through explicit wait from a headless SDK parent",
-  async (stopReason) => {
+for (const stopReason of ["stop", "error"] as const) {
+  it(`reports a subagent ${stopReason} reply through explicit wait from a headless SDK parent`, {
+    timeout: 30000,
+  }, async () => {
     await withHeadlessParent(async (parent, faux) => {
       const childOutput = "Offline subagent completed its task.";
       faux.setResponses(
@@ -149,36 +150,46 @@ it.each(["stop", "error"] as const)(
         (message) => message.role === "toolResult" && message.toolCallId === "dispatch",
       );
       if (receipt?.role !== "toolResult") throw new Error("Missing launch receipt");
-      expect(receipt.isError).toBe(false);
-      expect(receipt.usage).toBeUndefined();
-      expect(receipt.content).toEqual([
-        { type: "text", text: expect.stringContaining("Started 1 background run") },
-      ]);
-      expect(launchedSessions(receipt)).toEqual([injected.child?.sessionId]);
+      assert.equal(receipt.isError, false);
+      assert.equal(receipt.usage, undefined);
+      assert.equal(receipt.content.length, 1);
+      assert.ok(receipt.content[0].type === "text");
+      assert.match(receipt.content[0].text, /Started 1 background run/);
+      assert.deepEqual(launchedSessions(receipt), [injected.child?.sessionId]);
       const result = parent.messages.find(
         (message) => message.role === "toolResult" && message.toolCallId === "wait",
       );
       const contextTokens = injected.child?.getContextUsage()?.tokens;
-      expect(contextTokens).toBeGreaterThan(0);
-      expect(result).toMatchObject({
+      assert.ok(typeof contextTokens === "number" && contextTokens > 0);
+      assert.ok(result?.role === "toolResult");
+      assert.equal(result.content.length, 1);
+      assert.ok(contentText(result.content).includes(childOutput));
+      const { details } = result;
+      assert.ok(
+        details && typeof details === "object" && "runs" in details && Array.isArray(details.runs),
+      );
+      assert.equal(details.runs.length, 1);
+      assert.partialDeepStrictEqual(result, {
         isError: false,
-        content: [{ type: "text", text: expect.stringContaining(childOutput) }],
+        content: [{ type: "text" }],
         details: {
           runs: [{ status: stopReason === "error" ? "failed" : "done", usage: { contextTokens } }],
         },
       });
-      expect(
+      assert.equal(
         parent.messages.some(
           (message) => message.role === "custom" && message.customType === RESULT_MESSAGE_TYPE,
         ),
-      ).toBe(false);
+        false,
+      );
     });
-  },
-);
+  });
+}
 
-it.each(["complete", "abort"] as const)(
-  "keeps a headless prompt open for a late result until %s",
-  async (action) => {
+for (const action of ["complete", "abort"] as const) {
+  it(`keeps a headless prompt open for a late result until ${action}`, {
+    timeout: 30000,
+  }, async (t) => {
     await withHeadlessParent(async (parent, faux) => {
       const child = Promise.withResolvers<void>();
       const received: string[] = [];
@@ -205,26 +216,36 @@ it.each(["complete", "abort"] as const)(
 
       const prompt = parent.prompt("Delegate a review");
       try {
-        await vi.waitFor(() => expect(parent.getLastAssistantText()).toBe(progress));
-        expect(parent.isStreaming).toBe(true);
+        await t.waitFor(() => assert.equal(parent.getLastAssistantText(), progress));
+        assert.equal(parent.isStreaming, true);
         if (action === "abort") {
           await parent.abort();
           await prompt;
-          expect(parent.isStreaming).toBe(false);
+          assert.equal(parent.isStreaming, false);
         }
       } finally {
         child.resolve();
       }
       await prompt;
-      await vi.waitFor(() => {
+      await t.waitFor(() => {
         const results = parent.messages.filter(
           (message) => message.role === "custom" && message.customType === RESULT_MESSAGE_TYPE,
         );
-        expect(results).toMatchObject([{ content: expect.stringContaining(childText) }]);
+        assert.equal(results.length, 1);
+        const [result] = results;
+        assert.ok(
+          result.role === "custom" &&
+            typeof result.content === "string" &&
+            result.content.includes(childText),
+        );
       });
-      expect(received).toEqual(action === "abort" ? [] : [expect.stringContaining(childText)]);
-      expect(parent.getLastAssistantText()).toBe(action === "abort" ? progress : "Review complete");
-      expect(parent.isStreaming).toBe(false);
+      assert.equal(received.length, action === "abort" ? 0 : 1);
+      if (action !== "abort") assert.ok(received[0].includes(childText));
+      assert.equal(
+        parent.getLastAssistantText(),
+        action === "abort" ? progress : "Review complete",
+      );
+      assert.equal(parent.isStreaming, false);
     });
-  },
-);
+  });
+}

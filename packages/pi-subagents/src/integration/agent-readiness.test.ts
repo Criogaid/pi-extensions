@@ -12,23 +12,24 @@ import type {
   CreateAgentSessionOptions,
   ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
-import { expect, it, vi } from "vitest";
-import subagent from "../../src/index.js";
+import assert from "node:assert/strict";
+import { it, mock } from "node:test";
+import * as sdk from "@earendil-works/pi-coding-agent";
 
-const injected = vi.hoisted(() => ({ runtime: undefined as ModelRuntime | undefined }));
-vi.mock("@earendil-works/pi-coding-agent", async (original) => {
-  const sdk = await original<typeof import("@earendil-works/pi-coding-agent")>();
-  return {
+const injected = { runtime: undefined as ModelRuntime | undefined };
+const originalEnv = process.env;
+mock.module("@earendil-works/pi-coding-agent", {
+  namedExports: {
     ...sdk,
     createAgentSession: (options: CreateAgentSessionOptions) =>
       sdk.createAgentSession({ ...options, modelRuntime: injected.runtime }),
-  };
+  },
 });
-const sdk = await vi.importActual<typeof import("@earendil-works/pi-coding-agent")>(
-  "@earendil-works/pi-coding-agent",
-);
+const { default: subagent } = await import("../index.ts");
 
-it("does not wait for an unrelated connecting MCP server when dispatching scout", async () => {
+it("does not wait for an unrelated connecting MCP server when dispatching scout", {
+  timeout: 30000,
+}, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "pi-readiness-"));
   const cwd = join(root, "workspace");
   const agentDir = join(root, "agent");
@@ -37,7 +38,8 @@ it("does not wait for an unrelated connecting MCP server when dispatching scout"
   let parent: AgentSession | undefined;
   try {
     await Promise.all([mkdir(cwd), mkdir(agentDir)]);
-    vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
+    process.env = { ...originalEnv };
+    process.env.PI_CODING_AGENT_DIR = agentDir;
     const server = `const fs=require('fs'),rl=require('readline'); fs.writeFileSync(process.argv[1],'started'); rl.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.parse(line); if(r.id===undefined)return; const send=()=>{if(!fs.existsSync(process.argv[2]))return setTimeout(send,20); let result=r.method==='initialize'?{protocolVersion:r.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'slow',version:'1'}}:r.method==='tools/list'?{tools:[]} : {}; console.log(JSON.stringify({jsonrpc:'2.0',id:r.id,result}));};send();});`;
     await writeFile(
       join(agentDir, "mcp.json"),
@@ -100,17 +102,18 @@ it("does not wait for an unrelated connecting MCP server when dispatching scout"
     ).session;
     sdk.initTheme("dark", false);
     await parent.bindExtensions({});
-    await vi.waitFor(async () => expect(await readFile(started, "utf8")).toBe("started"), {
+    await t.waitFor(async () => assert.equal(await readFile(started, "utf8"), "started"), {
       timeout: 10000,
     });
     const prompt = parent.prompt("delegate");
     let completedBeforeRelease = false;
     try {
-      await vi.waitFor(
+      await t.waitFor(
         () =>
-          expect(
+          assert.equal(
             parent?.messages.some((m) => m.role === "toolResult" && m.toolCallId === "dispatch"),
-          ).toBe(true),
+            true,
+          ),
         { timeout: 2000 },
       );
       completedBeforeRelease = true;
@@ -123,14 +126,13 @@ it("does not wait for an unrelated connecting MCP server when dispatching scout"
     const result = parent.messages.find(
       (m) => m.role === "toolResult" && m.toolCallId === "dispatch",
     );
-    expect(issued).toBe(true);
-    expect(result).toMatchObject({
-      isError: false,
-      content: [
-        expect.objectContaining({ text: expect.stringContaining("Started 1 background run") }),
-      ],
-    });
-    expect(completedBeforeRelease).toBe(true);
+    assert.equal(issued, true);
+    assert.ok(result?.role === "toolResult");
+    assert.equal(result.isError, false);
+    assert.equal(result.content.length, 1);
+    assert.ok(result.content[0].type === "text");
+    assert.match(result.content[0].text, /Started 1 background run/);
+    assert.equal(completedBeforeRelease, true);
   } finally {
     await writeFile(release, "go");
     if (parent) {
@@ -138,7 +140,7 @@ it("does not wait for an unrelated connecting MCP server when dispatching scout"
       await parent.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
       parent.dispose();
     }
-    vi.unstubAllEnvs();
+    process.env = originalEnv;
     await rm(root, { recursive: true, force: true });
   }
 });

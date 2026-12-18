@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFileSync, rmSync } from "node:fs";
+import { describe, it, type TestContext } from "node:test";
 import {
   formatActiveManifestLine,
   formatFinishedDirectRun,
@@ -9,10 +12,11 @@ import {
   projectWaitRun,
   renderAttributedBodies,
   report,
-} from "../src/report.js";
-import { type ActiveRun, MAX_CONCURRENT_RUNS, type SubagentRegistry } from "../src/runner.js";
-import { emptyUsage } from "../src/usage.js";
-import { spec, stub } from "./fixtures.js";
+} from "./report.ts";
+import { type ActiveRun, MAX_CONCURRENT_RUNS, type SubagentRegistry } from "./runner.ts";
+import { emptyUsage } from "./usage.ts";
+import { spec, stub } from "./fixtures.testing.ts";
+import "./setup.testing.ts";
 
 function run(overrides: Partial<ActiveRun["run"]> = {}): ActiveRun["run"] {
   return {
@@ -44,23 +48,30 @@ function liveSection(current: ActiveRun, limit: number, now: number): string {
   return peekSections(registry, [current.run.session], limit, now).sections[0];
 }
 
+function savedOutput(t: TestContext, reportText: string, expected: string): string {
+  const path = reportText.match(/Full output: (.+?)\. Continue session /)?.[1];
+  assert.ok(path, "Truncation notice must name the saved file");
+  t.after(() => rmSync(path, { force: true }));
+  assert.equal(readFileSync(path, "utf8"), expected);
+  return path;
+}
+
 describe("report", () => {
   it("returns an empty report for no runs", () => {
-    expect(report([])).toBe("");
+    assert.equal(report([]), "");
   });
 
   it("joins runs in input order with their names, sessions and statuses", () => {
-    expect(
+    assert.equal(
       report([
         run({ output: "First answer" }),
         run({ session: "session-2", name: "reviewer", status: "failed", output: "Partial answer" }),
       ]),
-    ).toBe(
       "### worker (session session-1): done\n\nFirst answer\n\n---\n\n### reviewer (session session-2): failed\n\nLast text before it stopped (not a final result):\nPartial answer",
     );
   });
 
-  it.each([
+  for (const { status, error, output, body } of [
     { status: "done", error: undefined, output: "Answer", body: "Answer" },
     {
       status: "done",
@@ -96,57 +107,60 @@ describe("report", () => {
       output: "Partial answer",
       body: "Last text before it stopped (not a final result):\nPartial answer",
     },
-  ] as const)(
-    "formats $status runs with error=$error and output=$output",
-    ({ status, error, output, body }) => {
-      expect(report([run({ status, error, output })])).toBe(
+  ] as const) {
+    it(`formats ${status} runs with error=${error} and output=${output}`, () => {
+      assert.equal(
+        report([run({ status, error, output })]),
         `### worker (session session-1): ${status}\n\n${body}`,
       );
-    },
-  );
+    });
+  }
 
   it("preserves output exactly at the 50KB limit", () => {
     const output = "😀".repeat((50 * 1024) / 4);
-    expect(report([run({ output })])).toBe(`### worker (session session-1): done\n\n${output}`);
+    assert.equal(report([run({ output })]), `### worker (session session-1): done\n\n${output}`);
   });
 
-  it("counts the error and unfinished-output label toward the 50KB body limit", () => {
+  it("counts the error and unfinished-output label toward the 50KB body limit", (t) => {
     const prefix = "Error: Tool failed\n\nLast text before it stopped (not a final result):\n";
     const output = "x".repeat(50 * 1024 - Buffer.byteLength(prefix, "utf8"));
-    const notice =
-      "\n\n[Output truncated: 4 bytes omitted. Continue session session-1 to ask for the rest.]";
-    expect(report([run({ status: "failed", error: "Tool failed", output: `${output}😀` })])).toBe(
-      `### worker (session session-1): failed\n\n${prefix}${output}${notice}`,
-    );
+    const text = report([run({ status: "failed", error: "Tool failed", output: `${output}😀` })]);
+    const path = savedOutput(t, text, `${prefix}${output}😀`);
+    const notice = `\n\n[Output truncated: 4 bytes omitted. Full output: ${path}. Continue session session-1 to ask about it.]`;
+    assert.equal(text, `### worker (session session-1): failed\n\n${prefix}${output}${notice}`);
   });
 
-  it.each(["x", "界", "😀"])("caps each run at 50KB without splitting %s", (char) => {
-    const prefix = "x".repeat(50 * 1024 - 1);
-    const fits = char === "x";
-    const output = `${prefix}${char}tail`;
-    const payload = fits ? `${prefix}${char}` : prefix;
-    const omittedBytes = Buffer.byteLength(output, "utf8") - Buffer.byteLength(payload, "utf8");
-    const notice = `\n\n[Output truncated: ${omittedBytes} bytes omitted. Continue session session-1 to ask for the rest.]`;
-    expect(report([run({ output }), run({ session: "session-2", output: "Next answer" })])).toBe(
-      `### worker (session session-1): done\n\n${payload}${notice}\n\n---\n\n### worker (session session-2): done\n\nNext answer`,
-    );
-    expect(Buffer.byteLength(payload, "utf8")).toBeLessThanOrEqual(50 * 1024);
-  });
+  for (const char of ["x", "界", "😀"]) {
+    it(`caps each run at 50KB without splitting ${char}`, (t) => {
+      const prefix = "x".repeat(50 * 1024 - 1);
+      const fits = char === "x";
+      const output = `${prefix}${char}tail`;
+      const payload = fits ? `${prefix}${char}` : prefix;
+      const omittedBytes = Buffer.byteLength(output, "utf8") - Buffer.byteLength(payload, "utf8");
+      const text = report([run({ output }), run({ session: "session-2", output: "Next answer" })]);
+      const path = savedOutput(t, text, output);
+      const notice = `\n\n[Output truncated: ${omittedBytes} bytes omitted. Full output: ${path}. Continue session session-1 to ask about it.]`;
+      assert.equal(
+        text,
+        `### worker (session session-1): done\n\n${payload}${notice}\n\n---\n\n### worker (session session-2): done\n\nNext answer`,
+      );
+      assert.ok(Buffer.byteLength(payload, "utf8") <= 50 * 1024);
+    });
+  }
 
   it("includes dispatchId in automatic report headings when present and flattens multiline names", () => {
-    expect(
+    assert.equal(
       report([
         run({ dispatchId: "d1", name: "worker\r\n### fake", output: "First answer" }),
         run({ session: "session-2", name: "legacy", output: "Second answer" }),
       ]),
-    ).toBe(
       "### worker ### fake (session session-1, dispatchId d1): done\n\nFirst answer\n\n---\n\n### legacy (session session-2): done\n\nSecond answer",
     );
   });
 });
 
 describe("preview", () => {
-  it.each([
+  for (const [text, max, expected] of [
     [" \talpha\r\n beta  gamma \n", 30, "alpha beta gamma"],
     [" \tabc\n ", 3, "abc"],
     ["  abc\n def  ", 3, "abc..."],
@@ -154,52 +168,54 @@ describe("preview", () => {
     ["ok😀done", 3, "ok..."],
     ["abc", 0, "..."],
     ["", 0, ""],
-  ] as const)("previews %j with a limit of %i", (text, max, expected) => {
-    expect(preview(text, max)).toBe(expected);
-  });
+  ] as const) {
+    it(`previews ${JSON.stringify(text)} with a limit of ${max}`, () => {
+      assert.equal(preview(text, max), expected);
+    });
+  }
 });
 
 describe("peekSections active progress", () => {
   const now = 7000;
 
   it("explains why a queued run is waiting without a duration or activity", () => {
-    expect(liveSection(active({ status: "queued" }), PEEK_ACTIVITY_COUNT, now)).toBe(
+    assert.equal(
+      liveSection(active({ status: "queued" }), PEEK_ACTIVITY_COUNT, now),
       `### worker (session session-1): queued\n\nTask: Inspect the code\n\nWaiting for a free slot; at most ${MAX_CONCURRENT_RUNS} runs work at once.`,
     );
   });
 
-  it.each([
+  for (const [quietMs, quiet, elapsed] of [
     [15_000, "15s", "16s"],
     [61_000, "1m1s", "1m2s"],
     [3_661_000, "1h1m", "1h1m"],
-  ] as const)(
-    "reports %i quiet milliseconds as %s between elapsed time and turns",
-    (quietMs, quiet, elapsed) => {
+  ] as const) {
+    it(`reports ${quietMs} quiet milliseconds as ${quiet} between elapsed time and turns`, () => {
       const current = active({
         startedAt: 1000,
         usage: { ...emptyUsage(), turns: 2, contextTokens: 1500 },
       });
       current.lastEventAt = 2000;
 
-      expect(liveSection(current, PEEK_ACTIVITY_COUNT, current.lastEventAt + quietMs)).toBe(
+      assert.equal(
+        liveSection(current, PEEK_ACTIVITY_COUNT, current.lastEventAt + quietMs),
         `### worker (session session-1): running, for ${elapsed}, quiet for ${quiet}, 2 turns, context 1.5k tokens\n\nTask: Inspect the code`,
       );
-    },
-  );
+    });
+  }
 
-  it.each([
+  for (const { status, lastEventAt, quietMs } of [
     { status: "running", lastEventAt: now, quietMs: 14_999 },
     { status: "queued", lastEventAt: now, quietMs: 15_000 },
     { status: "running", lastEventAt: undefined, quietMs: 15_000 },
-  ] as const)(
-    "omits quiet time for $status with lastEventAt=$lastEventAt after $quietMs ms",
-    ({ status, lastEventAt, quietMs }) => {
+  ] as const) {
+    it(`omits quiet time for ${status} with lastEventAt=${lastEventAt} after ${quietMs} ms`, () => {
       const current = active({ status, startedAt: 1000 });
       current.lastEventAt = lastEventAt;
 
-      expect(liveSection(current, PEEK_ACTIVITY_COUNT, now + quietMs)).not.toContain("quiet for");
-    },
-  );
+      assert.ok(!liveSection(current, PEEK_ACTIVITY_COUNT, now + quietMs).includes("quiet for"));
+    });
+  }
 
   it("reports each tool state by call id with durations and indented output", () => {
     const current = active({
@@ -223,7 +239,8 @@ describe("peekSections active progress", () => {
       isError: true,
       output: "Error detail",
     });
-    expect(liveSection(current, PEEK_ACTIVITY_COUNT, now)).toBe(
+    assert.equal(
+      liveSection(current, PEEK_ACTIVITY_COUNT, now),
       [
         "### worker (session session-1): running, for 6s, 2 turns, context 1.5k tokens",
         "",
@@ -242,9 +259,8 @@ describe("peekSections active progress", () => {
     );
   });
 
-  it.each([1, 3, PEEK_ACTIVITY_COUNT, 20])(
-    "keeps the last %i activity items in chronological order",
-    (limit) => {
+  for (const limit of [1, 3, PEEK_ACTIVITY_COUNT, 20]) {
+    it(`keeps the last ${limit} activity items in chronological order`, () => {
       const total = PEEK_ACTIVITY_COUNT + 2;
       const current = active({
         items: Array.from({ length: total }, (_, index) => ({
@@ -254,48 +270,53 @@ describe("peekSections active progress", () => {
       });
       const count = Math.min(limit, total);
       const text = liveSection(current, limit, now);
-      expect(text).toContain(`Recent activity (last ${count} of ${total}, oldest first):`);
-      expect(text.split("\n").filter((line) => line.startsWith("- said:"))).toEqual(
+      assert.ok(text.includes(`Recent activity (last ${count} of ${total}, oldest first):`));
+      assert.deepEqual(
+        text.split("\n").filter((line) => line.startsWith("- said:")),
         Array.from({ length: count }, (_, index) => `- said: entry-${total - count + index}`),
       );
-      expect(current.run.items).toHaveLength(total);
-    },
-  );
+      assert.equal(current.run.items.length, total);
+    });
+  }
 
-  it.each([false, true])(
-    "keeps running output and tails finished output at whole code points, isError=%s",
-    (isError) => {
+  for (const isError of [false, true]) {
+    it(`keeps running output and tails finished output at whole code points, isError=${isError}`, () => {
       const tail = `${"😀".repeat(299)}Z`;
       const output = ` \nold output\n${tail}\n `;
       const current = active({ items: [{ type: "toolCall", id: "call", name: "bash", args: {} }] });
       current.tools.set("call", { startedAt: 2000, output });
-      expect(liveSection(current, PEEK_ACTIVITY_COUNT, now)).toContain(
-        `- bash {}: running for 5s\n    old output\n    ${tail}`,
+      assert.ok(
+        liveSection(current, PEEK_ACTIVITY_COUNT, now).includes(
+          `- bash {}: running for 5s\n    old output\n    ${tail}`,
+        ),
       );
       current.tools.set("call", { startedAt: 2000, endedAt: 5000, isError, output });
-      expect(liveSection(current, PEEK_ACTIVITY_COUNT, now)).toBe(
+      assert.equal(
+        liveSection(current, PEEK_ACTIVITY_COUNT, now),
         `### worker (session session-1): running\n\nTask: Inspect the code\n\nRecent activity (last 1 of 1, oldest first):\n- bash {}: ${isError ? "failed" : "done"} in 3s\n    ...${tail}`,
       );
-    },
-  );
+    });
+  }
 
-  it.each(["short output", "😀".repeat(300)])(
-    "preserves finished output within the tail limit (%#)",
-    (output) => {
+  for (const output of ["short output", "😀".repeat(300)]) {
+    it(`preserves finished output within the tail limit (${output.length} code units)`, () => {
       const current = active({ items: [{ type: "toolCall", id: "call", name: "bash", args: {} }] });
       current.tools.set("call", { startedAt: 2000, endedAt: 5000, output: ` \n${output}\n ` });
-      expect(liveSection(current, PEEK_ACTIVITY_COUNT, now)).toContain(
-        `- bash {}: done in 3s\n    ${output}`,
+      assert.ok(
+        liveSection(current, PEEK_ACTIVITY_COUNT, now).includes(
+          `- bash {}: done in 3s\n    ${output}`,
+        ),
       );
-    },
-  );
+    });
+  }
 });
 
 describe("peekSections", () => {
   const now = 7000;
 
   it("returns no sections when no sessions are requested", () => {
-    expect(peekSections(stub<SubagentRegistry>({}), [], PEEK_ACTIVITY_COUNT, now).sections).toEqual(
+    assert.deepEqual(
+      peekSections(stub<SubagentRegistry>({}), [], PEEK_ACTIVITY_COUNT, now).sections,
       [],
     );
   });
@@ -314,14 +335,13 @@ describe("peekSections", () => {
       specs: () => [spec({ id: "session-1", name: "worker" })],
     });
 
-    expect(peekSections(registry, ["session-1"], 1, now).sections).toEqual([
+    assert.deepEqual(peekSections(registry, ["session-1"], 1, now).sections, [
       "### worker (session session-1): running, for 6s\n\nTask: Inspect the code\n\nRecent activity (last 1 of 2, oldest first):\n- said: Latest activity",
     ]);
   });
 
-  it.each(["done", "failed", "aborted"] as const)(
-    "reports a finished run with status %s instead of its result or idle state",
-    (status) => {
+  for (const status of ["done", "failed", "aborted"] as const) {
+    it(`reports a finished run with status ${status} instead of its result or idle state`, () => {
       const last = run({ status, output: "Finished answer", error: "Failure detail" });
       const registry = stub<SubagentRegistry>({
         activeRun: () => undefined,
@@ -329,11 +349,11 @@ describe("peekSections", () => {
         specs: () => [spec({ id: "session-1", name: "worker" })],
       });
 
-      expect(peekSections(registry, ["session-1"], PEEK_ACTIVITY_COUNT, now).sections).toEqual([
+      assert.deepEqual(peekSections(registry, ["session-1"], PEEK_ACTIVITY_COUNT, now).sections, [
         `### worker (session session-1): ${status}\n\nFinished. Its result arrives as a follow-up message, or subagent_control wait returns it.`,
       ]);
-    },
-  );
+    });
+  }
 
   it("keeps requested order across missing, idle and finished sessions", () => {
     const last = run({ session: "finished", name: "reviewer" });
@@ -343,24 +363,24 @@ describe("peekSections", () => {
       specs: () => [spec({ id: "finished", name: "reviewer" }), spec({ id: "idle" })],
     });
 
-    expect(
+    assert.deepEqual(
       peekSections(registry, ["missing", "idle", "finished"], PEEK_ACTIVITY_COUNT, now).sections,
-    ).toEqual([
-      "### session missing: no such session",
-      "### scout (session idle): idle\n\nNo run activity is available. Continue this session with subagent.",
-      "### reviewer (session finished): done\n\nFinished. Its result arrives as a follow-up message, or subagent_control wait returns it.",
-    ]);
+      [
+        "### session missing: no such session",
+        "### scout (session idle): idle\n\nNo run activity is available. Continue this session with subagent.",
+        "### reviewer (session finished): done\n\nFinished. Its result arrives as a follow-up message, or subagent_control wait returns it.",
+      ],
+    );
   });
 });
 
 describe("listSessions", () => {
   it("returns no lines for an empty registry", () => {
-    expect(listSessions(stub<SubagentRegistry>({ specs: () => [] })).lines).toEqual([]);
+    assert.deepEqual(listSessions(stub<SubagentRegistry>({ specs: () => [] })).lines, []);
   });
 
-  it.each(["queued", "running"] as const)(
-    "lists %s, previously finished and unused sessions with their scopes and latest tasks",
-    (status) => {
+  for (const status of ["queued", "running"] as const) {
+    it(`lists ${status}, previously finished and unused sessions with their scopes and latest tasks`, () => {
       const current = active({ status, task: " \tInspect\n the code " });
       const last = [
         run({ status: "failed", task: "Previous task" }),
@@ -390,34 +410,36 @@ describe("listSessions", () => {
         ],
       });
 
-      expect(listSessions(registry).lines).toEqual([
+      assert.deepEqual(listSessions(registry).lines, [
         `- session-1 worker: ${status} [agent researcher, openai/unique, low, 2 tools, role] — Inspect the code`,
         "- session-2 reviewer: idle (last: failed) [openai/unique, low, 1 tools] — Review results",
         "- session-3 scout: idle [0 tools]",
       ]);
-    },
-  );
+    });
+  }
 
-  it.each([
+  for (const { ranMs, total, facts } of [
     { ranMs: undefined, total: 0, facts: "done" },
     { ranMs: 61_000, total: 0, facts: "done, 1m1s" },
     { ranMs: undefined, total: 0.126, facts: "done, $0.13" },
     { ranMs: 61_000, total: 0.1, facts: "done, 1m1s, $0.10" },
-  ])("lists an idle session with duration=$ranMs and cost=$total", ({ ranMs, total, facts }) => {
-    const usage = emptyUsage();
-    usage.cost.total = total;
-    const registry = stub<SubagentRegistry>({
-      activeRun: () => undefined,
-      lastRun: () => ({ record: run({ usage }), ranMs }),
-      specs: () => [spec({ id: "session-1", name: "worker" })],
+  ]) {
+    it(`lists an idle session with duration=${ranMs} and cost=${total}`, () => {
+      const usage = emptyUsage();
+      usage.cost.total = total;
+      const registry = stub<SubagentRegistry>({
+        activeRun: () => undefined,
+        lastRun: () => ({ record: run({ usage }), ranMs }),
+        specs: () => [spec({ id: "session-1", name: "worker" })],
+      });
+
+      assert.deepEqual(listSessions(registry).lines, [
+        `- session-1 worker: idle (last: ${facts}) [openai/unique, low, 1 tools] — Inspect the code`,
+      ]);
     });
+  }
 
-    expect(listSessions(registry).lines).toEqual([
-      `- session-1 worker: idle (last: ${facts}) [openai/unique, low, 1 tools] — Inspect the code`,
-    ]);
-  });
-
-  it.each([
+  for (const { sessions, expected } of [
     {
       sessions: ["third", "first", "missing", "first"],
       expected: [
@@ -428,9 +450,8 @@ describe("listSessions", () => {
     },
     { sessions: [], expected: [] },
     { sessions: ["missing"], expected: ["- session missing: no such session"] },
-  ])(
-    "preserves request order, deduplicates, and reports unknown sessions for $sessions",
-    ({ sessions, expected }) => {
+  ]) {
+    it(`preserves request order, deduplicates, and reports unknown sessions for ${sessions}`, () => {
       const registry = stub<SubagentRegistry>({
         activeRun: () => undefined,
         lastRun: () => undefined,
@@ -441,25 +462,27 @@ describe("listSessions", () => {
         ],
       });
 
-      expect(listSessions(registry, sessions).lines).toEqual(expected);
-    },
-  );
+      assert.deepEqual(listSessions(registry, sessions).lines, expected);
+    });
+  }
 
-  it.each([
+  for (const { task, expected } of [
     { task: " \tReview\n results ", expected: "Review results" },
     { task: ` \t${"x".repeat(80)}\n `, expected: "x".repeat(80) },
     { task: ` \t${"x".repeat(81)}\n `, expected: `${"x".repeat(80)}...` },
-  ])("normalizes and limits the last task preview to 80 characters (%#)", ({ task, expected }) => {
-    const registry = stub<SubagentRegistry>({
-      activeRun: () => undefined,
-      lastRun: () => ({ record: run({ session: "saved-id", task }) }),
-      specs: () => [spec()],
-    });
+  ]) {
+    it(`normalizes and limits the last task preview to 80 characters (${expected})`, () => {
+      const registry = stub<SubagentRegistry>({
+        activeRun: () => undefined,
+        lastRun: () => ({ record: run({ session: "saved-id", task }) }),
+        specs: () => [spec()],
+      });
 
-    expect(listSessions(registry).lines).toEqual([
-      `- saved-id scout: idle (last: done) [openai/unique, low, 1 tools] — ${expected}`,
-    ]);
-  });
+      assert.deepEqual(listSessions(registry).lines, [
+        `- saved-id scout: idle (last: done) [openai/unique, low, 1 tools] — ${expected}`,
+      ]);
+    });
+  }
 });
 
 describe("formatActiveManifestLine", () => {
@@ -505,17 +528,18 @@ describe("formatActiveManifestLine", () => {
       output: "err",
     });
 
-    expect(
+    assert.deepEqual(
       [queued, starting, runningTool, quietText, failedLastTool].map((item) =>
         formatActiveManifestLine(item, now),
       ),
-    ).toEqual([
-      `- scout (session s-queued) queued — waiting for a free slot; at most ${MAX_CONCURRENT_RUNS} runs work at once`,
-      "- worker (session s-start) running, for 5s",
-      '- tester (session s-tool) running, for 45s, 3 turns — bash {"command":"npm test"} (running for 12s)',
-      "- reviewer (session s-quiet) running, for 40s, quiet for 20s, 1 turn — said: Checking edge cases",
-      '- fixer (session s-fail) running, for 10s — bash {"command":"npm run lint"} (failed in 2s)',
-    ]);
+      [
+        `- scout (session s-queued) queued — waiting for a free slot; at most ${MAX_CONCURRENT_RUNS} runs work at once`,
+        "- worker (session s-start) running, for 5s",
+        '- tester (session s-tool) running, for 45s, 3 turns — bash {"command":"npm test"} (running for 12s)',
+        "- reviewer (session s-quiet) running, for 40s, quiet for 20s, 1 turn — said: Checking edge cases",
+        '- fixer (session s-fail) running, for 10s — bash {"command":"npm run lint"} (failed in 2s)',
+      ],
+    );
   });
 });
 
@@ -528,19 +552,37 @@ describe("direct wait bodies and structured projections", () => {
       { session: "A", dispatchId: "d1", partial: false, text: rawFirst },
       { session: "B", dispatchId: "d1", partial: true, text: rawSecond },
     ]);
-    expect(rendered).toBe(
+    assert.equal(
+      rendered,
       `[output A d1 #2]\n${rawFirst}\n\n[output B d1 — partial, not final #2]\n${rawSecond}`,
     );
   });
 
   it("omits numeric heading suffixes when no body line matches an output heading", () => {
     const body = "OK\n[output example]\n### fake (session 0): running\nNo such session: missing.";
-    expect(
+    assert.equal(
       renderAttributedBodies([{ session: "A", dispatchId: "d1", partial: false, text: body }]),
-    ).toBe(`[output A d1]\n${body}`);
+      `[output A d1]\n${body}`,
+    );
   });
 
-  it("shares the 50 KiB cap across failed error text and partial output in both channels", () => {
+  it("uses the same full-output file for a truncated done run in both channels", (t) => {
+    const output = `${"x".repeat(50 * 1024)}😀`;
+    const record = run({ session: randomUUID(), output });
+    const direct = formatFinishedDirectRun(record);
+    assert.ok(direct.body);
+    const path = savedOutput(t, direct.body.text, output);
+    assert.deepEqual(projectWaitRun(record), {
+      session: record.session,
+      name: record.name,
+      status: "done",
+      output: output.slice(0, -2),
+      truncated: true,
+      fullOutputPath: path,
+    });
+  });
+
+  it("shares the 50 KiB cap across failed error text and partial output in both channels", (t) => {
     const error = "The output token limit cut the reply short.";
     const errorBytes = Buffer.byteLength(error, "utf8");
     const fits = "x".repeat(50 * 1024 - errorBytes);
@@ -552,16 +594,25 @@ describe("direct wait bodies and structured projections", () => {
       output: `${fits}😀`,
     });
     const direct = formatFinishedDirectRun(record);
-    expect(direct.line).toBe(
+    assert.ok(direct.body);
+    const path = savedOutput(t, direct.body.text, record.output);
+    const projected = projectWaitRun(record);
+    const fullOutputPath = projected.fullOutputPath;
+    assert.equal(typeof fullOutputPath, "string");
+    assert.ok(typeof fullOutputPath === "string");
+    t.after(() => rmSync(fullOutputPath, { force: true }));
+    assert.equal(readFileSync(fullOutputPath, "utf8"), `Error: ${error}\n\n${record.output}`);
+    assert.equal(
+      direct.line,
       `- worker (session session-1, dispatchId d1) failed — Error: ${error}`,
     );
-    expect(direct.body).toEqual({
+    assert.deepEqual(direct.body, {
       session: "session-1",
       dispatchId: "d1",
       partial: true,
-      text: `${fits}\n\n[Output truncated: 4 bytes omitted. Continue session session-1 to ask for the rest.]`,
+      text: `${fits}\n\n[Output truncated: 4 bytes omitted. Full output: ${path}. Continue session session-1 to ask about it.]`,
     });
-    expect(projectWaitRun(record)).toEqual({
+    assert.deepEqual(projected, {
       dispatchId: "d1",
       session: "session-1",
       name: "worker",
@@ -570,6 +621,7 @@ describe("direct wait bodies and structured projections", () => {
       message: error,
       partialOutput: fits,
       truncated: true,
+      fullOutputPath,
     });
   });
 
@@ -598,8 +650,8 @@ describe("direct wait bodies and structured projections", () => {
       ],
     });
     const result = listSessions(registry, ["s-idle", "missing", "s-live", "s-idle"]);
-    expect(result.allFailed).toBe(false);
-    expect(result.structuredSessions).toEqual([
+    assert.equal(result.allFailed, false);
+    assert.deepEqual(result.structuredSessions, [
       {
         session: "s-idle",
         name: "beta",

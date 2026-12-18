@@ -14,6 +14,15 @@ test("escapeControls displays C0 and C1 controls as four lowercase hex digits", 
   );
 });
 
+test("escapeControls displays bidi controls and Unicode line separators", () => {
+  assert.equal(
+    escapeControls(
+      "\u200e\u200f\u2028\u2029\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\t\n",
+    ),
+    "\\u200e\\u200f\\u2028\\u2029\\u202a\\u202b\\u202c\\u202d\\u202e\\u2066\\u2067\\u2068\\u2069\t\n",
+  );
+});
+
 test("sanitizeInline removes complete CSI sequences and preserves following text", () => {
   assert.equal(sanitizeInline("safe\u001b[31mred\u001b[0m\u009b2J"), "safered");
   assert.equal(sanitizeInline("\u001b\u001b[31mHello"), "Hello");

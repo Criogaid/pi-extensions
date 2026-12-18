@@ -1,11 +1,15 @@
 /// <reference lib="es2024.string" />
 
+import { waitFor } from "./setup.testing.ts";
+import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type {
+  KeybindingHints,
   AgentBeforeSettleEvent,
   AgentSettledEvent,
   AgentStartEvent,
@@ -28,12 +32,12 @@ import { initTheme, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { type Component, type TUI, visibleWidth } from "@earendil-works/pi-tui";
 import type { TSchema } from "typebox";
 import { Check } from "typebox/value";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentDefinition } from "../src/agents.js";
-import * as agentDefinitions from "../src/agents.js";
-import { pluginConfigPath } from "../src/generated/config.js";
-import extension from "../src/index.js";
-import * as modelChoices from "../src/models.js";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
+import type { AgentDefinition } from "./agents.ts";
+import * as agentDefinitions from "./agents.ts";
+import { pluginConfigPath } from "./generated/config.ts";
+
+import * as modelChoices from "./models.ts";
 import {
   CONTROL_TOOL,
   MODELS_SECTION,
@@ -42,11 +46,111 @@ import {
   SUBAGENT_TOOL,
   THINKING_LEVELS,
   UI_KEY,
-} from "../src/names.js";
-import { type RunRecord, SubagentRegistry } from "../src/runner.js";
-import type { NewRun, SessionSpec } from "../src/spec.js";
-import { assistant, model, modelRegistry, spec, stub, usage } from "./fixtures.js";
-import { sdk, sessions, trustGet } from "./sdk-mock.js";
+} from "./names.ts";
+import type { RunRecord } from "./runner.ts";
+import type { NewRun, SessionSpec } from "./spec.ts";
+import { assistant, model, modelRegistry, spec, stub, usage } from "./fixtures.testing.ts";
+import { loaders, sdk, sessions, trustGet } from "./sdk-mock.testing.ts";
+
+const discoverAgents = mock.fn(agentDefinitions.discoverAgents);
+const readChoices = mock.fn(modelChoices.readModelChoices);
+mock.module("./agents.ts", { namedExports: { ...agentDefinitions, discoverAgents } });
+mock.module("./models.ts", { namedExports: { ...modelChoices, readModelChoices: readChoices } });
+const { SubagentRegistry } = await import("./runner.ts");
+const { default: extension } = await import("./index.ts");
+const hints: KeybindingHints = { keyHint: () => "", keyText: () => "" };
+const oldDir = process.env.PI_CODING_AGENT_DIR;
+let clock: import("node:test").Mock<typeof Date.now>;
+let timerCount: () => number;
+function fakeTimers() {
+  mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+  const scheduled = mock.method(globalThis, "setTimeout");
+  const cleared = mock.method(globalThis, "clearTimeout");
+  timerCount = () =>
+    scheduled.mock.calls.filter(
+      ({ result }) => !cleared.mock.calls.some((call) => call.arguments[0] === result),
+    ).length;
+}
+async function waitForState(check: () => Promise<void>) {
+  const deadline = performance.now() + 2000;
+  for (;;) {
+    try {
+      await check();
+      return;
+    } catch (error) {
+      if (!(error instanceof assert.AssertionError) || performance.now() >= deadline) throw error;
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+}
+async function advance(ms: number) {
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  mock.timers.tick(ms);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+}
+
+// Nested report assertions distinguish exact lists from partial object fields.
+const isString = (value: unknown) => assert.equal(typeof value, "string");
+const isFunction = (value: unknown) => assert.equal(typeof value, "function");
+const isArray = (value: unknown) => assert.ok(Array.isArray(value));
+const present = (value: unknown) => assert.ok(value != null);
+const containing = (part: string) => (value: unknown) =>
+  assert.ok(
+    typeof value === "string" && value.includes(part),
+    `Expected ${value} to include ${part}`,
+  );
+const excluding = (part: string) => (value: unknown) =>
+  assert.ok(typeof value === "string" && !value.includes(part));
+const matching = (regex: RegExp) => (value: unknown) => {
+  assert.equal(typeof value, "string");
+  assert.match(String(value), regex);
+};
+const shape = (expected: unknown) => (actual: unknown) => assertShape(actual, expected);
+function assertShape(actual: unknown, expected: unknown) {
+  assertPattern(actual, expected, true);
+}
+function assertPattern(actual: unknown, expected: unknown, partial = false): void {
+  if (typeof expected === "function") {
+    expected(actual);
+    return;
+  }
+  if (Array.isArray(expected)) {
+    assert.ok(Array.isArray(actual));
+    assert.equal(actual.length, expected.length);
+    expected.forEach((item, index) => assertPattern(actual[index], item, partial));
+    return;
+  }
+  if (
+    expected &&
+    typeof expected === "object" &&
+    Object.getPrototypeOf(expected) === Object.prototype
+  ) {
+    assert.ok(actual && typeof actual === "object");
+    if (!partial) assert.deepEqual(Object.keys(actual).sort(), Object.keys(expected).sort());
+    for (const [key, item] of Object.entries(expected)) {
+      assert.ok(key in actual, `Missing ${key}`);
+      assertPattern(Reflect.get(actual, key), item, partial);
+    }
+    return;
+  }
+  assert.deepEqual(actual, expected);
+}
+function containsItems(items: unknown[]) {
+  return (actual: unknown) => {
+    assert.ok(Array.isArray(actual));
+    for (const item of items) {
+      assert.ok(actual.length);
+      for (const [index, candidate] of actual.entries()) {
+        try {
+          assertPattern(candidate, item);
+          break;
+        } catch (error) {
+          if (!(error instanceof assert.AssertionError) || index === actual.length - 1) throw error;
+        }
+      }
+    }
+  };
+}
 
 type Details = { runs: RunRecord[] };
 type HarnessEvent =
@@ -112,36 +216,36 @@ function turnEnd(overrides: Partial<TurnEndEvent> = {}): TurnEndEvent {
 function harness(mode: ExtensionContext["mode"] = "tui") {
   const tools = new Map<string, ToolDefinition<TSchema, Details, unknown>>();
   const handlers = new Map<string, (event: HarnessEvent, ctx: ExtensionContext) => unknown>();
-  const getAllTools = vi.fn<ExtensionAPI["getAllTools"]>(() => []);
-  const getThinkingLevel = vi.fn<ExtensionAPI["getThinkingLevel"]>(() => "medium");
+  const getAllTools = mock.fn<ExtensionAPI["getAllTools"]>(() => []);
+  const getThinkingLevel = mock.fn<ExtensionAPI["getThinkingLevel"]>(() => "medium");
   let activeTools = ["read", "bash", SUBAGENT_TOOL, CONTROL_TOOL];
-  const setActiveTools = vi.fn<ExtensionAPI["setActiveTools"]>((names) => {
+  const setActiveTools = mock.fn<ExtensionAPI["setActiveTools"]>((names) => {
     activeTools = [...names];
   });
   const chat: string[] = [];
-  const notify = vi.fn<ExtensionUIContext["notify"]>((message) => {
+  const notify = mock.fn<ExtensionUIContext["notify"]>((message) => {
     chat.push(message);
   });
-  const setStatus = vi.fn<ExtensionUIContext["setStatus"]>();
+  const setStatus = mock.fn<ExtensionUIContext["setStatus"]>();
   const theme = stub<ExtensionUIContext["theme"]>({
     fg: (_color, text) => text,
     bg: (_color, text) => text,
     bold: (text) => text,
   });
   const widgets = new Map<string, Component>();
-  const setWidget = vi.fn(
+  const setWidget = mock.fn(
     (key: string, content: string[] | Parameters<ExtensionUIContext["setWidget"]>[1]) => {
       if (typeof content === "function")
-        widgets.set(key, content(stub<TUI>({ requestRender: vi.fn() }), theme));
+        widgets.set(key, content(stub<TUI>({ requestRender: mock.fn(() => {}) }), theme));
       else widgets.delete(key);
     },
   );
-  const registerMessageRenderer = vi.fn<ExtensionAPI["registerMessageRenderer"]>();
-  const sendMessage = vi.fn<ExtensionAPI["sendMessage"]>();
-  const appendEntry = vi.fn<ExtensionAPI["appendEntry"]>();
+  const registerMessageRenderer = mock.fn<ExtensionAPI["registerMessageRenderer"]>();
+  const sendMessage = mock.fn<ExtensionAPI["sendMessage"]>();
+  const appendEntry = mock.fn<ExtensionAPI["appendEntry"]>();
   const branch: SessionEntry[] = [];
   const parent = new AbortController();
-  const hasPendingMessages = vi.fn(() => false);
+  const hasPendingMessages = mock.fn(() => false);
   const ctx = stub<ExtensionToolContext>({
     signal: parent.signal,
     hasPendingMessages,
@@ -152,7 +256,7 @@ function harness(mode: ExtensionContext["mode"] = "tui") {
     modelRegistry: modelRegistry(),
     isProjectTrusted: () => true,
     tools: [],
-    executeTool: vi.fn<ExtensionToolContext["executeTool"]>(async () => {
+    executeTool: mock.fn<ExtensionToolContext["executeTool"]>(async () => {
       throw new Error("Unexpected parent tool execution");
     }),
     ui: stub<ExtensionUIContext>({
@@ -246,9 +350,9 @@ function harness(mode: ExtensionContext["mode"] = "tui") {
     ) {
       const tool = tools.get(name);
       if (!tool) throw new Error(`Missing tool: ${name}`);
-      expect(tool.outputSchema).toBeDefined();
+      assert.notEqual(tool.outputSchema, undefined);
       const result = await tool.execute("call-id", params, signal, onUpdate, context);
-      if (tool.outputSchema) expect(Check(tool.outputSchema, result.structuredContent)).toBe(true);
+      if (tool.outputSchema) assert.equal(Check(tool.outputSchema, result.structuredContent), true);
       return result;
     },
   };
@@ -257,36 +361,55 @@ function harness(mode: ExtensionContext["mode"] = "tui") {
 describe("extension tools", () => {
   let h: ReturnType<typeof harness>;
   beforeEach(() => {
+    discoverAgents.mock.resetCalls();
+    readChoices.mock.resetCalls();
     h = harness();
   });
+  for (const [name, promptSnippet, openWorldHint] of [
+    [
+      SUBAGENT_TOOL,
+      "Start or continue isolated subagent sessions that run in the background",
+      true,
+    ],
+    [CONTROL_TOOL, "List, inspect, wait for, stop or steer subagent sessions", false],
+  ] as const) {
+    it(`registers ${name} prompt snippet and permission hints`, () => {
+      const tool = h.tools.get(name);
+      assert.equal(tool?.promptSnippet, promptSnippet);
+      assert.deepEqual(tool?.annotations, {
+        readOnlyHint: false,
+        destructiveHint: false,
+        openWorldHint,
+      });
+    });
+  }
   afterEach(async () => {
     try {
       await h.emit({ type: "session_shutdown", reason: "quit" });
     } finally {
-      vi.useRealTimers();
-      vi.restoreAllMocks();
+      mock.reset();
     }
   });
 
   async function expectRejectedBatch(runs: NewRun[], message: string) {
     const before = await h.execute(CONTROL_TOOL, { action: "list" });
-    const create = vi.spyOn(SubagentRegistry.prototype, "create");
-    const start = vi.spyOn(SubagentRegistry.prototype, "start");
+    const create = mock.method(SubagentRegistry.prototype, "create");
+    const start = mock.method(SubagentRegistry.prototype, "start");
     const persisted = h.appendEntry.mock.calls.length;
     const opened = sdk.createAgentSession.mock.calls.length;
     const result = await h.execute(SUBAGENT_TOOL, { runs });
-    expect(result.isError).toBe(true);
-    expect(result.content).toEqual([{ type: "text", text: expect.stringContaining(message) }]);
-    expect(result.details).toEqual({ runs: [] });
-    expect(result.structuredContent).toMatchObject({
-      error: expect.any(String),
-      message: expect.stringContaining(message),
+    assert.equal(result.isError, true);
+    assertPattern(result.content, [{ type: "text", text: containing(message) }]);
+    assert.deepEqual(result.details, { runs: [] });
+    assertShape(result.structuredContent, {
+      error: isString,
+      message: containing(message),
     });
-    expect(create).not.toHaveBeenCalled();
-    expect(start).not.toHaveBeenCalled();
-    expect(sdk.createAgentSession).toHaveBeenCalledTimes(opened);
-    expect(h.appendEntry).toHaveBeenCalledTimes(persisted);
-    expect(await h.execute(CONTROL_TOOL, { action: "list" })).toEqual(before);
+    assert.equal(create.mock.callCount(), 0);
+    assert.equal(start.mock.callCount(), 0);
+    assert.equal(sdk.createAgentSession.mock.callCount(), opened);
+    assert.equal(h.appendEntry.mock.callCount(), persisted);
+    assert.deepEqual(await h.execute(CONTROL_TOOL, { action: "list" }), before);
   }
 
   function waitForRuns(launch: AgentToolResult<Details>) {
@@ -297,94 +420,108 @@ describe("extension tools", () => {
   }
 
   async function expectFinished(ids: string[]) {
-    await vi.waitFor(async () => {
+    await waitForState(async () => {
       const result = await h.execute(CONTROL_TOOL, { action: "list", sessions: ids });
       const text = result.content
         .flatMap((item) => (item.type === "text" ? [item.text] : []))
         .join("\n");
-      expect(text.split("\n").filter((line) => line.includes("idle (last: done"))).toHaveLength(
+      assert.equal(
+        text.split("\n").filter((line) => line.includes("idle (last: done")).length,
         ids.length,
       );
     });
   }
 
-  describe.each([SUBAGENT_TOOL, CONTROL_TOOL])("%s plain results", (name) => {
-    it.each([
-      {
-        label: "text",
-        content: [
-          { type: "text", text: "First result" },
-          { type: "text", text: "Later result" },
-        ],
-        expected: "First result",
-      },
-      { label: "empty text", content: [{ type: "text", text: "" }], expected: "(no output)" },
-      {
-        label: "non-text first part",
-        content: [
-          { type: "image", data: "AA==", mimeType: "image/png" },
-          { type: "text", text: "Later result" },
-        ],
-        expected: "(no output)",
-      },
-      { label: "empty content", content: [], expected: "(no output)" },
-    ] satisfies {
-      label: string;
-      content: AgentToolResult<Details>["content"];
-      expected: string;
-    }[])("renders $label with toolOutput color", ({ content, expected }) => {
-      const render = h.tools.get(name)?.renderResult;
-      if (!render) throw new Error("Missing result renderer");
-      const fg = vi.fn<ExtensionUIContext["theme"]["fg"]>((_color, text) => text);
-      const theme = stub<ExtensionUIContext["theme"]>({ fg });
-      const component = render(
-        { content, details: { runs: [] } },
-        stub<Parameters<typeof render>[1]>({ expanded: false }),
-        theme,
-        stub<Parameters<typeof render>[3]>({}),
-      );
-      expect(component.render(160).map((line) => stripVTControlCharacters(line).trimEnd())).toEqual(
-        [expected],
-      );
-      expect(fg).toHaveBeenCalledExactlyOnceWith("toolOutput", expected);
+  for (const row of [SUBAGENT_TOOL, CONTROL_TOOL]) {
+    describe(`${JSON.stringify(row)} plain results`, () => {
+      const name = row;
+      for (const row of [
+        {
+          label: "text",
+          content: [
+            { type: "text", text: "First result" },
+            { type: "text", text: "Later result" },
+          ],
+          expected: "First result",
+        },
+        { label: "empty text", content: [{ type: "text", text: "" }], expected: "(no output)" },
+        {
+          label: "non-text first part",
+          content: [
+            { type: "image", data: "AA==", mimeType: "image/png" },
+            { type: "text", text: "Later result" },
+          ],
+          expected: "(no output)",
+        },
+        { label: "empty content", content: [], expected: "(no output)" },
+      ] satisfies {
+        label: string;
+        content: AgentToolResult<Details>["content"];
+        expected: string;
+      }[]) {
+        it(`renders ${row.label} with toolOutput color`, () => {
+          const { content, expected } = row;
+          const render = h.tools.get(name)?.renderResult;
+          if (!render) throw new Error("Missing result renderer");
+          const fg = mock.fn<ExtensionUIContext["theme"]["fg"]>((_color, text) => text);
+          const theme = stub<ExtensionUIContext["theme"]>({ fg });
+          const component = render(
+            { content, details: { runs: [] } },
+            stub<Parameters<typeof render>[1]>({ expanded: false }),
+            theme,
+            stub<Parameters<typeof render>[3]>({ ...hints }),
+          );
+          assert.deepEqual(
+            component.render(160).map((line) => stripVTControlCharacters(line).trimEnd()),
+            [expected],
+          );
+          assert.deepEqual(
+            fg.mock.calls.map((call) => call.arguments),
+            [["toolOutput", expected]],
+          );
+        });
+      }
     });
-  });
+  }
 
-  describe.each(["peek", "wait"] as const)("%s result card", (action) => {
-    it.each([false, true])(
-      "shows unknown-session diagnostics alongside a run, expanded=%s",
-      async (expanded) => {
-        const launched = await h.execute(SUBAGENT_TOOL, {
-          runs: [{ name: "known worker", task: "Inspect the result card" }],
-        });
-        await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-        const pending = h.execute(CONTROL_TOOL, {
-          action,
-          sessions: [launched.details.runs[0].session, "mistyped-id"],
-        });
-        if (action === "wait") sessions[0].finish();
-        const result = await pending;
-        const diagnostic = /session mistyped-id: no such session|No such session: mistyped-id\./;
-        expect(result.content).toEqual([{ type: "text", text: expect.stringMatching(diagnostic) }]);
+  for (const row of ["peek", "wait"] as const) {
+    describe(`${JSON.stringify(row)} result card`, () => {
+      const action = row;
+      for (const row of [false, true]) {
+        it(`shows unknown-session diagnostics alongside a run, expanded=${JSON.stringify(row)}`, async () => {
+          const expanded = row;
+          const launched = await h.execute(SUBAGENT_TOOL, {
+            runs: [{ name: "known worker", task: "Inspect the result card" }],
+          });
+          await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+          const pending = h.execute(CONTROL_TOOL, {
+            action,
+            sessions: [launched.details.runs[0].session, "mistyped-id"],
+          });
+          if (action === "wait") sessions[0].finish();
+          const result = await pending;
+          const diagnostic = /session mistyped-id: no such session|No such session: mistyped-id\./;
+          assertPattern(result.content, [{ type: "text", text: matching(diagnostic) }]);
 
-        const render = h.tools.get(CONTROL_TOOL)?.renderResult;
-        if (!render) throw new Error("Missing control result renderer");
-        const card = render(
-          result,
-          stub<Parameters<typeof render>[1]>({ expanded }),
-          h.ctx.ui.theme,
-          stub<Parameters<typeof render>[3]>({}),
-        );
-        const text = stripVTControlCharacters(card.render(160).join("\n"));
-        expect(text).toContain("known worker");
-        expect(text).toMatch(diagnostic);
-      },
-    );
-  });
+          const render = h.tools.get(CONTROL_TOOL)?.renderResult;
+          if (!render) throw new Error("Missing control result renderer");
+          const card = render(
+            result,
+            stub<Parameters<typeof render>[1]>({ expanded }),
+            h.ctx.ui.theme,
+            stub<Parameters<typeof render>[3]>({ ...hints }),
+          );
+          const text = stripVTControlCharacters(card.render(160).join("\n"));
+          assert.ok(text.includes("known worker"));
+          assert.match(text, diagnostic);
+        });
+      }
+    });
+  }
 
   it("registers the dispatch tools and lifecycle handlers", () => {
-    expect([...h.tools.keys()]).toEqual([SUBAGENT_TOOL, CONTROL_TOOL]);
-    expect([...h.handlers.keys()].sort()).toEqual([
+    assert.deepEqual([...h.tools.keys()], [SUBAGENT_TOOL, CONTROL_TOOL]);
+    assert.deepEqual([...h.handlers.keys()].sort(), [
       "agent_before_settle",
       "agent_settled",
       "agent_start",
@@ -396,13 +533,13 @@ describe("extension tools", () => {
       "tool_result",
       "turn_end",
     ]);
-    expect(h.registerMessageRenderer).toHaveBeenCalledExactlyOnceWith(
-      RESULT_MESSAGE_TYPE,
-      expect.any(Function),
+    assertPattern(
+      h.registerMessageRenderer.mock.calls.map((call) => call.arguments),
+      [[RESULT_MESSAGE_TYPE, isFunction]],
     );
   });
 
-  it.each([
+  for (const row of [
     { label: "missing runs", input: {} },
     { label: "malformed run", input: { runs: [null, { task: "wildcard", tools: ["*"] }] } },
     {
@@ -412,46 +549,55 @@ describe("extension tools", () => {
         runs: [{ task: "direct", tools: ["mcp__a__b"] }],
       },
     },
-  ])("reports all MCP reach for $label", ({ input }) => {
-    expect(h.tools.get(SUBAGENT_TOOL)?.reachesTools?.(input)).toBe("all");
-  });
+  ]) {
+    it(`reports all MCP reach for ${row.label}`, () => {
+      const { input } = row;
+      assert.equal(h.tools.get(SUBAGENT_TOOL)?.reachesTools?.(input), "all");
+    });
+  }
 
   it("reports MCP reach using the cold scope and the live declarations", async () => {
     const saved = spec({ id: "saved-mcp", tools: ["read", "mcp__beta__*"] });
     h.branch.push(entry("saved", SESSION_ENTRY_TYPE, saved));
     await h.emit({ type: "session_start", reason: "startup" });
     const reach = h.tools.get(SUBAGENT_TOOL)?.reachesTools;
-    expect(reach).toBeTypeOf("function");
-    expect(
+    assert.equal(typeof reach, "function");
+    assert.deepEqual(
       reach?.({ runs: [{ task: "default" }, { task: "plain", tools: ["read", "grep"] }] }),
-    ).toEqual([]);
-    expect(reach?.({ runs: [{ task: "direct", tools: ["read", "mcp__alpha__ping"] }] })).toEqual([
+      [],
+    );
+    assert.deepEqual(reach?.({ runs: [{ task: "direct", tools: ["read", "mcp__alpha__ping"] }] }), [
       "mcp__alpha__ping",
     ]);
-    expect(reach?.({ runs: [{ task: "continue", session: saved.id, tools: ["read"] }] })).toBe(
+    assert.equal(
+      reach?.({ runs: [{ task: "continue", session: saved.id, tools: ["read"] }] }),
       "all",
     );
-    expect(reach?.({ runs: [{ task: "missing", session: "missing", tools: ["*"] }] })).toEqual([]);
-    expect(
+    assert.deepEqual(
+      reach?.({ runs: [{ task: "missing", session: "missing", tools: ["*"] }] }),
+      [],
+    );
+    assert.deepEqual(
       reach?.({ runs: [{ task: "space prefix", session: ` ${saved.id}`, tools: ["*"] }] }),
-    ).toEqual([]);
-    expect(sdk.SessionManager.open).not.toHaveBeenCalled();
-    expect(reach?.({ runs: [{ task: "agent", agent: "scout" }] })).toEqual([]);
+      [],
+    );
+    assert.equal(sdk.SessionManager.open.mock.callCount(), 0);
+    assert.deepEqual(reach?.({ runs: [{ task: "agent", agent: "scout" }] }), []);
     for (const run of [
       { task: "all", tools: ["*"] },
       { task: "mcp wildcard", tools: ["mcp__*"] },
       { task: "search wildcard", tools: ["*search*"] },
       { task: "resource", tools: ["read_mcp_resource"] },
     ]) {
-      expect(reach?.({ runs: [run] })).toBe("all");
+      assert.equal(reach?.({ runs: [run] }), "all");
     }
 
     const launched = await h.execute(SUBAGENT_TOOL, {
       runs: [{ session: saved.id, task: "continue" }],
     });
     const waiting = waitForRuns(launched);
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-    expect(reach?.({ runs: [{ task: "continue", session: saved.id }] })).toEqual([]);
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+    assert.deepEqual(reach?.({ runs: [{ task: "continue", session: saved.id }] }), []);
     sessions[0].finish(assistant());
     await waiting;
   });
@@ -501,19 +647,25 @@ describe("extension tools", () => {
         runs: [{ task: "inspect", cwd: "nested" }],
       });
       const waiting = waitForRuns(launched);
-      await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-      expect(sdk.createAgentSession).toHaveBeenCalledWith(expect.objectContaining({ cwd }));
+      await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+      assertPattern(
+        sdk.createAgentSession.mock.calls.map((call) => call.arguments),
+        containsItems([[shape({ cwd })]]),
+      );
       sessions[0].finish(assistant());
-      expect((await waiting).details.runs).toMatchObject([{ status: "done" }]);
+      assertShape((await waiting).details.runs, [{ status: "done" }]);
     });
   });
 
-  it.each([
+  for (const row of [
     { label: "empty", task: "" },
     { label: "whitespace-only", task: "   \n" },
-  ])("rejects a $label task before creating or starting any run", async ({ task }) => {
-    await expectRejectedBatch([{ task }], "Run 1 has a blank task; say what it should do.");
-  });
+  ]) {
+    it(`rejects a ${row.label} task before creating or starting any run`, async () => {
+      const { task } = row;
+      await expectRejectedBatch([{ task }], "Run 1 has a blank task; say what it should do.");
+    });
+  }
 
   it("rejects a blank task in the second run without starting the first run", async () => {
     await expectRejectedBatch(
@@ -532,7 +684,7 @@ describe("extension tools", () => {
     );
   });
 
-  it.each([
+  for (const row of [
     { field: "agent", settings: { agent: "researcher" } },
     { field: "name", settings: { name: "" } },
     { field: "role", settings: { role: "" } },
@@ -551,9 +703,9 @@ describe("extension tools", () => {
         name: "new",
       },
     },
-  ])(
-    "rejects continuation settings ($field) before creating or starting any run",
-    async ({ field, settings }) => {
+  ]) {
+    it(`rejects continuation settings (${row.field}) before creating or starting any run`, async () => {
+      const { field, settings } = row;
       const saved = spec();
       h.branch.push(entry("saved", SESSION_ENTRY_TYPE, saved));
       await h.emit({ type: "session_start", reason: "startup" });
@@ -561,9 +713,9 @@ describe("extension tools", () => {
         [{ task: "valid new run" }, { session: saved.id, task: "continue", ...settings }],
         `Subagent session ${saved.id} keeps its own ${field}; continue it with only a task, or start a new session.`,
       );
-      expect(h.appendEntry).not.toHaveBeenCalled();
-    },
-  );
+      assert.equal(h.appendEntry.mock.callCount(), 0);
+    });
+  }
 
   it("rejects an unknown session in a later item without dispatching the batch", async () => {
     await expectRejectedBatch(
@@ -572,26 +724,24 @@ describe("extension tools", () => {
     );
   });
 
-  it.each(["+read", "-read"])(
-    "rejects tools modifier %s before starting a sibling",
-    async (modifier) => {
+  for (const row of ["+read", "-read"]) {
+    it(`rejects tools modifier ${JSON.stringify(row)} before starting a sibling`, async () => {
+      const modifier = row;
       const result = await h.execute(SUBAGENT_TOOL, {
         runs: [{ task: "valid" }, { task: "invalid tools", tools: [modifier] }],
       });
-      expect(result).toMatchObject({
+      assertShape(result, {
         isError: true,
-        content: [
-          { type: "text", text: expect.stringMatching(/tools.*modifier.*names or "\*" patterns/) },
-        ],
+        content: [{ type: "text", text: matching(/tools.*modifier.*names or "\*" patterns/) }],
         details: { runs: [] },
         structuredContent: {
           error: "INVALID_ARGUMENTS",
-          message: expect.stringMatching(/tools.*modifier.*names or "\*" patterns/),
+          message: matching(/tools.*modifier.*names or "\*" patterns/),
         },
       });
-      expect(sdk.createAgentSession).not.toHaveBeenCalled();
-    },
-  );
+      assert.equal(sdk.createAgentSession.mock.callCount(), 0);
+    });
+  }
 
   it("rejects a cold continuation with a missing child file before starting a sibling", async () => {
     const dir = mkdtempSync(join(tmpdir(), "pi-index-child-"));
@@ -603,26 +753,22 @@ describe("extension tools", () => {
       const result = await h.execute(SUBAGENT_TOOL, {
         runs: [{ task: "valid" }, { task: "continue", session: saved.id }],
       });
-      expect(result).toMatchObject({
+      assertShape(result, {
         isError: true,
         content: [
           {
             type: "text",
-            text: expect.stringContaining(
-              `its session file ${file} is missing or belongs to another session`,
-            ),
+            text: containing(`its session file ${file} is missing or belongs to another session`),
           },
         ],
         details: { runs: [] },
         structuredContent: {
           error: "SESSION_UNAVAILABLE",
           session: saved.id,
-          message: expect.stringContaining(
-            `its session file ${file} is missing or belongs to another session`,
-          ),
+          message: containing(`its session file ${file} is missing or belongs to another session`),
         },
       });
-      expect(sdk.createAgentSession).not.toHaveBeenCalled();
+      assert.equal(sdk.createAgentSession.mock.callCount(), 0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -630,14 +776,14 @@ describe("extension tools", () => {
 
   it("rejects a running session without starting the earlier valid new run", async () => {
     const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "running" }] });
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalledTimes(1));
+    await waitFor(() => assert.equal(sessions[0]?.prompt.mock.callCount(), 1));
     const id = launched.details.runs[0].session;
     await expectRejectedBatch(
       [{ task: "valid" }, { session: id, task: "continue" }],
       `Subagent session ${id} is already running.`,
     );
-    expect(sessions[0].prompt).toHaveBeenCalledTimes(1);
-    expect(sessions[0].abort).not.toHaveBeenCalled();
+    assert.equal(sessions[0].prompt.mock.callCount(), 1);
+    assert.equal(sessions[0].abort.mock.callCount(), 0);
   });
 
   it("rejects a duplicate continuation without starting either continuation or a new run", async () => {
@@ -654,15 +800,15 @@ describe("extension tools", () => {
     );
   });
 
-  it.each([
+  for (const row of [
     { model: "missing", message: 'Unknown or unavailable model "missing".' },
     {
       model: "shared",
       message: 'Model "shared" is ambiguous: openai/shared, other/shared. Use provider/id.',
     },
-  ])(
-    "rejects model $model in a later item before dispatching valid items",
-    async ({ model: ref, message }) => {
+  ]) {
+    it(`rejects model ${row.model} in a later item before dispatching valid items`, async () => {
+      const { model: ref, message } = row;
       h.ctx.modelRegistry = modelRegistry([model(), model("shared"), model("shared", "other")]);
       const saved = spec();
       h.branch.push(entry("saved", SESSION_ENTRY_TYPE, saved));
@@ -675,10 +821,10 @@ describe("extension tools", () => {
         ],
         message,
       );
-    },
-  );
+    });
+  }
 
-  it.each([
+  for (const row of [
     {
       label: "non-reasoning model",
       reasoning: false,
@@ -714,32 +860,33 @@ describe("extension tools", () => {
       explicit: false,
       expected: "high",
     },
-  ])(
-    "records the clamped thinking level for $label",
-    async ({ reasoning, thinking, explicit, expected }) => {
+  ]) {
+    it(`records the clamped thinking level for ${row.label}`, async () => {
+      const { reasoning, thinking, explicit, expected } = row;
       const selected = { ...model("selected"), reasoning };
       h.ctx.modelRegistry = modelRegistry([selected]);
       h.ctx.model = explicit ? model("parent") : selected;
-      h.getThinkingLevel.mockReturnValue("xhigh");
+      h.getThinkingLevel.mock.mockImplementation(() => "xhigh");
       const launched = await h.execute(SUBAGENT_TOOL, {
         runs: [{ task: "thinking", model: explicit ? "openai/selected" : undefined, thinking }],
       });
-      expect(launched.details.runs[0]).toMatchObject({
+      assertShape(launched.details.runs[0], {
         model: "openai/selected",
         thinking: expected,
       });
-      await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-      expect(h.appendEntry).toHaveBeenCalledExactlyOnceWith(
-        SESSION_ENTRY_TYPE,
-        expect.objectContaining({ model: "openai/selected", thinking: expected }),
+      await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+      assertPattern(
+        h.appendEntry.mock.calls.map((call) => call.arguments),
+        [[SESSION_ENTRY_TYPE, shape({ model: "openai/selected", thinking: expected })]],
       );
-      expect(sdk.createAgentSession).toHaveBeenCalledWith(
-        expect.objectContaining({ model: selected, thinkingLevel: expected }),
+      assertPattern(
+        sdk.createAgentSession.mock.calls.map((call) => call.arguments),
+        containsItems([[shape({ model: selected, thinkingLevel: expected })]]),
       );
-    },
-  );
+    });
+  }
 
-  it.each([
+  for (const row of [
     { label: "default", request: undefined, tools: ["read", "bash", "codemode", "tool_search"] },
     { label: "empty replacement", request: [], tools: [] },
     {
@@ -747,41 +894,51 @@ describe("extension tools", () => {
       request: ["grep", "grep", "mcp__alpha__*", SUBAGENT_TOOL, CONTROL_TOOL],
       tools: ["grep", "mcp__alpha__*"],
     },
-  ])("applies $label to new sessions without inheriting MCP tools", async ({ request, tools }) => {
-    h.setActiveTools([
-      "read",
-      "bash",
-      "codemode",
-      "tool_search",
-      SUBAGENT_TOOL,
-      CONTROL_TOOL,
-      "mcp__alpha__ping",
-      "mcp__beta__write",
-      "list_mcp_resources",
-      "list_mcp_resource_templates",
-      "read_mcp_resource",
-    ]);
-    const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "scope", tools: request }] });
-    const waiting = waitForRuns(launched);
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-    expect(sdk.createAgentSession).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tools: [...tools, "mcp__"],
-        excludeTools: [SUBAGENT_TOOL, CONTROL_TOOL],
-      }),
-    );
-    expect(h.appendEntry).toHaveBeenCalledExactlyOnceWith(
-      SESSION_ENTRY_TYPE,
-      expect.objectContaining({ tools }),
-    );
-    sessions[0].finish(assistant());
-    expect((await waiting).details.runs).toMatchObject([{ status: "done" }]);
-    expect(h.sendMessage).not.toHaveBeenCalled();
-  });
+  ]) {
+    it(`applies ${row.label} to new sessions without inheriting MCP tools`, async () => {
+      const { request, tools } = row;
+      h.setActiveTools([
+        "read",
+        "bash",
+        "codemode",
+        "tool_search",
+        SUBAGENT_TOOL,
+        CONTROL_TOOL,
+        "mcp__alpha__ping",
+        "mcp__beta__write",
+        "list_mcp_resources",
+        "list_mcp_resource_templates",
+        "read_mcp_resource",
+      ]);
+      const launched = await h.execute(SUBAGENT_TOOL, {
+        runs: [{ task: "scope", tools: request }],
+      });
+      const waiting = waitForRuns(launched);
+      await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+      assertPattern(
+        sdk.createAgentSession.mock.calls.map((call) => call.arguments),
+        containsItems([
+          [
+            shape({
+              tools: [...tools, "mcp__"],
+              excludeTools: [SUBAGENT_TOOL, CONTROL_TOOL],
+            }),
+          ],
+        ]),
+      );
+      assertPattern(
+        h.appendEntry.mock.calls.map((call) => call.arguments),
+        [[SESSION_ENTRY_TYPE, shape({ tools })]],
+      );
+      sessions[0].finish(assistant());
+      assertShape((await waiting).details.runs, [{ status: "done" }]);
+      assert.equal(h.sendMessage.mock.callCount(), 0);
+    });
+  }
 
   it("collects unique subagent and MCP extension paths without excluding unrelated tools", async () => {
-    const start = vi.spyOn(SubagentRegistry.prototype, "start");
-    h.getAllTools.mockReturnValue([
+    const start = mock.method(SubagentRegistry.prototype, "start");
+    h.getAllTools.mock.mockImplementation(() => [
       catalogTool(SUBAGENT_TOOL, "/extensions/subagent.ts"),
       catalogTool(CONTROL_TOOL, "/extensions/subagent.ts"),
       catalogTool("mcp__alpha__ping", "/extensions/mcp.ts"),
@@ -797,8 +954,8 @@ describe("extension tools", () => {
     ]);
     const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "extension provenance" }] });
     const waiting = waitForRuns(launched);
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-    expect(start.mock.calls[0][0].excludedExtensions).toEqual([
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+    assert.deepEqual(start.mock.calls[0].arguments[0].excludedExtensions, [
       "/extensions/subagent.ts",
       "/extensions/mcp.ts",
       "/extensions/beta.ts",
@@ -807,10 +964,10 @@ describe("extension tools", () => {
       "/extensions/read-resource.ts",
     ]);
     sessions[0].finish(assistant());
-    expect((await waiting).details.runs).toMatchObject([{ status: "done" }]);
+    assertShape((await waiting).details.runs, [{ status: "done" }]);
   });
 
-  it.each([
+  for (const row of [
     { codemode: "builtin:codemode", search: "builtin:tool-search", disabled: [] },
     {
       codemode: "builtin:codemode",
@@ -823,50 +980,52 @@ describe("extension tools", () => {
       search: "/third-party/tool-search.ts",
       disabled: ["codemode", "tool-search"],
     },
-  ])(
-    "identifies builtins by provenance: $codemode and $search",
-    async ({ codemode, search, disabled }) => {
-      h.getAllTools.mockReturnValue([
+  ]) {
+    it(`identifies builtins by provenance: ${row.codemode} and ${row.search}`, async () => {
+      const { codemode, search, disabled } = row;
+      h.getAllTools.mock.mockImplementation(() => [
         catalogTool("codemode", codemode),
         catalogTool("tool_search", search),
       ]);
       const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "provenance" }] });
       const waiting = waitForRuns(launched);
-      await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-      expect(sdk.DefaultResourceLoader).toHaveBeenCalledWith(
-        expect.objectContaining({ disabledBuiltinExtensions: disabled }),
+      await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+      assertPattern(
+        loaders.map((loader) => [loader.options]),
+        containsItems([[shape({ disabledBuiltinExtensions: disabled })]]),
       );
       sessions[0].finish(assistant());
-      expect((await waiting).details.runs).toMatchObject([{ status: "done" }]);
-    },
-  );
+      assertShape((await waiting).details.runs, [{ status: "done" }]);
+    });
+  }
 
   it("does not infer builtins from active tool names when they are absent from the catalog", async () => {
     h.setActiveTools(["codemode", "tool_search"]);
     const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "no builtins" }] });
     const waiting = waitForRuns(launched);
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-    expect(sdk.DefaultResourceLoader).toHaveBeenCalledWith(
-      expect.objectContaining({ disabledBuiltinExtensions: ["codemode", "tool-search"] }),
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+    assertPattern(
+      loaders.map((loader) => [loader.options]),
+      containsItems([[shape({ disabledBuiltinExtensions: ["codemode", "tool-search"] })]]),
     );
     sessions[0].finish(assistant());
     await waiting;
   });
 
   it("continues the same session with only a task and passes the current dispatch context", async () => {
-    const start = vi.spyOn(SubagentRegistry.prototype, "start");
-    const check = vi.spyOn(SubagentRegistry.prototype, "checkContinuable");
+    const start = mock.method(SubagentRegistry.prototype, "start");
+    const check = mock.method(SubagentRegistry.prototype, "checkContinuable");
     const first = await h.execute(SUBAGENT_TOOL, {
       runs: [{ task: "first", name: "fixed", tools: ["read"] }],
     });
     const waiting = waitForRuns(first);
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalledTimes(1));
+    await waitFor(() => assert.equal(sessions[0]?.prompt.mock.callCount(), 1));
     sessions[0].finish(assistant());
     const id = first.details.runs[0].session;
     await waiting;
     const current = stub<ExtensionToolContext>({
       ...h.ctx,
-      executeTool: vi.fn<ExtensionToolContext["executeTool"]>(),
+      executeTool: mock.fn<ExtensionToolContext["executeTool"]>(),
     });
     h.setActiveTools(["bash"]);
     const continued = await h.execute(
@@ -877,44 +1036,47 @@ describe("extension tools", () => {
       current,
     );
     const waitingForContinuation = waitForRuns(continued);
-    await vi.waitFor(() => expect(sessions[0].prompt).toHaveBeenCalledTimes(2));
-    expect(start.mock.calls[0][0].parent.tools).toBe(h.ctx.tools);
-    expect(check.mock.calls[0][0].parent.tools).toBe(current.tools);
-    expect(start.mock.calls[1][0].parent.tools).toBe(current.tools);
+    await waitFor(() => assert.equal(sessions[0].prompt.mock.callCount(), 2));
+    assert.equal(start.mock.calls[0].arguments[0].parent.tools, h.ctx.tools);
+    assert.equal(check.mock.calls[0].arguments[0].parent.tools, current.tools);
+    assert.equal(start.mock.calls[1].arguments[0].parent.tools, current.tools);
     const firstDispatchId = first.details.runs[0].dispatchId;
     const continuedDispatchId = continued.details.runs[0].dispatchId;
-    expect(continuedDispatchId).toBeTruthy();
-    expect(continuedDispatchId).not.toBe(firstDispatchId);
-    expect(start.mock.calls[1].slice(1)).toEqual([id, "second", continuedDispatchId]);
-    expect(sessions[0].prompt).toHaveBeenLastCalledWith("second", {
-      expandPromptTemplates: false,
-      source: "extension",
-    });
+    assert.ok(continuedDispatchId);
+    assert.notEqual(continuedDispatchId, firstDispatchId);
+    assert.deepEqual(start.mock.calls[1].arguments.slice(1), [id, "second", continuedDispatchId]);
+    assert.deepEqual(sessions[0].prompt.mock.calls.at(-1)?.arguments, [
+      "second",
+      {
+        expandPromptTemplates: false,
+        source: "extension",
+      },
+    ]);
     sessions[0].finish(assistant());
-    expect((await waitingForContinuation).details.runs).toMatchObject([
+    assertShape((await waitingForContinuation).details.runs, [
       { session: id, name: "fixed", task: "second", status: "done" },
     ]);
-    expect(sdk.createAgentSession).toHaveBeenCalledTimes(1);
-    expect(sessions[0].setModel).not.toHaveBeenCalled();
-    expect(sessions[0].setThinkingLevel).not.toHaveBeenCalled();
-    expect(h.appendEntry).toHaveBeenCalledTimes(1);
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(sdk.createAgentSession.mock.callCount(), 1);
+    assert.equal(sessions[0].setModel.mock.callCount(), 0);
+    assert.equal(sessions[0].setThinkingLevel.mock.callCount(), 0);
+    assert.equal(h.appendEntry.mock.callCount(), 1);
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
-  it.each(["codemode", "tool-search"])(
-    "rejects the entire batch when builtin %s changes before a continuation",
-    async (changed) => {
-      h.getAllTools.mockReturnValue([
+  for (const row of ["codemode", "tool-search"]) {
+    it(`rejects the entire batch when builtin ${JSON.stringify(row)} changes before a continuation`, async () => {
+      const changed = row;
+      h.getAllTools.mock.mockImplementation(() => [
         catalogTool("codemode", "builtin:codemode"),
         catalogTool("tool_search", "builtin:tool-search"),
       ]);
       const first = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "first" }] });
       const waiting = waitForRuns(first);
-      await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+      await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
       sessions[0].finish(assistant());
       const id = first.details.runs[0].session;
       await waiting;
-      h.getAllTools.mockReturnValue([
+      h.getAllTools.mock.mockImplementation(() => [
         catalogTool("codemode", changed === "codemode" ? "/replacement.ts" : "builtin:codemode"),
         catalogTool(
           "tool_search",
@@ -925,60 +1087,69 @@ describe("extension tools", () => {
         [{ task: "valid new run" }, { session: id, task: "continue" }],
         `Subagent session ${id} was created under settings that have changed since (built-in extensions or project trust); start a new session.`,
       );
-      expect(sessions[0].prompt).toHaveBeenCalledTimes(1);
-    },
-  );
+      assert.equal(sessions[0].prompt.mock.callCount(), 1);
+    });
+  }
 
   it("refuses to open a queued restored session if its cwd loses trust after batch validation", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "pi-subagent-queued-trust-"));
     try {
       let trusted = true;
-      trustGet.mockImplementation((path) => (path === cwd ? trusted : null));
-      vi.spyOn(h.ctx.sessionManager, "getSessionFile").mockReturnValue("/sessions/parent.jsonl");
+      trustGet.mock.mockImplementation((path) => (path === cwd ? trusted : null));
+      mock
+        .method(h.ctx.sessionManager, "getSessionFile")
+        .mock.mockImplementation(() => "/sessions/parent.jsonl");
       const first = await h.execute(SUBAGENT_TOOL, { runs: [{ cwd, task: "save a session" }] });
       const waiting = waitForRuns(first);
-      await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+      await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
       const file = sessions[0].sessionFile;
-      expect(file).toBeDefined();
+      assert.notEqual(file, undefined);
       sessions[0].finish(assistant());
       const id = first.details.runs[0].session;
       await waiting;
-      h.branch.push(entry("saved", SESSION_ENTRY_TYPE, h.appendEntry.mock.lastCall?.[1]));
+      h.branch.push(
+        entry("saved", SESSION_ENTRY_TYPE, h.appendEntry.mock.calls.at(-1)?.arguments?.[1]),
+      );
       await h.emit({ type: "session_start", reason: "resume" });
 
       await h.execute(SUBAGENT_TOOL, {
         runs: Array.from({ length: 4 }, (_, index) => ({ task: `hold slot ${index}` })),
       });
-      await vi.waitFor(() => {
-        expect(
-          sessions.slice(1).filter((session) => session.prompt.mock.calls.length),
-        ).toHaveLength(4);
+      await waitFor(() => {
+        assert.equal(
+          sessions.slice(1).filter((session) => session.prompt.mock.calls.length).length,
+          4,
+        );
       });
       const queued = await h.execute(SUBAGENT_TOOL, {
         runs: [{ session: id, task: "continue after slot frees" }],
       });
-      expect(queued.details.runs).toMatchObject([{ session: id, status: "queued" }]);
+      assertShape(queued.details.runs, [{ session: id, status: "queued" }]);
 
       trusted = false;
       sessions[1].finish();
-      await vi.waitFor(async () => {
+      await waitForState(async () => {
         const peek = await h.execute(CONTROL_TOOL, { action: "peek", sessions: [id] });
-        expect(peek.content).toEqual([{ type: "text", text: expect.stringMatching(/: failed\b/) }]);
+        assertPattern(peek.content, [{ type: "text", text: matching(/: failed\b/) }]);
       });
       const result = await h.execute(CONTROL_TOOL, { action: "wait", sessions: [id] });
-      expect(result.details.runs).toMatchObject([
+      assertShape(result.details.runs, [
         {
           session: id,
           status: "failed",
-          error: expect.stringContaining("settings that have changed"),
+          error: containing("settings that have changed"),
         },
       ]);
-      expect(sdk.SessionManager.open).not.toHaveBeenCalledWith(file);
+      assert.ok(
+        !sdk.SessionManager.open.mock.calls
+          .map((call) => call.arguments)
+          .some((args) => isDeepStrictEqual(args, [file])),
+      );
       const prompts = sessions
         .slice(1)
         .filter((session) => session.sessionFile === file)
         .flatMap((session) => session.prompt.mock.calls);
-      expect(prompts).toHaveLength(0);
+      assert.equal(prompts.length, 0);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
@@ -989,21 +1160,21 @@ describe("extension tools", () => {
     const launched = await h.execute(SUBAGENT_TOOL, {
       runs: [{ task: "track widget", name: "worker", model: "unique", thinking: "high" }],
     });
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
     const widget = h.widget;
     if (!widget) throw new Error("Expected a background widget");
     const initial = widget.render(240);
-    expect(initial).toHaveLength(2);
-    expect(initial[0]).toContain(`worker · ${launched.details.runs[0].session} · unique (high)`);
-    expect(initial[0]).not.toContain("openai/");
-    expect(initial[1]).toBe("  starting");
+    assert.equal(initial.length, 2);
+    assert.ok(initial[0].includes(`worker · ${launched.details.runs[0].session} · unique (high)`));
+    assert.ok(!initial[0].includes("openai/"));
+    assert.equal(initial[1], "  starting");
 
     sessions[0].endTurn(assistant({ provider: "anthropic", model: "reported-model" }));
     const updated = widget.render(240);
-    expect(updated).toHaveLength(2);
-    expect(updated[0]).toContain("reported-model (high) · 1 turn · $10.00 · ctx:100");
-    expect(updated[0]).not.toContain("unique");
-    expect(updated[1]).toBe("  Task complete");
+    assert.equal(updated.length, 2);
+    assert.ok(updated[0].includes("reported-model (high) · 1 turn · $10.00 · ctx:100"));
+    assert.ok(!updated[0].includes("unique"));
+    assert.equal(updated[1], "  Task complete");
     sessions[0].finish();
     await h.execute(CONTROL_TOOL, { action: "wait" });
   });
@@ -1016,16 +1187,16 @@ describe("extension tools", () => {
         name: `worker-${index}-${"界😀".repeat(20)}`,
       })),
     });
-    await vi.waitFor(() =>
-      expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(4),
+    await waitFor(() =>
+      assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 4),
     );
     const widget = h.widget;
     if (!widget) throw new Error("Expected a background widget");
     const initial = widget.render(240);
-    expect(initial).toHaveLength(10);
+    assert.equal(initial.length, 10);
     for (let index = 0; index < 5; index++) {
-      expect(initial[index * 2]).toContain(launched.details.runs[index].session);
-      expect(initial[index * 2 + 1]).toBe(index === 4 ? "  queued" : "  starting");
+      assert.ok(initial[index * 2].includes(launched.details.runs[index].session));
+      assert.equal(initial[index * 2 + 1], index === 4 ? "  queued" : "  starting");
     }
     sessions[0].emit({
       type: "message_end",
@@ -1047,19 +1218,19 @@ describe("extension tools", () => {
       }),
     });
     const updated = widget.render(240);
-    expect(updated[1]).toContain("  read /workspace/source.ts:2-4");
-    expect(updated[3]).toMatch(/^ {2}Current activity /);
+    assert.ok(updated[1].includes("  read /workspace/source.ts:2-4"));
+    assert.match(updated[3], /^ {2}Current activity /);
     for (const width of [12, 40, 80]) {
       const lines = widget.render(width);
-      expect(lines).toHaveLength(10);
-      for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+      assert.equal(lines.length, 10);
+      for (const line of lines) assert.ok(visibleWidth(line) <= width);
     }
     await h.execute(CONTROL_TOOL, { action: "stop" });
   });
 
-  it.each(["\n", "\r\n", "\t\r\n"])(
-    "keeps multiline bash activity on one widget row for separator %j",
-    async (separator) => {
+  for (const row of ["\n", "\r\n", "\t\r\n"]) {
+    it(`keeps multiline bash activity on one widget row for separator ${JSON.stringify(row)}`, async () => {
+      const separator = row;
       await h.emit({ type: "session_start", reason: "startup" });
       await h.execute(SUBAGENT_TOOL, {
         runs: [
@@ -1067,8 +1238,8 @@ describe("extension tools", () => {
           { task: "review changes", name: "second" },
         ],
       });
-      await vi.waitFor(() =>
-        expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2),
+      await waitFor(() =>
+        assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 2),
       );
       sessions[0].emit({
         type: "message_end",
@@ -1085,28 +1256,37 @@ describe("extension tools", () => {
       });
       const widget = h.widget;
       if (!widget) throw new Error("Expected a background widget");
-      expect(h.setWidget).toHaveBeenCalledWith(UI_KEY, expect.any(Function), {
-        placement: "belowEditor",
-      });
-      expect(widget.render(80)[1]).toBe("  $ rm -- a.ts git status --short");
+      assertPattern(
+        h.setWidget.mock.calls.map((call) => call.arguments),
+        containsItems([
+          [
+            UI_KEY,
+            isFunction,
+            {
+              placement: "belowEditor",
+            },
+          ],
+        ]),
+      );
+      assert.equal(widget.render(80)[1], "  $ rm -- a.ts git status --short");
       for (const width of [12, 40, 80]) {
         const lines = widget.render(width);
-        expect(lines).toHaveLength(4);
+        assert.equal(lines.length, 4);
         for (const line of lines) {
-          expect(line).not.toMatch(/[\t\r\n]/);
-          expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+          assert.doesNotMatch(line, /[\t\r\n]/);
+          assert.ok(visibleWidth(line) <= width);
         }
-        expect(lines[0]).toMatch(/^⏳ first/);
-        expect(lines[2]).toMatch(/^⏳ second/);
+        assert.match(lines[0], /^⏳ first/);
+        assert.match(lines[2], /^⏳ second/);
       }
       await h.execute(CONTROL_TOOL, { action: "stop" });
-    },
-  );
+    });
+  }
 
   it("reports text cut short by the output token limit as partial output", async () => {
     const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "Inspect the changes" }] });
     const waiting = waitForRuns(launched);
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
     const output = "I found an issue in";
     sessions[0].finish(
       assistant({ stopReason: "length", content: [{ type: "text", text: output }] }),
@@ -1114,16 +1294,14 @@ describe("extension tools", () => {
 
     const result = await waiting;
     const [{ session, dispatchId }] = launched.details.runs;
-    expect(result.details.runs).toMatchObject([{ status: "failed", output }]);
-    expect(result.content).toEqual([
+    assertShape(result.details.runs, [{ status: "failed", output }]);
+    assertPattern(result.content, [
       {
         type: "text",
-        text: expect.stringContaining(
-          `[output ${session} ${dispatchId} — partial, not final]\n${output}`,
-        ),
+        text: containing(`[output ${session} ${dispatchId} — partial, not final]\n${output}`),
       },
     ]);
-    expect(result.structuredContent).toEqual({
+    assert.deepEqual(result.structuredContent, {
       runs: [
         {
           dispatchId,
@@ -1138,14 +1316,14 @@ describe("extension tools", () => {
     });
   });
 
-  it.each([
+  for (const row of [
     { expanded: false, outputPad: 0, count: 1 },
     { expanded: false, outputPad: 4, count: 2 },
     { expanded: true, outputPad: 0, count: 2 },
     { expanded: true, outputPad: 4, count: 1 },
-  ])(
-    "renders $count background results with expanded=$expanded and outputPad=$outputPad",
-    async (options) => {
+  ]) {
+    it(`renders ${row.count} background results with expanded=${row.expanded} and outputPad=${row.outputPad}`, async () => {
+      const options = row;
       const task = "Inspect renderer wiring";
       await h.emit({ type: "agent_start" });
       const launched = await h.execute(SUBAGENT_TOOL, {
@@ -1154,8 +1332,9 @@ describe("extension tools", () => {
           name: `worker-${index}`,
         })),
       });
-      await vi.waitFor(() =>
-        expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(
+      await waitFor(() =>
+        assert.equal(
+          sessions.filter((session) => session.prompt.mock.calls.length).length,
           options.count,
         ),
       );
@@ -1173,13 +1352,13 @@ describe("extension tools", () => {
       }
       await expectFinished(launched.details.runs.map((run) => run.session));
       await h.emit({ type: "agent_settled", aborted: false });
-      expect(h.sendMessage).toHaveBeenCalledTimes(1);
+      assert.equal(h.sendMessage.mock.callCount(), 1);
 
       initTheme("dark", false);
-      const [, render] = h.registerMessageRenderer.mock.calls[0];
-      const renderOptions = { ...options, keyText: () => "", keyHint: () => "" };
+      const [, render] = h.registerMessageRenderer.mock.calls[0].arguments;
+      const renderOptions = { ...options, ...hints };
       const card = render(
-        { ...h.sendMessage.mock.calls[0][0], role: "custom", timestamp: 0 },
+        { ...h.sendMessage.mock.calls[0].arguments[0], role: "custom", timestamp: 0 },
         renderOptions,
         h.ctx.ui.theme,
       );
@@ -1187,22 +1366,23 @@ describe("extension tools", () => {
       const lines = card.render(160).map((line) => stripVTControlCharacters(line).trimEnd());
       const text = lines.join("\n");
       for (let index = 0; index < options.count; index++) {
-        expect(lines.find((line) => line.includes(`worker-${index}`))?.match(/^ */)?.[0]).toBe(
+        assert.equal(
+          lines.find((line) => line.includes(`worker-${index}`))?.match(/^ */)?.[0],
           " ".repeat(options.outputPad),
         );
-        expect(text).toContain(`First line ${index}`);
+        assert.ok(text.includes(`First line ${index}`));
       }
-      expect(text.includes(task)).toBe(options.expanded);
-      expect(text.includes("Expanded detail")).toBe(options.expanded);
-    },
-  );
+      assert.equal(text.includes(task), options.expanded);
+      assert.equal(text.includes("Expanded detail"), options.expanded);
+    });
+  }
 
-  it.each([false, true])(
-    "returns no background result card without details, expanded=%s",
-    (expanded) => {
-      const [, render] = h.registerMessageRenderer.mock.calls[0];
-      const renderOptions = { expanded, outputPad: 4, keyText: () => "", keyHint: () => "" };
-      expect(
+  for (const row of [false, true]) {
+    it(`returns no background result card without details, expanded=${JSON.stringify(row)}`, () => {
+      const expanded = row;
+      const [, render] = h.registerMessageRenderer.mock.calls[0].arguments;
+      const renderOptions = { expanded, outputPad: 4, ...hints };
+      assert.equal(
         render(
           {
             role: "custom",
@@ -1214,22 +1394,22 @@ describe("extension tools", () => {
           renderOptions,
           h.ctx.ui.theme,
         ),
-      ).toBeUndefined();
-    },
-  );
+        undefined,
+      );
+    });
+  }
 
   it("returns a startup receipt before completing any run", async () => {
-    vi.useFakeTimers();
+    fakeTimers();
     const { promise: opening, resolve: release } = Promise.withResolvers<void>();
-    const create = sdk.createAgentSession.getMockImplementation();
-    if (!create) throw new Error("Missing createAgentSession mock implementation");
-    sdk.createAgentSession.mockImplementationOnce(async (options) => {
+    const create = sdk.createAgentSession;
+    sdk.createAgentSession.mock.mockImplementationOnce(async (options) => {
       await opening;
       return create(options);
     });
     const parent = new AbortController();
-    const onUpdate = vi.fn();
-    const returned = vi.fn<(result: AgentToolResult<Details>) => void>();
+    const onUpdate = mock.fn();
+    const returned = mock.fn<(result: AgentToolResult<Details>) => void>();
     const launching = h.execute(
       SUBAGENT_TOOL,
       {
@@ -1243,70 +1423,75 @@ describe("extension tools", () => {
     );
     void launching.then(returned);
     try {
-      await vi.advanceTimersByTimeAsync(0);
-      expect(returned).toHaveBeenCalledTimes(1);
-      expect(sdk.createAgentSession).toHaveBeenCalledTimes(2);
-      expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(1);
+      await advance(0);
+      assert.equal(returned.mock.callCount(), 1);
+      assert.equal(sdk.createAgentSession.mock.callCount(), 2);
+      assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 1);
     } finally {
       release();
     }
     const receipt = await launching;
-    expect(receipt.details.runs).toHaveLength(2);
+    assert.equal(receipt.details.runs.length, 2);
     const [alpha, beta] = receipt.details.runs;
-    expect(alpha.session).not.toBe(beta.session);
-    expect(alpha.dispatchId).toBeTruthy();
-    expect(alpha.dispatchId).toBe(beta.dispatchId);
-    expect(receipt.content).toEqual([
+    assert.notEqual(alpha.session, beta.session);
+    assert.ok(alpha.dispatchId);
+    assert.equal(alpha.dispatchId, beta.dispatchId);
+    assert.deepEqual(receipt.content, [
       {
         type: "text",
         text: `Started 2 background runs (dispatchId ${alpha.dispatchId})\n- alpha: session ${alpha.session}\n- beta: session ${beta.session}\n\nUnclaimed results arrive together when you end your turn. Use subagent_control to wait early.`,
       },
     ]);
-    expect(receipt.structuredContent).toEqual({
+    assert.deepEqual(receipt.structuredContent, {
       dispatchId: alpha.dispatchId,
       sessions: [alpha.session, beta.session],
     });
-    expect(receipt.usage).toBeUndefined();
+    assert.equal(receipt.usage, undefined);
     for (const run of [alpha, beta]) {
-      expect(run.output).toBe("");
-      expect(["queued", "running"]).toContain(run.status);
-      expect(run).not.toHaveProperty("background");
+      assert.equal(run.output, "");
+      assert.ok(["queued", "running"].includes(run.status));
+      assert.ok(!("background" in run));
     }
-    await vi.advanceTimersByTimeAsync(0);
-    expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2);
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    await advance(0);
+    assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 2);
+    assert.equal(h.sendMessage.mock.callCount(), 0);
 
     parent.abort();
     const waiting = waitForRuns(receipt);
     for (const session of sessions) {
-      expect(session.abort).not.toHaveBeenCalled();
+      assert.equal(session.abort.mock.callCount(), 0);
       session.finish(assistant());
     }
     const finished = await waiting;
-    expect(finished.details.runs).toMatchObject(
+    assertShape(
+      finished.details.runs,
       [alpha, beta].map(({ session }) => ({ session, status: "done", output: "Task complete" })),
     );
-    for (const run of finished.details.runs) expect(run).not.toHaveProperty("background");
-    expect(finished.usage).toEqual(usage(2));
-    expect(onUpdate).not.toHaveBeenCalled();
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    for (const run of finished.details.runs) assert.ok(!("background" in run));
+    assert.deepEqual(finished.usage, usage(2));
+    assert.equal(onUpdate.mock.callCount(), 0);
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
   it("rejects a pre-aborted launch before creating or starting any run", async () => {
-    const create = vi.spyOn(SubagentRegistry.prototype, "create");
-    const start = vi.spyOn(SubagentRegistry.prototype, "start");
+    const create = mock.method(SubagentRegistry.prototype, "create");
+    const start = mock.method(SubagentRegistry.prototype, "start");
     const parent = new AbortController();
     const reason = new Error("Dispatch was cancelled");
     parent.abort(reason);
 
-    await expect(
+    await assert.rejects(
       h.execute(SUBAGENT_TOOL, { runs: [{ task: "first" }, { task: "second" }] }, parent.signal),
-    ).rejects.toBe(reason);
-    expect(create).not.toHaveBeenCalled();
-    expect(start).not.toHaveBeenCalled();
-    expect(sdk.createAgentSession).not.toHaveBeenCalled();
-    expect(h.appendEntry).not.toHaveBeenCalled();
-    expect(h.sendMessage).not.toHaveBeenCalled();
+      (error) => {
+        assert.equal(error, reason);
+        return true;
+      },
+    );
+    assert.equal(create.mock.callCount(), 0);
+    assert.equal(start.mock.callCount(), 0);
+    assert.equal(sdk.createAgentSession.mock.callCount(), 0);
+    assert.equal(h.appendEntry.mock.callCount(), 0);
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
   it("waits for cleanup when stopping running and queued sessions together", async () => {
@@ -1314,37 +1499,38 @@ describe("extension tools", () => {
       runs: Array.from({ length: 5 }, (_, index) => ({ task: `worker ${index + 1}` })),
     });
     const ids = launched.details.runs.map((run) => run.session);
-    await vi.waitFor(() =>
-      expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(4),
+    await waitFor(() =>
+      assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 4),
     );
-    const returned = vi.fn();
-    sessions[0].abort.mockImplementationOnce(async () => {});
+    const returned = mock.fn();
+    sessions[0].abort.mock.mockImplementationOnce(async () => {});
     const stopping = h.execute(CONTROL_TOOL, { action: "stop", sessions: ids });
     void stopping.then(returned);
     try {
-      await vi.waitFor(() => {
-        for (const session of sessions) expect(session.abort).toHaveBeenCalledTimes(1);
+      await waitFor(() => {
+        for (const session of sessions) assert.equal(session.abort.mock.callCount(), 1);
       });
-      expect(returned).not.toHaveBeenCalled();
+      assert.equal(returned.mock.callCount(), 0);
     } finally {
       sessions[0].finish();
     }
     const result = await stopping;
-    expect(result.details.runs).toMatchObject(
+    assertShape(
+      result.details.runs,
       ids.map((session) => ({ session, status: "aborted" })),
     );
-    expect(sdk.createAgentSession).toHaveBeenCalledTimes(4);
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(sdk.createAgentSession.mock.callCount(), 4);
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
   it("leaves a result for follow-up when wait times out during input cleanup", async () => {
-    vi.useFakeTimers();
+    fakeTimers();
     const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "work" }] });
     const [{ session: id }] = launched.details.runs;
-    await vi.advanceTimersByTimeAsync(0);
+    await advance(0);
     const waiting = h.execute(CONTROL_TOOL, { action: "wait", sessions: [id], timeout: 5 });
     const { promise: input, resolve: release } = Promise.withResolvers<void>();
-    sessions[0].steer.mockImplementationOnce(async () => {
+    sessions[0].steer.mock.mockImplementationOnce(async () => {
       await input;
       return "queued";
     });
@@ -1354,24 +1540,24 @@ describe("extension tools", () => {
       message: "late input",
     });
     try {
-      await vi.advanceTimersByTimeAsync(0);
-      expect(sessions[0].steer).toHaveBeenCalledTimes(1);
+      await advance(0);
+      assert.equal(sessions[0].steer.mock.callCount(), 1);
       sessions[0].finish(assistant());
-      await vi.advanceTimersByTimeAsync(0);
+      await advance(0);
       const duringCleanup = await h.execute(CONTROL_TOOL, { action: "peek", sessions: [id] });
-      expect(duringCleanup.details.runs).toMatchObject([{ session: id, status: "done" }]);
-      await vi.advanceTimersByTimeAsync(5000);
+      assertShape(duringCleanup.details.runs, [{ session: id, status: "done" }]);
+      await advance(5000);
       const result = await waiting;
-      expect(result.content).toMatchObject([
-        { type: "text", text: expect.stringContaining("wait (timeout: Waited 5s; 1 run") },
+      assertShape(result.content, [
+        { type: "text", text: containing("wait (timeout: Waited 5s; 1 run") },
       ]);
-      expect(result.details.runs).toEqual([]);
-      expect(result.usage).toEqual(usage(0));
-      expect(h.sendMessage).not.toHaveBeenCalled();
+      assert.deepEqual(result.details.runs, []);
+      assert.deepEqual(result.usage, usage(0));
+      assert.equal(h.sendMessage.mock.callCount(), 0);
     } finally {
       release();
     }
-    expect(await steering).toMatchObject({
+    assertShape(await steering, {
       isError: true,
       content: [
         { type: "text", text: `Not running: ${id}. Continue a finished session with subagent.` },
@@ -1381,12 +1567,17 @@ describe("extension tools", () => {
         skipped: [id],
       },
     });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(h.sendMessage).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        details: { runs: [expect.objectContaining({ session: id, status: "done" })] },
-      }),
-      { deliverAs: "followUp", triggerTurn: true },
+    await advance(0);
+    assertPattern(
+      h.sendMessage.mock.calls.map((call) => call.arguments),
+      [
+        [
+          shape({
+            details: { runs: [shape({ session: id, status: "done" })] },
+          }),
+          { deliverAs: "followUp", triggerTurn: true },
+        ],
+      ],
     );
   });
 
@@ -1394,29 +1585,34 @@ describe("extension tools", () => {
     const launched = await h.execute(SUBAGENT_TOOL, {
       runs: [{ task: "background task", name: "worker" }],
     });
-    expect(launched.usage).toBeUndefined();
-    expect(launched.details.runs[0].status).not.toBe("done");
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+    assert.equal(launched.usage, undefined);
+    assert.notEqual(launched.details.runs[0].status, "done");
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
     sessions[0].finish(assistant());
-    await vi.waitFor(() => expect(h.sendMessage).toHaveBeenCalledTimes(1));
-    expect(h.sendMessage).toHaveBeenCalledWith(
-      {
-        customType: RESULT_MESSAGE_TYPE,
-        display: true,
-        content: `Background subagent finished.\n\n### worker (session ${launched.details.runs[0].session}, dispatchId ${launched.details.runs[0].dispatchId}): done\n\nTask complete`,
-        details: {
-          runs: [
-            expect.objectContaining({
-              session: launched.details.runs[0].session,
-              status: "done",
-              usage: expect.objectContaining(usage()),
-            }),
-          ],
-        },
-      },
-      { deliverAs: "followUp", triggerTurn: true },
+    await waitFor(() => assert.equal(h.sendMessage.mock.callCount(), 1));
+    assertPattern(
+      h.sendMessage.mock.calls.map((call) => call.arguments),
+      containsItems([
+        [
+          {
+            customType: RESULT_MESSAGE_TYPE,
+            display: true,
+            content: `Background subagent finished.\n\n### worker (session ${launched.details.runs[0].session}, dispatchId ${launched.details.runs[0].dispatchId}): done\n\nTask complete`,
+            details: {
+              runs: [
+                shape({
+                  session: launched.details.runs[0].session,
+                  status: "done",
+                  usage: shape(usage()),
+                }),
+              ],
+            },
+          },
+          { deliverAs: "followUp", triggerTurn: true },
+        ],
+      ]),
     );
-    expect(launched.details.runs[0].output).toBe("");
+    assert.equal(launched.details.runs[0].output, "");
   });
 
   it("collects outstanding work across dispatches once, without claiming its usage", async () => {
@@ -1424,30 +1620,30 @@ describe("extension tools", () => {
     const first = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "early" }, { task: "later" }] });
     const second = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "last" }] });
     const ids = [...first.details.runs, ...second.details.runs].map(({ session }) => session);
-    await vi.waitFor(() =>
-      expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(3),
+    await waitFor(() =>
+      assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 3),
     );
 
     sessions[0].finish(assistant());
     await expectFinished([ids[0]]);
-    const resumed = vi.fn();
+    const resumed = mock.fn();
     const joining = h.emit(turnEnd()).then(resumed);
     sessions[1].finish(assistant());
     await expectFinished(ids.slice(0, 2));
-    expect(resumed).not.toHaveBeenCalled();
+    assert.equal(resumed.mock.callCount(), 0);
     sessions[2].finish(assistant());
     await joining;
 
-    expect(await h.emit(beforeSettle())).toMatchObject({
+    assertShape(await h.emit(beforeSettle()), {
       entries: [
         { customType: RESULT_MESSAGE_TYPE, details: { runs: ids.map((session) => ({ session })) } },
       ],
       continue: true,
     });
-    expect(await h.emit(beforeSettle())).toBeUndefined();
-    expect(h.sendMessage).not.toHaveBeenCalled();
-    expect((await waitForRuns(second)).usage).toEqual(usage());
-    expect((await waitForRuns(second)).usage).toEqual(usage(0));
+    assert.equal(await h.emit(beforeSettle()), undefined);
+    assert.equal(h.sendMessage.mock.callCount(), 0);
+    assert.deepEqual((await waitForRuns(second)).usage, usage());
+    assert.deepEqual((await waitForRuns(second)).usage, usage(0));
   });
 
   it("lets the parent continue for tools, queued input and extensions and exit on failure", async () => {
@@ -1458,16 +1654,16 @@ describe("extension tools", () => {
     await h.emit(turnEnd({ continue: true }));
     await h.emit(turnEnd({ outcome: "aborted" }));
     await h.emit(turnEnd({ outcome: "error" }));
-    h.hasPendingMessages.mockReturnValueOnce(true);
+    h.hasPendingMessages.mock.mockImplementationOnce(() => true);
     await h.emit(turnEnd());
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
   it("releases the parent on input so it can claim a result before the next automatic delivery", async () => {
     await h.emit({ type: "agent_start" });
     const launch = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "A" }, { task: "B" }] });
-    await vi.waitFor(() =>
-      expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2),
+    await waitFor(() =>
+      assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 2),
     );
     const joining = h.emit(turnEnd());
     await h.emit({
@@ -1476,17 +1672,15 @@ describe("extension tools", () => {
       source: "interactive",
       streamingBehavior: "steer",
     });
-    h.hasPendingMessages.mockReturnValueOnce(true);
+    h.hasPendingMessages.mock.mockImplementationOnce(() => true);
     await joining;
     const waiting = h.execute(CONTROL_TOOL, { action: "wait", until: "any" });
     sessions[0].finish(assistant());
-    expect((await waiting).details.runs).toMatchObject([
-      { session: launch.details.runs[0].session },
-    ]);
+    assertShape((await waiting).details.runs, [{ session: launch.details.runs[0].session }]);
     const next = h.emit(turnEnd());
     sessions[1].finish(assistant());
     await next;
-    expect(await h.emit(beforeSettle())).toMatchObject({
+    assertShape(await h.emit(beforeSettle()), {
       entries: [{ details: { runs: [{ session: launch.details.runs[1].session }] } }],
     });
   });
@@ -1496,23 +1690,23 @@ describe("extension tools", () => {
     const launch = await h.execute(SUBAGENT_TOOL, {
       runs: [{ task: "first" }, { task: "second" }],
     });
-    await vi.waitFor(() =>
-      expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2),
+    await waitFor(() =>
+      assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 2),
     );
-    const resumed = vi.fn();
+    const resumed = mock.fn();
     const joining = h.emit(turnEnd()).then(resumed);
     const input = { type: "input", source: "interactive", streamingBehavior: "followUp" } as const;
     await h.emit({ ...input, text: "Handled by another extension" });
     await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(resumed).not.toHaveBeenCalled();
+    assert.equal(resumed.mock.callCount(), 0);
     sessions[0].finish(assistant());
     await expectFinished([launch.details.runs[0].session]);
-    expect(resumed).not.toHaveBeenCalled();
+    assert.equal(resumed.mock.callCount(), 0);
 
     await h.emit({ ...input, text: "Slow input hook" });
     await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(resumed).not.toHaveBeenCalled();
-    h.hasPendingMessages.mockReturnValueOnce(true);
+    assert.equal(resumed.mock.callCount(), 0);
+    h.hasPendingMessages.mock.mockImplementationOnce(() => true);
     sessions[1].emit({
       type: "tool_execution_start",
       toolCallId: "call",
@@ -1520,35 +1714,35 @@ describe("extension tools", () => {
       args: {},
     });
     await joining;
-    expect(sessions[1].abort).not.toHaveBeenCalled();
+    assert.equal(sessions[1].abort.mock.callCount(), 0);
   });
 
   it("releases the parent on Esc and records a late result without waking it", async () => {
     await h.emit({ type: "agent_start" });
     const launch = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "keep working" }] });
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
     const joining = h.emit(turnEnd());
     h.parent.abort();
     await joining;
     await h.emit({ type: "agent_settled", aborted: true });
-    expect(sessions[0].abort).not.toHaveBeenCalled();
+    assert.equal(sessions[0].abort.mock.callCount(), 0);
     sessions[0].finish(assistant());
     await expectFinished([launch.details.runs[0].session]);
-    expect(h.sendMessage).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ customType: RESULT_MESSAGE_TYPE }),
-      { deliverAs: "followUp", triggerTurn: false },
+    assertPattern(
+      h.sendMessage.mock.calls.map((call) => call.arguments),
+      [[shape({ customType: RESULT_MESSAGE_TYPE }), { deliverAs: "followUp", triggerTurn: false }]],
     );
   });
 
   it("releases a turn on branch replacement without delivering the retiring run to the new branch", async () => {
     await h.emit({ type: "agent_start" });
     await h.execute(SUBAGENT_TOOL, { runs: [{ task: "old branch" }] });
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
     const joining = h.emit(turnEnd());
     await h.emit({ type: "session_tree", oldLeafId: "old", newLeafId: "new" });
     await joining;
-    expect(await h.emit(beforeSettle())).toBeUndefined();
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(await h.emit(beforeSettle()), undefined);
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
   it("batches two completed background runs at the busy agent's settlement boundary", async () => {
@@ -1559,17 +1753,17 @@ describe("extension tools", () => {
         { task: "second", name: "beta" },
       ],
     });
-    await vi.waitFor(() =>
-      expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2),
+    await waitFor(() =>
+      assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 2),
     );
     const ids = launched.details.runs.map((run) => run.session);
     sessions[0].finish(assistant({ content: [{ type: "text", text: "A result" }] }));
     await expectFinished([ids[0]]);
     sessions[1].finish(assistant({ content: [{ type: "text", text: "B result" }] }));
     await expectFinished(ids);
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(h.sendMessage.mock.callCount(), 0);
     const dispatchId = launched.details.runs[0].dispatchId;
-    expect(await h.emit(beforeSettle())).toEqual({
+    assertPattern(await h.emit(beforeSettle()), {
       entries: [
         {
           type: "custom_message",
@@ -1578,23 +1772,23 @@ describe("extension tools", () => {
           content: `Background subagents finished.\n\n### alpha (session ${ids[0]}, dispatchId ${dispatchId}): done\n\nA result\n\n---\n\n### beta (session ${ids[1]}, dispatchId ${dispatchId}): done\n\nB result`,
           details: {
             runs: [
-              expect.objectContaining({ session: ids[0], output: "A result" }),
-              expect.objectContaining({ session: ids[1], output: "B result" }),
+              shape({ session: ids[0], output: "A result" }),
+              shape({ session: ids[1], output: "B result" }),
             ],
           },
         },
       ],
       continue: true,
     });
-    expect(await h.emit(beforeSettle())).toBeUndefined();
+    assert.equal(await h.emit(beforeSettle()), undefined);
     await h.emit({ type: "agent_settled", aborted: false });
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
   it("preserves earlier extensions' settlement entries before the background result", async () => {
     await h.emit({ type: "agent_start" });
     const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "background work" }] });
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
     sessions[0].finish(assistant());
     const id = launched.details.runs[0].session;
     await expectFinished([id]);
@@ -1606,13 +1800,13 @@ describe("extension tools", () => {
       display: true,
     } satisfies AgentBeforeSettleEvent["entries"][number];
     const event = { ...beforeSettle(), entries: [earlierEntry] };
-    expect(await h.emit(event)).toEqual({
+    assertPattern(await h.emit(event), {
       entries: [
         earlierEntry,
-        expect.objectContaining({
+        shape({
           type: "custom_message",
           customType: RESULT_MESSAGE_TYPE,
-          details: { runs: [expect.objectContaining({ session: id, status: "done" })] },
+          details: { runs: [shape({ session: id, status: "done" })] },
         }),
       ],
       continue: true,
@@ -1621,7 +1815,7 @@ describe("extension tools", () => {
 
   it("holds a background completion arriving after before_agent_start so wait can claim it", async () => {
     const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "background work" }] });
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
     const id = launched.details.runs[0].session;
     await h.emit({
       type: "before_agent_start",
@@ -1632,100 +1826,110 @@ describe("extension tools", () => {
     });
     sessions[0].finish(assistant());
     await expectFinished([id]);
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(h.sendMessage.mock.callCount(), 0);
     await h.emit({ type: "agent_start" });
     const waited = await h.execute(CONTROL_TOOL, { action: "wait", sessions: [id] });
-    expect(waited.details.runs).toMatchObject([{ session: id, status: "done" }]);
-    expect(await h.emit(beforeSettle())).toBeUndefined();
+    assertShape(waited.details.runs, [{ session: id, status: "done" }]);
+    assert.equal(await h.emit(beforeSettle()), undefined);
     await h.emit({ type: "agent_settled", aborted: false });
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
   it("treats an immediate follow-up as a busy agent until settlement", async () => {
     const launched = await h.execute(SUBAGENT_TOOL, {
       runs: [{ task: "first" }, { task: "second" }],
     });
-    await vi.waitFor(() =>
-      expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2),
+    await waitFor(() =>
+      assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 2),
     );
     const ids = launched.details.runs.map((run) => run.session);
     sessions[0].finish(assistant());
-    await vi.waitFor(() => expect(h.sendMessage).toHaveBeenCalledTimes(1));
+    await waitFor(() => assert.equal(h.sendMessage.mock.callCount(), 1));
     sessions[1].finish(assistant());
     await expectFinished(ids);
-    expect(h.sendMessage).toHaveBeenCalledTimes(1);
+    assert.equal(h.sendMessage.mock.callCount(), 1);
     await h.emit({ type: "agent_settled", aborted: false });
-    expect(h.sendMessage).toHaveBeenCalledTimes(2);
-    expect(h.sendMessage.mock.calls[1]).toEqual([
-      expect.objectContaining({
-        details: { runs: [expect.objectContaining({ session: ids[1] })] },
+    assert.equal(h.sendMessage.mock.callCount(), 2);
+    assertPattern(h.sendMessage.mock.calls[1].arguments, [
+      shape({
+        details: { runs: [shape({ session: ids[1] })] },
       }),
       { deliverAs: "followUp", triggerTurn: true },
     ]);
     await h.emit({ type: "agent_settled", aborted: false });
-    expect(h.sendMessage).toHaveBeenCalledTimes(2);
+    assert.equal(h.sendMessage.mock.callCount(), 2);
   });
 
   it("delivers pending results with a follow-up turn after an error", async () => {
     await h.emit({ type: "agent_start" });
     const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "pending delivery" }] });
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
     sessions[0].finish(assistant());
     const id = launched.details.runs[0].session;
     await expectFinished([id]);
-    expect(await h.emit(beforeSettle("error"))).toBeUndefined();
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(await h.emit(beforeSettle("error")), undefined);
+    assert.equal(h.sendMessage.mock.callCount(), 0);
     await h.emit({ type: "agent_settled", aborted: false });
-    expect(h.sendMessage).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ details: { runs: [expect.objectContaining({ session: id })] } }),
-      { deliverAs: "followUp", triggerTurn: true },
+    assertPattern(
+      h.sendMessage.mock.calls.map((call) => call.arguments),
+      [
+        [
+          shape({ details: { runs: [shape({ session: id })] } }),
+          { deliverAs: "followUp", triggerTurn: true },
+        ],
+      ],
     );
-    expect(await h.emit(beforeSettle())).toBeUndefined();
+    assert.equal(await h.emit(beforeSettle()), undefined);
   });
 
-  it.each([
+  for (const row of [
     { type: "session_start", reason: "resume" },
     { type: "session_tree", oldLeafId: "old", newLeafId: "new" },
-  ] satisfies HarnessEvent[])(
-    "delivers pending results without a turn after Esc before $type",
-    async (event) => {
+  ] satisfies HarnessEvent[]) {
+    it(`delivers pending results without a turn after Esc before ${row.type}`, async () => {
+      const event = row;
       await h.emit({ type: "agent_start" });
       const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "pending delivery" }] });
       const id = launched.details.runs[0].session;
-      await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+      await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
       sessions[0].finish(assistant());
       await expectFinished([id]);
-      expect(await h.emit(beforeSettle("aborted"))).toBeUndefined();
-      expect(h.sendMessage).not.toHaveBeenCalled();
+      assert.equal(await h.emit(beforeSettle("aborted")), undefined);
+      assert.equal(h.sendMessage.mock.callCount(), 0);
 
       await h.emit({ type: "agent_settled", aborted: true });
-      expect(h.sendMessage).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
-          customType: RESULT_MESSAGE_TYPE,
-          details: { runs: [expect.objectContaining({ session: id })] },
-        }),
-        { deliverAs: "followUp", triggerTurn: false },
+      assertPattern(
+        h.sendMessage.mock.calls.map((call) => call.arguments),
+        [
+          [
+            shape({
+              customType: RESULT_MESSAGE_TYPE,
+              details: { runs: [shape({ session: id })] },
+            }),
+            { deliverAs: "followUp", triggerTurn: false },
+          ],
+        ],
       );
-      expect((await h.execute(CONTROL_TOOL, { action: "wait" })).details.runs).toEqual([]);
+      assert.deepEqual((await h.execute(CONTROL_TOOL, { action: "wait" })).details.runs, []);
 
       await h.emit(event);
-      expect(h.sendMessage).toHaveBeenCalledTimes(1);
-    },
-  );
+      assert.equal(h.sendMessage.mock.callCount(), 1);
+    });
+  }
 
-  it.each([
+  for (const row of [
     { interrupted: false, explicit: true },
     { interrupted: true, explicit: true },
     { interrupted: true, explicit: false },
-  ])(
-    "removes returned runs from pending delivery after wait, interrupted=$interrupted explicit=$explicit",
-    async ({ interrupted, explicit }) => {
+  ]) {
+    it(`removes returned runs from pending delivery after wait, interrupted=${row.interrupted} explicit=${row.explicit}`, async () => {
+      const { interrupted, explicit } = row;
       await h.emit({ type: "agent_start" });
       const launched = await h.execute(SUBAGENT_TOOL, {
         runs: [{ task: "already finished" }, { task: "still running" }],
       });
-      await vi.waitFor(() =>
-        expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2),
+      await waitFor(() =>
+        assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 2),
       );
       const ids = launched.details.runs.map((run) => run.session);
       sessions[0].finish(assistant({ content: [{ type: "text", text: "First result" }] }));
@@ -1741,170 +1945,172 @@ describe("extension tools", () => {
       );
       if (interrupted) controller.abort();
       const result = await waiting;
-      expect(result.details.runs).toMatchObject([
+      assertShape(result.details.runs, [
         { session: ids[0], status: "done", output: "First result" },
       ]);
-      expect(result.content).toEqual([
-        { type: "text", text: expect.stringContaining("First result") },
-      ]);
-      expect(result.usage).toEqual(usage());
+      assertPattern(result.content, [{ type: "text", text: containing("First result") }]);
+      assert.deepEqual(result.usage, usage());
       if (interrupted) {
-        expect(result.content[0]).toMatchObject({
+        assertShape(result.content[0], {
           type: "text",
-          text: expect.stringContaining(
+          text: containing(
             "wait (interrupted: Stopped waiting; 1 run(s) continue in the background)",
           ),
         });
-        expect(result.structuredContent).toMatchObject({
+        assertShape(result.structuredContent, {
           reason: "interrupted",
           runs: [
             { session: ids[0], status: "done", output: "First result" },
             { session: ids[1], status: "running" },
           ],
         });
-        expect(sessions[1].abort).not.toHaveBeenCalled();
-        expect(
+        assert.equal(sessions[1].abort.mock.callCount(), 0);
+        assertShape(
           (await h.execute(CONTROL_TOOL, { action: "peek", sessions: [ids[1]] })).details.runs,
-        ).toMatchObject([{ session: ids[1], status: "running" }]);
+          [{ session: ids[1], status: "running" }],
+        );
       }
-      expect((await h.execute(CONTROL_TOOL, { action: "wait", sessions: [ids[0]] })).usage).toEqual(
+      assert.deepEqual(
+        (await h.execute(CONTROL_TOOL, { action: "wait", sessions: [ids[0]] })).usage,
         usage(0),
       );
-      expect(await h.emit(beforeSettle())).toBeUndefined();
+      assert.equal(await h.emit(beforeSettle()), undefined);
       await h.emit({ type: "agent_settled", aborted: false });
-      expect(h.sendMessage).not.toHaveBeenCalled();
+      assert.equal(h.sendMessage.mock.callCount(), 0);
 
       await h.emit({ type: "agent_start" });
       sessions[1].finish(assistant());
       await expectFinished(ids);
-      expect(await h.emit(beforeSettle())).toMatchObject({
-        entries: [{ details: { runs: [expect.objectContaining({ session: ids[1] })] } }],
+      assertShape(await h.emit(beforeSettle()), {
+        entries: [{ details: { runs: [shape({ session: ids[1] })] } }],
         continue: true,
       });
       await h.emit({ type: "agent_settled", aborted: false });
-      expect(h.sendMessage).not.toHaveBeenCalled();
-    },
-  );
+      assert.equal(h.sendMessage.mock.callCount(), 0);
+    });
+  }
 
   it("removes pending results by run identity when the same session runs again", async () => {
     await h.emit({ type: "agent_start" });
     const first = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "first" }] });
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalledTimes(1));
+    await waitFor(() => assert.equal(sessions[0]?.prompt.mock.callCount(), 1));
     const id = first.details.runs[0].session;
     sessions[0].finish(assistant({ content: [{ type: "text", text: "First result" }] }));
     await expectFinished([id]);
     await h.execute(SUBAGENT_TOOL, { runs: [{ session: id, task: "second" }] });
-    await vi.waitFor(() => expect(sessions[0].prompt).toHaveBeenCalledTimes(2));
+    await waitFor(() => assert.equal(sessions[0].prompt.mock.callCount(), 2));
     const waiting = h.execute(CONTROL_TOOL, { action: "wait", sessions: [id] });
     sessions[0].finish(assistant({ content: [{ type: "text", text: "Second result" }] }));
-    expect((await waiting).details.runs).toMatchObject([{ session: id, output: "Second result" }]);
-    expect(await h.emit(beforeSettle())).toMatchObject({
-      entries: [
-        { details: { runs: [expect.objectContaining({ session: id, output: "First result" })] } },
-      ],
+    assertShape((await waiting).details.runs, [{ session: id, output: "Second result" }]);
+    assertShape(await h.emit(beforeSettle()), {
+      entries: [{ details: { runs: [shape({ session: id, output: "First result" })] } }],
       continue: true,
     });
     await h.emit({ type: "agent_settled", aborted: false });
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
-  it.each([
+  for (const row of [
     { type: "session_start", reason: "fork" },
     { type: "session_tree", oldLeafId: "old", newLeafId: "new" },
-  ] satisfies HarnessEvent[])(
-    "discards pending results and resets busy state on $type",
-    async (event) => {
+  ] satisfies HarnessEvent[]) {
+    it(`discards pending results and resets busy state on ${row.type}`, async () => {
+      const event = row;
       await h.emit({ type: "agent_start" });
       const old = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "old branch" }] });
-      await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+      await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
       sessions[0].finish(assistant());
       await expectFinished(old.details.runs.map((run) => run.session));
       await h.emit(event);
-      expect(await h.emit(beforeSettle())).toBeUndefined();
-      expect(h.sendMessage).not.toHaveBeenCalled();
+      assert.equal(await h.emit(beforeSettle()), undefined);
+      assert.equal(h.sendMessage.mock.callCount(), 0);
       const fresh = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "new branch" }] });
-      await vi.waitFor(() => expect(sessions[1]?.prompt).toHaveBeenCalled());
+      await waitFor(() => assert.ok(sessions[1]?.prompt.mock.callCount()));
       sessions[1].finish(assistant());
-      await vi.waitFor(() => expect(h.sendMessage).toHaveBeenCalledTimes(1));
-      expect(h.sendMessage.mock.calls[0][0].details).toEqual({
-        runs: [expect.objectContaining({ session: fresh.details.runs[0].session })],
+      await waitFor(() => assert.equal(h.sendMessage.mock.callCount(), 1));
+      assertPattern(h.sendMessage.mock.calls[0].arguments[0].details, {
+        runs: [shape({ session: fresh.details.runs[0].session })],
       });
       await h.emit({ type: "agent_settled", aborted: false });
-      expect(h.sendMessage).toHaveBeenCalledTimes(1);
-    },
-  );
+      assert.equal(h.sendMessage.mock.callCount(), 1);
+    });
+  }
 
   it("wait claims only the selected run and suppresses its follow-up", async () => {
     await h.emit({ type: "agent_start" });
     const launched = await h.execute(SUBAGENT_TOOL, {
       runs: [{ task: "claimed" }, { task: "unclaimed" }],
     });
-    await vi.waitFor(() =>
-      expect(sessions.filter((s) => s.prompt.mock.calls.length)).toHaveLength(2),
-    );
+    await waitFor(() => assert.equal(sessions.filter((s) => s.prompt.mock.calls.length).length, 2));
     const claimedId = launched.details.runs[0].session;
     const waiting = h.execute(CONTROL_TOOL, { action: "wait", sessions: [claimedId] });
     sessions[0].finish(assistant());
     const result = await waiting;
-    expect(result.details.runs).toMatchObject([{ session: claimedId, status: "done" }]);
-    expect(h.sendMessage).not.toHaveBeenCalled();
-    expect(await h.emit(beforeSettle())).toBeUndefined();
+    assertShape(result.details.runs, [{ session: claimedId, status: "done" }]);
+    assert.equal(h.sendMessage.mock.callCount(), 0);
+    assert.equal(await h.emit(beforeSettle()), undefined);
     await h.emit({ type: "agent_settled", aborted: false });
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(h.sendMessage.mock.callCount(), 0);
     sessions[1].finish(assistant());
-    await vi.waitFor(() => expect(h.sendMessage).toHaveBeenCalledTimes(1));
-    expect(h.sendMessage.mock.calls[0][0].details).toMatchObject({
+    await waitFor(() => assert.equal(h.sendMessage.mock.callCount(), 1));
+    assertShape(h.sendMessage.mock.calls[0].arguments[0].details, {
       runs: [{ session: launched.details.runs[1].session }],
     });
   });
 
   it("times out a wait after the requested seconds without aborting either running session", async () => {
-    vi.useFakeTimers();
+    fakeTimers();
     const launched = await h.execute(SUBAGENT_TOOL, {
       runs: [{ task: "work" }, { task: "review" }],
     });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2);
+    await advance(0);
+    assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 2);
     const ids = launched.details.runs.map((run) => run.session);
     const dispatchId = launched.details.runs[0].dispatchId;
-    const returned = vi.fn();
+    const returned = mock.fn();
     const waiting = h
       .execute(CONTROL_TOOL, { action: "wait", sessions: ids, timeout: 5 })
       .then(returned);
-    await vi.advanceTimersByTimeAsync(4999);
-    expect(returned).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
+    await advance(4999);
+    assert.equal(returned.mock.callCount(), 0);
+    await advance(1);
     await waiting;
-    expect(returned).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        content: [
-          {
-            type: "text",
-            text: expect.stringContaining(
-              `wait (timeout: Waited 5s; 2 run(s) are still running in the background)\n- work (session ${ids[0]}, dispatchId ${dispatchId}) running, for 5s\n- review (session ${ids[1]}, dispatchId ${dispatchId}) running, for 5s`,
-            ),
-          },
+    assertPattern(
+      returned.mock.calls.map((call) => call.arguments),
+      [
+        [
+          shape({
+            content: [
+              {
+                type: "text",
+                text: containing(
+                  `wait (timeout: Waited 5s; 2 run(s) are still running in the background)\n- work (session ${ids[0]}, dispatchId ${dispatchId}) running, for 5s\n- review (session ${ids[1]}, dispatchId ${dispatchId}) running, for 5s`,
+                ),
+              },
+            ],
+            details: { runs: [] },
+            structuredContent: {
+              reason: "timeout",
+              runs: [
+                { dispatchId, session: ids[0], name: "work", status: "running" },
+                { dispatchId, session: ids[1], name: "review", status: "running" },
+              ],
+            },
+            usage: usage(0),
+          }),
         ],
-        details: { runs: [] },
-        structuredContent: {
-          reason: "timeout",
-          runs: [
-            { dispatchId, session: ids[0], name: "work", status: "running" },
-            { dispatchId, session: ids[1], name: "review", status: "running" },
-          ],
-        },
-        usage: usage(0),
-      }),
+      ],
     );
-    expect(
+    assertShape(
       (await h.execute(CONTROL_TOOL, { action: "peek", sessions: ids })).details.runs,
-    ).toMatchObject(ids.map((session) => ({ session, status: "running" })));
-    for (const session of sessions) expect(session.abort).not.toHaveBeenCalled();
-    expect(h.sendMessage).not.toHaveBeenCalled();
+      ids.map((session) => ({ session, status: "running" })),
+    );
+    for (const session of sessions) assert.equal(session.abort.mock.callCount(), 0);
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
   it("returns finished results at timeout and delivers only the remaining run as a follow-up", async () => {
-    vi.useFakeTimers();
+    fakeTimers();
     await h.emit({ type: "agent_start" });
     const launched = await h.execute(SUBAGENT_TOOL, {
       runs: [
@@ -1912,17 +2118,17 @@ describe("extension tools", () => {
         { task: "second", name: "running" },
       ],
     });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2);
+    await advance(0);
+    assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 2);
     const ids = launched.details.runs.map((run) => run.session);
     const dispatchId = launched.details.runs[0].dispatchId;
     sessions[0].finish(assistant({ content: [{ type: "text", text: "A result" }] }));
-    await vi.advanceTimersByTimeAsync(0);
+    await advance(0);
     await expectFinished([ids[0]]);
     const waiting = h.execute(CONTROL_TOOL, { action: "wait", sessions: ids, timeout: 5 });
-    await vi.advanceTimersByTimeAsync(5000);
+    await advance(5000);
     const result = await waiting;
-    expect(result.content).toEqual([
+    assert.deepEqual(result.content, [
       {
         type: "text",
         text: [
@@ -1936,62 +2142,69 @@ describe("extension tools", () => {
         ].join("\n"),
       },
     ]);
-    expect(result.details.runs).toMatchObject([
-      { session: ids[0], status: "done", output: "A result" },
-    ]);
-    expect(result.usage).toEqual(usage());
-    expect((await h.execute(CONTROL_TOOL, { action: "wait", sessions: [ids[0]] })).usage).toEqual(
+    assertShape(result.details.runs, [{ session: ids[0], status: "done", output: "A result" }]);
+    assert.deepEqual(result.usage, usage());
+    assert.deepEqual(
+      (await h.execute(CONTROL_TOOL, { action: "wait", sessions: [ids[0]] })).usage,
       usage(0),
     );
-    expect(sessions[1].abort).not.toHaveBeenCalled();
-    expect(await h.emit(beforeSettle())).toBeUndefined();
+    assert.equal(sessions[1].abort.mock.callCount(), 0);
+    assert.equal(await h.emit(beforeSettle()), undefined);
     await h.emit({ type: "agent_settled", aborted: false });
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(h.sendMessage.mock.callCount(), 0);
 
     sessions[1].finish(assistant({ content: [{ type: "text", text: "B result" }] }));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(h.sendMessage).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        customType: RESULT_MESSAGE_TYPE,
-        content: expect.stringContaining("B result"),
-        details: {
-          runs: [expect.objectContaining({ session: ids[1], status: "done", output: "B result" })],
-        },
-      }),
-      { deliverAs: "followUp", triggerTurn: true },
+    await advance(0);
+    assertPattern(
+      h.sendMessage.mock.calls.map((call) => call.arguments),
+      [
+        [
+          shape({
+            customType: RESULT_MESSAGE_TYPE,
+            content: containing("B result"),
+            details: {
+              runs: [shape({ session: ids[1], status: "done", output: "B result" })],
+            },
+          }),
+          { deliverAs: "followUp", triggerTurn: true },
+        ],
+      ],
     );
     await h.emit({ type: "agent_settled", aborted: false });
-    expect(h.sendMessage).toHaveBeenCalledTimes(1);
-    expect(result.details.runs).toHaveLength(1);
+    assert.equal(h.sendMessage.mock.callCount(), 1);
+    assert.equal(result.details.runs.length, 1);
   });
 
   it("clears the timeout when all targeted runs finish first and returns no timeout note", async () => {
     const launched = await h.execute(SUBAGENT_TOOL, {
       runs: [{ task: "first" }, { task: "second" }],
     });
-    await vi.waitFor(() =>
-      expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2),
+    await waitFor(() =>
+      assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 2),
     );
     const ids = launched.details.runs.map((run) => run.session);
-    vi.useFakeTimers();
-    const returned = vi.fn();
+    fakeTimers();
+    const returned = mock.fn();
     const waiting = h.execute(CONTROL_TOOL, { action: "wait", sessions: ids, timeout: 5 });
     void waiting.then(returned);
-    expect(vi.getTimerCount()).toBe(1);
-    await vi.advanceTimersByTimeAsync(1000);
+    assert.equal(timerCount(), 1);
+    await advance(1000);
     sessions[0].finish(assistant());
-    await vi.advanceTimersByTimeAsync(0);
-    expect(returned).not.toHaveBeenCalled();
-    expect(vi.getTimerCount()).toBe(1);
+    await advance(0);
+    assert.equal(returned.mock.callCount(), 0);
+    assert.equal(timerCount(), 1);
     sessions[1].finish(assistant());
-    await vi.advanceTimersByTimeAsync(0);
+    await advance(0);
     const result = await waiting;
-    expect(result.details.runs).toMatchObject(ids.map((id) => ({ session: id, status: "done" })));
-    expect(result.content).toEqual([{ type: "text", text: expect.not.stringContaining("Waited") }]);
-    expect(result.usage).toEqual(usage(2));
-    expect(vi.getTimerCount()).toBe(0);
+    assertShape(
+      result.details.runs,
+      ids.map((id) => ({ session: id, status: "done" })),
+    );
+    assertPattern(result.content, [{ type: "text", text: excluding("Waited") }]);
+    assert.deepEqual(result.usage, usage(2));
+    assert.equal(timerCount(), 0);
     await h.emit({ type: "agent_settled", aborted: false });
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
   it("returns as soon as one run finishes for wait with until='any' and summarizes remaining runs", async () => {
@@ -2003,8 +2216,8 @@ describe("extension tools", () => {
         { task: "review task", name: "reviewer" },
       ],
     });
-    await vi.waitFor(() =>
-      expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(3),
+    await waitFor(() =>
+      assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 3),
     );
     const [fastId, slowId, reviewId] = launched.details.runs.map((run) => run.session);
     const dispatchId = launched.details.runs[0].dispatchId;
@@ -2030,30 +2243,30 @@ describe("extension tools", () => {
     sessions[0].finish(assistant({ content: [{ type: "text", text: "Scout findings" }] }));
     const result = await waiting;
 
-    expect(result.details.runs).toMatchObject([
+    assertShape(result.details.runs, [
       { session: fastId, status: "done", output: "Scout findings" },
     ]);
-    expect(result.usage).toEqual(usage());
+    assert.deepEqual(result.usage, usage());
     const text = result.content[0].type === "text" ? result.content[0].text : "";
-    expect(text).toContain("wait (any)");
-    expect(text).toContain(`- scout (session ${fastId}, dispatchId ${dispatchId}) done`);
-    expect(text).toContain(`- worker (session ${slowId}, dispatchId ${dispatchId}) running`);
-    expect(text).toContain(`- reviewer (session ${reviewId}, dispatchId ${dispatchId}) running`);
-    expect(text).toContain('bash {"command":"npm test"} (running for');
-    expect(text).toContain(`[output ${fastId} ${dispatchId}]\nScout findings`);
-    expect(sessions[1].abort).not.toHaveBeenCalled();
+    assert.ok(text.includes("wait (any)"));
+    assert.ok(text.includes(`- scout (session ${fastId}, dispatchId ${dispatchId}) done`));
+    assert.ok(text.includes(`- worker (session ${slowId}, dispatchId ${dispatchId}) running`));
+    assert.ok(text.includes(`- reviewer (session ${reviewId}, dispatchId ${dispatchId}) running`));
+    assert.ok(text.includes('bash {"command":"npm test"} (running for'));
+    assert.ok(text.includes(`[output ${fastId} ${dispatchId}]\nScout findings`));
+    assert.equal(sessions[1].abort.mock.callCount(), 0);
 
     // The unfinished run is still delivered later via follow-up or a subsequent wait.
-    expect(await h.emit(beforeSettle())).toBeUndefined();
+    assert.equal(await h.emit(beforeSettle()), undefined);
     sessions[1].finish(
       assistant({ content: [{ type: "text", text: "Worker complete" }], usage: usage(3) }),
     );
     await expectFinished([slowId]);
-    expect(await h.emit(beforeSettle())).toMatchObject({
+    assertShape(await h.emit(beforeSettle()), {
       entries: [
         {
           details: {
-            runs: [expect.objectContaining({ session: slowId, output: "Worker complete" })],
+            runs: [shape({ session: slowId, output: "Worker complete" })],
           },
         },
       ],
@@ -2062,60 +2275,53 @@ describe("extension tools", () => {
   });
 
   it("waits for the next result when repeating until='any' with the same sessions", async () => {
-    vi.useFakeTimers();
+    fakeTimers();
     await h.emit({ type: "agent_start" });
     const launched = await h.execute(SUBAGENT_TOOL, {
       runs: [{ task: "first" }, { task: "second" }],
     });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2);
+    await advance(0);
+    assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 2);
     const ids = launched.details.runs.map((run) => run.session);
     const params = { action: "wait", sessions: ids, until: "any" };
 
     const firstWait = h.execute(CONTROL_TOOL, params);
     sessions[0].finish(assistant({ content: [{ type: "text", text: "First result" }] }));
     const first = await firstWait;
-    expect(first.details.runs).toMatchObject([
-      { session: ids[0], status: "done", output: "First result" },
-    ]);
-    expect(first.content).toEqual([
-      { type: "text", text: expect.stringContaining("First result") },
-    ]);
-    expect(first.usage).toEqual(usage());
+    assertShape(first.details.runs, [{ session: ids[0], status: "done", output: "First result" }]);
+    assertPattern(first.content, [{ type: "text", text: containing("First result") }]);
+    assert.deepEqual(first.usage, usage());
 
-    const returned = vi.fn();
+    const returned = mock.fn();
     const secondWait = h.execute(CONTROL_TOOL, params);
     void secondWait.then(returned);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(
-      returned,
-      "the second wait must stay pending until the other run finishes",
-    ).not.toHaveBeenCalled();
+    await advance(0);
+    assert.equal(returned.mock.callCount(), 0);
 
     sessions[1].finish(
       assistant({ content: [{ type: "text", text: "Second result" }], usage: usage(2) }),
     );
     const second = await secondWait;
-    expect(second.details.runs).toMatchObject([
+    assertShape(second.details.runs, [
       { session: ids[1], status: "done", output: "Second result" },
     ]);
     const text = second.content[0].type === "text" ? second.content[0].text : "";
-    expect(text).toContain("Second result");
-    expect(text).not.toContain("First result");
-    expect(second.usage).toEqual(usage(2));
+    assert.ok(text.includes("Second result"));
+    assert.ok(!text.includes("First result"));
+    assert.deepEqual(second.usage, usage(2));
 
     const replay = await h.execute(CONTROL_TOOL, params);
-    expect(replay.details.runs).toMatchObject([
+    assertShape(replay.details.runs, [
       { session: ids[0], status: "done", output: "First result" },
       { session: ids[1], status: "done", output: "Second result" },
     ]);
     const replayText = replay.content[0].type === "text" ? replay.content[0].text : "";
-    expect(replayText).toContain("First result");
-    expect(replayText).toContain("Second result");
-    expect(replay.usage).toEqual(usage(0));
-    expect(await h.emit(beforeSettle())).toBeUndefined();
+    assert.ok(replayText.includes("First result"));
+    assert.ok(replayText.includes("Second result"));
+    assert.deepEqual(replay.usage, usage(0));
+    assert.equal(await h.emit(beforeSettle()), undefined);
     await h.emit({ type: "agent_settled", aborted: false });
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
   it("includes undelivered finished runs when wait omits sessions", async () => {
@@ -2126,8 +2332,8 @@ describe("extension tools", () => {
         { task: "slow task", name: "slow" },
       ],
     });
-    await vi.waitFor(() =>
-      expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2),
+    await waitFor(() =>
+      assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 2),
     );
     const [fastId, slowId] = launched.details.runs.map((run) => run.session);
 
@@ -2138,12 +2344,14 @@ describe("extension tools", () => {
 
     // until: "any" with no sessions immediately returns the undelivered finished run + slow's progress.
     const first = await h.execute(CONTROL_TOOL, { action: "wait", until: "any" });
-    expect(first.details.runs).toMatchObject([
+    assertShape(first.details.runs, [
       { session: fastId, status: "done", output: "Fast finished while busy" },
     ]);
-    expect(first.usage).toEqual(usage());
-    expect(first.content[0].type === "text" ? first.content[0].text : "").toContain(
-      `- slow (session ${slowId}, dispatchId ${launched.details.runs[1].dispatchId}) `,
+    assert.deepEqual(first.usage, usage());
+    assert.ok(
+      (first.content[0].type === "text" ? first.content[0].text : "").includes(
+        `- slow (session ${slowId}, dispatchId ${launched.details.runs[1].dispatchId}) `,
+      ),
     );
 
     // When slow also finishes while busy, default wait() drains it instead of reporting "No running subagents."
@@ -2152,92 +2360,99 @@ describe("extension tools", () => {
     );
     await expectFinished([slowId]);
     const second = await h.execute(CONTROL_TOOL, { action: "wait" });
-    expect(second.details.runs).toMatchObject([
+    assertShape(second.details.runs, [
       { session: slowId, status: "done", output: "Slow finished while busy" },
     ]);
-    expect(second.usage).toEqual(usage(2));
+    assert.deepEqual(second.usage, usage(2));
 
-    expect(await h.emit(beforeSettle())).toBeUndefined();
+    assert.equal(await h.emit(beforeSettle()), undefined);
     await h.emit({ type: "agent_settled", aborted: false });
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
   it("ignores until='any' when stopping multiple running sessions", async () => {
     const launched = await h.execute(SUBAGENT_TOOL, {
       runs: [{ task: "first" }, { task: "second" }],
     });
-    await vi.waitFor(() =>
-      expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2),
+    await waitFor(() =>
+      assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 2),
     );
     const ids = launched.details.runs.map((run) => run.session);
 
-    sessions[1].abort.mockImplementationOnce(async () => {});
+    sessions[1].abort.mock.mockImplementationOnce(async () => {});
     const stopping = h.execute(CONTROL_TOOL, { action: "stop", until: "any" });
-    await vi.waitFor(() => expect(sessions[0].abort).toHaveBeenCalledTimes(1));
-    expect(sessions[1].abort).toHaveBeenCalledTimes(1);
+    await waitFor(() => assert.equal(sessions[0].abort.mock.callCount(), 1));
+    assert.equal(sessions[1].abort.mock.callCount(), 1);
     sessions[1].finish();
     const stopped = await stopping;
-    expect(stopped.details.runs.map((run) => run.session)).toEqual(ids);
-    expect(stopped.details.runs.every((run) => run.status === "aborted")).toBe(true);
+    assert.deepEqual(
+      stopped.details.runs.map((run) => run.session),
+      ids,
+    );
+    assert.equal(
+      stopped.details.runs.every((run) => run.status === "aborted"),
+      true,
+    );
   });
 
-  it.each([undefined, 5])(
-    "releases claims when waiting is interrupted without aborting background work, timeout=%s",
-    async (timeout) => {
+  for (const row of [undefined, 5]) {
+    it(`releases claims when waiting is interrupted without aborting background work, timeout=${JSON.stringify(row)}`, async () => {
+      const timeout = row;
       const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "work" }] });
       const [{ session, dispatchId }] = launched.details.runs;
-      await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-      vi.useFakeTimers();
+      await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+      fakeTimers();
       const controller = new AbortController();
       const waiting = h.execute(CONTROL_TOOL, { action: "wait", timeout }, controller.signal);
       controller.abort();
       const result = await waiting;
-      expect(result.details.runs).toEqual([]);
-      expect(result.content).toEqual([
+      assert.deepEqual(result.details.runs, []);
+      assertPattern(result.content, [
         {
           type: "text",
-          text: expect.stringContaining(
+          text: containing(
             `wait (interrupted: Stopped waiting; 1 run(s) continue in the background)\n- work (session ${session}, dispatchId ${dispatchId}) running`,
           ),
         },
       ]);
-      expect(sessions[0].abort).not.toHaveBeenCalled();
-      expect(vi.getTimerCount()).toBe(0);
+      assert.equal(sessions[0].abort.mock.callCount(), 0);
+      assert.equal(timerCount(), 0);
       sessions[0].finish(assistant());
-      await vi.advanceTimersByTimeAsync(0);
-      expect(h.sendMessage).toHaveBeenCalledTimes(1);
-    },
-  );
+      await advance(0);
+      assert.equal(h.sendMessage.mock.callCount(), 1);
+    });
+  }
 
   it("keeps another wait on the same run claimed after one waiter cancels", async () => {
     const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "shared" }] });
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
     const ids = launched.details.runs.map((run) => run.session);
     const controller = new AbortController();
     const cancelled = h.execute(CONTROL_TOOL, { action: "wait", sessions: ids }, controller.signal);
     const waiting = h.execute(CONTROL_TOOL, { action: "wait", sessions: ids });
     controller.abort();
     const interrupted = await cancelled;
-    expect(interrupted.details.runs).toEqual([]);
-    expect(interrupted.usage).toEqual(usage(0));
-    expect(sessions[0].abort).not.toHaveBeenCalled();
+    assert.deepEqual(interrupted.details.runs, []);
+    assert.deepEqual(interrupted.usage, usage(0));
+    assert.equal(sessions[0].abort.mock.callCount(), 0);
     sessions[0].finish(assistant());
     const result = await waiting;
-    expect(result.details.runs).toMatchObject([{ session: ids[0], status: "done" }]);
-    expect(result.usage).toEqual(usage());
-    expect(h.sendMessage).not.toHaveBeenCalled();
-    expect((await h.execute(CONTROL_TOOL, { action: "wait", sessions: ids })).usage).toEqual(
+    assertShape(result.details.runs, [{ session: ids[0], status: "done" }]);
+    assert.deepEqual(result.usage, usage());
+    assert.equal(h.sendMessage.mock.callCount(), 0);
+    assert.deepEqual(
+      (await h.execute(CONTROL_TOOL, { action: "wait", sessions: ids })).usage,
       usage(0),
     );
-    expect(interrupted.details.runs).toEqual([]);
+    assert.deepEqual(interrupted.details.runs, []);
   });
 
   it("releases only the cancelled wait's target for follow-up delivery", async () => {
     const launched = await h.execute(SUBAGENT_TOOL, {
       runs: [{ task: "cancelled wait" }, { task: "retained wait" }],
     });
-    await vi.waitFor(() =>
-      expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2),
+    await waitFor(() =>
+      assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 2),
     );
     const ids = launched.details.runs.map((run) => run.session);
     const controller = new AbortController();
@@ -2248,38 +2463,40 @@ describe("extension tools", () => {
     );
     const waiting = h.execute(CONTROL_TOOL, { action: "wait", sessions: [ids[1]] });
     controller.abort();
-    expect((await cancelled).usage).toEqual(usage(0));
-    for (const session of sessions) expect(session.abort).not.toHaveBeenCalled();
+    assert.deepEqual((await cancelled).usage, usage(0));
+    for (const session of sessions) assert.equal(session.abort.mock.callCount(), 0);
     sessions[0].finish(assistant());
-    await vi.waitFor(() => expect(h.sendMessage).toHaveBeenCalledTimes(1));
-    expect(h.sendMessage.mock.calls[0][0].details).toMatchObject({ runs: [{ session: ids[0] }] });
+    await waitFor(() => assert.equal(h.sendMessage.mock.callCount(), 1));
+    assertShape(h.sendMessage.mock.calls[0].arguments[0].details, { runs: [{ session: ids[0] }] });
     sessions[1].finish(assistant({ usage: usage(2) }));
     const result = await waiting;
-    expect(result.details.runs).toMatchObject([{ session: ids[1], status: "done" }]);
-    expect(result.usage).toEqual(usage(2));
-    expect(h.sendMessage).toHaveBeenCalledTimes(1);
-    expect((await h.execute(CONTROL_TOOL, { action: "wait", sessions: ids })).usage).toEqual(
+    assertShape(result.details.runs, [{ session: ids[1], status: "done" }]);
+    assert.deepEqual(result.usage, usage(2));
+    assert.equal(h.sendMessage.mock.callCount(), 1);
+    assert.deepEqual(
+      (await h.execute(CONTROL_TOOL, { action: "wait", sessions: ids })).usage,
       usage(),
     );
-    expect((await h.execute(CONTROL_TOOL, { action: "wait", sessions: ids })).usage).toEqual(
+    assert.deepEqual(
+      (await h.execute(CONTROL_TOOL, { action: "wait", sessions: ids })).usage,
       usage(0),
     );
   });
 
   it("deduplicates repeated session ids in waits and their usage", async () => {
     const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "once" }] });
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
     const id = launched.details.runs[0].session;
     const waiting = h.execute(CONTROL_TOOL, { action: "wait", sessions: [id, id, id] });
     sessions[0].finish(assistant());
     const result = await waiting;
-    expect(result.details.runs).toHaveLength(1);
-    expect(result.details.runs[0]).toMatchObject({ session: id, status: "done" });
-    expect(result.usage).toEqual(usage());
+    assert.equal(result.details.runs.length, 1);
+    assertShape(result.details.runs[0], { session: id, status: "done" });
+    assert.deepEqual(result.usage, usage());
     const repeated = await h.execute(CONTROL_TOOL, { action: "wait", sessions: [id, id] });
-    expect(repeated.details.runs).toHaveLength(1);
-    expect(repeated.usage).toEqual(usage(0));
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(repeated.details.runs.length, 1);
+    assert.deepEqual(repeated.usage, usage(0));
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
   it("returns mixed finished and active targets in request order, with each unknown id named once", async () => {
@@ -2288,8 +2505,8 @@ describe("extension tools", () => {
       runs: [{ task: "first" }, { task: "second" }, { task: "third" }],
     });
     const [first, second, third] = launched.details.runs.map((run) => run.session);
-    await vi.waitFor(() =>
-      expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(3),
+    await waitFor(() =>
+      assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 3),
     );
     sessions[1].finish(assistant());
     await expectFinished([second]);
@@ -2301,10 +2518,14 @@ describe("extension tools", () => {
     await expectFinished([first]);
     sessions[2].finish(assistant());
     const result = await waiting;
-    expect(result.details.runs.map((run) => run.session)).toEqual([third, second, first]);
+    assert.deepEqual(
+      result.details.runs.map((run) => run.session),
+      [third, second, first],
+    );
     const dispatchId = launched.details.runs[0].dispatchId;
     const text = result.content[0].type === "text" ? result.content[0].text : "";
-    expect(text.split("\n\n")[0]).toBe(
+    assert.equal(
+      text.split("\n\n")[0],
       [
         "wait",
         `- third (session ${third}, dispatchId ${dispatchId}) done`,
@@ -2313,8 +2534,8 @@ describe("extension tools", () => {
         `- first (session ${first}, dispatchId ${dispatchId}) done`,
       ].join("\n"),
     );
-    expect(text.match(/session missing: no such session/g)).toHaveLength(1);
-    expect(result.structuredContent).toEqual({
+    assert.equal(text.match(/session missing: no such session/g)?.length, 1);
+    assert.deepEqual(result.structuredContent, {
       runs: [
         { dispatchId, session: third, name: "third", status: "done", output: "Task complete" },
         {
@@ -2326,9 +2547,9 @@ describe("extension tools", () => {
         { dispatchId, session: first, name: "first", status: "done", output: "Task complete" },
       ],
     });
-    expect(await h.emit(beforeSettle())).toBeUndefined();
+    assert.equal(await h.emit(beforeSettle()), undefined);
     await h.emit({ type: "agent_settled", aborted: false });
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
   it("returns only published targets when a control wait enters already interrupted", async () => {
@@ -2337,8 +2558,8 @@ describe("extension tools", () => {
       runs: [{ task: "live" }, { task: "published" }],
     });
     const [live, published] = launched.details.runs.map((run) => run.session);
-    await vi.waitFor(() =>
-      expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2),
+    await waitFor(() =>
+      assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 2),
     );
     sessions[1].finish(assistant());
     await expectFinished([published]);
@@ -2347,17 +2568,18 @@ describe("extension tools", () => {
       { action: "wait", sessions: [live, published] },
       AbortSignal.abort(),
     );
-    expect(result.details.runs.map((run) => run.session)).toEqual([published]);
-    expect(result.usage).toEqual(usage());
-    expect(sessions[0].abort).not.toHaveBeenCalled();
+    assert.deepEqual(
+      result.details.runs.map((run) => run.session),
+      [published],
+    );
+    assert.deepEqual(result.usage, usage());
+    assert.equal(sessions[0].abort.mock.callCount(), 0);
     const complete = await h.execute(
       CONTROL_TOOL,
       { action: "wait", sessions: [published] },
       AbortSignal.abort(),
     );
-    expect(complete.content).toMatchObject([
-      { type: "text", text: expect.not.stringContaining("Stopped waiting") },
-    ]);
+    assertShape(complete.content, [{ type: "text", text: excluding("Stopped waiting") }]);
   });
 
   it("returns completed results once when a multi-run wait is interrupted", async () => {
@@ -2367,9 +2589,7 @@ describe("extension tools", () => {
         { task: "task B", name: "pending-B" },
       ],
     });
-    await vi.waitFor(() =>
-      expect(sessions.filter((s) => s.prompt.mock.calls.length)).toHaveLength(2),
-    );
+    await waitFor(() => assert.equal(sessions.filter((s) => s.prompt.mock.calls.length).length, 2));
     const ids = launched.details.runs.map((run) => run.session);
     const controller = new AbortController();
     const waiting = h.execute(CONTROL_TOOL, { action: "wait", sessions: ids }, controller.signal);
@@ -2382,79 +2602,85 @@ describe("extension tools", () => {
       }),
     });
     sessions[0].finish(assistant({ content: [{ type: "text", text: "A result" }] }));
-    await vi.waitFor(async () => {
+    await waitForState(async () => {
       const listed = await h.execute(CONTROL_TOOL, { action: "list", sessions: [ids[0]] });
-      expect(listed.content).toEqual([
-        { type: "text", text: expect.stringContaining("idle (last: done") },
-      ]);
+      assertPattern(listed.content, [{ type: "text", text: containing("idle (last: done") }]);
     });
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(h.sendMessage.mock.callCount(), 0);
     controller.abort();
     const interrupted = await waiting;
     const dispatchId = launched.details.runs[0].dispatchId;
     const text = interrupted.content
       .flatMap((item) => (item.type === "text" ? [item.text] : []))
       .join("\n");
-    expect(text).toContain(
-      "wait (interrupted: Stopped waiting; 1 run(s) continue in the background)",
+    assert.ok(
+      text.includes("wait (interrupted: Stopped waiting; 1 run(s) continue in the background)"),
     );
-    expect(text).toContain(`- finished-A (session ${ids[0]}, dispatchId ${dispatchId}) done`);
-    expect(text).toContain(`- pending-B (session ${ids[1]}, dispatchId ${dispatchId}) running`);
-    expect(text).toContain(`[output ${ids[0]} ${dispatchId}]\nA result`);
-    expect(text).not.toContain(`[output ${ids[1]}`);
-    expect(interrupted.details.runs).toMatchObject([
+    assert.ok(text.includes(`- finished-A (session ${ids[0]}, dispatchId ${dispatchId}) done`));
+    assert.ok(text.includes(`- pending-B (session ${ids[1]}, dispatchId ${dispatchId}) running`));
+    assert.ok(text.includes(`[output ${ids[0]} ${dispatchId}]\nA result`));
+    assert.ok(!text.includes(`[output ${ids[1]}`));
+    assertShape(interrupted.details.runs, [
       { session: ids[0], status: "done", output: "A result" },
     ]);
-    expect(interrupted.usage).toEqual(usage());
-    expect((await h.execute(CONTROL_TOOL, { action: "wait", sessions: [ids[0]] })).usage).toEqual(
+    assert.deepEqual(interrupted.usage, usage());
+    assert.deepEqual(
+      (await h.execute(CONTROL_TOOL, { action: "wait", sessions: [ids[0]] })).usage,
       usage(0),
     );
-    expect(sessions[1].abort).not.toHaveBeenCalled();
+    assert.equal(sessions[1].abort.mock.callCount(), 0);
     sessions[1].finish(
       assistant({ usage: usage(3), content: [{ type: "text", text: "B result" }] }),
     );
-    await vi.waitFor(() => expect(h.sendMessage).toHaveBeenCalledTimes(1));
-    expect(h.sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        customType: RESULT_MESSAGE_TYPE,
-        content: expect.stringContaining("B result"),
-        details: {
-          runs: [
-            expect.objectContaining({
-              session: ids[1],
-              status: "done",
-              usage: expect.objectContaining(usage(5)),
-            }),
-          ],
-        },
-      }),
-      { deliverAs: "followUp", triggerTurn: true },
+    await waitFor(() => assert.equal(h.sendMessage.mock.callCount(), 1));
+    assertPattern(
+      h.sendMessage.mock.calls.map((call) => call.arguments),
+      containsItems([
+        [
+          shape({
+            customType: RESULT_MESSAGE_TYPE,
+            content: containing("B result"),
+            details: {
+              runs: [
+                shape({
+                  session: ids[1],
+                  status: "done",
+                  usage: shape(usage(5)),
+                }),
+              ],
+            },
+          }),
+          { deliverAs: "followUp", triggerTurn: true },
+        ],
+      ]),
     );
-    expect((await h.execute(CONTROL_TOOL, { action: "wait", sessions: ids })).usage).toEqual(
+    assert.deepEqual(
+      (await h.execute(CONTROL_TOOL, { action: "wait", sessions: ids })).usage,
       usage(5),
     );
-    expect((await h.execute(CONTROL_TOOL, { action: "wait", sessions: ids })).usage).toEqual(
+    assert.deepEqual(
+      (await h.execute(CONTROL_TOOL, { action: "wait", sessions: ids })).usage,
       usage(0),
     );
-    expect(interrupted.details.runs).toHaveLength(1);
-    expect(interrupted.usage).toEqual(usage());
-    expect(h.sendMessage).toHaveBeenCalledTimes(1);
+    assert.equal(interrupted.details.runs.length, 1);
+    assert.deepEqual(interrupted.usage, usage());
+    assert.equal(h.sendMessage.mock.callCount(), 1);
   });
 
   it("lists scopes and stops all active sessions through the control tool", async () => {
     await h.execute(SUBAGENT_TOOL, { runs: [{ task: "work", name: "worker" }] });
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
     const listed = await h.execute(CONTROL_TOOL, { action: "list" });
-    expect(listed.content).toEqual([
+    assertPattern(listed.content, [
       {
         type: "text",
-        text: expect.stringMatching(/worker: running.*openai\/unique.*medium.*2 tools/),
+        text: matching(/worker: running.*openai\/unique.*medium.*2 tools/),
       },
     ]);
     const stopped = await h.execute(CONTROL_TOOL, { action: "stop" });
-    expect(stopped.details.runs).toMatchObject([{ status: "aborted" }]);
-    expect(sessions[0].abort).toHaveBeenCalledTimes(1);
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assertShape(stopped.details.runs, [{ status: "aborted" }]);
+    assert.equal(sessions[0].abort.mock.callCount(), 1);
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
   it("lists only the requested session ids", async () => {
@@ -2462,9 +2688,7 @@ describe("extension tools", () => {
       runs: [{ task: "first" }, { task: "second" }, { task: "third" }],
     });
     const waiting = waitForRuns(launched);
-    await vi.waitFor(() =>
-      expect(sessions.filter((s) => s.prompt.mock.calls.length)).toHaveLength(3),
-    );
+    await waitFor(() => assert.equal(sessions.filter((s) => s.prompt.mock.calls.length).length, 3));
     for (const session of sessions) session.finish(assistant());
     await waiting;
     const ids = launched.details.runs.map((run) => run.session);
@@ -2473,33 +2697,33 @@ describe("extension tools", () => {
       const text = listed.content
         .flatMap((item) => (item.type === "text" ? [item.text] : []))
         .join("\n");
-      expect(text.split("\n")).toHaveLength(requested.length);
-      for (const id of ids) expect(text.includes(id)).toBe(requested.includes(id));
+      assert.equal(text.split("\n").length, requested.length);
+      for (const id of ids) assert.equal(text.includes(id), requested.includes(id));
     }
   });
 
-  it.each([{ ids: undefined }, { ids: [] }])(
-    "returns an empty list for sessions=$ids",
-    async ({ ids }) => {
+  for (const row of [{ ids: undefined }, { ids: [] }]) {
+    it(`returns an empty list for sessions=${row.ids}`, async () => {
+      const { ids } = row;
       if (ids !== undefined) {
         h.branch.push(entry("saved", SESSION_ENTRY_TYPE, spec()));
         await h.emit({ type: "session_start", reason: "startup" });
       }
       const result = await h.execute(CONTROL_TOOL, { action: "list", sessions: ids });
-      expect(result.isError).toBeUndefined();
-      expect(result.content).toEqual([{ type: "text", text: "No subagent sessions." }]);
-      expect(result.details.runs).toEqual([]);
-      expect(result.structuredContent).toEqual({ sessions: [] });
-      expect(result.usage).toBeUndefined();
-      expect(h.sendMessage).not.toHaveBeenCalled();
-    },
-  );
+      assert.equal(result.isError, undefined);
+      assert.deepEqual(result.content, [{ type: "text", text: "No subagent sessions." }]);
+      assert.deepEqual(result.details.runs, []);
+      assert.deepEqual(result.structuredContent, { sessions: [] });
+      assert.equal(result.usage, undefined);
+      assert.equal(h.sendMessage.mock.callCount(), 0);
+    });
+  }
 
   it("reports UNKNOWN_SESSION when every explicitly listed session id is unknown", async () => {
     h.branch.push(entry("saved", SESSION_ENTRY_TYPE, spec()));
     await h.emit({ type: "session_start", reason: "startup" });
     const result = await h.execute(CONTROL_TOOL, { action: "list", sessions: ["missing"] });
-    expect(result).toEqual({
+    assert.deepEqual(result, {
       isError: true,
       content: [{ type: "text", text: "- session missing: no such session" }],
       details: { runs: [] },
@@ -2515,15 +2739,15 @@ describe("extension tools", () => {
         ],
       },
     });
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
-  it.each([
+  for (const row of [
     { ids: ["missing"], unknown: ["missing"] },
     { ids: ["missing-a", "missing-b", "missing-a"], unknown: ["missing-a", "missing-b"] },
-  ])(
-    "reports no-run and unknown sessions in place for wait with $ids",
-    async ({ ids, unknown }) => {
+  ]) {
+    it(`reports no-run and unknown sessions in place for wait with ${row.ids}`, async () => {
+      const { ids, unknown } = row;
       const saved = spec({ id: "never-ran" });
       h.branch.push(entry("saved", SESSION_ENTRY_TYPE, saved));
       await h.emit({ type: "session_start", reason: "startup" });
@@ -2532,7 +2756,7 @@ describe("extension tools", () => {
         runs: [{ task: "finish", name: "worker" }],
       });
       const [{ session: id, dispatchId }] = launched.details.runs;
-      await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+      await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
       sessions[0].finish(assistant());
       await expectFinished([id]);
 
@@ -2540,8 +2764,8 @@ describe("extension tools", () => {
         action: "wait",
         sessions: [id, saved.id, ...ids],
       });
-      expect(result.isError).toBeUndefined();
-      expect(result.content).toEqual([
+      assert.equal(result.isError, undefined);
+      assert.deepEqual(result.content, [
         {
           type: "text",
           text: [
@@ -2555,9 +2779,9 @@ describe("extension tools", () => {
           ].join("\n"),
         },
       ]);
-      expect(result.details.runs).toMatchObject([{ session: id, status: "done" }]);
-      expect(result.details.runs).toHaveLength(1);
-      expect(result.structuredContent).toEqual({
+      assertShape(result.details.runs, [{ session: id, status: "done" }]);
+      assert.equal(result.details.runs.length, 1);
+      assert.deepEqual(result.structuredContent, {
         runs: [
           { dispatchId, session: id, name: "worker", status: "done", output: "Task complete" },
           {
@@ -2572,15 +2796,15 @@ describe("extension tools", () => {
           })),
         ],
       });
-      expect(sdk.createAgentSession).toHaveBeenCalledTimes(1);
-    },
-  );
+      assert.equal(sdk.createAgentSession.mock.callCount(), 1);
+    });
+  }
 
   it("stops a running session and includes the unknown-session entry once", async () => {
     const launched = await h.execute(SUBAGENT_TOOL, {
       runs: [{ task: "work", name: "worker" }],
     });
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
     const [{ session: id, dispatchId }] = launched.details.runs;
 
     const result = await h.execute(CONTROL_TOOL, {
@@ -2590,12 +2814,13 @@ describe("extension tools", () => {
     const text = result.content
       .flatMap((item) => (item.type === "text" ? [item.text] : []))
       .join("\n");
-    expect(text).toBe(
+    assert.equal(
+      text,
       `stop\n- worker (session ${id}, dispatchId ${dispatchId}) aborted (no output)\n- session missing: no such session`,
     );
-    expect(result.details.runs).toMatchObject([{ session: id, status: "aborted" }]);
-    expect(result.details.runs).toHaveLength(1);
-    expect(result.structuredContent).toEqual({
+    assertShape(result.details.runs, [{ session: id, status: "aborted" }]);
+    assert.equal(result.details.runs.length, 1);
+    assert.deepEqual(result.structuredContent, {
       runs: [
         { dispatchId, session: id, name: "worker", status: "aborted" },
         {
@@ -2605,31 +2830,31 @@ describe("extension tools", () => {
         },
       ],
     });
-    expect(sessions[0].abort).toHaveBeenCalledTimes(1);
+    assert.equal(sessions[0].abort.mock.callCount(), 1);
   });
 
-  it.each([
+  for (const row of [
     { winner: "abort", toolCount: 0, settleCount: 1 },
     { winner: "finish", toolCount: 1, settleCount: 0 },
-  ])(
-    "delivers a stopped queued run exactly once when $winner wins",
-    async ({ winner, toolCount, settleCount }) => {
+  ]) {
+    it(`delivers a stopped queued run exactly once when ${row.winner} wins`, async () => {
+      const { winner, toolCount, settleCount } = row;
       await h.emit({ type: "session_start", reason: "startup" });
       await h.emit({ type: "agent_start" });
       const launched = await h.execute(SUBAGENT_TOOL, {
         runs: Array.from({ length: 5 }, (_, index) => ({ task: `worker ${index + 1}` })),
       });
-      await vi.waitFor(() =>
-        expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(4),
+      await waitFor(() =>
+        assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 4),
       );
       const id = launched.details.runs[4].session;
       const peek = await h.execute(CONTROL_TOOL, { action: "peek", sessions: [id] });
-      expect(peek.details.runs).toMatchObject([{ session: id, status: "queued" }]);
+      assertShape(peek.details.runs, [{ session: id, status: "queued" }]);
 
       const controller = new AbortController();
       if (winner === "finish") {
         // The registry refreshes the status synchronously after handing off the finished run.
-        h.setStatus.mockImplementationOnce(() => controller.abort());
+        h.setStatus.mock.mockImplementationOnce(() => controller.abort());
       }
       const stopping = h.execute(
         CONTROL_TOOL,
@@ -2638,13 +2863,11 @@ describe("extension tools", () => {
       );
       if (winner === "abort") controller.abort();
       const stopped = await stopping;
-      expect(controller.signal.aborted).toBe(true);
+      assert.equal(controller.signal.aborted, true);
 
-      await vi.waitFor(async () => {
+      await waitForState(async () => {
         const listed = await h.execute(CONTROL_TOOL, { action: "list", sessions: [id] });
-        expect(listed.content).toMatchObject([
-          { type: "text", text: expect.stringContaining("idle (last: aborted") },
-        ]);
+        assertShape(listed.content, [{ type: "text", text: containing("idle (last: aborted") }]);
       });
       const draft = await h.emit(beforeSettle());
       await h.emit({ type: "agent_settled", aborted: false });
@@ -2671,42 +2894,41 @@ describe("extension tools", () => {
           : [];
       const toolRuns = matchingRuns(stopped);
       const settleRuns = entries.flatMap(matchingRuns);
-      const followUpRuns = h.sendMessage.mock.calls.flatMap(([message]) => matchingRuns(message));
+      const followUpRuns = h.sendMessage.mock.calls.flatMap(({ arguments: [message] }) =>
+        matchingRuns(message),
+      );
       const delivered = [...toolRuns, ...settleRuns, ...followUpRuns];
-      expect(
-        delivered.length,
-        `tool=${toolRuns.length}, settle=${settleRuns.length}, follow-ups=${followUpRuns.length}`,
-      ).toBe(1);
-      expect(toolRuns).toHaveLength(toolCount);
-      expect(settleRuns).toHaveLength(settleCount);
-      expect(followUpRuns).toHaveLength(0);
-      expect(delivered).toMatchObject([{ status: "aborted" }]);
-    },
-  );
+      assert.equal(delivered.length, 1);
+      assert.equal(toolRuns.length, toolCount);
+      assert.equal(settleRuns.length, settleCount);
+      assert.equal(followUpRuns.length, 0);
+      assertShape(delivered, [{ status: "aborted" }]);
+    });
+  }
 
-  it.each([false, true])(
-    "appends the unknown-session note after a wait timeout, finished report=%s",
-    async (includeFinished) => {
-      vi.useFakeTimers();
+  for (const row of [false, true]) {
+    it(`appends the unknown-session note after a wait timeout, finished report=${JSON.stringify(row)}`, async () => {
+      const includeFinished = row;
+      fakeTimers();
       const launched = await h.execute(SUBAGENT_TOOL, {
         runs: [
           { task: "first", name: "finished" },
           { task: "second", name: "running" },
         ],
       });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(2);
+      await advance(0);
+      assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 2);
       const ids = launched.details.runs.map((run) => run.session);
       const dispatchId = launched.details.runs[0].dispatchId;
       sessions[0].finish(assistant());
-      await vi.advanceTimersByTimeAsync(0);
+      await advance(0);
       await expectFinished([ids[0]]);
       const waiting = h.execute(CONTROL_TOOL, {
         action: "wait",
         sessions: [...(includeFinished ? ids : [ids[1]]), "missing"],
         timeout: 5,
       });
-      await vi.advanceTimersByTimeAsync(5000);
+      await advance(5000);
       const result = await waiting;
       const expectedLines = [
         "wait (timeout: Waited 5s; 1 run(s) are still running in the background)",
@@ -2719,19 +2941,21 @@ describe("extension tools", () => {
         ...(includeFinished ? ["", `[output ${ids[0]} ${dispatchId}]`, "Task complete"] : []),
       ];
       const text = result.content[0].type === "text" ? result.content[0].text : "";
-      expect(text).toBe(expectedLines.join("\n"));
-      expect(result.details.runs).toMatchObject(
+      assert.equal(text, expectedLines.join("\n"));
+      assertShape(
+        result.details.runs,
         includeFinished ? [{ session: ids[0], status: "done" }] : [],
       );
-      expect(result.details.runs).toHaveLength(includeFinished ? 1 : 0);
-      expect(
+      assert.equal(result.details.runs.length, includeFinished ? 1 : 0);
+      assertShape(
         (await h.execute(CONTROL_TOOL, { action: "peek", sessions: [ids[1]] })).details.runs,
-      ).toMatchObject([{ session: ids[1], status: "running" }]);
-      expect(sessions[1].abort).not.toHaveBeenCalled();
-    },
-  );
+        [{ session: ids[1], status: "running" }],
+      );
+      assert.equal(sessions[1].abort.mock.callCount(), 0);
+    });
+  }
 
-  it.each([
+  for (const row of [
     {
       action: "wait" as const,
       sessions: undefined,
@@ -2835,31 +3059,31 @@ describe("extension tools", () => {
         ],
       },
     },
-  ])(
-    "handles empty or unmatched targets for $action with sessions=$sessions",
-    async ({ action, sessions: ids, isError, text, structured }) => {
+  ]) {
+    it(`handles empty or unmatched targets for ${row.action} with sessions=${row.sessions}`, async () => {
+      const { action, sessions: ids, isError, text, structured } = row;
       h.branch.push(entry("saved", SESSION_ENTRY_TYPE, spec({ id: "never-ran" })));
       await h.emit({ type: "session_start", reason: "startup" });
       const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "already finished" }] });
       const waiting = waitForRuns(launched);
-      await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+      await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
       sessions[0].finish(assistant());
       await waiting;
       const result = await h.execute(CONTROL_TOOL, { action, sessions: ids });
-      expect(result.isError).toBe(isError);
-      expect(result.content).toEqual([{ type: "text", text }]);
-      expect(result.details.runs).toEqual([]);
-      expect(result.structuredContent).toEqual(structured);
-      expect(result.usage).toBeUndefined();
-      expect(h.sendMessage).not.toHaveBeenCalled();
-    },
-  );
+      assert.equal(result.isError, isError);
+      assert.deepEqual(result.content, [{ type: "text", text }]);
+      assert.deepEqual(result.details.runs, []);
+      assert.deepEqual(result.structuredContent, structured);
+      assert.equal(result.usage, undefined);
+      assert.equal(h.sendMessage.mock.callCount(), 0);
+    });
+  }
 
   describe("peek control tool", () => {
     const startedAtMs = 1_700_000_000_000;
 
     beforeEach(() => {
-      vi.spyOn(Date, "now").mockReturnValue(startedAtMs);
+      clock = mock.method(Date, "now", () => startedAtMs);
     });
 
     it("distinguishes a restored idle session from an unknown id without opening it", async () => {
@@ -2877,12 +3101,12 @@ describe("extension tools", () => {
       const text = result.content
         .flatMap((part) => (part.type === "text" ? [part.text] : []))
         .join("\n");
-      expect(text).toContain("saved worker (session restored): idle");
-      expect(text).toContain("session missing: no such session");
-      expect(text).not.toContain("session restored: no such session");
-      expect(result.details.runs).toEqual([]);
-      expect(result.usage).toBeUndefined();
-      expect(sdk.createAgentSession).not.toHaveBeenCalled();
+      assert.ok(text.includes("saved worker (session restored): idle"));
+      assert.ok(text.includes("session missing: no such session"));
+      assert.ok(!text.includes("session restored: no such session"));
+      assert.deepEqual(result.details.runs, []);
+      assert.equal(result.usage, undefined);
+      assert.equal(sdk.createAgentSession.mock.callCount(), 0);
     });
 
     it("defaults to active sessions and reports requested finished and unknown sessions in order", async () => {
@@ -2893,8 +3117,8 @@ describe("extension tools", () => {
           { task: "finish", name: "finished" },
         ],
       });
-      await vi.waitFor(() =>
-        expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(3),
+      await waitFor(() =>
+        assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 3),
       );
       const ids = launched.details.runs.map((run) => run.session);
       const dispatchId = launched.details.runs[0].dispatchId;
@@ -2902,23 +3126,23 @@ describe("extension tools", () => {
       await expectFinished([ids[2]]);
 
       const result = await h.execute(CONTROL_TOOL, { action: "peek" });
-      expect(result.content).toEqual([
+      assert.deepEqual(result.content, [
         {
           type: "text",
           text: `### alpha (session ${ids[0]}, dispatchId ${dispatchId}): running, for 0s\n\nTask: inspect\n\n---\n\n### beta (session ${ids[1]}, dispatchId ${dispatchId}): running, for 0s\n\nTask: review`,
         },
       ]);
-      expect(result.details.runs).toMatchObject([
+      assertShape(result.details.runs, [
         { session: ids[0], status: "running" },
         { session: ids[1], status: "running" },
       ]);
-      expect(result.usage).toBeUndefined();
+      assert.equal(result.usage, undefined);
 
       const selected = await h.execute(CONTROL_TOOL, {
         action: "peek",
         sessions: [ids[1], ids[2], "missing"],
       });
-      expect(selected.content).toEqual([
+      assert.deepEqual(selected.content, [
         {
           type: "text",
           text: [
@@ -2928,24 +3152,24 @@ describe("extension tools", () => {
           ].join("\n\n---\n\n"),
         },
       ]);
-      expect(selected.details.runs).toMatchObject([{ session: ids[1], status: "running" }]);
-      expect(selected.usage).toBeUndefined();
+      assertShape(selected.details.runs, [{ session: ids[1], status: "running" }]);
+      assert.equal(selected.usage, undefined);
     });
 
-    it.each([{ sessions: undefined }, { sessions: [] }])(
-      "returns no runs for empty targets $sessions",
-      async ({ sessions: ids }) => {
+    for (const row of [{ sessions: undefined }, { sessions: [] }]) {
+      it(`returns no runs for empty targets ${row.sessions}`, async () => {
+        const { sessions: ids } = row;
         if (ids !== undefined) {
           await h.execute(SUBAGENT_TOOL, { runs: [{ task: "still active" }] });
-          await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+          await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
         }
-        expect(await h.execute(CONTROL_TOOL, { action: "peek", sessions: ids })).toEqual({
+        assert.deepEqual(await h.execute(CONTROL_TOOL, { action: "peek", sessions: ids }), {
           content: [{ type: "text", text: "No running subagents." }],
           details: { runs: [] },
           structuredContent: { runs: [] },
         });
-      },
-    );
+      });
+    }
 
     it("reports a queued run without a duration or activity and does not open it", async () => {
       const launched = await h.execute(SUBAGENT_TOOL, {
@@ -2954,27 +3178,27 @@ describe("extension tools", () => {
           name: `worker-${index}`,
         })),
       });
-      await vi.waitFor(() =>
-        expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(4),
+      await waitFor(() =>
+        assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 4),
       );
       const { session: id, dispatchId } = launched.details.runs[4];
       const result = await h.execute(CONTROL_TOOL, { action: "peek", sessions: [id] });
-      expect(result.content).toEqual([
+      assert.deepEqual(result.content, [
         {
           type: "text",
           text: `### worker-4 (session ${id}, dispatchId ${dispatchId}): queued\n\nTask: task-4\n\nWaiting for a free slot; at most 4 runs work at once.`,
         },
       ]);
-      expect(result.details.runs).toMatchObject([{ session: id, status: "queued", items: [] }]);
-      expect(result.details.runs[0].startedAt).toBeUndefined();
-      expect(sdk.createAgentSession).toHaveBeenCalledTimes(4);
+      assertShape(result.details.runs, [{ session: id, status: "queued", items: [] }]);
+      assert.equal(result.details.runs[0].startedAt, undefined);
+      assert.equal(sdk.createAgentSession.mock.callCount(), 4);
     });
 
     it("normalizes and truncates task, speech and tool arguments to 300-character previews", async () => {
       const launched = await h.execute(SUBAGENT_TOOL, {
         runs: [{ task: `  ${"t".repeat(301)}\n tail`, name: "worker" }],
       });
-      await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+      await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
       const [{ session, dispatchId }] = launched.details.runs;
       const args = { command: "c".repeat(301) };
       sessions[0].emit({
@@ -2987,7 +3211,7 @@ describe("extension tools", () => {
         }),
       });
       const result = await h.execute(CONTROL_TOOL, { action: "peek" });
-      expect(result.content).toEqual([
+      assert.deepEqual(result.content, [
         {
           type: "text",
           text: [
@@ -3003,53 +3227,59 @@ describe("extension tools", () => {
       ]);
     });
 
-    it.each([false, true])(
-      "preserves follow-up delivery and later wait usage, parent busy=%s",
-      async (busy) => {
+    for (const row of [false, true]) {
+      it(`preserves follow-up delivery and later wait usage, parent busy=${JSON.stringify(row)}`, async () => {
+        const busy = row;
         if (busy) await h.emit({ type: "agent_start" });
         const launched = await h.execute(SUBAGENT_TOOL, {
           runs: [{ task: "work", name: "worker" }],
         });
-        await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+        await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
         const id = launched.details.runs[0].session;
         sessions[0].emit({
           type: "message_end",
           message: assistant({ usage: usage(2), content: [{ type: "text", text: "Working" }] }),
         });
         const peek = await h.execute(CONTROL_TOOL, { action: "peek" });
-        expect(peek.usage).toBeUndefined();
-        expect(sessions[0].abort).not.toHaveBeenCalled();
-        expect(h.sendMessage).not.toHaveBeenCalled();
+        assert.equal(peek.usage, undefined);
+        assert.equal(sessions[0].abort.mock.callCount(), 0);
+        assert.equal(h.sendMessage.mock.callCount(), 0);
 
         sessions[0].finish(assistant({ usage: usage(3) }));
         await expectFinished([id]);
         const finishedPeek = await h.execute(CONTROL_TOOL, { action: "peek", sessions: [id] });
-        expect(finishedPeek.details.runs).toEqual([]);
-        expect(finishedPeek.usage).toBeUndefined();
+        assert.deepEqual(finishedPeek.details.runs, []);
+        assert.equal(finishedPeek.usage, undefined);
         if (busy) {
-          expect(h.sendMessage).not.toHaveBeenCalled();
+          assert.equal(h.sendMessage.mock.callCount(), 0);
           await h.emit({ type: "agent_settled", aborted: false });
         }
-        expect(h.sendMessage).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({
-            details: { runs: [expect.objectContaining({ session: id, status: "done" })] },
-          }),
-          { deliverAs: "followUp", triggerTurn: true },
+        assertPattern(
+          h.sendMessage.mock.calls.map((call) => call.arguments),
+          [
+            [
+              shape({
+                details: { runs: [shape({ session: id, status: "done" })] },
+              }),
+              { deliverAs: "followUp", triggerTurn: true },
+            ],
+          ],
         );
-        expect(peek.details.runs).toMatchObject([
+        assertShape(peek.details.runs, [
           { session: id, status: "running", output: "Working", usage: usage(2) },
         ]);
         const waited = await h.execute(CONTROL_TOOL, { action: "wait", sessions: [id] });
-        expect(waited.details.runs).toMatchObject([
+        assertShape(waited.details.runs, [
           { session: id, status: "done", output: "Task complete" },
         ]);
-        expect(waited.usage).toEqual(usage(5));
-        expect((await h.execute(CONTROL_TOOL, { action: "wait", sessions: [id] })).usage).toEqual(
+        assert.deepEqual(waited.usage, usage(5));
+        assert.deepEqual(
+          (await h.execute(CONTROL_TOOL, { action: "wait", sessions: [id] })).usage,
           usage(0),
         );
-        expect(h.sendMessage).toHaveBeenCalledTimes(1);
-      },
-    );
+        assert.equal(h.sendMessage.mock.callCount(), 1);
+      });
+    }
 
     describe("running reports", () => {
       let id: string;
@@ -3061,10 +3291,10 @@ describe("extension tools", () => {
         });
         id = launched.details.runs[0].session;
         dispatchId = launched.details.runs[0].dispatchId;
-        await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+        await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
       });
 
-      it.each([
+      for (const row of [
         [1499, "1s"],
         [1500, "2s"],
         [59499, "59s"],
@@ -3073,57 +3303,60 @@ describe("extension tools", () => {
         [3599499, "59m59s"],
         [3599500, "1h0m"],
         [3661000, "1h1m"],
-      ] as const)(
-        "formats %i elapsed milliseconds as %s and omits zero usage",
-        async (elapsedMs, duration) => {
-          vi.mocked(Date.now).mockReturnValue(startedAtMs + elapsedMs);
+      ] as const) {
+        it(`formats ${row[0]} elapsed milliseconds as ${row[1]} and omits zero usage`, async () => {
+          const [elapsedMs, duration] = row;
+          clock.mock.mockImplementation(() => startedAtMs + elapsedMs);
           sessions[0].emit({ type: "agent_start" });
           const result = await h.execute(CONTROL_TOOL, { action: "peek" });
-          expect(result.content).toEqual([
+          assert.deepEqual(result.content, [
             {
               type: "text",
               text: `### worker (session ${id}, dispatchId ${dispatchId}): running, for ${duration}\n\nTask: Inspect progress`,
             },
           ]);
-        },
-      );
+        });
+      }
 
-      it.each([
+      for (const row of [
         [14_999, ""],
         [15_000, ", quiet for 15s"],
-      ] as const)(
-        "applies the quiet threshold from the start without session events after %i ms",
-        async (elapsedMs, quiet) => {
-          vi.mocked(Date.now).mockReturnValue(startedAtMs + elapsedMs);
+      ] as const) {
+        it(`applies the quiet threshold from the start without session events after ${JSON.stringify(row)} ms`, async () => {
+          const [elapsedMs, quiet] = row;
+          clock.mock.mockImplementation(() => startedAtMs + elapsedMs);
           const result = await h.execute(CONTROL_TOOL, { action: "peek" });
-          expect(result.content).toEqual([
+          assert.deepEqual(result.content, [
             {
               type: "text",
               text: `### worker (session ${id}, dispatchId ${dispatchId}): running, for 15s${quiet}\n\nTask: Inspect progress`,
             },
           ]);
-          expect(result.details.runs).toMatchObject([
+          assertShape(result.details.runs, [
             { session: id, status: "running", startedAt: startedAtMs, items: [] },
           ]);
-        },
-      );
+        });
+      }
 
-      it.each([
+      for (const row of [
         { turns: 1, label: "1 turn" },
         { turns: 2, label: "2 turns" },
-      ])("reports $label and formatted context", async ({ turns, label }) => {
-        vi.mocked(Date.now).mockReturnValue(startedAtMs + 65000);
-        for (let turn = 0; turn < turns; turn++) {
-          sessions[0].endTurn(assistant({ usage: { ...usage(), totalTokens: 1500 } }));
-        }
-        const result = await h.execute(CONTROL_TOOL, { action: "peek" });
-        expect(result.content).toEqual([
-          {
-            type: "text",
-            text: expect.stringContaining(`running, for 1m5s, ${label}, context 1.5k tokens\n`),
-          },
-        ]);
-      });
+      ]) {
+        it(`reports ${row.label} and formatted context`, async () => {
+          const { turns, label } = row;
+          clock.mock.mockImplementation(() => startedAtMs + 65000);
+          for (let turn = 0; turn < turns; turn++) {
+            sessions[0].endTurn(assistant({ usage: { ...usage(), totalTokens: 1500 } }));
+          }
+          const result = await h.execute(CONTROL_TOOL, { action: "peek" });
+          assertPattern(result.content, [
+            {
+              type: "text",
+              text: containing(`running, for 1m5s, ${label}, context 1.5k tokens\n`),
+            },
+          ]);
+        });
+      }
 
       it("reports context tokens when the provider omits the total", async () => {
         sessions[0].endTurn(
@@ -3133,10 +3366,8 @@ describe("extension tools", () => {
           }),
         );
         const result = await h.execute(CONTROL_TOOL, { action: "peek", sessions: [id] });
-        expect(result.details.runs).toMatchObject([{ session: id, status: "running" }]);
-        expect(result.content).toEqual([
-          { type: "text", text: expect.stringContaining("context 35 tokens") },
-        ]);
+        assertShape(result.details.runs, [{ session: id, status: "running" }]);
+        assertPattern(result.content, [{ type: "text", text: containing("context 35 tokens") }]);
       });
 
       it("reports each tool call state by id with duration and indented output", async () => {
@@ -3152,7 +3383,7 @@ describe("extension tools", () => {
             content: [{ type: "text", text: "Inspecting\n the code" }, ...calls],
           }),
         });
-        vi.mocked(Date.now).mockReturnValue(startedAtMs + 1000);
+        clock.mock.mockImplementation(() => startedAtMs + 1000);
         for (const call of calls.slice(1)) {
           sessions[0].emit({
             type: "tool_execution_start",
@@ -3171,7 +3402,7 @@ describe("extension tools", () => {
             details: {},
           },
         });
-        vi.mocked(Date.now).mockReturnValue(startedAtMs + 3500);
+        clock.mock.mockImplementation(() => startedAtMs + 3500);
         sessions[0].emit({
           type: "tool_execution_end",
           toolCallId: "done",
@@ -3179,7 +3410,7 @@ describe("extension tools", () => {
           isError: false,
           result: { content: [], details: {} },
         });
-        vi.mocked(Date.now).mockReturnValue(startedAtMs + 5000);
+        clock.mock.mockImplementation(() => startedAtMs + 5000);
         sessions[0].emit({
           type: "tool_execution_end",
           toolCallId: "failed",
@@ -3187,9 +3418,9 @@ describe("extension tools", () => {
           isError: true,
           result: { content: [{ type: "text", text: "Error detail" }], details: {} },
         });
-        vi.mocked(Date.now).mockReturnValue(startedAtMs + 6000);
+        clock.mock.mockImplementation(() => startedAtMs + 6000);
         const result = await h.execute(CONTROL_TOOL, { action: "peek" });
-        expect(result.content).toEqual([
+        assert.deepEqual(result.content, [
           {
             type: "text",
             text: [
@@ -3211,13 +3442,13 @@ describe("extension tools", () => {
         ]);
       });
 
-      it.each([
+      for (const row of [
         { prefix: "", marker: "", isError: false },
         { prefix: "discarded\n", marker: "...", isError: false },
         { prefix: "discarded\n", marker: "...", isError: true },
-      ])(
-        "shows full running output and a 300-code-point finished tail, prefix=$prefix, isError=$isError",
-        async ({ prefix, marker, isError }) => {
+      ]) {
+        it(`shows full running output and a 300-code-point finished tail, prefix=${row.prefix}, isError=${row.isError}`, async () => {
+          const { prefix, marker, isError } = row;
           const suffix = `${"😀".repeat(298)}\n終`;
           const output = prefix + suffix;
           const result = { content: [{ type: "text", text: output }], details: {} };
@@ -3241,10 +3472,10 @@ describe("extension tools", () => {
             partialResult: result,
           });
           const running = await h.execute(CONTROL_TOOL, { action: "peek" });
-          expect(running.content).toEqual([
+          assertPattern(running.content, [
             {
               type: "text",
-              text: expect.stringContaining(
+              text: containing(
                 `- bash {}: running for 0s\n    ${output.replaceAll("\n", "\n    ")}`,
               ),
             },
@@ -3257,7 +3488,7 @@ describe("extension tools", () => {
             isError,
           });
           const finished = await h.execute(CONTROL_TOOL, { action: "peek" });
-          expect(finished.content).toEqual([
+          assert.deepEqual(finished.content, [
             {
               type: "text",
               text: [
@@ -3272,16 +3503,16 @@ describe("extension tools", () => {
               ].join("\n"),
             },
           ]);
-        },
-      );
+        });
+      }
 
-      it.each([
+      for (const row of [
         { limit: undefined, count: 10 },
         { limit: 3, count: 3 },
         { limit: 50, count: 12 },
-      ])(
-        "reports the last $count activities oldest first for limit=$limit without trimming details",
-        async ({ limit, count }) => {
+      ]) {
+        it(`reports the last ${row.count} activities oldest first for limit=${row.limit} without trimming details`, async () => {
+          const { limit, count } = row;
           sessions[0].emit({
             type: "message_end",
             message: assistant({
@@ -3295,37 +3526,45 @@ describe("extension tools", () => {
           const text = result.content
             .flatMap((part) => (part.type === "text" ? [part.text] : []))
             .join("\n");
-          expect(text).toContain(`Recent activity (last ${count} of 12, oldest first):`);
-          expect(text.split("\n").filter((line) => line.startsWith("- said:"))).toEqual(
+          assert.ok(text.includes(`Recent activity (last ${count} of 12, oldest first):`));
+          assert.deepEqual(
+            text.split("\n").filter((line) => line.startsWith("- said:")),
             Array.from({ length: count }, (_, index) => `- said: entry-${12 - count + index}`),
           );
-          expect(result.details.runs[0].items).toHaveLength(12);
-        },
-      );
+          assert.equal(result.details.runs[0].items.length, 12);
+        });
+      }
     });
   });
 
-  it.each([
+  for (const row of [
     { message: undefined, preview: undefined },
     { message: "  Focus\nonly\ton API\r\n ", preview: "Focus only on API" },
     { message: "x".repeat(120), preview: "x".repeat(120) },
     { message: "x".repeat(121), preview: `${"x".repeat(120)}...` },
-  ])("renders the steering message preview: $preview", ({ message, preview }) => {
-    const render = h.tools.get(CONTROL_TOOL)?.renderCall;
-    if (!render) throw new Error("Missing control call renderer");
-    const fg = vi.spyOn(h.ctx.ui.theme, "fg");
-    const card = render(
-      { action: "steer", sessions: ["session-1"], message },
-      h.ctx.ui.theme,
-      stub<Parameters<typeof render>[2]>({}),
-    );
-    const lines = card.render(200).map((line) => stripVTControlCharacters(line).trimEnd());
-    expect(lines).toEqual([
-      "subagent steer session-1",
-      ...(preview === undefined ? [] : [`  ${preview}`]),
-    ]);
-    if (preview !== undefined) expect(fg).toHaveBeenCalledWith("dim", preview);
-  });
+  ]) {
+    it(`renders the steering message preview: ${row.preview}`, () => {
+      const { message, preview } = row;
+      const render = h.tools.get(CONTROL_TOOL)?.renderCall;
+      if (!render) throw new Error("Missing control call renderer");
+      const fg = mock.method(h.ctx.ui.theme, "fg");
+      const card = render(
+        { action: "steer", sessions: ["session-1"], message },
+        h.ctx.ui.theme,
+        stub<Parameters<typeof render>[2]>({ ...hints }),
+      );
+      const lines = card.render(200).map((line) => stripVTControlCharacters(line).trimEnd());
+      assert.deepEqual(lines, [
+        "subagent steer session-1",
+        ...(preview === undefined ? [] : [`  ${preview}`]),
+      ]);
+      if (preview !== undefined)
+        assertPattern(
+          fg.mock.calls.map((call) => call.arguments),
+          containsItems([["dim", preview]]),
+        );
+    });
+  }
 
   describe("steering control tool", () => {
     let runs: RunRecord[];
@@ -3339,8 +3578,8 @@ describe("extension tools", () => {
         ],
       });
       runs = launched.details.runs;
-      await vi.waitFor(() =>
-        expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(3),
+      await waitFor(() =>
+        assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 3),
       );
       sessions[2].finish(assistant());
       await expectFinished([runs[2].session]);
@@ -3350,12 +3589,21 @@ describe("extension tools", () => {
       const message = "Focus on API changes\nKeep existing work";
       const result = await h.execute(CONTROL_TOOL, { action: "steer", message });
       for (const session of sessions.slice(0, 2)) {
-        expect(session.steer).toHaveBeenCalledExactlyOnceWith(message, undefined, {
-          source: "extension",
-        });
+        assert.deepEqual(
+          session.steer.mock.calls.map((call) => call.arguments),
+          [
+            [
+              message,
+              undefined,
+              {
+                source: "extension",
+              },
+            ],
+          ],
+        );
       }
-      expect(sessions[2].steer).not.toHaveBeenCalled();
-      expect(result).toEqual({
+      assert.equal(sessions[2].steer.mock.callCount(), 0);
+      assert.deepEqual(result, {
         content: [
           {
             type: "text",
@@ -3373,10 +3621,19 @@ describe("extension tools", () => {
         sessions: [runs[1].session],
         message: "Check the API",
       });
-      expect(sessions[1].steer).toHaveBeenCalledExactlyOnceWith("Check the API", undefined, {
-        source: "extension",
-      });
-      for (const index of [0, 2]) expect(sessions[index].steer).not.toHaveBeenCalled();
+      assert.deepEqual(
+        sessions[1].steer.mock.calls.map((call) => call.arguments),
+        [
+          [
+            "Check the API",
+            undefined,
+            {
+              source: "extension",
+            },
+          ],
+        ],
+      );
+      for (const index of [0, 2]) assert.equal(sessions[index].steer.mock.callCount(), 0);
     });
 
     it("starts every delivery before awaiting a slow input hook", async () => {
@@ -3384,7 +3641,7 @@ describe("extension tools", () => {
       const input = new Promise<void>((resolve) => {
         release = resolve;
       });
-      sessions[0].steer.mockImplementationOnce(async () => {
+      sessions[0].steer.mock.mockImplementationOnce(async () => {
         await input;
         return "queued";
       });
@@ -3396,10 +3653,19 @@ describe("extension tools", () => {
         release();
       }
       const result = await sending;
-      expect(sessions[1].steer).toHaveBeenCalledExactlyOnceWith("Check both", undefined, {
-        source: "extension",
-      });
-      expect(JSON.stringify(result.content)).toContain(`beta (session ${runs[1].session})`);
+      assert.deepEqual(
+        sessions[1].steer.mock.calls.map((call) => call.arguments),
+        [
+          [
+            "Check both",
+            undefined,
+            {
+              source: "extension",
+            },
+          ],
+        ],
+      );
+      assert.ok(JSON.stringify(result.content).includes(`beta (session ${runs[1].session})`));
     });
 
     it("rejects all steering targets when any session is unknown", async () => {
@@ -3408,7 +3674,7 @@ describe("extension tools", () => {
         sessions: [runs[0].session, runs[2].session, "missing-id"],
         message: "Check the API",
       });
-      expect(result).toEqual({
+      assert.deepEqual(result, {
         isError: true,
         content: [{ type: "text", text: 'Unknown subagent session "missing-id".' }],
         details: { runs: [] },
@@ -3418,7 +3684,7 @@ describe("extension tools", () => {
           message: 'Unknown subagent session "missing-id".',
         },
       });
-      for (const session of sessions) expect(session.steer).not.toHaveBeenCalled();
+      for (const session of sessions) assert.equal(session.steer.mock.callCount(), 0);
     });
 
     it("steers the running target and reports the finished target as missed", async () => {
@@ -3431,34 +3697,45 @@ describe("extension tools", () => {
         message,
       });
 
-      expect(sessions[0].steer).toHaveBeenCalledExactlyOnceWith(message, undefined, {
-        source: "extension",
-      });
-      expect(sessions[1].steer).not.toHaveBeenCalled();
-      expect(sessions[2].steer).not.toHaveBeenCalled();
+      assert.deepEqual(
+        sessions[0].steer.mock.calls.map((call) => call.arguments),
+        [
+          [
+            message,
+            undefined,
+            {
+              source: "extension",
+            },
+          ],
+        ],
+      );
+      assert.equal(sessions[1].steer.mock.callCount(), 0);
+      assert.equal(sessions[2].steer.mock.callCount(), 0);
       const [steered, missed] = result.content
         .flatMap((part) => (part.type === "text" ? [part.text] : []))
         .join("\n")
         .split("\n\n");
-      expect(steered).toContain(`Steered alpha (session ${running})`);
-      expect(steered).not.toContain(finished);
-      expect(missed).toContain(`finished (session ${finished})`);
-      expect(missed).not.toContain(running);
-      expect(result.structuredContent).toEqual({
+      assert.ok(steered.includes(`Steered alpha (session ${running})`));
+      assert.ok(!steered.includes(finished));
+      assert.ok(missed.includes(`finished (session ${finished})`));
+      assert.ok(!missed.includes(running));
+      assert.deepEqual(result.structuredContent, {
         steered: [running],
         skipped: [finished],
       });
     });
 
     it("isolates an input hook failure in failures without losing steered or skipped siblings", async () => {
-      sessions[1].steer.mockRejectedValueOnce(new Error("Hook rejected input"));
+      sessions[1].steer.mock.mockImplementationOnce(async () =>
+        Promise.reject(new Error("Hook rejected input")),
+      );
       const partial = await h.execute(CONTROL_TOOL, {
         action: "steer",
         sessions: [runs[0].session, runs[1].session, runs[2].session, runs[0].session],
         message: "Check everything",
       });
-      expect(partial.isError).toBeUndefined();
-      expect(partial.structuredContent).toEqual({
+      assert.equal(partial.isError, undefined);
+      assert.deepEqual(partial.structuredContent, {
         steered: [runs[0].session],
         skipped: [runs[2].session],
         failures: [
@@ -3470,24 +3747,30 @@ describe("extension tools", () => {
         ],
       });
       const partialText = partial.content[0].type === "text" ? partial.content[0].text : "";
-      expect(partialText).toContain(`Steered alpha (session ${runs[0].session}).`);
-      expect(partialText).toContain(
-        `Did not get the message (already finished or stopping): finished (session ${runs[2].session})`,
+      assert.ok(partialText.includes(`Steered alpha (session ${runs[0].session}).`));
+      assert.ok(
+        partialText.includes(
+          `Did not get the message (already finished or stopping): finished (session ${runs[2].session})`,
+        ),
       );
-      expect(partialText).toContain(
-        `Delivery could not be confirmed: beta (session ${runs[1].session}): Hook rejected input.`,
+      assert.ok(
+        partialText.includes(
+          `Delivery could not be confirmed: beta (session ${runs[1].session}): Hook rejected input.`,
+        ),
       );
 
-      sessions[1].steer.mockRejectedValueOnce(new Error("Hook rejected again"));
+      sessions[1].steer.mock.mockImplementationOnce(async () =>
+        Promise.reject(new Error("Hook rejected again")),
+      );
       const allFailed = await h.execute(CONTROL_TOOL, {
         action: "steer",
         sessions: [runs[1].session, runs[2].session],
         message: "Retry failed target",
       });
-      expect(allFailed.isError).toBe(true);
-      expect(allFailed.structuredContent).toEqual({
+      assert.equal(allFailed.isError, true);
+      assertPattern(allFailed.structuredContent, {
         error: "STEER_FAILED",
-        message: expect.stringContaining("Steering delivery failed and could not be confirmed"),
+        message: containing("Steering delivery failed and could not be confirmed"),
         skipped: [runs[2].session],
         failures: [
           {
@@ -3499,11 +3782,11 @@ describe("extension tools", () => {
       });
     });
 
-    it.each([undefined, "", " \t\r\n "])(
-      "rejects an empty steering message %j",
-      async (message) => {
+    for (const row of [undefined, "", " \t\r\n "]) {
+      it(`rejects an empty steering message ${JSON.stringify(row)}`, async () => {
+        const message = row;
         const result = await h.execute(CONTROL_TOOL, { action: "steer", message });
-        expect(result).toEqual({
+        assert.deepEqual(result, {
           isError: true,
           content: [{ type: "text", text: "steer needs a message." }],
           details: { runs: [] },
@@ -3512,20 +3795,20 @@ describe("extension tools", () => {
             message: "steer needs a message.",
           },
         });
-        for (const session of sessions) expect(session.steer).not.toHaveBeenCalled();
-      },
-    );
+        for (const session of sessions) assert.equal(session.steer.mock.callCount(), 0);
+      });
+    }
 
-    it.each([{ sessions: undefined }, { sessions: [] }])(
-      "rejects steering without targets, sessions=$sessions",
-      async ({ sessions: ids }) => {
+    for (const row of [{ sessions: undefined }, { sessions: [] }]) {
+      it(`rejects steering without targets, sessions=${row.sessions}`, async () => {
+        const { sessions: ids } = row;
         if (ids === undefined) await h.execute(CONTROL_TOOL, { action: "stop" });
         const result = await h.execute(CONTROL_TOOL, {
           action: "steer",
           sessions: ids,
           message: "Check the API",
         });
-        expect(result).toEqual({
+        assert.deepEqual(result, {
           isError: true,
           content: [{ type: "text", text: "No running subagents." }],
           details: { runs: [] },
@@ -3534,9 +3817,9 @@ describe("extension tools", () => {
             message: "No running subagents.",
           },
         });
-        for (const session of sessions) expect(session.steer).not.toHaveBeenCalled();
-      },
-    );
+        for (const session of sessions) assert.equal(session.steer.mock.callCount(), 0);
+      });
+    }
   });
 
   it("delivers steering in order across session opening", async () => {
@@ -3548,16 +3831,15 @@ describe("extension tools", () => {
     const firstInput = new Promise<void>((resolve) => {
       resumeFirstInput = resolve;
     });
-    const input = vi.fn(async (message: string) => {
+    const input = mock.fn(async (message: string) => {
       if (message === "first") await firstInput;
     });
     const received: string[] = [];
-    const create = sdk.createAgentSession.getMockImplementation();
-    if (!create) throw new Error("Missing createAgentSession mock implementation");
-    sdk.createAgentSession.mockImplementationOnce(async (options) => {
+    const create = sdk.createAgentSession;
+    sdk.createAgentSession.mock.mockImplementationOnce(async (options) => {
       await opening;
       const result = await create(options);
-      result.session.steer.mockImplementation(async (message) => {
+      result.session.steer.mock.mockImplementation(async (message) => {
         await input(message);
         received.push(message);
         return "queued";
@@ -3574,12 +3856,17 @@ describe("extension tools", () => {
       await steer("second");
 
       openSession();
-      await vi.waitFor(() => expect(input).toHaveBeenCalledWith("first"));
+      await waitFor(() =>
+        assertPattern(
+          input.mock.calls.map((call) => call.arguments),
+          containsItems([["first"]]),
+        ),
+      );
       const third = steer("third");
       resumeFirstInput();
       await third;
-      await vi.waitFor(() => expect(received).toHaveLength(3));
-      expect(received).toEqual(["first", "second", "third"]);
+      await waitFor(() => assert.equal(received.length, 3));
+      assert.deepEqual(received, ["first", "second", "third"]);
     } finally {
       openSession();
       resumeFirstInput();
@@ -3596,35 +3883,37 @@ describe("extension tools", () => {
     );
     await h.emit({ type: "session_start", reason: "startup" });
     const listed = await h.execute(CONTROL_TOOL, { action: "list" });
-    expect(listed.content).toEqual([
-      { type: "text", text: expect.stringContaining("latest scope") },
-    ]);
-    expect(JSON.stringify(listed.content)).not.toMatch(/old scope|ignored/);
-    expect(sdk.createAgentSession).not.toHaveBeenCalled();
+    assertPattern(listed.content, [{ type: "text", text: containing("latest scope") }]);
+    assert.doesNotMatch(JSON.stringify(listed.content), /old scope|ignored/);
+    assert.equal(sdk.createAgentSession.mock.callCount(), 0);
     const resumed = await h.execute(SUBAGENT_TOOL, { runs: [{ session: old.id, task: "resume" }] });
     const waiting = waitForRuns(resumed);
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-    expect(sdk.SessionManager.open).toHaveBeenCalledWith(old.file);
-    expect(sdk.createAgentSession).toHaveBeenCalledWith(
-      expect.objectContaining({ tools: ["grep", "mcp__"], thinkingLevel: "low" }),
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+    assertPattern(
+      sdk.SessionManager.open.mock.calls.map((call) => call.arguments),
+      containsItems([[old.file]]),
     );
-    expect(h.appendEntry).toHaveBeenCalledExactlyOnceWith(
-      SESSION_ENTRY_TYPE,
-      expect.objectContaining({ ...latest, runtime: expect.stringMatching(/^[a-f0-9]{64}$/) }),
+    assertPattern(
+      sdk.createAgentSession.mock.calls.map((call) => call.arguments),
+      containsItems([[shape({ tools: ["grep", "mcp__"], thinkingLevel: "low" })]]),
+    );
+    assertPattern(
+      h.appendEntry.mock.calls.map((call) => call.arguments),
+      [[SESSION_ENTRY_TYPE, shape({ ...latest, runtime: matching(/^[a-f0-9]{64}$/) })]],
     );
     sessions[0].finish(assistant());
     await waiting;
     h.branch.length = 0;
     await h.emit({ type: "session_start", reason: "fork" });
-    expect(sessions[0].dispose).toHaveBeenCalledTimes(1);
-    expect((await h.execute(CONTROL_TOOL, { action: "list" })).content).toEqual([
+    assert.equal(sessions[0].dispose.mock.callCount(), 1);
+    assert.deepEqual((await h.execute(CONTROL_TOOL, { action: "list" })).content, [
       { type: "text", text: "No subagent sessions." },
     ]);
   });
 
-  it.each(["tui", "rpc", "print", "json"] as const)(
-    "restores valid branch entries and reports the invalid entry in %s mode",
-    async (mode) => {
+  for (const row of ["tui", "rpc", "print", "json"] as const) {
+    it(`restores valid branch entries and reports the invalid entry in ${JSON.stringify(row)} mode`, async () => {
+      const mode = row;
       h = harness(mode);
       const historical = spec({ name: "old scope" });
       const latest = {
@@ -3643,8 +3932,8 @@ describe("extension tools", () => {
         ...branch.map((item, index) => ({ ...item, parentId: branch[index - 1]?.id ?? null })),
       );
 
-      const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
-      const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      const stdout = mock.method(process.stdout, "write", () => true);
+      const stderr = mock.method(process.stderr, "write", () => true);
       try {
         await h.emit({ type: "session_start", reason: "startup" });
         const warning =
@@ -3655,58 +3944,65 @@ describe("extension tools", () => {
             .split("\n")
             .map((line) => line.trim())
             .join("\n");
-          expect.soft(visible).toMatch(warning);
+          assert.match(visible, warning);
         } else if (mode === "rpc") {
-          expect
-            .soft(h.notify)
-            .toHaveBeenCalledExactlyOnceWith(expect.stringMatching(warning), "warning");
+          assertPattern(
+            h.notify.mock.calls.map((call) => call.arguments),
+            [[matching(warning), "warning"]],
+          );
         } else {
-          const output = stderr.mock.calls.map(([chunk]) => String(chunk)).join("");
-          expect.soft(output.trimEnd()).toMatch(warning);
+          const output = stderr.mock.calls
+            .map((call) => call.arguments)
+            .map(([chunk]) => String(chunk))
+            .join("");
+          assert.match(output.trimEnd(), warning);
         }
-        if (mode !== "tui") expect(h.setWidget).not.toHaveBeenCalled();
-        if (mode !== "rpc") expect(h.notify).not.toHaveBeenCalled();
-        if (mode === "tui" || mode === "rpc") expect(stderr).not.toHaveBeenCalled();
-        expect(stdout).not.toHaveBeenCalled();
+        if (mode !== "tui") assert.equal(h.setWidget.mock.callCount(), 0);
+        if (mode !== "rpc") assert.equal(h.notify.mock.callCount(), 0);
+        if (mode === "tui" || mode === "rpc") assert.equal(stderr.mock.callCount(), 0);
+        assert.equal(stdout.mock.callCount(), 0);
       } finally {
-        stdout.mockRestore();
-        stderr.mockRestore();
+        stdout.mock.restore();
+        stderr.mock.restore();
       }
 
       const listed = await h.execute(CONTROL_TOOL, { action: "list" });
       const lines = listed.content.flatMap((part) =>
         part.type === "text" ? part.text.split("\n") : [],
       );
-      expect
-        .soft(lines)
-        .toEqual(
-          expect.arrayContaining([
-            expect.stringMatching(/saved-id latest scope:.*openai\/unique.*\bhigh\b.*2 tools/),
-            expect.stringContaining("second-id second scope: idle [1 tools]"),
-          ]),
-        );
-      expect(lines).toHaveLength(2);
+      assertPattern(
+        lines,
+        containsItems([
+          matching(/saved-id latest scope:.*openai\/unique.*\bhigh\b.*2 tools/),
+          containing("second-id second scope: idle [1 tools]"),
+        ]),
+      );
+      assert.equal(lines.length, 2);
 
       const task = "continue the oldest saved shape";
       const continued = await h.execute(SUBAGENT_TOOL, { runs: [{ session: second.id, task }] });
       const waiting = waitForRuns(continued);
-      await vi.waitFor(() =>
-        expect(sessions[0]?.prompt).toHaveBeenCalledWith(task, expect.anything()),
+      await waitFor(() =>
+        assertPattern(
+          sessions[0]?.prompt.mock.calls.map((call) => call.arguments),
+          containsItems([[task, present]]),
+        ),
       );
-      expect(sdk.createAgentSession).toHaveBeenCalledWith(
-        expect.objectContaining({ cwd: second.cwd, tools: ["grep", "mcp__"] }),
+      assertPattern(
+        sdk.createAgentSession.mock.calls.map((call) => call.arguments),
+        containsItems([[shape({ cwd: second.cwd, tools: ["grep", "mcp__"] })]]),
       );
       sessions[0].finish(assistant());
-      expect((await waiting).details.runs).toMatchObject([{ session: second.id, status: "done" }]);
-    },
-  );
+      assertShape((await waiting).details.runs, [{ session: second.id, status: "done" }]);
+    });
+  }
 
-  it.each([
+  for (const row of [
     { type: "session_start", reason: "resume" },
     { type: "session_tree", oldLeafId: "missing-entry", newLeafId: "valid" },
-  ] as const)(
-    "keeps tree warnings visible after the chat redraw and clears them on a clean $type",
-    async (cleanRestore) => {
+  ] as const) {
+    it(`keeps tree warnings visible after the chat redraw and clears them on a clean ${row.type}`, async () => {
+      const cleanRestore = row;
       const saved = spec();
       h.branch.push(
         entry("valid", SESSION_ENTRY_TYPE, saved),
@@ -3718,55 +4014,58 @@ describe("extension tools", () => {
       h.chat.length = 0;
 
       const listed = await h.execute(CONTROL_TOOL, { action: "list" });
-      expect(listed.content).toEqual([{ type: "text", text: expect.stringContaining(saved.id) }]);
+      assertPattern(listed.content, [{ type: "text", text: containing(saved.id) }]);
       const visible = h.renderUI(120);
-      expect(visible).toContain("Skipped invalid subagent session records:");
-      expect(visible).toMatch(/null-entry: data .*object/);
-      expect(visible).toMatch(/missing-entry: data .*object/);
+      assert.ok(visible.includes("Skipped invalid subagent session records:"));
+      assert.match(visible, /null-entry: data .*object/);
+      assert.match(visible, /missing-entry: data .*object/);
 
       h.branch.splice(1);
       await h.emit(cleanRestore);
-      expect(h.renderUI(120)).toBe("");
-      expect(h.notify).not.toHaveBeenCalled();
-    },
-  );
+      assert.equal(h.renderUI(120), "");
+      assert.equal(h.notify.mock.callCount(), 0);
+    });
+  }
 
   it("aborts the old branch and restores the tree branch without activating its own tools", async () => {
     await h.emit({ type: "session_start", reason: "startup" });
     const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "old branch" }] });
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
     const old = sessions[0];
     const saved = spec({ id: "new-branch", file: "/sessions/new-branch.jsonl" });
     h.branch.push(entry("new-leaf", SESSION_ENTRY_TYPE, saved));
     h.setActiveTools(["read"]);
-    h.setActiveTools.mockClear();
+    h.setActiveTools.mock.resetCalls();
     await h.emit({ type: "session_tree", oldLeafId: "old-leaf", newLeafId: "new-leaf" });
-    expect(old.abort).toHaveBeenCalledTimes(1);
-    expect(old.dispose).toHaveBeenCalledTimes(1);
-    expect(h.setActiveTools).not.toHaveBeenCalled();
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(old.abort.mock.callCount(), 1);
+    assert.equal(old.dispose.mock.callCount(), 1);
+    assert.equal(h.setActiveTools.mock.callCount(), 0);
+    assert.equal(h.sendMessage.mock.callCount(), 0);
     const listed = await h.execute(CONTROL_TOOL, { action: "list" });
-    expect(listed.content).toEqual([{ type: "text", text: expect.stringContaining(saved.id) }]);
-    expect(JSON.stringify(listed.content)).not.toContain(launched.details.runs[0].session);
+    assertPattern(listed.content, [{ type: "text", text: containing(saved.id) }]);
+    assert.ok(!JSON.stringify(listed.content).includes(launched.details.runs[0].session));
     const resumed = await h.execute(SUBAGENT_TOOL, {
       runs: [{ session: saved.id, task: "resume branch" }],
     });
     const waiting = waitForRuns(resumed);
-    await vi.waitFor(() => expect(sessions[1]?.prompt).toHaveBeenCalled());
-    expect(sdk.SessionManager.open).toHaveBeenCalledWith(saved.file);
+    await waitFor(() => assert.ok(sessions[1]?.prompt.mock.callCount()));
+    assertPattern(
+      sdk.SessionManager.open.mock.calls.map((call) => call.arguments),
+      containsItems([[saved.file]]),
+    );
     sessions[1].finish(assistant());
-    expect((await waiting).details.runs).toMatchObject([{ session: saved.id, status: "done" }]);
-    expect(h.setActiveTools).not.toHaveBeenCalled();
+    assertShape((await waiting).details.runs, [{ session: saved.id, status: "done" }]);
+    assert.equal(h.setActiveTools.mock.callCount(), 0);
   });
 
-  it.each(["session_tree", "session_shutdown"] as const)(
-    "keeps the state from a later %s when tree transitions overlap",
-    async (eventType) => {
+  for (const row of ["session_tree", "session_shutdown"] as const) {
+    it(`keeps the state from a later ${JSON.stringify(row)} when tree transitions overlap`, async () => {
+      const eventType = row;
       await h.emit({ type: "session_start", reason: "startup" });
       await h.execute(SUBAGENT_TOOL, { runs: [{ task: "old branch" }] });
-      await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+      await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
       const old = sessions[0];
-      old.abort.mockImplementationOnce(async () => {});
+      old.abort.mock.mockImplementationOnce(async () => {});
 
       h.branch.push(
         entry("first-shared", SESSION_ENTRY_TYPE, spec({ id: "shared", name: "first scope" })),
@@ -3787,45 +4086,44 @@ describe("extension tools", () => {
           : { type: "session_shutdown", reason: "quit" },
       );
       try {
-        expect(old.abort).toHaveBeenCalledTimes(1);
-        if (eventType === "session_tree") expect(h.renderUI(120)).toContain("second-invalid:");
+        assert.equal(old.abort.mock.callCount(), 1);
+        if (eventType === "session_tree") assert.ok(h.renderUI(120).includes("second-invalid:"));
       } finally {
         old.finish();
         await Promise.all([first, second]);
       }
 
-      expect(old.dispose).toHaveBeenCalledTimes(1);
-      if (eventType === "session_tree") expect(h.renderUI(120)).toContain("second-invalid:");
+      assert.equal(old.dispose.mock.callCount(), 1);
+      if (eventType === "session_tree") assert.ok(h.renderUI(120).includes("second-invalid:"));
       const listed = await h.execute(CONTROL_TOOL, { action: "list" });
       const lines = listed.content.flatMap((part) =>
         part.type === "text" ? part.text.split("\n") : [],
       );
-      expect(lines).toEqual(
+      assertPattern(
+        lines,
         eventType === "session_tree"
-          ? [
-              expect.stringContaining("shared second scope: idle"),
-              expect.stringContaining("second-only scout: idle"),
-            ]
+          ? [containing("shared second scope: idle"), containing("second-only scout: idle")]
           : ["No subagent sessions."],
       );
-    },
-  );
+    });
+  }
 
   it("retries a failed session append before prompting and restores the continued session", async () => {
-    vi.spyOn(h.ctx.sessionManager, "getSessionFile").mockReturnValue("/sessions/parent.jsonl");
-    h.appendEntry
-      .mockImplementationOnce(() => {
-        throw new Error("Could not append the session entry");
-      })
-      .mockImplementation((customType, data) => {
-        h.branch.push(entry(`saved-${h.branch.length + 1}`, customType, structuredClone(data)));
-      });
+    mock
+      .method(h.ctx.sessionManager, "getSessionFile")
+      .mock.mockImplementation(() => "/sessions/parent.jsonl");
+    h.appendEntry.mock.mockImplementationOnce(() => {
+      throw new Error("Could not append the session entry");
+    });
+    h.appendEntry.mock.mockImplementation((customType, data) => {
+      h.branch.push(entry(`saved-${h.branch.length + 1}`, customType, structuredClone(data)));
+    });
     await h.emit({ type: "session_start", reason: "startup" });
 
     const first = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "start session" }] });
     const [{ session: id, status }] = (await waitForRuns(first)).details.runs;
-    expect(status).toBe("failed");
-    expect(sessions.flatMap(({ prompt }) => prompt.mock.calls)).toHaveLength(0);
+    assert.equal(status, "failed");
+    assert.equal(sessions.flatMap(({ prompt }) => prompt.mock.calls).length, 0);
     const changed = stub<ExtensionToolContext>({ ...h.ctx, isProjectTrusted: () => false });
     const drifted = await h.execute(
       SUBAGENT_TOOL,
@@ -3834,44 +4132,48 @@ describe("extension tools", () => {
       undefined,
       changed,
     );
-    expect(drifted).toMatchObject({
+    assertShape(drifted, {
       isError: true,
-      content: [{ type: "text", text: expect.stringMatching(/settings that have changed/) }],
+      content: [{ type: "text", text: matching(/settings that have changed/) }],
       structuredContent: {
         error: "SESSION_UNAVAILABLE",
         session: id,
-        message: expect.stringMatching(/settings that have changed/),
+        message: matching(/settings that have changed/),
       },
     });
 
     const retryTask = "retry session";
     const retried = await h.execute(SUBAGENT_TOOL, { runs: [{ session: id, task: retryTask }] });
     const waitingForRetry = waitForRuns(retried);
-    await vi.waitFor(() => expect(sessions.at(-1)?.prompt.mock.lastCall?.[0]).toBe(retryTask));
+    await waitFor(() =>
+      assert.equal(sessions.at(-1)?.prompt.mock.calls.at(-1)?.arguments?.[0], retryTask),
+    );
     sessions[sessions.length - 1].finish(assistant());
-    expect((await waitingForRetry).details.runs).toMatchObject([{ session: id, status: "done" }]);
-    expect(sdk.createAgentSession).toHaveBeenCalledTimes(1);
+    assertShape((await waitingForRetry).details.runs, [{ session: id, status: "done" }]);
+    assert.equal(sdk.createAgentSession.mock.callCount(), 1);
 
     await h.emit({ type: "session_tree", oldLeafId: null, newLeafId: h.branch.at(-1)?.id ?? null });
-    expect.soft(h.appendEntry).toHaveBeenCalledTimes(2);
-    expect.soft(h.branch).toHaveLength(1);
+    assert.equal(h.appendEntry.mock.callCount(), 2);
+    assert.equal(h.branch.length, 1);
     const listed = await h.execute(CONTROL_TOOL, { action: "list" });
-    expect(listed.content).toEqual([{ type: "text", text: expect.stringContaining(id) }]);
+    assertPattern(listed.content, [{ type: "text", text: containing(id) }]);
 
     const restoreTask = "continue restored session";
     const restored = await h.execute(SUBAGENT_TOOL, { runs: [{ session: id, task: restoreTask }] });
     const waitingForRestore = waitForRuns(restored);
-    await vi.waitFor(() => expect(sessions.at(-1)?.prompt.mock.lastCall?.[0]).toBe(restoreTask));
+    await waitFor(() =>
+      assert.equal(sessions.at(-1)?.prompt.mock.calls.at(-1)?.arguments?.[0], restoreTask),
+    );
     sessions[sessions.length - 1].finish(assistant());
-    expect((await waitingForRestore).details.runs).toMatchObject([{ session: id, status: "done" }]);
-    expect(h.appendEntry).toHaveBeenCalledTimes(2);
+    assertShape((await waitingForRestore).details.runs, [{ session: id, status: "done" }]);
+    assert.equal(h.appendEntry.mock.callCount(), 2);
   });
 
   it("truncates UTF-8 output at whole code points within the payload byte cap", async () => {
     const output = `x${"😀".repeat(25600)}`;
     const launched = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "large output" }] });
     const waiting = waitForRuns(launched);
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
     sessions[0].finish(assistant({ content: [{ type: "text", text: output }] }));
     const [{ session, dispatchId }] = launched.details.runs;
     const result = await waiting;
@@ -3881,13 +4183,17 @@ describe("extension tools", () => {
     const heading = `\n\n[output ${session} ${dispatchId}]\n`;
     const bodyStart = text.indexOf(heading);
     const noticeStart = text.indexOf("\n\n[Output truncated:");
-    expect(bodyStart).toBeGreaterThan(0);
-    expect(noticeStart).toBeGreaterThan(bodyStart);
+    assert.ok(bodyStart > 0);
+    assert.ok(noticeStart > bodyStart);
     const payload = text.slice(bodyStart + heading.length, noticeStart);
-    expect(payload.isWellFormed()).toBe(true);
-    expect(payload).toBe(`x${"😀".repeat(Math.floor((50 * 1024 - 1) / 4))}`);
-    expect(Buffer.byteLength(payload, "utf8")).toBeLessThanOrEqual(50 * 1024);
-    expect(result.structuredContent).toEqual({
+    assert.equal(payload.isWellFormed(), true);
+    assert.equal(payload, `x${"😀".repeat(Math.floor((50 * 1024 - 1) / 4))}`);
+    assert.ok(Buffer.byteLength(payload, "utf8") <= 50 * 1024);
+    const fullOutputPath = text.match(/Full output: (.+?)\. Continue session/)?.[1];
+    assert.ok(fullOutputPath);
+    assert.equal(readFileSync(fullOutputPath, "utf8"), output);
+    rmSync(fullOutputPath);
+    assert.deepEqual(result.structuredContent, {
       runs: [
         {
           dispatchId,
@@ -3896,15 +4202,16 @@ describe("extension tools", () => {
           status: "done",
           output: payload,
           truncated: true,
+          fullOutputPath,
         },
       ],
     });
-    expect(result.details.runs[0].output).toBe(output);
+    assert.equal(result.details.runs[0].output, output);
   });
 
-  it.each(["shutdown", "tree"] as const)(
-    "retires automatic delivery during %s and completes existing waits",
-    async (action) => {
+  for (const row of ["shutdown", "tree"] as const) {
+    it(`retires automatic delivery during ${JSON.stringify(row)} and completes existing waits`, async () => {
+      const action = row;
       await h.emit({ type: "session_start", reason: "startup" });
       await h.emit({ type: "agent_start" });
       const old = await h.execute(SUBAGENT_TOOL, {
@@ -3915,16 +4222,16 @@ describe("extension tools", () => {
         runs: [{ task: "claimed on the old branch" }],
       });
       const waiting = waitForRuns(launched);
-      await vi.waitFor(() =>
-        expect(sessions.filter((session) => session.prompt.mock.calls.length)).toHaveLength(3),
+      await waitFor(() =>
+        assert.equal(sessions.filter((session) => session.prompt.mock.calls.length).length, 3),
       );
       sessions[0].finish();
       await expectFinished([id]);
-      expect(h.sendMessage).not.toHaveBeenCalled();
+      assert.equal(h.sendMessage.mock.callCount(), 0);
       const waitingChild = sessions[2];
-      waitingChild.abort.mockImplementationOnce(async () => {});
+      waitingChild.abort.mock.mockImplementationOnce(async () => {});
       h.branch.push(entry("replacement", SESSION_ENTRY_TYPE, spec({ id })));
-      const settled = vi.fn();
+      const settled = mock.fn();
       const pending = h
         .emit(
           action === "shutdown"
@@ -3933,67 +4240,81 @@ describe("extension tools", () => {
         )
         .then(settled);
       try {
-        await vi.waitFor(() => expect(waitingChild.abort).toHaveBeenCalledTimes(1));
-        expect(settled).not.toHaveBeenCalled();
-        for (const session of sessions) expect(session.dispose).not.toHaveBeenCalled();
-        expect((await h.execute(CONTROL_TOOL, { action: "list" })).content).toEqual([
+        await waitFor(() => assert.equal(waitingChild.abort.mock.callCount(), 1));
+        assert.equal(settled.mock.callCount(), 0);
+        for (const session of sessions) assert.equal(session.dispose.mock.callCount(), 0);
+        assert.deepEqual((await h.execute(CONTROL_TOOL, { action: "list" })).content, [
           { type: "text", text: "No subagent sessions." },
         ]);
       } finally {
         waitingChild.finish();
       }
       await pending;
-      expect((await waiting).details.runs).toMatchObject([
+      assertShape((await waiting).details.runs, [
         { task: "claimed on the old branch", status: "aborted" },
       ]);
       for (const session of sessions) {
-        expect(session.extensionRunner.emit).toHaveBeenCalledWith({
-          type: "session_shutdown",
-          reason: "quit",
-        });
-        expect(session.dispose).toHaveBeenCalledTimes(1);
+        assertPattern(
+          session.extensionRunner.emit.mock.calls.map((call) => call.arguments),
+          containsItems([
+            [
+              {
+                type: "session_shutdown",
+                reason: "quit",
+              },
+            ],
+          ]),
+        );
+        assert.equal(session.dispose.mock.callCount(), 1);
       }
-      expect(await h.emit(beforeSettle())).toBeUndefined();
+      assert.equal(await h.emit(beforeSettle()), undefined);
       await h.emit({ type: "agent_settled", aborted: false });
-      expect(h.sendMessage).not.toHaveBeenCalled();
+      assert.equal(h.sendMessage.mock.callCount(), 0);
       if (action === "shutdown") {
-        expect(h.setStatus).toHaveBeenLastCalledWith(UI_KEY, undefined);
-        expect(h.setWidget).toHaveBeenLastCalledWith(UI_KEY, undefined);
+        assert.deepEqual(h.setStatus.mock.calls.at(-1)?.arguments, [UI_KEY, undefined]);
+        assert.deepEqual(h.setWidget.mock.calls.at(-1)?.arguments, [UI_KEY, undefined]);
         const branch = h.branch;
         h = harness();
         h.branch.push(...branch);
         await h.emit({ type: "session_start", reason: "startup" });
       }
       await h.execute(SUBAGENT_TOOL, { runs: [{ session: id, task: "new branch" }] });
-      await vi.waitFor(() => expect(sessions[3]?.prompt).toHaveBeenCalled());
+      await waitFor(() => assert.ok(sessions[3]?.prompt.mock.callCount()));
       sessions[3].finish();
-      await vi.waitFor(() => expect(h.sendMessage).toHaveBeenCalledTimes(1));
-      expect(h.sendMessage.mock.calls[0][0].details).toMatchObject({
+      await waitFor(() => assert.equal(h.sendMessage.mock.callCount(), 1));
+      assertShape(h.sendMessage.mock.calls[0].arguments[0].details, {
         runs: [{ session: id, task: "new branch" }],
       });
-    },
-  );
+    });
+  }
 
   it("rejects new background runs while parent shutdown is closing a child", async () => {
     await h.emit({ type: "session_start", reason: "startup" });
     const originalTask = "run before shutdown";
     await h.execute(SUBAGENT_TOOL, { runs: [{ task: originalTask }] });
-    await vi.waitFor(() => expect(sessions[0]?.prompt.mock.lastCall?.[0]).toBe(originalTask));
+    await waitFor(() =>
+      assert.equal(sessions[0]?.prompt.mock.calls.at(-1)?.arguments?.[0], originalTask),
+    );
     const child = sessions[0];
 
     let releaseCleanup = () => {};
     const cleanupGate = new Promise<void>((resolve) => {
       releaseCleanup = resolve;
     });
-    child.extensionRunner.emit.mockImplementationOnce(() => cleanupGate);
+    child.extensionRunner.emit.mock.mockImplementationOnce(() => cleanupGate);
     const shutdown = { type: "session_shutdown", reason: "quit" } as const;
     const closing = h.emit(shutdown);
     try {
-      await vi.waitFor(() => expect(child.extensionRunner.emit).toHaveBeenCalledWith(shutdown));
-      expect(child.dispose).not.toHaveBeenCalled();
-      expect
-        .soft(await h.execute(SUBAGENT_TOOL, { runs: [{ task: "run during shutdown" }] }))
-        .toEqual({
+      await waitFor(() =>
+        assertPattern(
+          child.extensionRunner.emit.mock.calls.map((call) => call.arguments),
+          containsItems([[shutdown]]),
+        ),
+      );
+      assert.equal(child.dispose.mock.callCount(), 0);
+      assert.deepEqual(
+        await h.execute(SUBAGENT_TOOL, { runs: [{ task: "run during shutdown" }] }),
+        {
           isError: true,
           content: [{ type: "text", text: "Subagent sessions were shut down." }],
           details: { runs: [] },
@@ -4001,15 +4322,19 @@ describe("extension tools", () => {
             error: "SESSIONS_SHUT_DOWN",
             message: "Subagent sessions were shut down.",
           },
-        });
+        },
+      );
     } finally {
       releaseCleanup();
       await closing;
     }
 
-    expect(sessions.flatMap(({ prompt }) => prompt.mock.calls.map(([task]) => task))).toEqual([
-      originalTask,
-    ]);
+    assert.deepEqual(
+      sessions.flatMap(({ prompt }) =>
+        prompt.mock.calls.map((call) => call.arguments).map(([task]) => task),
+      ),
+      [originalTask],
+    );
   });
 
   it("awaits a pending session creation on shutdown and closes the late session without a follow-up", async () => {
@@ -4017,37 +4342,45 @@ describe("extension tools", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const create = sdk.createAgentSession.getMockImplementation();
-    if (!create) throw new Error("Missing createAgentSession mock implementation");
-    sdk.createAgentSession.mockImplementationOnce(async (options) => {
+    const create = sdk.createAgentSession;
+    sdk.createAgentSession.mock.mockImplementationOnce(async (options) => {
       await gate;
       return create(options);
     });
     await h.execute(SUBAGENT_TOOL, { runs: [{ task: "opening" }] });
-    await vi.waitFor(() => expect(sdk.createAgentSession).toHaveBeenCalledTimes(1));
-    const settled = vi.fn();
+    await waitFor(() => assert.equal(sdk.createAgentSession.mock.callCount(), 1));
+    const settled = mock.fn();
     const closing = h.emit({ type: "session_shutdown", reason: "quit" }).then(settled);
     await Promise.resolve();
-    expect(settled).not.toHaveBeenCalled();
+    assert.equal(settled.mock.callCount(), 0);
     release();
     await closing;
-    expect(sessions).toHaveLength(1);
-    expect(sessions[0].prompt).not.toHaveBeenCalled();
-    expect(sessions[0].extensionRunner.emit).toHaveBeenCalledWith({
-      type: "session_shutdown",
-      reason: "quit",
-    });
-    expect(sessions[0].dispose).toHaveBeenCalledTimes(1);
-    expect(h.appendEntry).not.toHaveBeenCalled();
-    expect(h.sendMessage).not.toHaveBeenCalled();
+    assert.equal(sessions.length, 1);
+    assert.equal(sessions[0].prompt.mock.callCount(), 0);
+    assertPattern(
+      sessions[0].extensionRunner.emit.mock.calls.map((call) => call.arguments),
+      containsItems([
+        [
+          {
+            type: "session_shutdown",
+            reason: "quit",
+          },
+        ],
+      ]),
+    );
+    assert.equal(sessions[0].dispose.mock.callCount(), 1);
+    assert.equal(h.appendEntry.mock.callCount(), 0);
+    assert.equal(h.sendMessage.mock.callCount(), 0);
   });
 
   it("clears UI status even when shutting down a child session fails", async () => {
     await h.emit({ type: "session_start", reason: "startup" });
     await h.execute(SUBAGENT_TOOL, { runs: [{ task: "background" }] });
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-    sessions[0].extensionRunner.emit.mockImplementationOnce(async () => {
-      for (const [onError] of sessions[0].extensionRunner.onError.mock.calls) {
+    await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+    sessions[0].extensionRunner.emit.mock.mockImplementationOnce(async () => {
+      for (const [onError] of sessions[0].extensionRunner.onError.mock.calls.map(
+        (call) => call.arguments,
+      )) {
         onError({
           extensionPath: "broken-extension.ts",
           event: "session_shutdown",
@@ -4055,123 +4388,148 @@ describe("extension tools", () => {
         });
       }
     });
-    h.setStatus.mockClear();
+    h.setStatus.mock.resetCalls();
     const closing = h.emit({ type: "session_shutdown", reason: "quit" });
-    await expect(closing).rejects.toThrow("Failed to close subagent sessions.");
-    await expect(closing).rejects.toBeInstanceOf(AggregateError);
-    await expect(closing).rejects.toMatchObject({
-      errors: [
-        { message: "Subagent session shutdown failed: broken-extension.ts: Shutdown hook failed" },
-      ],
+    await assert.rejects(closing, (error) => {
+      assert.ok(
+        error instanceof Error && error.message.includes("Failed to close subagent sessions."),
+      );
+      return true;
     });
-    expect(sessions[0].dispose).toHaveBeenCalledTimes(1);
-    expect(h.setStatus).toHaveBeenCalledExactlyOnceWith(UI_KEY, undefined);
-    expect(h.sendMessage).not.toHaveBeenCalled();
-    h.setStatus.mockClear();
+    await assert.rejects(closing, (error) => {
+      assert.ok(error instanceof AggregateError);
+      return true;
+    });
+    await assert.rejects(closing, (error) => {
+      assertShape(error, {
+        errors: [
+          {
+            message: "Subagent session shutdown failed: broken-extension.ts: Shutdown hook failed",
+          },
+        ],
+      });
+      return true;
+    });
+    assert.equal(sessions[0].dispose.mock.callCount(), 1);
+    assert.deepEqual(
+      h.setStatus.mock.calls.map((call) => call.arguments),
+      [[UI_KEY, undefined]],
+    );
+    assert.equal(h.sendMessage.mock.callCount(), 0);
+    h.setStatus.mock.resetCalls();
     await h.emit({ type: "session_shutdown", reason: "quit" });
-    expect(h.setStatus).not.toHaveBeenCalled();
+    assert.equal(h.setStatus.mock.callCount(), 0);
   });
 
   it("reports new usage when a previously reported session runs again", async () => {
     const first = await h.execute(SUBAGENT_TOOL, { runs: [{ task: "first" }] });
     const waitingForFirst = waitForRuns(first);
-    await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalledTimes(1));
+    await waitFor(() => assert.equal(sessions[0]?.prompt.mock.callCount(), 1));
     sessions[0].finish(assistant());
     const firstResult = await waitingForFirst;
     const id = firstResult.details.runs[0].session;
-    expect(firstResult.usage).toEqual(usage());
+    assert.deepEqual(firstResult.usage, usage());
     const second = await h.execute(SUBAGENT_TOOL, { runs: [{ session: id, task: "second" }] });
     const waitingForSecond = waitForRuns(second);
-    await vi.waitFor(() => expect(sessions[0].prompt).toHaveBeenCalledTimes(2));
+    await waitFor(() => assert.equal(sessions[0].prompt.mock.callCount(), 2));
     sessions[0].finish(assistant({ usage: usage(2) }));
-    expect((await waitingForSecond).usage).toEqual(usage(2));
-    expect(sdk.createAgentSession).toHaveBeenCalledTimes(1);
-    expect((await h.execute(CONTROL_TOOL, { action: "wait", sessions: [id] })).usage).toEqual(
+    assert.deepEqual((await waitingForSecond).usage, usage(2));
+    assert.equal(sdk.createAgentSession.mock.callCount(), 1);
+    assert.deepEqual(
+      (await h.execute(CONTROL_TOOL, { action: "wait", sessions: [id] })).usage,
       usage(0),
     );
   });
 
-  describe.each([1, 2, 4])("usage with %i concurrent runs", (count) => {
-    const tasks = () => Array.from({ length: count }, (_, i) => ({ task: `task-${i}` }));
-    const expected = () => usage((count * (count + 1)) / 2);
-    async function complete() {
-      await vi.waitFor(() =>
-        expect(sessions.filter((s) => s.prompt.mock.calls.length)).toHaveLength(count),
-      );
-      for (let i = count - 1; i >= 0; i--) sessions[i].finish(assistant({ usage: usage(i + 1) }));
-    }
-    async function expectNoRepeat(ids: string[]) {
-      for (const action of ["wait", "wait", "stop"]) {
-        const result = await h.execute(CONTROL_TOOL, { action, sessions: ids });
-        expect(result.usage).toEqual(usage(0));
+  for (const row of [1, 2, 4]) {
+    describe(`usage with ${JSON.stringify(row)} concurrent runs`, () => {
+      const count = row;
+      const tasks = () => Array.from({ length: count }, (_, i) => ({ task: `task-${i}` }));
+      const expected = () => usage((count * (count + 1)) / 2);
+      async function complete() {
+        await waitFor(() =>
+          assert.equal(sessions.filter((s) => s.prompt.mock.calls.length).length, count),
+        );
+        for (let i = count - 1; i >= 0; i--) sessions[i].finish(assistant({ usage: usage(i + 1) }));
       }
-    }
-
-    it("reports claimed background usage once across concurrent waits", async () => {
-      const launched = await h.execute(SUBAGENT_TOOL, { runs: tasks() });
-      const ids = launched.details.runs.map((r) => r.session);
-      const waiting = h.execute(CONTROL_TOOL, { action: "wait" });
-      const again = h.execute(CONTROL_TOOL, { action: "wait", sessions: ids });
-      await complete();
-      expect((await waiting).usage).toEqual(expected());
-      expect((await again).usage).toEqual(usage(0));
-      await expectNoRepeat(ids);
-      expect(h.sendMessage).not.toHaveBeenCalled();
-    });
-
-    it("reports completed background usage once in a later wait after follow-up delivery", async () => {
-      const launched = await h.execute(SUBAGENT_TOOL, { runs: tasks() });
-      await complete();
-      const ids = launched.details.runs.map((run) => run.session);
-      await expectFinished(ids);
-      expect(h.sendMessage).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
-          details: {
-            runs: [
-              expect.objectContaining({
-                session: ids[count - 1],
-                usage: expect.objectContaining(usage(count)),
-              }),
-            ],
-          },
-        }),
-        { deliverAs: "followUp", triggerTurn: true },
-      );
-      const boundary = await h.emit(beforeSettle());
-      if (count === 1) {
-        expect(boundary).toBeUndefined();
-      } else {
-        expect(boundary).toMatchObject({
-          entries: [
-            {
-              details: {
-                runs: ids
-                  .slice(0, -1)
-                  .reverse()
-                  .map((id, index) =>
-                    expect.objectContaining({
-                      session: id,
-                      usage: expect.objectContaining(usage(count - 1 - index)),
-                    }),
-                  ),
-              },
-            },
-          ],
-          continue: true,
-        });
+      async function expectNoRepeat(ids: string[]) {
+        for (const action of ["wait", "wait", "stop"]) {
+          const result = await h.execute(CONTROL_TOOL, { action, sessions: ids });
+          assert.deepEqual(result.usage, usage(0));
+        }
       }
-      await h.emit({ type: "agent_settled", aborted: false });
-      const collected = await h.execute(CONTROL_TOOL, {
-        action: "wait",
-        sessions: launched.details.runs.map((run) => run.session),
+
+      it("reports claimed background usage once across concurrent waits", async () => {
+        const launched = await h.execute(SUBAGENT_TOOL, { runs: tasks() });
+        const ids = launched.details.runs.map((r) => r.session);
+        const waiting = h.execute(CONTROL_TOOL, { action: "wait" });
+        const again = h.execute(CONTROL_TOOL, { action: "wait", sessions: ids });
+        await complete();
+        assert.deepEqual((await waiting).usage, expected());
+        assert.deepEqual((await again).usage, usage(0));
+        await expectNoRepeat(ids);
+        assert.equal(h.sendMessage.mock.callCount(), 0);
       });
-      expect(collected.details.runs).toHaveLength(count);
-      expect(collected.usage).toEqual(expected());
-      await expectNoRepeat(launched.details.runs.map((r) => r.session));
-      expect(h.sendMessage).toHaveBeenCalledTimes(1);
+
+      it("reports completed background usage once in a later wait after follow-up delivery", async () => {
+        const launched = await h.execute(SUBAGENT_TOOL, { runs: tasks() });
+        await complete();
+        const ids = launched.details.runs.map((run) => run.session);
+        await expectFinished(ids);
+        assertPattern(
+          h.sendMessage.mock.calls.map((call) => call.arguments),
+          [
+            [
+              shape({
+                details: {
+                  runs: [
+                    shape({
+                      session: ids[count - 1],
+                      usage: shape(usage(count)),
+                    }),
+                  ],
+                },
+              }),
+              { deliverAs: "followUp", triggerTurn: true },
+            ],
+          ],
+        );
+        const boundary = await h.emit(beforeSettle());
+        if (count === 1) {
+          assert.equal(boundary, undefined);
+        } else {
+          assertShape(boundary, {
+            entries: [
+              {
+                details: {
+                  runs: ids
+                    .slice(0, -1)
+                    .reverse()
+                    .map((id, index) =>
+                      shape({
+                        session: id,
+                        usage: shape(usage(count - 1 - index)),
+                      }),
+                    ),
+                },
+              },
+            ],
+            continue: true,
+          });
+        }
+        await h.emit({ type: "agent_settled", aborted: false });
+        const collected = await h.execute(CONTROL_TOOL, {
+          action: "wait",
+          sessions: launched.details.runs.map((run) => run.session),
+        });
+        assert.equal(collected.details.runs.length, count);
+        assert.deepEqual(collected.usage, expected());
+        await expectNoRepeat(launched.details.runs.map((r) => r.session));
+        assert.equal(h.sendMessage.mock.callCount(), 1);
+      });
     });
-  });
-  it.each([
+  }
+  for (const row of [
     ["list", true],
     ["agents", true],
     ["peek", true],
@@ -4180,23 +4538,29 @@ describe("extension tools", () => {
     ["steer", true],
     ["feedback", false],
     ["save_agent", false],
-  ] as const)("validates control action %s through the tool schema", (action, accepted) => {
-    const tool = h.tools.get(CONTROL_TOOL);
-    if (!tool) throw new Error("Missing control tool");
-    expect(Check(tool.parameters, { action })).toBe(accepted);
-  });
+  ] as const) {
+    it(`validates control action ${JSON.stringify(row)} through the tool schema`, () => {
+      const [action, accepted] = row;
+      const tool = h.tools.get(CONTROL_TOOL);
+      if (!tool) throw new Error("Missing control tool");
+      assert.equal(Check(tool.parameters, { action }), accepted);
+    });
+  }
 
-  it.each([
+  for (const row of [
     ["any", true],
     ["all", true],
     ["first", false],
-  ] as const)("validates wait until %s through the tool schema", (until, accepted) => {
-    const tool = h.tools.get(CONTROL_TOOL);
-    if (!tool) throw new Error("Missing control tool");
-    expect(Check(tool.parameters, { action: "wait", until })).toBe(accepted);
-  });
+  ] as const) {
+    it(`validates wait until ${JSON.stringify(row)} through the tool schema`, () => {
+      const [until, accepted] = row;
+      const tool = h.tools.get(CONTROL_TOOL);
+      if (!tool) throw new Error("Missing control tool");
+      assert.equal(Check(tool.parameters, { action: "wait", until }), accepted);
+    });
+  }
 
-  it.each([
+  for (const row of [
     [undefined, true],
     [0, false],
     [1, true],
@@ -4204,23 +4568,32 @@ describe("extension tools", () => {
     [3601, false],
     [1.5, false],
     ["1", false],
-  ] as const)("validates wait timeout %s through the control schema", (timeout, accepted) => {
-    const control = h.tools.get(CONTROL_TOOL);
-    if (!control) throw new Error("Missing control tool");
-    expect(Check(control.parameters, { action: "wait", timeout })).toBe(accepted);
-  });
+  ] as const) {
+    it(`validates wait timeout ${JSON.stringify(row)} through the control schema`, () => {
+      const [timeout, accepted] = row;
+      const control = h.tools.get(CONTROL_TOOL);
+      if (!control) throw new Error("Missing control tool");
+      assert.equal(Check(control.parameters, { action: "wait", timeout }), accepted);
+    });
+  }
 
-  it.each([
+  for (const row of [
     { label: "no extra fields", extras: {}, accepted: true },
     { label: "background true", extras: { background: true }, accepted: false },
     { label: "background false", extras: { background: false }, accepted: false },
     { label: "timeout", extras: { timeout: 5 }, accepted: false },
     { label: "unknown field", extras: { unexpected: true }, accepted: false },
-  ])("validates dispatch arguments with $label", ({ extras, accepted }) => {
-    const dispatch = h.tools.get(SUBAGENT_TOOL);
-    if (!dispatch) throw new Error("Missing dispatch tool");
-    expect(Check(dispatch.parameters, { runs: [{ task: "inspect" }], ...extras })).toBe(accepted);
-  });
+  ]) {
+    it(`validates dispatch arguments with ${row.label}`, () => {
+      const { extras, accepted } = row;
+      const dispatch = h.tools.get(SUBAGENT_TOOL);
+      if (!dispatch) throw new Error("Missing dispatch tool");
+      assert.equal(
+        Check(dispatch.parameters, { runs: [{ task: "inspect" }], ...extras }),
+        accepted,
+      );
+    });
+  }
 
   describe("agent presets", () => {
     let root: string;
@@ -4232,14 +4605,15 @@ describe("extension tools", () => {
       agentDir = join(root, "user");
       cwd = join(root, "project");
       mkdirSync(cwd, { recursive: true });
-      vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
-      sdk.getAgentDir.mockReturnValue(agentDir);
+      process.env.PI_CODING_AGENT_DIR = agentDir;
+      sdk.getAgentDir.mock.mockImplementation(() => agentDir);
       h.ctx.cwd = cwd;
     });
 
     afterEach(() => {
       rmSync(root, { recursive: true, force: true });
-      vi.unstubAllEnvs();
+      if (oldDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = oldDir;
     });
 
     function defineAgent(
@@ -4261,30 +4635,31 @@ describe("extension tools", () => {
       return file;
     }
 
-    it.each([false, true])(
-      "uses trusted agent precedence when reporting reached tools, trusted=%s",
-      async (trusted) => {
+    for (const row of [false, true]) {
+      it(`uses trusted agent precedence when reporting reached tools, trusted=${JSON.stringify(row)}`, async () => {
+        const trusted = row;
         defineAgent("scout", { tools: ["mcp__user__ping"] });
         defineAgent("scout", { tools: ["mcp__project__ping"] }, "project");
         h.ctx.isProjectTrusted = () => trusted;
         await h.emit({ type: "session_start", reason: "startup" });
         const reach = h.tools.get(SUBAGENT_TOOL)?.reachesTools;
-        expect(reach?.({ runs: [{ agent: "scout", task: "inspect" }] })).toEqual([
+        assert.deepEqual(reach?.({ runs: [{ agent: "scout", task: "inspect" }] }), [
           trusted ? "mcp__project__ping" : "mcp__user__ping",
         ]);
-        expect(reach?.({ runs: [{ agent: "scout", task: "inspect", tools: ["read"] }] })).toEqual(
+        assert.deepEqual(
+          reach?.({ runs: [{ agent: "scout", task: "inspect", tools: ["read"] }] }),
           [],
         );
-      },
-    );
+      });
+    }
 
     it("reports an agent wildcard and inherits no MCP tools when its tools are omitted", async () => {
       defineAgent("wild", { tools: ["mcp__*"] });
       defineAgent("default");
       await h.emit({ type: "session_start", reason: "startup" });
       const reach = h.tools.get(SUBAGENT_TOOL)?.reachesTools;
-      expect(reach?.({ runs: [{ agent: "wild", task: "inspect" }] })).toBe("all");
-      expect(reach?.({ runs: [{ agent: "default", task: "inspect" }] })).toEqual([]);
+      assert.equal(reach?.({ runs: [{ agent: "wild", task: "inspect" }] }), "all");
+      assert.deepEqual(reach?.({ runs: [{ agent: "default", task: "inspect" }] }), []);
     });
 
     function defineInvalidAgents(): string[] {
@@ -4312,42 +4687,50 @@ describe("extension tools", () => {
       await h.emit({ type: "session_start", reason: "startup" });
     }
 
-    it.each([
+    for (const row of [
       { name: "  custom reviewer  ", expected: "custom reviewer" },
       { name: '  reviewer "quoted"  ', expected: 'reviewer "quoted"' },
       { name: " \t researcher \t ", expected: "researcher" },
-    ])("dispatches the trimmed name from quoted frontmatter: $name", async ({ name, expected }) => {
-      const dir = join(agentDir, "agents");
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(
-        join(dir, "custom.md"),
-        `---\nname: ${JSON.stringify(name)}\ndescription: Custom agent\n---\n\nCustom role\n`,
-      );
-      const launched = await h.execute(SUBAGENT_TOOL, {
-        runs: [{ agent: expected, task: "inspect" }],
+    ]) {
+      it(`dispatches the trimmed name from quoted frontmatter: ${row.name}`, async () => {
+        const { name, expected } = row;
+        const dir = join(agentDir, "agents");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(
+          join(dir, "custom.md"),
+          `---\nname: ${JSON.stringify(name)}\ndescription: Custom agent\n---\n\nCustom role\n`,
+        );
+        const launched = await h.execute(SUBAGENT_TOOL, {
+          runs: [{ agent: expected, task: "inspect" }],
+        });
+        const waiting = waitForRuns(launched);
+        await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+        assertPattern(
+          h.appendEntry.mock.calls.map((call) => call.arguments),
+          containsItems([
+            [SESSION_ENTRY_TYPE, shape({ agent: expected, name: expected, role: "Custom role" })],
+          ]),
+        );
+        sessions[0].finish(assistant());
+        assertShape((await waiting).details.runs, [
+          { agent: expected, name: expected, role: "Custom role", status: "done" },
+        ]);
       });
-      const waiting = waitForRuns(launched);
-      await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-      expect(h.appendEntry).toHaveBeenCalledWith(
-        SESSION_ENTRY_TYPE,
-        expect.objectContaining({ agent: expected, name: expected, role: "Custom role" }),
-      );
-      sessions[0].finish(assistant());
-      expect((await waiting).details.runs).toMatchObject([
-        { agent: expected, name: expected, role: "Custom role", status: "done" },
-      ]);
-    });
+    }
 
-    it.each(THINKING_LEVELS)("accepts thinking %s in the dispatch schema", (thinking) => {
-      const tool = h.tools.get(SUBAGENT_TOOL);
-      if (!tool) throw new Error("Missing dispatch tool");
-      expect(Check(tool.parameters, { runs: [{ task: "inspect", thinking }] })).toBe(true);
-    });
+    for (const row of THINKING_LEVELS) {
+      it(`accepts thinking ${JSON.stringify(row)} in the dispatch schema`, () => {
+        const thinking = row;
+        const tool = h.tools.get(SUBAGENT_TOOL);
+        if (!tool) throw new Error("Missing dispatch tool");
+        assert.equal(Check(tool.parameters, { runs: [{ task: "inspect", thinking }] }), true);
+      });
+    }
 
     it("rejects unsupported thinking in the dispatch schema", () => {
       const tool = h.tools.get(SUBAGENT_TOOL);
       if (!tool) throw new Error("Missing dispatch tool");
-      expect(Check(tool.parameters, { runs: [{ task: "inspect", thinking: "hgh" }] })).toBe(false);
+      assert.equal(Check(tool.parameters, { runs: [{ task: "inspect", thinking: "hgh" }] }), false);
     });
 
     describe("bundled agents", () => {
@@ -4355,12 +4738,12 @@ describe("extension tools", () => {
         const result = await h.execute(CONTROL_TOOL, { action: "agents" });
         const text = textOf(result);
         for (const name of ["researcher", "reviewer", "scout", "test-writer", "worker"]) {
-          expect(text).toContain(`${name} (bundled):`);
+          assert.ok(text.includes(`${name} (bundled):`));
         }
-        expect(result.details).toEqual({ runs: [] });
+        assert.deepEqual(result.details, { runs: [] });
       });
 
-      it.each([
+      for (const row of [
         {
           name: "researcher",
           tools: ["read", "grep", "find", "ls", "bash", "*search*", "*fetch*"],
@@ -4369,38 +4752,51 @@ describe("extension tools", () => {
         { name: "scout", tools: ["read", "grep", "find", "ls"] },
         { name: "test-writer", tools: ["read", "bash", "write", "edit"] },
         { name: "worker", tools: ["read", "bash", "write", "edit"] },
-      ])("starts $name with its packaged role and tool scope", async ({ name, tools }) => {
-        const { body } = parseFrontmatter(
-          readFileSync(new URL(`../agents/${name}.md`, import.meta.url), "utf8"),
-        );
-        h.setActiveTools(["read", "bash", "write", "edit", SUBAGENT_TOOL, CONTROL_TOOL]);
-        const launched = await h.execute(SUBAGENT_TOOL, {
-          runs: [{ agent: name, task: "Inspect the change" }],
+      ]) {
+        it(`starts ${row.name} with its packaged role and tool scope`, async () => {
+          const { name, tools } = row;
+          const { body } = parseFrontmatter(
+            readFileSync(new URL(`../agents/${name}.md`, import.meta.url), "utf8"),
+          );
+          h.setActiveTools(["read", "bash", "write", "edit", SUBAGENT_TOOL, CONTROL_TOOL]);
+          const launched = await h.execute(SUBAGENT_TOOL, {
+            runs: [{ agent: name, task: "Inspect the change" }],
+          });
+          const waiting = waitForRuns(launched);
+          await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+          assertPattern(
+            h.appendEntry.mock.calls.map((call) => call.arguments),
+            [
+              [
+                SESSION_ENTRY_TYPE,
+                shape({
+                  agent: name,
+                  role: body.trim(),
+                  tools,
+                }),
+              ],
+            ],
+          );
+          assertPattern(
+            sdk.createAgentSession.mock.calls.map((call) => call.arguments),
+            containsItems([
+              [
+                shape({
+                  tools: [...tools, "mcp__"],
+                  excludeTools: [SUBAGENT_TOOL, CONTROL_TOOL],
+                }),
+              ],
+            ]),
+          );
+          assert.equal(sessions[0].tools.has("agent_memory"), false);
+          const options = loaders[0]?.options;
+          assert.ok(options?.appendSystemPromptOverride?.(["Base prompt"])?.includes(body.trim()));
+          sessions[0].finish(assistant());
+          assertShape((await waiting).details.runs, [
+            { agent: name, role: body.trim(), tools, status: "done" },
+          ]);
         });
-        const waiting = waitForRuns(launched);
-        await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-        expect(h.appendEntry).toHaveBeenCalledExactlyOnceWith(
-          SESSION_ENTRY_TYPE,
-          expect.objectContaining({
-            agent: name,
-            role: body.trim(),
-            tools,
-          }),
-        );
-        expect(sdk.createAgentSession).toHaveBeenCalledWith(
-          expect.objectContaining({
-            tools: [...tools, "mcp__"],
-            excludeTools: [SUBAGENT_TOOL, CONTROL_TOOL],
-          }),
-        );
-        expect(sessions[0].tools.has("agent_memory")).toBe(false);
-        const options = sdk.DefaultResourceLoader.mock.calls[0]?.[0];
-        expect(options?.appendSystemPromptOverride?.(["Base prompt"])).toContain(body.trim());
-        sessions[0].finish(assistant());
-        expect((await waiting).details.runs).toMatchObject([
-          { agent: name, role: body.trim(), tools, status: "done" },
-        ]);
-      });
+      }
     });
 
     describe("model choices", () => {
@@ -4424,20 +4820,20 @@ describe("extension tools", () => {
         return event.systemPromptOptions.sections;
       }
 
-      it.each([undefined, {}, { models: {} }])(
-        "omits the section for absent or empty config %j",
-        async (config) => {
+      for (const row of [undefined, {}, { models: {} }]) {
+        it(`omits the section for absent or empty config ${JSON.stringify(row)}`, async () => {
+          const config = row;
           if (config !== undefined) configureModels(config);
-          expect(await promptSections()).toEqual({ existing: "Keep this section" });
-        },
-      );
+          assert.deepEqual(await promptSections(), { existing: "Keep this section" });
+        });
+      }
 
       it("does not read config or add a section when the dispatch tool is inactive", async () => {
         configureModels({ models: { "openai/unique": {} } });
         h.setActiveTools(["read", CONTROL_TOOL]);
-        const read = vi.spyOn(modelChoices, "readModelChoices");
-        expect(await promptSections()).toEqual({ existing: "Keep this section" });
-        expect(read).not.toHaveBeenCalled();
+        const read = readChoices;
+        assert.deepEqual(await promptSections(), { existing: "Keep this section" });
+        assert.equal(read.mock.callCount(), 0);
       });
 
       it("lists available and unavailable models and preserves other prompt sections", async () => {
@@ -4449,48 +4845,50 @@ describe("extension tools", () => {
         });
         h.ctx.modelRegistry = modelRegistry([model()]);
         const sections = await promptSections();
-        expect(sections.existing).toBe("Keep this section");
-        expect(sections[MODELS_SECTION]?.split("\n").slice(1)).toEqual([
+        assert.equal(sections.existing, "Keep this section");
+        assert.deepEqual(sections[MODELS_SECTION]?.split("\n").slice(1), [
           "- openai/unique (thinking low): Routine tasks",
           "- other/unique (thinking high, unavailable now): Deep analysis",
         ]);
       });
 
-      it.each([false, true])(
-        "uses project trust when building the prompt, trusted=%s",
-        async (trusted) => {
+      for (const row of [false, true]) {
+        it(`uses project trust when building the prompt, trusted=${JSON.stringify(row)}`, async () => {
+          const trusted = row;
           configureModels({ models: { "openai/unique": { description: "User choice" } } });
           configureModels({ models: { "openai/unique": { description: "Project choice" } } }, true);
           h.ctx.isProjectTrusted = () => trusted;
-          expect((await promptSections())[MODELS_SECTION]?.split("\n").slice(1)).toEqual([
+          assert.deepEqual((await promptSections())[MODELS_SECTION]?.split("\n").slice(1), [
             `- openai/unique: ${trusted ? "Project" : "User"} choice`,
           ]);
-        },
-      );
+        });
+      }
 
-      it.each([false, true])(
-        "includes the file and invalid field in config errors, project=%s",
-        async (project) => {
+      for (const row of [false, true]) {
+        it(`includes the file and invalid field in config errors, project=${JSON.stringify(row)}`, async () => {
+          const project = row;
           const file = configureModels(
             { models: { "openai/unique": { description: "Useful", thinking: "hgh" } } },
             project,
           );
           const sections = await promptSections();
-          expect(sections.existing).toBe("Keep this section");
-          expect(sections[MODELS_SECTION]).toContain(file);
-          expect(sections[MODELS_SECTION]).toContain('models["openai/unique"].thinking');
-          expect(sections[MODELS_SECTION]).toContain(
-            "Tell the user. Until it is fixed, a new run that gives a model, or starts an agent that gives one, fails unless the run or its agent also gives thinking; leave model out to use the current one.",
+          assert.equal(sections.existing, "Keep this section");
+          assert.ok(sections[MODELS_SECTION].includes(file));
+          assert.ok(sections[MODELS_SECTION].includes('models["openai/unique"].thinking'));
+          assert.ok(
+            sections[MODELS_SECTION].includes(
+              "Tell the user. Until it is fixed, a new run that gives a model, or starts an agent that gives one, fails unless the run or its agent also gives thinking; leave model out to use the current one.",
+            ),
           );
-        },
-      );
+        });
+      }
 
-      it.each([
+      for (const row of [
         { label: "run model", preset: {}, request: { model: "unique" } },
         { label: "agent model", preset: { model: "unique" }, request: {} },
-      ])(
-        "rejects a $label without thinking when config is invalid",
-        async ({ preset, request }) => {
+      ]) {
+        it(`rejects a ${row.label} without thinking when config is invalid`, async () => {
+          const { preset, request } = row;
           const file = configureModels({
             models: { "openai/unique": { description: "Useful", thinking: "hgh" } },
           });
@@ -4502,10 +4900,10 @@ describe("extension tools", () => {
             ],
             `${file}: models["openai/unique"].thinking`,
           );
-        },
-      );
+        });
+      }
 
-      it.each([
+      for (const row of [
         {
           label: "run model and run thinking",
           preset: {},
@@ -4530,38 +4928,42 @@ describe("extension tools", () => {
           request: {},
           expected: "low",
         },
-      ])("dispatches with $label despite invalid config", async ({ preset, request, expected }) => {
-        configureModels({
-          models: { "openai/unique": { description: "Useful", thinking: "hgh" } },
+      ]) {
+        it(`dispatches with ${row.label} despite invalid config`, async () => {
+          const { preset, request, expected } = row;
+          configureModels({
+            models: { "openai/unique": { description: "Useful", thinking: "hgh" } },
+          });
+          defineAgent("configured", preset);
+          const read = readChoices;
+          const launched = await h.execute(SUBAGENT_TOOL, {
+            runs: [{ agent: "configured", task: "inspect", ...request }],
+          });
+          const waiting = waitForRuns(launched);
+          await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+          assert.equal(read.mock.callCount(), 0);
+          assertPattern(
+            sdk.createAgentSession.mock.calls.map((call) => call.arguments),
+            containsItems([[shape({ thinkingLevel: expected })]]),
+          );
+          sessions[0].finish(assistant());
+          assertShape((await waiting).details.runs, [
+            { model: "openai/unique", thinking: expected, status: "done" },
+          ]);
         });
-        defineAgent("configured", preset);
-        const read = vi.spyOn(modelChoices, "readModelChoices");
-        const launched = await h.execute(SUBAGENT_TOOL, {
-          runs: [{ agent: "configured", task: "inspect", ...request }],
-        });
-        const waiting = waitForRuns(launched);
-        await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-        expect(read).not.toHaveBeenCalled();
-        expect(sdk.createAgentSession).toHaveBeenCalledWith(
-          expect.objectContaining({ thinkingLevel: expected }),
-        );
-        sessions[0].finish(assistant());
-        expect((await waiting).details.runs).toMatchObject([
-          { model: "openai/unique", thinking: expected, status: "done" },
-        ]);
-      });
+      }
 
       it("reads config and model availability again on the next turn", async () => {
         configureModels({ models: { "openai/unique": { description: "First choice" } } });
-        expect((await promptSections())[MODELS_SECTION]).toContain("First choice");
+        assert.ok((await promptSections())[MODELS_SECTION].includes("First choice"));
         configureModels({ models: { "openai/next": { description: "Next choice" } } });
         h.ctx.modelRegistry = modelRegistry([model("next")]);
-        expect((await promptSections())[MODELS_SECTION]?.split("\n").slice(1)).toEqual([
+        assert.deepEqual((await promptSections())[MODELS_SECTION]?.split("\n").slice(1), [
           "- openai/next: Next choice",
         ]);
       });
 
-      it.each([
+      for (const row of [
         {
           label: "run over agent and list",
           preset: { model: "unique", thinking: "low" as const },
@@ -4626,60 +5028,65 @@ describe("extension tools", () => {
           readsList: true,
         },
         { label: "inherited model", preset: {}, request: {}, expected: "medium", readsList: false },
-      ])("resolves thinking for $label", async ({ preset, request, expected, readsList }) => {
-        configureModels({
-          models: { "openai/unique": { description: "Useful", thinking: "high" } },
+      ]) {
+        it(`resolves thinking for ${row.label}`, async () => {
+          const { preset, request, expected, readsList } = row;
+          configureModels({
+            models: { "openai/unique": { description: "Useful", thinking: "high" } },
+          });
+          defineAgent("researcher", preset);
+          h.ctx.model = model();
+          h.ctx.modelRegistry = modelRegistry([model(), model("parent")]);
+          const read = readChoices;
+          const launched = await h.execute(SUBAGENT_TOOL, {
+            runs: [{ task: "inspect", agent: "researcher", ...request }],
+          });
+          assert.equal(launched.details.runs[0].thinking, expected);
+          assert.equal(read.mock.callCount(), readsList ? 1 : 0);
+          await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+          assertPattern(
+            h.appendEntry.mock.calls.map((call) => call.arguments),
+            containsItems([[SESSION_ENTRY_TYPE, shape({ thinking: expected })]]),
+          );
+          assertPattern(
+            sdk.createAgentSession.mock.calls.map((call) => call.arguments),
+            containsItems([[shape({ thinkingLevel: expected })]]),
+          );
         });
-        defineAgent("researcher", preset);
-        h.ctx.model = model();
-        h.ctx.modelRegistry = modelRegistry([model(), model("parent")]);
-        const read = vi.spyOn(modelChoices, "readModelChoices");
-        const launched = await h.execute(SUBAGENT_TOOL, {
-          runs: [{ task: "inspect", agent: "researcher", ...request }],
-        });
-        expect(launched.details.runs[0].thinking).toBe(expected);
-        expect(read).toHaveBeenCalledTimes(readsList ? 1 : 0);
-        await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-        expect(h.appendEntry).toHaveBeenCalledWith(
-          SESSION_ENTRY_TYPE,
-          expect.objectContaining({ thinking: expected }),
-        );
-        expect(sdk.createAgentSession).toHaveBeenCalledWith(
-          expect.objectContaining({ thinkingLevel: expected }),
-        );
-      });
+      }
 
       it("inherits the current level when the selected list entry has no thinking", async () => {
         configureModels({ models: { "openai/unique": { description: "Useful" } } });
         const launched = await h.execute(SUBAGENT_TOOL, {
           runs: [{ task: "inspect", model: "unique" }],
         });
-        expect(launched.details.runs[0].thinking).toBe("medium");
+        assert.equal(launched.details.runs[0].thinking, "medium");
       });
 
-      it.each([
+      for (const row of [
         { reasoning: true, thinking: "xhigh", expected: "high" },
         { reasoning: false, thinking: "high", expected: "off" },
-      ])(
-        "clamps listed thinking $thinking for reasoning=$reasoning",
-        async ({ reasoning, thinking, expected }) => {
+      ]) {
+        it(`clamps listed thinking ${row.thinking} for reasoning=${row.reasoning}`, async () => {
+          const { reasoning, thinking, expected } = row;
           configureModels({ models: { "openai/unique": { description: "Useful", thinking } } });
           h.ctx.modelRegistry = modelRegistry([{ ...model(), reasoning }]);
           const launched = await h.execute(SUBAGENT_TOOL, {
             runs: [{ task: "inspect", model: "unique" }],
           });
-          expect(launched.details.runs[0].thinking).toBe(expected);
-          await vi.waitFor(() =>
-            expect(sdk.createAgentSession).toHaveBeenCalledWith(
-              expect.objectContaining({ thinkingLevel: expected }),
+          assert.equal(launched.details.runs[0].thinking, expected);
+          await waitFor(() =>
+            assertPattern(
+              sdk.createAgentSession.mock.calls.map((call) => call.arguments),
+              containsItems([[shape({ thinkingLevel: expected })]]),
             ),
           );
-        },
-      );
+        });
+      }
 
-      it.each([false, true])(
-        "uses project trust for listed thinking, trusted=%s",
-        async (trusted) => {
+      for (const row of [false, true]) {
+        it(`uses project trust for listed thinking, trusted=${JSON.stringify(row)}`, async () => {
+          const trusted = row;
           configureModels({
             models: { "openai/unique": { description: "User choice", thinking: "low" } },
           });
@@ -4691,29 +5098,29 @@ describe("extension tools", () => {
           const launched = await h.execute(SUBAGENT_TOOL, {
             runs: [{ task: "inspect", model: "unique" }],
           });
-          expect(launched.details.runs[0].thinking).toBe(trusted ? "high" : "low");
-        },
-      );
+          assert.equal(launched.details.runs[0].thinking, trusted ? "high" : "low");
+        });
+      }
 
-      it.each([false, true])(
-        "does not read invalid config when no model is chosen, agent=%s",
-        async (useAgent) => {
+      for (const row of [false, true]) {
+        it(`does not read invalid config when no model is chosen, agent=${JSON.stringify(row)}`, async () => {
+          const useAgent = row;
           configureModels({ models: { "openai/unique": {} } });
           if (useAgent) defineAgent("researcher");
-          const read = vi.spyOn(modelChoices, "readModelChoices");
+          const read = readChoices;
           const launched = await h.execute(SUBAGENT_TOOL, {
             runs: [{ task: "inspect", agent: useAgent ? "researcher" : undefined }],
           });
-          expect(launched.details.runs[0]).toMatchObject({
+          assertShape(launched.details.runs[0], {
             model: "openai/unique",
             thinking: "medium",
           });
-          expect(read).not.toHaveBeenCalled();
-        },
-      );
+          assert.equal(read.mock.callCount(), 0);
+        });
+      }
     });
 
-    it.each([
+    for (const row of [
       { source: "parent", preset: {}, overrides: {}, model: "parent", thinking: "medium" },
       {
         source: "agent",
@@ -4729,37 +5136,42 @@ describe("extension tools", () => {
         model: "override",
         thinking: "low",
       },
-    ])(
-      "resolves model and thinking from the $source",
-      async ({ preset, overrides, model: selected, thinking }) => {
+    ]) {
+      it(`resolves model and thinking from the ${row.source}`, async () => {
+        const { preset, overrides, model: selected, thinking } = row;
         defineAgent("researcher", preset);
         h.ctx.model = model("parent");
         h.ctx.modelRegistry = modelRegistry([model("parent"), model("preset"), model("override")]);
-        const create = vi.spyOn(SubagentRegistry.prototype, "create");
+        const create = mock.method(SubagentRegistry.prototype, "create");
         const launched = await h.execute(SUBAGENT_TOOL, {
           runs: [{ task: "inspect", agent: "researcher", ...overrides }],
         });
-        expect(create).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({
-            agent: "researcher",
-            name: "researcher",
-            role: "Agent role",
-            cwd,
-            model: `openai/${selected}`,
-            thinking,
-            tools: ["read", "bash"],
-          }),
+        assertPattern(
+          create.mock.calls.map((call) => call.arguments),
+          [
+            [
+              shape({
+                agent: "researcher",
+                name: "researcher",
+                role: "Agent role",
+                cwd,
+                model: `openai/${selected}`,
+                thinking,
+                tools: ["read", "bash"],
+              }),
+            ],
+          ],
         );
-        expect(launched.details.runs[0]).toMatchObject({ agent: "researcher", name: "researcher" });
-        await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-        expect(sessions[0].tools.has("agent_memory")).toBe(false);
-      },
-    );
+        assertShape(launched.details.runs[0], { agent: "researcher", name: "researcher" });
+        await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+        assert.equal(sessions[0].tools.has("agent_memory"), false);
+      });
+    }
 
     it("appends the run role and lets its name and cwd override the agent defaults", async () => {
       defineAgent("researcher", { role: "Find evidence" });
       mkdirSync(join(cwd, "nested"));
-      const create = vi.spyOn(SubagentRegistry.prototype, "create");
+      const create = mock.method(SubagentRegistry.prototype, "create");
       await h.execute(SUBAGENT_TOOL, {
         runs: [
           {
@@ -4771,13 +5183,18 @@ describe("extension tools", () => {
           },
         ],
       });
-      expect(create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: "focused",
-          agent: "researcher",
-          role: "Find evidence\n\nCheck tests",
-          cwd: join(cwd, "nested"),
-        }),
+      assertPattern(
+        create.mock.calls.map((call) => call.arguments),
+        containsItems([
+          [
+            shape({
+              name: "focused",
+              agent: "researcher",
+              role: "Find evidence\n\nCheck tests",
+              cwd: join(cwd, "nested"),
+            }),
+          ],
+        ]),
       );
     });
 
@@ -4787,14 +5204,14 @@ describe("extension tools", () => {
         runs: [{ agent: "empty", task: "inspect" }],
       });
       const waiting = waitForRuns(launched);
-      await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-      const options = sdk.DefaultResourceLoader.mock.calls[0]?.[0];
-      expect(options?.appendSystemPromptOverride?.(["Base prompt"])).toEqual(["Base prompt"]);
+      await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+      const options = loaders[0]?.options;
+      assert.deepEqual(options?.appendSystemPromptOverride?.(["Base prompt"]), ["Base prompt"]);
       sessions[0].finish(assistant());
-      expect((await waiting).details.runs[0].status).toBe("done");
+      assert.equal((await waiting).details.runs[0].status, "done");
     });
 
-    it.each([
+    for (const row of [
       { label: "parent defaults", preset: undefined, request: undefined, tools: ["read", "bash"] },
       { label: "agent tools", preset: ["grep"], request: undefined, tools: ["grep"] },
       { label: "empty agent tools", preset: [], request: undefined, tools: [] },
@@ -4817,42 +5234,52 @@ describe("extension tools", () => {
         request: ["find", "find", SUBAGENT_TOOL, CONTROL_TOOL, "subagent_extra"],
         tools: ["find", "subagent_extra"],
       },
-    ])("selects $label", async ({ preset, request, tools }) => {
-      defineAgent("researcher", { tools: preset });
-      h.setActiveTools([
-        "read",
-        "read",
-        "bash",
-        "mcp__server__search",
-        "list_mcp_resources",
-        "list_mcp_resource_templates",
-        "read_mcp_resource",
-        SUBAGENT_TOOL,
-        CONTROL_TOOL,
-      ]);
-      const params = { runs: [{ agent: "researcher", task: "inspect", tools: request }] };
-      await h.emit({ type: "session_start", reason: "startup" });
-      expect(h.tools.get(SUBAGENT_TOOL)?.reachesTools?.(params)).toEqual([]);
-      const launched = await h.execute(SUBAGENT_TOOL, params);
-      const waiting = waitForRuns(launched);
-      await vi.waitFor(() => expect(sessions[0]?.prompt).toHaveBeenCalled());
-      expect(h.appendEntry).toHaveBeenCalledWith(
-        SESSION_ENTRY_TYPE,
-        expect.objectContaining({ tools, agent: "researcher", role: "Agent role" }),
-      );
-      expect(sdk.createAgentSession).toHaveBeenCalledWith(
-        expect.objectContaining({
-          tools: [...tools, "mcp__"],
-          excludeTools: [SUBAGENT_TOOL, CONTROL_TOOL],
-        }),
-      );
-      sessions[0].finish(assistant());
-      expect((await waiting).details.runs).toMatchObject([{ tools, status: "done" }]);
-    });
+    ]) {
+      it(`selects ${row.label}`, async () => {
+        const { preset, request, tools } = row;
+        defineAgent("researcher", { tools: preset });
+        h.setActiveTools([
+          "read",
+          "read",
+          "bash",
+          "mcp__server__search",
+          "list_mcp_resources",
+          "list_mcp_resource_templates",
+          "read_mcp_resource",
+          SUBAGENT_TOOL,
+          CONTROL_TOOL,
+        ]);
+        const params = { runs: [{ agent: "researcher", task: "inspect", tools: request }] };
+        await h.emit({ type: "session_start", reason: "startup" });
+        assert.deepEqual(h.tools.get(SUBAGENT_TOOL)?.reachesTools?.(params), []);
+        const launched = await h.execute(SUBAGENT_TOOL, params);
+        const waiting = waitForRuns(launched);
+        await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
+        assertPattern(
+          h.appendEntry.mock.calls.map((call) => call.arguments),
+          containsItems([
+            [SESSION_ENTRY_TYPE, shape({ tools, agent: "researcher", role: "Agent role" })],
+          ]),
+        );
+        assertPattern(
+          sdk.createAgentSession.mock.calls.map((call) => call.arguments),
+          containsItems([
+            [
+              shape({
+                tools: [...tools, "mcp__"],
+                excludeTools: [SUBAGENT_TOOL, CONTROL_TOOL],
+              }),
+            ],
+          ]),
+        );
+        sessions[0].finish(assistant());
+        assertShape((await waiting).details.runs, [{ tools, status: "done" }]);
+      });
+    }
 
     it("discovers once for a batch and rejects an unknown agent before starting any run", async () => {
       defineAgent("researcher");
-      const discover = vi.spyOn(agentDefinitions, "discoverAgents");
+      const discover = discoverAgents;
       await expectRejectedBatch(
         [
           { task: "plain" },
@@ -4861,23 +5288,29 @@ describe("extension tools", () => {
         ],
         'Unknown agent "missing". subagent_control agents lists them.',
       );
-      expect(discover).toHaveBeenCalledExactlyOnceWith(cwd, true, expect.any(Array));
-      discover.mockClear();
+      assertPattern(
+        discover.mock.calls.map((call) => call.arguments),
+        [[cwd, true, isArray]],
+      );
+      discover.mock.resetCalls();
       await h.execute(SUBAGENT_TOOL, {
         runs: [
           { agent: "researcher", task: "one" },
           { agent: "researcher", task: "two" },
         ],
       });
-      expect(discover).toHaveBeenCalledExactlyOnceWith(cwd, true, expect.any(Array));
+      assertPattern(
+        discover.mock.calls.map((call) => call.arguments),
+        [[cwd, true, isArray]],
+      );
     });
 
-    it.each([false, true])(
-      "reports an unknown agent with only relevant diagnostics, skipped=%s",
-      async (skipped) => {
+    for (const row of [false, true]) {
+      it(`reports an unknown agent with only relevant diagnostics, skipped=${JSON.stringify(row)}`, async () => {
+        const skipped = row;
         defineAgent("valid");
         const problems = skipped ? defineInvalidAgents() : [];
-        const discover = vi.spyOn(agentDefinitions, "discoverAgents");
+        const discover = discoverAgents;
         const message = skipped
           ? `Unknown agent "missing". Agent files skipped as invalid, one of which may be it:\n${problems.join("\n")}\nsubagent_control agents lists them.`
           : 'Unknown agent "missing". subagent_control agents lists them.';
@@ -4887,7 +5320,7 @@ describe("extension tools", () => {
             { agent: "missing", task: "invalid" },
           ],
         });
-        expect(rejected).toEqual({
+        assert.deepEqual(rejected, {
           isError: true,
           content: [{ type: "text", text: message }],
           details: { runs: [] },
@@ -4897,16 +5330,19 @@ describe("extension tools", () => {
             message,
           },
         });
-        expect(discover).toHaveBeenCalledExactlyOnceWith(cwd, true, problems);
-        expect(sdk.createAgentSession).not.toHaveBeenCalled();
-        expect(h.appendEntry).not.toHaveBeenCalled();
-      },
-    );
+        assert.deepEqual(
+          discover.mock.calls.map((call) => call.arguments),
+          [[cwd, true, problems]],
+        );
+        assert.equal(sdk.createAgentSession.mock.callCount(), 0);
+        assert.equal(h.appendEntry.mock.callCount(), 0);
+      });
+    }
 
     it("starts valid agents despite invalid files and discovers only once for the batch", async () => {
       defineAgent("valid");
       const problems = defineInvalidAgents();
-      const discover = vi.spyOn(agentDefinitions, "discoverAgents");
+      const discover = discoverAgents;
       const launched = await h.execute(SUBAGENT_TOOL, {
         runs: [
           { agent: "valid", task: "one" },
@@ -4914,40 +5350,48 @@ describe("extension tools", () => {
         ],
       });
       const waiting = waitForRuns(launched);
-      await vi.waitFor(() => {
-        expect(sessions).toHaveLength(2);
-        for (const session of sessions) expect(session.prompt).toHaveBeenCalled();
+      await waitFor(() => {
+        assert.equal(sessions.length, 2);
+        for (const session of sessions) assert.ok(session.prompt.mock.callCount());
       });
       for (const session of sessions) session.finish(assistant());
-      expect((await waiting).details.runs).toMatchObject([
+      assertShape((await waiting).details.runs, [
         { agent: "valid", status: "done" },
         { agent: "valid", status: "done" },
       ]);
-      expect(discover).toHaveBeenCalledExactlyOnceWith(cwd, true, problems);
+      assert.deepEqual(
+        discover.mock.calls.map((call) => call.arguments),
+        [[cwd, true, problems]],
+      );
     });
 
-    it.each([false, true])(
-      "appends invalid file diagnostics only when files were skipped, skipped=%s",
-      async (skipped) => {
+    for (const row of [false, true]) {
+      it(`appends invalid file diagnostics only when files were skipped, skipped=${JSON.stringify(row)}`, async () => {
+        const skipped = row;
         defineAgent("valid");
         const listing = textOf(await h.execute(CONTROL_TOOL, { action: "agents" }));
         const problems = skipped ? defineInvalidAgents() : [];
-        const discover = vi.spyOn(agentDefinitions, "discoverAgents");
+        const discover = discoverAgents;
+        discover.mock.resetCalls();
         const result = await h.execute(CONTROL_TOOL, { action: "agents" });
-        expect(textOf(result)).toBe(
+        assert.equal(
+          textOf(result),
           skipped
             ? `${listing}\n\nSkipped as invalid, tell the user:\n${problems.join("\n")}`
             : listing,
         );
-        expect(textOf(result)).toContain("- valid (user): valid work [default tools]");
-        expect(result.details).toEqual({ runs: [] });
-        expect(discover).toHaveBeenCalledExactlyOnceWith(cwd, true, problems);
-      },
-    );
+        assert.ok(textOf(result).includes("- valid (user): valid work [default tools]"));
+        assert.deepEqual(result.details, { runs: [] });
+        assert.deepEqual(
+          discover.mock.calls.map((call) => call.arguments),
+          [[cwd, true, problems]],
+        );
+      });
+    }
 
-    it.each([false, true])(
-      "lists agents with model and tool metadata, trusted=%s",
-      async (trusted) => {
+    for (const row of [false, true]) {
+      it(`lists agents with model and tool metadata, trusted=${JSON.stringify(row)}`, async () => {
+        const trusted = row;
         defineAgent("shared");
         defineAgent("empty");
         defineAgent("shared", { description: "Project definition" }, "project");
@@ -4955,16 +5399,20 @@ describe("extension tools", () => {
         h.ctx.isProjectTrusted = () => trusted;
         const result = await h.execute(CONTROL_TOOL, { action: "agents" });
         const lines = textOf(result).split("\n");
-        expect(lines).toContain(
-          trusted
-            ? "- shared (project): Project definition [default tools]"
-            : "- shared (user): shared work [default tools]",
+        assert.ok(
+          lines.includes(
+            trusted
+              ? "- shared (project): Project definition [default tools]"
+              : "- shared (user): shared work [default tools]",
+          ),
         );
-        expect(lines).toContain("- empty (user): empty work [default tools]");
-        expect(lines).toContain("- worker (user): worker work [openai/unique; high; tools: read]");
-        expect(result.details).toEqual({ runs: [] });
-        expect(result.structuredContent).toMatchObject({
-          agents: expect.arrayContaining([
+        assert.ok(lines.includes("- empty (user): empty work [default tools]"));
+        assert.ok(
+          lines.includes("- worker (user): worker work [openai/unique; high; tools: read]"),
+        );
+        assert.deepEqual(result.details, { runs: [] });
+        assertShape(result.structuredContent, {
+          agents: containsItems([
             {
               name: "shared",
               description: trusted ? "Project definition" : "shared work",
@@ -4981,8 +5429,8 @@ describe("extension tools", () => {
             },
           ]),
         });
-      },
-    );
+      });
+    }
 
     it("distinguishes omitted default tools from an explicit empty tools array and omits role bodies", async () => {
       defineAgent("default-tools", { role: "Secret role prompt" });
@@ -4995,36 +5443,37 @@ describe("extension tools", () => {
       };
       const defaultEntry = structured.agents.find((agent) => agent.name === "default-tools");
       const emptyEntry = structured.agents.find((agent) => agent.name === "no-tools");
-      expect(defaultEntry).toEqual({
+      assert.deepEqual(defaultEntry, {
         name: "default-tools",
         description: "default-tools work",
         scope: "user",
       });
-      expect(defaultEntry).not.toHaveProperty("tools");
-      expect(defaultEntry).not.toHaveProperty("role");
-      expect(emptyEntry).toEqual({
+      assert.ok(!("tools" in defaultEntry));
+      assert.ok(!("role" in defaultEntry));
+      assert.deepEqual(emptyEntry, {
         name: "no-tools",
         description: "no-tools work",
         scope: "user",
         tools: [],
       });
-      expect(emptyEntry).not.toHaveProperty("role");
-      expect(structured.diagnostics).toEqual(problems);
+      assert.ok(!("role" in emptyEntry));
+      assert.deepEqual(structured.diagnostics, problems);
     });
 
     it("explains where agent files are loaded when none exist", async () => {
-      vi.spyOn(agentDefinitions, "discoverAgents").mockReturnValue([]);
+      discoverAgents.mock.mockImplementation(() => []);
       const result = await h.execute(CONTROL_TOOL, { action: "agents" });
-      expect(textOf(result)).toBe(
+      assert.equal(
+        textOf(result),
         `No agents. They are Markdown files in ${join(agentDir, "agents")} or, in a trusted project, .pi/agents/.`,
       );
-      expect(result.details).toEqual({ runs: [] });
+      assert.deepEqual(result.details, { runs: [] });
     });
 
     it("shows the agent in session lists and dispatch call previews", async () => {
       await restore([spec({ id: "saved", agent: "researcher", cwd })]);
-      expect(textOf(await h.execute(CONTROL_TOOL, { action: "list" }))).toContain(
-        "agent researcher",
+      assert.ok(
+        textOf(await h.execute(CONTROL_TOOL, { action: "list" })).includes("agent researcher"),
       );
       const render = h.tools.get(SUBAGENT_TOOL)?.renderCall;
       if (!render) throw new Error("Missing dispatch renderer");
@@ -5036,13 +5485,16 @@ describe("extension tools", () => {
           ],
         },
         h.ctx.ui.theme,
-        stub<Parameters<typeof render>[2]>({}),
+        stub<Parameters<typeof render>[2]>({ ...hints }),
       );
-      expect(card.render(200).map((line) => stripVTControlCharacters(line).trimEnd())).toEqual([
-        "subagent 2 runs",
-        "  researcher inspect (agent researcher)",
-        "  custom review (agent researcher)",
-      ]);
+      assert.deepEqual(
+        card.render(200).map((line) => stripVTControlCharacters(line).trimEnd()),
+        [
+          "subagent 2 runs",
+          "  researcher inspect (agent researcher)",
+          "  custom review (agent researcher)",
+        ],
+      );
     });
   });
 });
