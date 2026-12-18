@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import lockfile from "proper-lockfile";
-import { pluginConfigPath, readPluginConfig } from "../shared/config.ts";
+import { pluginConfigPath, readPluginConfig } from "./config.ts";
 
 function fixture(t: TestContext) {
   const baseDir = mkdtempSync(join(tmpdir(), "pi-config-"));
