@@ -9,8 +9,7 @@ const packageJson = findPackageJSON(
   "@earendil-works/pi-ai",
   pathToFileURL(join(getPackageDir(), "package.json")),
 );
-if (!packageJson)
-  throw new Error("Could not find the Pi host's pi-ai model validation schema");
+if (!packageJson) throw new Error("Could not find the Pi host's pi-ai model validation schema");
 const schemaDir = join(dirname(packageJson), "dist/providers");
 export const {
   ProviderCompatSchema,
@@ -29,9 +28,7 @@ export const {
 );
 
 // Pi doesn't publicly export its config preprocessor. Reuse it here to keep the format consistent.
-export const {
-  stripJsonComments,
-}: { stripJsonComments(input: string): string } = hostRequire(
+export const { stripJsonComments }: { stripJsonComments(input: string): string } = hostRequire(
   join(getPackageDir(), "dist/utils/json.js"),
 );
 export const { stripBom }: { stripBom(input: string): string } = hostRequire(

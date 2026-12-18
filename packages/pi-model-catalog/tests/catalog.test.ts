@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import {
-  createServer,
-  type IncomingMessage,
-  type ServerResponse,
-} from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, mock, test } from "node:test";
@@ -44,13 +40,9 @@ afterEach(async () => {
   else process.env.PI_OFFLINE = previousOffline;
   await rm(directory, { recursive: true, force: true });
 });
-async function server(
-  handler: (request: IncomingMessage, response: ServerResponse) => void,
-) {
+async function server(handler: (request: IncomingMessage, response: ServerResponse) => void) {
   const instance = createServer(handler);
-  await new Promise<void>((resolve) =>
-    instance.listen(0, "127.0.0.1", resolve),
-  );
+  await new Promise<void>((resolve) => instance.listen(0, "127.0.0.1", resolve));
   cleanups.push(
     () =>
       new Promise<void>((resolve, reject) => {
@@ -155,9 +147,7 @@ async function captureStartup(
     ui: Pick<ExtensionContext["ui"], "notify">;
   },
 ) {
-  let start:
-    | ((event: { type: "session_start" }, ctx: ExtensionContext) => unknown)
-    | undefined;
+  let start: ((event: { type: "session_start" }, ctx: ExtensionContext) => unknown) | undefined;
   const registerProvider = mock.fn<ExtensionAPI["registerProvider"]>();
   const extension = {
     on(event: string, handler: typeof start) {
@@ -180,13 +170,7 @@ const context = (allowNetwork = true) => ({
   signal: new AbortController().signal,
 });
 const mapModels = (payload: unknown) =>
-  catalogModels(
-    payload,
-    "target",
-    "http://localhost/v1",
-    "openai-responses",
-    [],
-  );
+  catalogModels(payload, "target", "http://localhost/v1", "openai-responses", []);
 
 test("migrates a valid catalog and prefers the migrated file on subsequent loads", async (t) => {
   const { registry } = await fixture("http://127.0.0.1:1");
@@ -254,10 +238,7 @@ test("reads provider API and endpoint while leaving host routing validation to P
       },
     },
   }).a;
-  assert.deepEqual(
-    { api, baseUrl },
-    { api: "openai-responses", baseUrl: "http://localhost/v1" },
-  );
+  assert.deepEqual({ api, baseUrl }, { api: "openai-responses", baseUrl: "http://localhost/v1" });
   for (const value of [
     null,
     {},
@@ -331,8 +312,7 @@ test("uses data when models is null and prefers models when both are arrays", ()
   );
 });
 test("rejects malformed payloads and metadata", () => {
-  for (const payload of [null, {}, { data: {} }, "[]"])
-    assert.throws(() => mapModels(payload));
+  for (const payload of [null, {}, { data: {} }, "[]"]) assert.throws(() => mapModels(payload));
   for (const entry of [
     null,
     {},
@@ -473,8 +453,7 @@ test("inheritance wins over catalog and discovery including chained sources and 
   const { errors } = await loadSession(runtime);
   assert.equal(errors.length, 0, errors.join("\n"));
   assert.equal(
-    (await registry.refresh({ providers: ["target"], allowNetwork: true }))
-      .errors.size,
+    (await registry.refresh({ providers: ["target"], allowNetwork: true })).errors.size,
     0,
   );
   const model = registry.find("target", "test-model");
@@ -525,9 +504,7 @@ test("discovery respects provider authorization headers while enriching known ID
     assert.equal(request.url, "/v1/models");
     assert.equal(request.headers.authorization, "Bearer target-secret");
     assert.equal(request.headers["x-catalog-test"], "retained");
-    response.end(
-      JSON.stringify({ data: [{ id: "test-model" }, { id: "unknown" }] }),
-    );
+    response.end(JSON.stringify({ data: [{ id: "test-model" }, { id: "unknown" }] }));
   });
   const { registry, apis } = await fixture(url);
   const models = await resolveCatalog(
@@ -544,9 +521,7 @@ test("discovery respects provider authorization headers while enriching known ID
 });
 test("remote metadata wins and absent fields fall back to the same provider", async () => {
   let payload = [{ id: "test-model" }];
-  const url = await server((_request, response) =>
-    response.end(JSON.stringify(payload)),
-  );
+  const url = await server((_request, response) => response.end(JSON.stringify(payload)));
   const { registry, apis, config } = await fixture(url);
   const stored = {
     ...config.providers.origin.models[0],
@@ -565,8 +540,7 @@ test("remote metadata wins and absent fields fall back to the same provider", as
   );
   await registry.refresh({ allowNetwork: false });
   const source = parseConfig({ providers: { target: { catalogUrl: url } } });
-  const resolve = () =>
-    resolveCatalog("target", source, registry, apis, context());
+  const resolve = () => resolveCatalog("target", source, registry, apis, context());
   const [model] = await resolve();
   assert.equal(model.name, stored.name);
   assert.equal(model.contextWindow, 90000);
@@ -604,23 +578,11 @@ test("API precedence is provider, remote entry, known model and missing API reje
     "anthropic-messages",
   );
   assert.equal(
-    catalogModels(
-      [{ id: "known" }],
-      "target",
-      "http://localhost",
-      undefined,
-      known,
-    )[0].api,
+    catalogModels([{ id: "known" }], "target", "http://localhost", undefined, known)[0].api,
     "openai-responses",
   );
   assert.throws(() =>
-    catalogModels(
-      [{ id: "unknown" }],
-      "target",
-      "http://localhost",
-      undefined,
-      [],
-    ),
+    catalogModels([{ id: "unknown" }], "target", "http://localhost", undefined, []),
   );
 });
 test("inheritance errors never fall back to a lower-priority URL", async () => {
@@ -656,9 +618,7 @@ test("discovery refuses redirects and honors pre-aborted and in-flight cancellat
   });
   const { registry, apis } = await fixture(url);
   const config = parseConfig({ providers: { target: {} } });
-  await assert.rejects(
-    resolveCatalog("target", config, registry, apis, context()),
-  );
+  await assert.rejects(resolveCatalog("target", config, registry, apis, context()));
   await assert.rejects(
     resolveCatalog("target", config, registry, apis, {
       ...context(),
@@ -775,14 +735,8 @@ test("reports both startup failures once and installs later catalogs in order", 
   const refresh = t.mock.method(
     ModelRegistry.prototype,
     "refresh",
-    function (
-      this: ModelRegistry,
-      options: Parameters<ModelRegistry["refresh"]>[0],
-    ) {
-      if (
-        options?.providers?.length === 1 &&
-        options.providers[0] === "origin"
-      ) {
+    function (this: ModelRegistry, options: Parameters<ModelRegistry["refresh"]>[0]) {
+      if (options?.providers?.length === 1 && options.providers[0] === "origin") {
         originRegisteredAtSourceRefresh ??=
           registry.getRegisteredProviderConfig("origin") !== undefined;
       }
@@ -802,10 +756,7 @@ test("reports both startup failures once and installs later catalogs in order", 
   );
   assert.deepEqual(registry.find("target", "test-model"), retained);
   assert.equal(registry.getRegisteredProviderConfig("target"), undefined);
-  assert.equal(
-    registry.getRegisteredProviderConfig("missing-target"),
-    undefined,
-  );
+  assert.equal(registry.getRegisteredProviderConfig("missing-target"), undefined);
   const origin = registry.getRegisteredProviderConfig("origin");
   const middle = registry.getRegisteredProviderConfig("middle");
   assert.ok(origin && middle);
@@ -890,10 +841,7 @@ test("RPC refreshes only the healthy provider and waits for its offline refresh"
     registry,
     "refresh",
     async (options: Parameters<ModelRegistry["refresh"]>[0]) => {
-      if (
-        options?.allowNetwork === false &&
-        options.providers?.includes("origin")
-      ) {
+      if (options?.allowNetwork === false && options.providers?.includes("origin")) {
         offlineStarted.resolve();
         await releaseOffline.promise;
       }
@@ -971,45 +919,36 @@ test("RPC reports a sole preparation failure without starting a refresh", async 
   assert.equal(refresh.mock.callCount(), 0);
 });
 
-test(
-  "RPC background refresh errors name the affected provider",
-  { timeout: 5000 },
-  async (t) => {
-    const { registry } = await fixture("http://127.0.0.1:1");
-    await writeFile(
-      join(directory, "model-catalog.json"),
-      JSON.stringify({ providers: { target: {} } }),
-    );
-    const error = new Error("catalog unavailable");
-    const refresh = registry.refresh.bind(registry);
-    t.mock.method(
-      registry,
-      "refresh",
-      async (options: Parameters<ModelRegistry["refresh"]>[0]) => {
-        const result = await refresh({ ...options, allowNetwork: false });
-        if (options?.allowNetwork === false) return result;
-        return { ...result, errors: new Map([["target", error]]) };
-      },
-    );
-    type Notification = Parameters<ExtensionContext["ui"]["notify"]>;
-    let notify: ExtensionContext["ui"]["notify"] = () =>
-      assert.fail("Missing notification handler");
-    const notification = new Promise<Notification>((resolve) => {
-      notify = (...args) => resolve(args);
-    });
-    const { start } = await captureStartup({
-      mode: "rpc",
-      modelRegistry: registry,
-      signal: new AbortController().signal,
-      ui: { notify },
-    });
-    await start();
-    const [message, level] = await notification;
-    assert.match(message, /providers\.target\b/);
-    assert.ok(message.includes(error.message));
-    assert.equal(level, "error");
-  },
-);
+test("RPC background refresh errors name the affected provider", { timeout: 5000 }, async (t) => {
+  const { registry } = await fixture("http://127.0.0.1:1");
+  await writeFile(
+    join(directory, "model-catalog.json"),
+    JSON.stringify({ providers: { target: {} } }),
+  );
+  const error = new Error("catalog unavailable");
+  const refresh = registry.refresh.bind(registry);
+  t.mock.method(registry, "refresh", async (options: Parameters<ModelRegistry["refresh"]>[0]) => {
+    const result = await refresh({ ...options, allowNetwork: false });
+    if (options?.allowNetwork === false) return result;
+    return { ...result, errors: new Map([["target", error]]) };
+  });
+  type Notification = Parameters<ExtensionContext["ui"]["notify"]>;
+  let notify: ExtensionContext["ui"]["notify"] = () => assert.fail("Missing notification handler");
+  const notification = new Promise<Notification>((resolve) => {
+    notify = (...args) => resolve(args);
+  });
+  const { start } = await captureStartup({
+    mode: "rpc",
+    modelRegistry: registry,
+    signal: new AbortController().signal,
+    ui: { notify },
+  });
+  await start();
+  const [message, level] = await notification;
+  assert.match(message, /providers\.target\b/);
+  assert.ok(message.includes(error.message));
+  assert.equal(level, "error");
+});
 
 test("inheritance reads providers registered by another extension from the real host registry", async () => {
   const { runtime, registry } = await fixture("http://127.0.0.1:1");
@@ -1088,8 +1027,7 @@ test("catalog registration preserves Pi retry policy and terminal inference erro
     response.end(
       JSON.stringify({
         error: {
-          message:
-            errorType === "api_error" ? "upstream failure" : "invalid model",
+          message: errorType === "api_error" ? "upstream failure" : "invalid model",
           type: errorType,
         },
       }),
@@ -1190,9 +1128,7 @@ test("catalog registration preserves provider operations and non-chat models", a
   assert.ok(registry.getProvider("openai")?.classify);
   assert.ok(registry.getProvider("openai")?.filterAllModels);
   assert.deepEqual(
-    JSON.parse(
-      JSON.stringify(registry.getModelsOfType("classifier", "openai")),
-    ),
+    JSON.parse(JSON.stringify(registry.getModelsOfType("classifier", "openai"))),
     JSON.parse(JSON.stringify(classifiers)),
   );
   const classified = await registry.classify(classifiers[0], question);
@@ -1236,10 +1172,7 @@ test("models.json accepts host BOM, comments and trailing commas without writing
     const registry = new ModelRegistry(runtime);
     const initial = registry.find("target", "test-model");
     assert.equal(initial?.contextWindow, 384000);
-    assert.equal(
-      await readFile(join(directory, "models.json"), "utf8"),
-      content,
-    );
+    assert.equal(await readFile(join(directory, "models.json"), "utf8"), content);
   }
 });
 
@@ -1291,8 +1224,7 @@ test("host reload removes old headers and applies new endpoint, credential and A
   const { errors } = await loadSession(runtime);
   assert.equal(errors.length, 0, errors.join("\n"));
   assert.equal(
-    (await registry.refresh({ providers: ["target"], allowNetwork: true }))
-      .errors.size,
+    (await registry.refresh({ providers: ["target"], allowNetwork: true })).errors.size,
     0,
   );
   assert.equal(registry.find("target", "live")?.api, "openai-responses");

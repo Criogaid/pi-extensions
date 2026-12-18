@@ -16,16 +16,10 @@ const ConfigSchema = Type.Object(
 );
 export type Config = Static<typeof ConfigSchema>;
 
-export function parse<S extends TSchema>(
-  schema: S,
-  value: unknown,
-  field: string,
-): Static<S> {
+export function parse<S extends TSchema>(schema: S, value: unknown, field: string): Static<S> {
   if (!Value.Check(schema, value)) {
     const issue = [...Value.Errors(schema, value)][0];
-    throw new Error(
-      `${field}${issue?.instancePath ?? ""}: ${issue?.message ?? "invalid value"}`,
-    );
+    throw new Error(`${field}${issue?.instancePath ?? ""}: ${issue?.message ?? "invalid value"}`);
   }
   return value;
 }
@@ -37,8 +31,7 @@ export async function readJson(
   try {
     return decode(await readFile(path, "utf8"));
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT")
-      return undefined;
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
     throw error;
   }
 }
@@ -48,11 +41,7 @@ export function parseConfig(value: unknown): Config {
   for (const [provider, source] of Object.entries(config.providers)) {
     if (source.catalogUrl) {
       const url = new URL(source.catalogUrl);
-      if (
-        !["http:", "https:"].includes(url.protocol) ||
-        url.username ||
-        url.password
-      ) {
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
         throw new Error(
           `providers.${provider}.catalogUrl: expected an HTTP(S) URL without credentials`,
         );
@@ -62,9 +51,7 @@ export function parseConfig(value: unknown): Config {
     let parent = source.inherit;
     while (parent) {
       if (visited.has(parent))
-        throw new Error(
-          `providers.${provider}.inherit: inheritance cycles are not allowed`,
-        );
+        throw new Error(`providers.${provider}.inherit: inheritance cycles are not allowed`);
       visited.add(parent);
       parent = config.providers[parent]?.inherit;
     }

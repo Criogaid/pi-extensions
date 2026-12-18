@@ -25,13 +25,7 @@ function modelDefinition(
 ): ProviderModels[number] {
   if (!isModelType(model, "chat")) return model;
   // Configured catalogs require an explicit API and endpoint. Read the current settings on every refresh.
-  const {
-    provider: _provider,
-    baseUrl,
-    headers: _headers,
-    api: modelApi,
-    ...entry
-  } = model;
+  const { provider: _provider, baseUrl, headers: _headers, api: modelApi, ...entry } = model;
   return {
     ...entry,
     api: routing?.api ?? modelApi,
@@ -85,9 +79,7 @@ export default async function modelCatalog(pi: ExtensionAPI): Promise<void> {
       try {
         const original = registry.getProvider(id);
         if (!original)
-          throw new Error(
-            `providers.${id}: configure the provider in models.json first`,
-          );
+          throw new Error(`providers.${id}: configure the provider in models.json first`);
         const native = registry.getRegisteredNativeProvider(id);
         let models: readonly Model<Api>[] = original.getModels();
         if (config.providers[id]?.inherit) {
@@ -99,11 +91,10 @@ export default async function modelCatalog(pi: ExtensionAPI): Promise<void> {
           signal.throwIfAborted();
         }
         const nonChat = () =>
-          (native ?? original)
-            .getAllModels?.()
-            .filter((model) => !isModelType(model, "chat")) ?? [];
-        const definitions: ProviderModels = [...models, ...nonChat()].map(
-          (model) => modelDefinition(model, initialApis[id]),
+          (native ?? original).getAllModels?.().filter((model) => !isModelType(model, "chat")) ??
+          [];
+        const definitions: ProviderModels = [...models, ...nonChat()].map((model) =>
+          modelDefinition(model, initialApis[id]),
         );
         const refresh = async (context: RefreshModelsContext) => {
           const apis = await readApis();
@@ -111,9 +102,7 @@ export default async function modelCatalog(pi: ExtensionAPI): Promise<void> {
           let updated: readonly Model<Api>[];
           if (!inherit && !context.allowNetwork) {
             updated =
-              context.stored?.models.filter((model) =>
-                isModelType(model, "chat"),
-              ) ?? models;
+              context.stored?.models.filter((model) => isModelType(model, "chat")) ?? models;
           } else {
             updated = await resolveCatalog(id, config, registry, apis, context);
           }
@@ -175,10 +164,7 @@ export default async function modelCatalog(pi: ExtensionAPI): Promise<void> {
               ctx.ui.notify(providerError(id, error), "error");
         })
         .catch((error: unknown) => {
-          ctx.ui.notify(
-            error instanceof Error ? error.message : String(error),
-            "error",
-          );
+          ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
         });
     }
     if (failures.length > 0) throw new Error(failures.join("\n"));

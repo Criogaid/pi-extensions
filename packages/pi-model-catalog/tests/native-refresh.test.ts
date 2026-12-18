@@ -190,11 +190,7 @@ function readPublishedCache(modelId: string) {
   return cache;
 }
 
-function waitForPublishedCatalog(
-  registry: ModelRegistry,
-  modelId: string,
-  removedId?: string,
-) {
+function waitForPublishedCatalog(registry: ModelRegistry, modelId: string, removedId?: string) {
   return waitForState(() => {
     assert.ok(
       registry.find("target", modelId),
@@ -213,16 +209,12 @@ function waitForPublishedCatalog(
 
 function rpcTrace(t: TestContext) {
   const started = performance.now();
-  return (stage: string) =>
-    t.diagnostic(`${(performance.now() - started).toFixed(0)} ms ${stage}`);
+  return (stage: string) => t.diagnostic(`${(performance.now() - started).toFixed(0)} ms ${stage}`);
 }
 
 async function rpc(online: boolean, trace: ReturnType<typeof rpcTrace>) {
   const mode = online ? "online" : "offline";
-  const packagePath = findPackageJSON(
-    "@earendil-works/pi-coding-agent",
-    import.meta.url,
-  );
+  const packagePath = findPackageJSON("@earendil-works/pi-coding-agent", import.meta.url);
   assert.ok(packagePath, "Pi package.json could not be resolved");
   const manifest: unknown = JSON.parse(await readFile(packagePath, "utf8"));
   assert.ok(
@@ -319,9 +311,7 @@ syncBuiltinESMExports();
   });
   const started = performance.now();
   await client.start();
-  trace(
-    `${mode} Pi RPC client started after ${(performance.now() - started).toFixed(0)} ms`,
-  );
+  trace(`${mode} Pi RPC client started after ${(performance.now() - started).toFixed(0)} ms`);
   return client;
 }
 async function waitForCachedModel(
@@ -368,23 +358,12 @@ test("RPC model polling times out when a model query never answers", async (t) =
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const modelQuery = t.mock.fn(() => new Promise<never>(() => {}));
   const failure = assert.rejects(
-    waitForCachedModel(
-      t,
-      { getAvailableModels: modelQuery, getStderr: () => "" },
-      () => 0,
-    ),
+    waitForCachedModel(t, { getAvailableModels: modelQuery, getStderr: () => "" }, () => 0),
     /Waiting for RPC to expose target\/cached timed out after 5000 ms/,
   );
   t.mock.timers.tick(5000);
-  const rejected = await Promise.race([
-    failure.then(() => true),
-    setImmediate(false),
-  ]);
-  assert.equal(
-    rejected,
-    true,
-    "RPC polling is still pending after its deadline",
-  );
+  const rejected = await Promise.race([failure.then(() => true), setImmediate(false)]);
+  assert.equal(rejected, true, "RPC polling is still pending after its deadline");
   assert.equal(modelQuery.mock.callCount(), 1);
 });
 
@@ -413,14 +392,8 @@ test("native host refresh persists catalog, failed refresh keeps cache and model
   const retained = first.registry.find("target", "cached");
   assert.equal(retained?.headers, undefined);
   assert.deepEqual({ ...retained, headers: undefined }, model);
-  assert.deepEqual(
-    await readFile(join(directory, "models-store.json")),
-    cacheBefore,
-  );
-  assert.deepEqual(
-    await readFile(join(directory, "models.json")),
-    state.modelsBytes,
-  );
+  assert.deepEqual(await readFile(join(directory, "models-store.json")), cacheBefore);
+  assert.deepEqual(await readFile(join(directory, "models.json")), state.modelsBytes);
   first.session.dispose();
   const second = await loadSession();
   await waitForState(() =>
@@ -431,10 +404,7 @@ test("native host refresh persists catalog, failed refresh keeps cache and model
     ),
   );
   assert.equal(state.requests(), 2);
-  assert.deepEqual(
-    await readFile(join(directory, "models.json")),
-    state.modelsBytes,
-  );
+  assert.deepEqual(await readFile(join(directory, "models.json")), state.modelsBytes);
 });
 test("offline cache uses the current models.json routing", async () => {
   const state = await fixture();
@@ -464,117 +434,88 @@ test("offline cache uses the current models.json routing", async () => {
   assert.equal(await readFile(join(directory, "models.json"), "utf8"), content);
 });
 
-test(
-  "real online Pi RPC automatically fetches and selects catalog with no command and restores it offline across process restart",
-  { timeout: 30000 },
-  async (t) => {
-    const trace = rpcTrace(t);
-    trace("create HTTP fixture");
-    const state = await fixture();
-    const response = state.holdResponse();
-    trace("start online Pi RPC with the catalog response held");
-    const first = await rpc(true, trace);
-    try {
-      const [, models] = await waitForState(
-        () => Promise.all([response.requested, first.getAvailableModels()]),
-        {
-          timeoutMs: 5000,
-          description:
-            "Waiting for RPC model query before releasing the catalog response",
-        },
-      );
-      assert.ok(
-        models.some(
-          (model) => model.provider === "origin" && model.id === "baseline",
-        ),
-      );
-      assert.ok(
-        !models.some(
-          (model) => model.provider === "target" && model.id === "cached",
-        ),
-      );
-    } finally {
-      response.release();
-    }
-    const commands = await first.getCommands();
-    assert.equal(
-      commands.some((command) => command.name === "model-catalog"),
-      false,
+test("real online Pi RPC automatically fetches and selects catalog with no command and restores it offline across process restart", {
+  timeout: 30000,
+}, async (t) => {
+  const trace = rpcTrace(t);
+  trace("create HTTP fixture");
+  const state = await fixture();
+  const response = state.holdResponse();
+  trace("start online Pi RPC with the catalog response held");
+  const first = await rpc(true, trace);
+  try {
+    const [, models] = await waitForState(
+      () => Promise.all([response.requested, first.getAvailableModels()]),
+      {
+        timeoutMs: 5000,
+        description: "Waiting for RPC model query before releasing the catalog response",
+      },
     );
-    trace("wait for online RPC to expose target/cached");
-    const model = await waitForCachedModel(t, first, state.requests);
-    assert.equal(model.contextWindow, 600000);
-    assert.equal(state.requests(), 1);
-    trace("select target/cached in online RPC");
-    await first.setModel("target", "cached");
-    trace("read selected online model");
-    assert.equal((await first.getState()).model?.id, "cached");
-    trace("read online RPC messages");
-    assert.deepEqual(await first.getMessages(), []);
-    trace("check online models.json");
-    assert.deepEqual(
-      await readFile(join(directory, "models.json")),
-      state.modelsBytes,
-    );
-    trace("wait for online RPC to persist target/cached");
-    await waitForState(() => readPublishedCache("cached"));
-    trace("stop online Pi RPC");
-    await first.stop();
-    trace("start offline Pi RPC");
-    const second = await rpc(false, trace);
-    trace("wait for offline RPC to expose target/cached");
-    assert.equal(
-      (await waitForCachedModel(t, second, state.requests)).contextWindow,
-      600000,
-    );
-    trace("select target/cached in offline RPC");
-    await second.setModel("target", "cached");
-    trace("read selected offline model");
-    assert.equal((await second.getState()).model?.id, "cached");
-    assert.equal(state.requests(), 1);
-    trace("check offline models.json");
-    assert.deepEqual(
-      await readFile(join(directory, "models.json")),
-      state.modelsBytes,
-    );
-    trace("assertions complete");
-  },
-);
-test(
-  "real offline Pi RPC restores host cache produced through its public refresh API",
-  { timeout: 15000 },
-  async (t) => {
-    const trace = rpcTrace(t);
-    trace("create HTTP fixture");
-    const state = await fixture();
-    trace("start in-process Pi session");
-    const { registry, session } = await loadSession();
-    trace("refresh target through the public host registry");
-    assert.equal(
-      (await registry.refresh({ providers: ["target"], allowNetwork: true }))
-        .errors.size,
-      0,
-    );
-    trace("wait for host registry and disk cache to publish target/cached");
-    await waitForPublishedCatalog(registry, "cached");
-    trace("dispose in-process Pi session");
-    session.dispose();
-    trace("start offline Pi RPC");
-    const client = await rpc(false, trace);
-    trace("wait for offline RPC to expose target/cached");
-    assert.equal(
-      (await waitForCachedModel(t, client, state.requests)).contextWindow,
-      600000,
-    );
-    assert.equal(state.requests(), 1);
-    trace("check offline models.json");
-    assert.deepEqual(
-      await readFile(join(directory, "models.json")),
-      state.modelsBytes,
-    );
-    trace("assertions complete");
-  },
-);
+    assert.ok(models.some((model) => model.provider === "origin" && model.id === "baseline"));
+    assert.ok(!models.some((model) => model.provider === "target" && model.id === "cached"));
+  } finally {
+    response.release();
+  }
+  const commands = await first.getCommands();
+  assert.equal(
+    commands.some((command) => command.name === "model-catalog"),
+    false,
+  );
+  trace("wait for online RPC to expose target/cached");
+  const model = await waitForCachedModel(t, first, state.requests);
+  assert.equal(model.contextWindow, 600000);
+  assert.equal(state.requests(), 1);
+  trace("select target/cached in online RPC");
+  await first.setModel("target", "cached");
+  trace("read selected online model");
+  assert.equal((await first.getState()).model?.id, "cached");
+  trace("read online RPC messages");
+  assert.deepEqual(await first.getMessages(), []);
+  trace("check online models.json");
+  assert.deepEqual(await readFile(join(directory, "models.json")), state.modelsBytes);
+  trace("wait for online RPC to persist target/cached");
+  await waitForState(() => readPublishedCache("cached"));
+  trace("stop online Pi RPC");
+  await first.stop();
+  trace("start offline Pi RPC");
+  const second = await rpc(false, trace);
+  trace("wait for offline RPC to expose target/cached");
+  assert.equal((await waitForCachedModel(t, second, state.requests)).contextWindow, 600000);
+  trace("select target/cached in offline RPC");
+  await second.setModel("target", "cached");
+  trace("read selected offline model");
+  assert.equal((await second.getState()).model?.id, "cached");
+  assert.equal(state.requests(), 1);
+  trace("check offline models.json");
+  assert.deepEqual(await readFile(join(directory, "models.json")), state.modelsBytes);
+  trace("assertions complete");
+});
+test("real offline Pi RPC restores host cache produced through its public refresh API", {
+  timeout: 15000,
+}, async (t) => {
+  const trace = rpcTrace(t);
+  trace("create HTTP fixture");
+  const state = await fixture();
+  trace("start in-process Pi session");
+  const { registry, session } = await loadSession();
+  trace("refresh target through the public host registry");
+  assert.equal(
+    (await registry.refresh({ providers: ["target"], allowNetwork: true })).errors.size,
+    0,
+  );
+  trace("wait for host registry and disk cache to publish target/cached");
+  await waitForPublishedCatalog(registry, "cached");
+  trace("dispose in-process Pi session");
+  session.dispose();
+  trace("start offline Pi RPC");
+  const client = await rpc(false, trace);
+  trace("wait for offline RPC to expose target/cached");
+  assert.equal((await waitForCachedModel(t, client, state.requests)).contextWindow, 600000);
+  assert.equal(state.requests(), 1);
+  trace("check offline models.json");
+  assert.deepEqual(await readFile(join(directory, "models.json")), state.modelsBytes);
+  trace("assertions complete");
+});
 
 test("native host catalog refresh never forwards inference credentials to catalogUrl", async () => {
   const state = await fixture();
@@ -609,26 +550,16 @@ test("inheritance replaces an old target catalog cache without persisting a targ
     JSON.stringify({ providers: { target: { inherit: "origin" } } }),
   );
   const second = await loadSession();
-  assert.equal(
-    second.registry.find("target", "baseline")?.contextWindow,
-    128000,
-  );
+  assert.equal(second.registry.find("target", "baseline")?.contextWindow, 128000);
   assert.equal(second.registry.find("target", "cached"), undefined);
   for (const allowNetwork of [false, true]) {
     assert.equal(
-      (await second.registry.refresh({ providers: ["target"], allowNetwork }))
-        .errors.size,
+      (await second.registry.refresh({ providers: ["target"], allowNetwork })).errors.size,
       0,
     );
   }
-  assert.deepEqual(
-    await readFile(join(directory, "models-store.json")),
-    cacheBefore,
-  );
-  assert.deepEqual(
-    await readFile(join(directory, "models.json")),
-    state.modelsBytes,
-  );
+  assert.deepEqual(await readFile(join(directory, "models-store.json")), cacheBefore);
+  assert.deepEqual(await readFile(join(directory, "models.json")), state.modelsBytes);
   assert.equal(state.requests(), 1);
 });
 
@@ -660,10 +591,7 @@ test("remote models removed after extension reload disappear from host catalog a
   });
   assert.equal(refreshed.errors.size, 0);
   await waitForPublishedCatalog(first.registry, "replacement", "cached");
-  assert.equal(
-    first.registry.find("target", "replacement")?.contextWindow,
-    256000,
-  );
+  assert.equal(first.registry.find("target", "replacement")?.contextWindow, 256000);
   first.session.dispose();
   const second = await loadSession();
   await waitForState(() => {
@@ -679,8 +607,5 @@ test("remote models removed after extension reload disappear from host catalog a
     );
   });
   assert.equal(state.requests(), 2);
-  assert.deepEqual(
-    await readFile(join(directory, "models.json")),
-    state.modelsBytes,
-  );
+  assert.deepEqual(await readFile(join(directory, "models.json")), state.modelsBytes);
 });

@@ -40,28 +40,17 @@ const EntrySchema = Type.Object({
   api: Type.Optional(Type.String({ minLength: 1 })),
   reasoning: Type.Optional(Type.Boolean()),
   // Pi 1.10 generates JSON Schema with pi-schema. Keep the host's validation rules and supply the matching static type for TypeBox.
-  input: Type.Optional(
-    Type.Array(Type.Unsafe<ModelInputModality>(ModelInputModalitySchema)),
-  ),
-  inputLimits: Type.Optional(
-    Type.Unsafe<ModelInputLimits>(ModelInputLimitsSchema),
-  ),
+  input: Type.Optional(Type.Array(Type.Unsafe<ModelInputModality>(ModelInputModalitySchema))),
+  inputLimits: Type.Optional(Type.Unsafe<ModelInputLimits>(ModelInputLimitsSchema)),
   cost: Type.Optional(Type.Unsafe<ModelCost>(ModelCostSchema)),
-  promptCache: Type.Optional(
-    Type.Unsafe<ModelPromptCache>(ModelPromptCacheSchema),
-  ),
-  thinkingLevelMap: Type.Optional(
-    Type.Unsafe<ThinkingLevelMap>(ThinkingLevelMapSchema),
-  ),
+  promptCache: Type.Optional(Type.Unsafe<ModelPromptCache>(ModelPromptCacheSchema)),
+  thinkingLevelMap: Type.Optional(Type.Unsafe<ThinkingLevelMap>(ThinkingLevelMapSchema)),
   contextWindow: Type.Optional(Type.Integer({ minimum: 1 })),
   maxTokens: Type.Optional(Type.Integer({ minimum: 1 })),
   samplingParams: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
   samplingParamsByThinkingLevel: Type.Optional(
     Type.Partial(
-      Type.Record(
-        Type.Enum(MODEL_THINKING_LEVELS),
-        Type.Record(Type.String(), Type.Unknown()),
-      ),
+      Type.Record(Type.Enum(MODEL_THINKING_LEVELS), Type.Record(Type.String(), Type.Unknown())),
     ),
   ),
   compat: Type.Optional(Type.Unsafe<ProviderCompat>(ProviderCompatSchema)),
@@ -119,9 +108,7 @@ export function catalogModels(
     const known = knownModels.find((model) => model.id === entry.id);
     const modelApi = api ?? entry.api ?? known?.api;
     if (!modelApi)
-      throw new Error(
-        `catalog[${index}].api: specify the API in models.json or the catalog`,
-      );
+      throw new Error(`catalog[${index}].api: specify the API in models.json or the catalog`);
     models.set(entry.id, {
       ...UNKNOWN_MODEL_DEFAULTS,
       ...known,
@@ -149,9 +136,7 @@ export async function resolveCatalog(
 ): Promise<Model<Api>[]> {
   const target = registry.getProvider(provider);
   if (!target?.baseUrl)
-    throw new Error(
-      `providers.${provider}.baseUrl: configure the endpoint in models.json first`,
-    );
+    throw new Error(`providers.${provider}.baseUrl: configure the endpoint in models.json first`);
   const source = config.providers[provider];
   const baseUrl = context.baseUrl ?? target.baseUrl;
   let payload: unknown;
@@ -165,18 +150,12 @@ export async function resolveCatalog(
     const error = result.errors.get(source.inherit);
     if (error) throw error;
     if (!registry.getProvider(source.inherit))
-      throw new Error(
-        `providers.${provider}.inherit: source provider does not exist`,
-      );
-    payload = registry
-      .getAll()
-      .filter((model) => model.provider === source.inherit);
+      throw new Error(`providers.${provider}.inherit: source provider does not exist`);
+    payload = registry.getAll().filter((model) => model.provider === source.inherit);
   } else if (!context.allowNetwork) {
     payload = registry.getAll().filter((model) => model.provider === provider);
   } else {
-    const auth = source?.catalogUrl
-      ? undefined
-      : await registry.getProviderAuth(provider);
+    const auth = source?.catalogUrl ? undefined : await registry.getProviderAuth(provider);
     const url = source?.catalogUrl
       ? new URL(source.catalogUrl)
       : new URL(auth?.auth.baseUrl ?? baseUrl);
@@ -196,19 +175,14 @@ export async function resolveCatalog(
     if (
       !source?.catalogUrl &&
       apiKey &&
-      !Object.keys(auth?.auth.headers ?? {}).some(
-        (key) => key.toLowerCase() === "authorization",
-      )
+      !Object.keys(auth?.auth.headers ?? {}).some((key) => key.toLowerCase() === "authorization")
     ) {
       headers.set("authorization", `Bearer ${apiKey}`);
     }
     const response = await fetch(url, {
       headers,
       redirect: "error",
-      signal: AbortSignal.any([
-        context.signal,
-        AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      ]),
+      signal: AbortSignal.any([context.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
     });
     if (!response.ok)
       throw new Error(
