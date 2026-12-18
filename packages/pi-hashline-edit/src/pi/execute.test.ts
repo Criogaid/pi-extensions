@@ -373,7 +373,7 @@ test("deleting either repeated row without a final LF → edit and replace cards
           const rows = await invoke(dir);
           assert.deepEqual(await readFile(file), Buffer.from("same"));
           assert.deepEqual(
-            rows.filter((row) => /^[ +\-]\d+ /.test(row)),
+            rows.filter((row) => /^[ +-]\d+ /.test(row)),
             line === 1 ? ["-1 same", " 2 same"] : [" 1 same", "-2 same"],
           );
         }),

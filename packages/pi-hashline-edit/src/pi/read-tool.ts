@@ -10,7 +10,6 @@
  * @module pi-hashline-edit/pi
  */
 
-import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
 import {
@@ -34,6 +33,7 @@ import {
 } from "./anchor-format.ts";
 import { serializePath } from "./path.ts";
 import {
+  displayHash,
   escapeControls,
   renderCardBody,
   renderCodeRows,
@@ -97,10 +97,6 @@ function formatReadHeader(
   return `${path} · ${count}${shownFrom}${finalNewline ? "" : " · no trailing newline"}`;
 }
 const READ_HEADER = /^(.+?) · ((\d+) lines?(?: \(from line (\d+)\))?(?: · no trailing newline)?)$/s;
-
-function displayHash(text: string): string {
-  return createHash("sha256").update(text, "utf16le").digest("base64url");
-}
 
 function plainWindow(
   body: string,
@@ -240,6 +236,7 @@ export function makeReadOverride(
   return {
     name: "read" as const,
     label: "read",
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     description: `Read text or images. Anchored rows use LINE#HASH${ROW_SEPARATOR}content. Plain reads mark partial, blank or ambiguous results. Display maps CRLF to LF and lone CR to ␍.`,
     promptSnippet: "Read file text, with line anchors for edit",
     promptGuidelines: ["Files containing NUL go to native read without a Hashline header."],

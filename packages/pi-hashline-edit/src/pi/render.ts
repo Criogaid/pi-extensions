@@ -9,6 +9,7 @@
  * @module pi-hashline-edit/pi
  */
 
+import { createHash } from "node:crypto";
 import {
   getLanguageFromPath,
   highlightCode,
@@ -25,6 +26,7 @@ import type { HashlineRow } from "./anchor-format.ts";
 import { canonicalPath, shortenHomePath } from "./path.ts";
 import type { MutationToolName, Report, ReportTool } from "./report-schema.ts";
 import { renderReport, reportEntries, reportOf, detailsReport } from "./report.ts";
+import { escapeControls } from "../generated/terminal-text.ts";
 
 /** Max diff lines shown when a result is rendered collapsed. */
 const MAX_COLLAPSED_DIFF_LINES = 24;
@@ -337,12 +339,14 @@ function formatRequestArguments(args: unknown): string {
   }
 }
 
-/** Show terminal controls as `\uXXXX`, preserving tab and LF for layout. */
-export function escapeControls(text: string): string {
-  return text.replace(
-    /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g,
-    (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  );
+export { escapeControls };
+
+/**
+ * The hash a card stores beside the model text it will parse. A hook can rewrite the text and
+ * keep the details; a different hash means the card shows the text as it is.
+ */
+export function displayHash(text: string): string {
+  return createHash("sha256").update(text, "utf16le").digest("base64url");
 }
 
 /** Style a literal output row after escaping terminal controls. */

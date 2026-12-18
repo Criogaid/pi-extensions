@@ -34,7 +34,7 @@ The npm release (0.16.0) uses `settings.json`. The source version adds separate 
 <details>
 <summary>Install from source</summary>
 
-Use Node.js 24 and npm 11.
+Use Node.js 24 and npm 11. The extension itself runs on Node.js 22.19 or later.
 
 ```sh
 git clone https://github.com/Criogaid/pi-extensions.git

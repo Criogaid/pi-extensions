@@ -11,7 +11,7 @@ function partitions(diff: string) {
   const context: [number, string][] = [];
   for (const line of diff ? diff.split("\n") : []) {
     if (/^ +\.\.\.$/.test(line)) continue;
-    const match = /^([ +\-]) *(\d+) ([\s\S]*)$/.exec(line);
+    const match = /^([ +-]) *(\d+) ([\s\S]*)$/.exec(line);
     assert.ok(match, `Invalid Pi diff row: ${JSON.stringify(line)}`);
     const rows = match[1] === "-" ? before : match[1] === "+" ? after : context;
     rows.push([Number(match[2]), match[3]]);

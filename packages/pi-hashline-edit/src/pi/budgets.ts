@@ -3,6 +3,16 @@
  * The context window is a capacity hint, not a tokenizer or remaining-context counter.
  */
 
+import {
+  countedContextBytes,
+  formatByteSize,
+  leadingEntriesWithin,
+  MAX_COUNTED_CONTEXT_KIB,
+  windowShareBytes,
+} from "../generated/budgets.ts";
+
+export { formatByteSize, leadingEntriesWithin };
+
 /** An unfiltered search stops queuing files once the candidate bytes reach this limit. */
 export const MAX_UNNARROWED_SCAN_BYTES = 256 * 1024 * 1024;
 
@@ -23,20 +33,7 @@ const MIN_BLOCK_BYTES = 512;
 const MIN_FIELD_BYTES = 128;
 // Capacity counted toward the budgets stops here; config.ts reuses this constant for the
 // read.maxKiB range, so automatic sizing never surpasses what a user could configure.
-export const MAX_CONTENT_KIB = 4096;
-const MAX_CONTENT_BYTES = MAX_CONTENT_KIB * 1024;
-
-/** The leading entries whose compact JSON array fits `maxBytes`; whole entries are omitted, never cut. */
-export function leadingEntriesWithin<T>(entries: readonly T[], maxBytes: number): T[] {
-  const kept: T[] = [];
-  let bytes = 1; // Brackets less the comma charged to the first entry.
-  for (const entry of entries) {
-    bytes += Buffer.byteLength(JSON.stringify(entry)) + 1;
-    if (bytes > maxBytes) break;
-    kept.push(entry);
-  }
-  return kept;
-}
+export const MAX_CONTENT_KIB = MAX_COUNTED_CONTEXT_KIB;
 
 // Declared apart so Object.freeze keeps these as numbers rather than literal types.
 const fallbackBudgets = {
@@ -52,26 +49,17 @@ export type OutputBudgetProvider = () => OutputBudgets;
 
 /** Unknown or invalid capacity uses the bounded defaults; each returned budget is immutable. */
 export function outputBudgetsFor(contextWindow: number | undefined): OutputBudgets {
-  if (contextWindow === undefined || !Number.isSafeInteger(contextWindow) || contextWindow <= 0) {
-    return DEFAULT_OUTPUT_BUDGETS;
-  }
-  // One byte per declared context token, shared out below.
-  const contentBytes = Math.min(contextWindow, MAX_CONTENT_BYTES);
-  const grepBytes = Math.max(MIN_BLOCK_BYTES, Math.floor(contentBytes / GREP_SHARE));
-  const blockBytes = Math.max(MIN_BLOCK_BYTES, Math.floor(contentBytes / BLOCK_SHARE));
+  if (countedContextBytes(contextWindow) === undefined) return DEFAULT_OUTPUT_BUDGETS;
+  const share = (divisor: number) =>
+    windowShareBytes(contextWindow, { divisor, minBytes: MIN_BLOCK_BYTES });
+  const grepBytes = share(GREP_SHARE);
+  const blockBytes = share(BLOCK_SHARE);
   const fieldBytes = Math.max(MIN_FIELD_BYTES, Math.floor(blockBytes / FIELD_SHARE));
   return Object.freeze({
-    readBytes: Math.max(MIN_BLOCK_BYTES, Math.floor(contentBytes / READ_SHARE)),
+    readBytes: share(READ_SHARE),
     grepBytes,
     blockBytes,
     fieldBytes,
     grepPreviewUnits: Math.max(MIN_GREP_PREVIEW_UNITS, Math.floor(grepBytes / GREP_PREVIEW_SHARE)),
   });
-}
-
-const MIB = 1024 * 1024;
-
-/** Size wording for every model-facing limit: whole MiB as `256 MiB`, otherwise `195.3 KiB`. */
-export function formatByteSize(bytes: number): string {
-  return bytes % MIB === 0 ? `${bytes / MIB} MiB` : `${Number((bytes / 1024).toFixed(1))} KiB`;
 }

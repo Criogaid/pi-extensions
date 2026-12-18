@@ -11,7 +11,9 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Text } from "@earendil-works/pi-tui";
 import {
+  displayHash,
   renderOutputPreview,
+  renderPlainOutputLine,
   renderToolError,
   renderUnverifiedOutput,
   reportLines,
@@ -88,7 +90,8 @@ function createGrepSchema({ defaultLimit, defaultContext }: HashlineEditConfig["
   );
 }
 type GrepSchema = ReturnType<typeof createGrepSchema>;
-type GrepTool = ToolDefinition<GrepSchema, Partial<ReportDetails> | undefined>;
+type GrepDetails = Partial<ReportDetails> & { textHash?: string };
+type GrepTool = ToolDefinition<GrepSchema, GrepDetails | undefined>;
 /** A list field as the call header sees it: streamed before Pi wraps a lone string. */
 function streamedList(value: string | readonly string[] | null | undefined): readonly string[] {
   return value == null ? [] : typeof value === "string" ? [value] : value;
@@ -114,6 +117,7 @@ export function makeGrepOverride({ cwd, config, budgets }: ToolEnvironment) {
   return {
     name: "grep" as const,
     label: "grep",
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     description:
       "Search file contents by line instead of shell rg or grep. Only complete valid UTF-8 rows can carry LINE#HASH anchors. Skips files with NUL. Directory searches honor ignores unless a positive glob matches, and skip .git and linked subdirectories. Name an ignored file or skipped directory directly in path to search it.",
     promptSnippet: "Search file contents",
@@ -147,7 +151,15 @@ export function makeGrepOverride({ cwd, config, budgets }: ToolEnvironment) {
       if (content.length > 1)
         return renderUnverifiedOutput(content, report, expanded, theme, context);
       const payload = content[0];
-      const lines = payload?.type === "text" ? toDisplayLines(payload.text, theme) : [];
+      const text = payload?.type === "text" ? payload.text : undefined;
+      const stored = result.details?.textHash;
+      // Group rows only in the text this tool produced; a hook's rewrite shows as plain rows.
+      const lines =
+        text === undefined
+          ? []
+          : stored !== undefined && stored !== displayHash(text)
+            ? text.split("\n").map((line) => renderPlainOutputLine(line, theme))
+            : toDisplayLines(text, theme);
       return renderOutputPreview(
         lines,
         expanded,
@@ -201,6 +213,7 @@ export function makeGrepOverride({ cwd, config, budgets }: ToolEnvironment) {
           payload === undefined ? [] : [{ type: "text" as const, text: payload }],
           budget,
           {
+            details: payload === undefined ? {} : { textHash: displayHash(payload) },
             variant: next,
             displayedCR: files.some((file) => file.lines.some(([, raw]) => raw.includes("\r"))),
           },

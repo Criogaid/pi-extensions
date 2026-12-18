@@ -29,6 +29,7 @@
     "docs/",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
+    "src/generated/budgets.ts",
     "src/generated/config.ts",
     "CHANGELOG.md"
   ],
@@ -53,7 +54,7 @@
     "proper-lockfile": "4.1.2"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": ">=1.5.0",
+    "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-agent-core": "*",
     "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-tui": "*",
@@ -76,5 +77,8 @@
   "license": "MIT",
   "publishConfig": {
     "access": "public"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   }
 }

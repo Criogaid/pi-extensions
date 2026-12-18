@@ -14,7 +14,7 @@ import registerHashline from "../index.ts";
 import { computeLineHash } from "../core/hash.ts";
 import { CONTEXT_SEPARATOR, ROW_SEPARATOR } from "../pi/anchor-format.ts";
 import { callTool } from "../pi/tool-call.testing.ts";
-import { type HashlineEditConfig } from "../pi/config.ts";
+import type { HashlineEditConfig } from "../pi/config.ts";
 import { DEFAULT_CONFIG } from "../pi/tool-factories.testing.ts";
 import { reportOf } from "../pi/report.ts";
 import { formatByteSize } from "../pi/budgets.ts";

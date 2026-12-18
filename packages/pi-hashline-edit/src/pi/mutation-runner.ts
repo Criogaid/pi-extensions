@@ -131,6 +131,13 @@ export function mutationToolBase<
       ...(spec.promptGuidelines ?? []),
       ...(actionFusion ? ACTION_FUSION_GUIDELINES : []),
     ],
+    // A then_run follow-up is a shell command, which can reach anything the shell can.
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: actionFusion,
+    },
     parameters: boundary.parameters,
     outputSchema: SCRIPT_OUTPUT_SCHEMAS[tool],
     prepareArguments: boundary.prepareArguments,

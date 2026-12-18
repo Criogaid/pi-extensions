@@ -34,7 +34,7 @@ npm 上的 0.16.0 版使用 `settings.json`。当前源码版新增了独立配�
 <details>
 <summary>从源码安装</summary>
 
-使用 Node.js 24 和 npm 11。
+使用 Node.js 24 和 npm 11。扩展本身可在 Node.js 22.19 或更新版本上运行。
 
 ```sh
 git clone https://github.com/Criogaid/pi-extensions.git

@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createActionFusionScheduler } from "./action-fusion.ts";
 import { makeWriteOverride } from "./tool-factories.testing.ts";
-import { makeReplaceTool } from "./tool-factories.testing.ts";
+import type { makeReplaceTool } from "./tool-factories.testing.ts";
 import type { MutationFacts, SuccessReport } from "./report-schema.ts";
 import { callTool, createToolContext } from "./tool-call.testing.ts";
 import { reportOf } from "./report.ts";
