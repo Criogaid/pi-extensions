@@ -28,6 +28,7 @@ Migrate tasks to the session-based TaskRead and TaskWrite interface.
 
 **Fixed**
 
+- TaskRead and TaskWrite schemas no longer use `uniqueItems`, which OpenAI Codex strict tool schemas reject. Duplicate dependency and detail IDs are still rejected at runtime, including in saved snapshots.
 - Invalid `update`, `delete`, or unknown-`action` operations report the failing field (for example `write/operations/0/set/status`) instead of always claiming that `task` is missing.
 - `/tasks` reports a failed session restoration as an error notice instead of throwing from the command handler.
 - Recognize nested task writes as part of their visible outer tool result, preserving request prefixes in new sessions and after compaction. This also covers wrappers that omit output, fail after writing, or have truncated nested-call diagnostics.

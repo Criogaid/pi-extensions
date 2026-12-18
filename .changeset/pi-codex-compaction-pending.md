@@ -5,7 +5,6 @@
 Added persistent reasoning and updated remote compaction and reasoning effort switching.
 
 - With the default `openai-responses` endpoint, V2 follows Pi’s transport settings and supports incremental compaction over the same WebSocket connection. Custom compaction endpoints and `openai-codex-responses` continue to use SSE.
-- The npm package now includes both English and Simplified Chinese versions of the README.
 - Relative imports in the source now point directly to `.ts` files, reducing the time Pi spends looking for nonexistent files during startup and plugin reloads.
 - Added the `/persistent` session command to toggle persistent reasoning for `gpt-6.3-astra` on `openai-responses`. Pi’s native footer shows the mode and countdown in place of the thinking level. Turning the mode off restores Pi’s current thinking level.
 - When `/persistent` is enabled, the model’s `baseUrl` determines the protocol. URLs with the same origin as `https://api.openai.com` use the public Responses protocol, with the server managing the clock and deadline. Other URLs default to the Codex protocol. To override the default, set `compat.persistentReasoning.protocol` to `"responses"` or `"codex"` in a model or `modelOverrides` entry in `models.json`. Switching between SSE and WebSocket preserves persistent mode and history.
