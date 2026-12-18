@@ -1,5 +1,5 @@
-import { commandCompletion, type SessionCommand } from "./action-fusion.testing.ts";
-import { argumentError } from "./argument-error.testing.ts";
+import { commandCompletion, type SessionCommand } from "../action-fusion.testing.ts";
+import { argumentError } from "../argument-error.testing.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stripVTControlCharacters } from "node:util";
@@ -25,28 +25,28 @@ import type { TSchema } from "typebox";
 import {
   theme,
   Theme,
-} from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
-import { makeEditOverride } from "./tool-factories.testing.ts";
-import { makeReplaceTool } from "./tool-factories.testing.ts";
-import { MUTATION_CARD_SHOWN, diffCardRenderers, reportLines } from "./render.ts";
+} from "../../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+import { makeEditOverride } from "../tool-factories.testing.ts";
+import { makeReplaceTool } from "../tool-factories.testing.ts";
+import { MUTATION_CARD_SHOWN, diffCardRenderers, reportLines } from "./cards.ts";
 import { withMutationStatus } from "./fusion-card.ts";
-import { makeWriteOverride } from "./tool-factories.testing.ts";
-import { generateMutationDetails } from "./mutation-result.ts";
-import { createActionFusionScheduler } from "./action-fusion.ts";
-import { DEFAULT_CONFIG } from "./tool-factories.testing.ts";
-import { toDisplayLines } from "./grep-render.ts";
-import { CONTEXT_SEPARATOR, createAnchorFormatter, ROW_SEPARATOR } from "./anchor-format.ts";
-import { CONTEXT_GAP, parseFileHeader } from "./grep-output.ts";
-import { makeReadOverride } from "./tool-factories.testing.ts";
-import { callTool } from "./tool-call.testing.ts";
-import { renderToolError } from "./render.ts";
-import { formatArgumentError } from "./argument-error.ts";
-import { makeGrepOverride } from "./tool-factories.testing.ts";
-import { openTestSession } from "../testing/session.testing.ts";
-import type { ActionFusionProgress, Report, SuccessReport } from "./report-schema.ts";
-import { renderReport } from "./report.ts";
-import { MAX_CONTENT_KIB, outputBudgetsFor } from "./budgets.ts";
-import { DEFAULT_OUTPUT_BUDGETS } from "./tool-factories.testing.ts";
+import { makeWriteOverride } from "../tool-factories.testing.ts";
+import { generateMutationDetails } from "../mutation-result.ts";
+import { createActionFusionScheduler } from "../action-fusion.ts";
+import { DEFAULT_CONFIG } from "../tool-factories.testing.ts";
+import { toDisplayLines } from "./grep.ts";
+import { CONTEXT_SEPARATOR, createAnchorFormatter, ROW_SEPARATOR } from "../anchor-format.ts";
+import { CONTEXT_GAP, parseFileHeader } from "../grep-output.ts";
+import { makeReadOverride } from "../tool-factories.testing.ts";
+import { callTool } from "../tool-call.testing.ts";
+import { renderToolError } from "./cards.ts";
+import { formatArgumentError } from "../argument-error.ts";
+import { makeGrepOverride } from "../tool-factories.testing.ts";
+import { openTestSession } from "../../testing/session.testing.ts";
+import type { ActionFusionProgress, Report, SuccessReport } from "../report-schema.ts";
+import { renderReport } from "../report.ts";
+import { MAX_CONTENT_KIB, outputBudgetsFor } from "../budgets.ts";
+import { DEFAULT_OUTPUT_BUDGETS } from "../tool-factories.testing.ts";
 
 /** Stands in for the host's keybinding formatter by naming the keybinding it was asked for. */
 const hints = { keyHint: (key: string) => `<${key}>` };

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { testEnvironment } from "./process.testing.ts";
 
-const unit = ["src/core/*.test.ts", "src/pi/*.test.ts"];
+const unit = ["src/core/*.test.ts", "src/pi/**/*.test.ts"];
 const integration = ["src/integration/*.test.ts"];
 // Cartesian matrices take minutes per test; unit and integration skip them, `cartesian` runs only them.
 const CARTESIAN = "^Cartesian ";

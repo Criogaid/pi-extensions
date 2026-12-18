@@ -1,5 +1,5 @@
-import { commandCompletion, commandOutput, type SessionCommand } from "./action-fusion.testing.ts";
-import { argumentError, rejectsArgument, rejectsArguments } from "./argument-error.testing.ts";
+import { commandCompletion, commandOutput, type SessionCommand } from "../action-fusion.testing.ts";
+import { argumentError, rejectsArgument, rejectsArguments } from "../argument-error.testing.ts";
 /** Tool-level edit and shared mutation workflow tests. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,25 +11,25 @@ import { initTheme } from "@earendil-works/pi-coding-agent";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
-import { makeEditOverride } from "./tool-factories.testing.ts";
-import { makeReadOverride } from "./tool-factories.testing.ts";
-import { makeWriteOverride } from "./tool-factories.testing.ts";
-import { makeReplaceTool } from "./tool-factories.testing.ts";
-import { makeGrepOverride } from "./tool-factories.testing.ts";
-import { createActionFusionScheduler } from "./action-fusion.ts";
-import { computeLineHash } from "../core/hash.ts";
-import { ROW_SEPARATOR } from "./anchor-format.ts";
-import { splitLines } from "../core/lines.ts";
-import { callTool } from "./tool-call.testing.ts";
-import { DEFAULT_CONFIG } from "./tool-factories.testing.ts";
-import { formatByteSize } from "./budgets.ts";
-import { DEFAULT_OUTPUT_BUDGETS } from "./tool-factories.testing.ts";
-import { detailsReport, reportOf } from "./report.ts";
-import type { diffCardRenderers } from "./render.ts";
-import type { Report } from "./report-schema.ts";
+import { makeEditOverride } from "../tool-factories.testing.ts";
+import { makeReadOverride } from "../tool-factories.testing.ts";
+import { makeWriteOverride } from "../tool-factories.testing.ts";
+import { makeReplaceTool } from "../tool-factories.testing.ts";
+import { makeGrepOverride } from "../tool-factories.testing.ts";
+import { createActionFusionScheduler } from "../action-fusion.ts";
+import { computeLineHash } from "../../core/hash.ts";
+import { ROW_SEPARATOR } from "../anchor-format.ts";
+import { splitLines } from "../../core/lines.ts";
+import { callTool } from "../tool-call.testing.ts";
+import { DEFAULT_CONFIG } from "../tool-factories.testing.ts";
+import { formatByteSize } from "../budgets.ts";
+import { DEFAULT_OUTPUT_BUDGETS } from "../tool-factories.testing.ts";
+import { detailsReport, reportOf } from "../report.ts";
+import type { diffCardRenderers } from "../render/cards.ts";
+import type { Report } from "../report-schema.ts";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { PATH_ERROR_MESSAGES } from "../core/errors.ts";
-import { ERROR_DEFINITIONS } from "./report-schema.ts";
+import { PATH_ERROR_MESSAGES } from "../../core/errors.ts";
+import { ERROR_DEFINITIONS } from "../report-schema.ts";
 
 async function withDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), "hl-"));
@@ -71,7 +71,7 @@ function failureReport(
 test("README examples → both languages show the same working edit and recovery", async () =>
   withDir(async (dir) => {
     const examples = async (file: string) => {
-      const doc = await readFile(new URL("../../" + file, import.meta.url), "utf8");
+      const doc = await readFile(new URL("../../../" + file, import.meta.url), "utf8");
       return [...doc.matchAll(/^```(\w+)\r?\n([\s\S]*?)\r?\n```$/gm)].map(([, language, body]) => ({
         language,
         body: body.replaceAll("\r\n", "\n"),

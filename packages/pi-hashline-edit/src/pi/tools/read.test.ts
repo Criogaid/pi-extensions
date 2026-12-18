@@ -1,4 +1,4 @@
-import { rejectsArgument, rejectsArguments } from "./argument-error.testing.ts";
+import { rejectsArgument, rejectsArguments } from "../argument-error.testing.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
@@ -9,14 +9,14 @@ import { initTheme } from "@earendil-works/pi-coding-agent";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
-import { makeReadOverride } from "./tool-factories.testing.ts";
-import { computeLineHash } from "../core/hash.ts";
-import { callTool } from "./tool-call.testing.ts";
-import { DEFAULT_CONFIG } from "./tool-factories.testing.ts";
-import { formatByteSize, outputBudgetsFor } from "./budgets.ts";
-import { DEFAULT_OUTPUT_BUDGETS } from "./tool-factories.testing.ts";
-import { reportOf } from "./report.ts";
-import { createAnchorFormatter, CR_HINT, ROW_SEPARATOR } from "./anchor-format.ts";
+import { makeReadOverride } from "../tool-factories.testing.ts";
+import { computeLineHash } from "../../core/hash.ts";
+import { callTool } from "../tool-call.testing.ts";
+import { DEFAULT_CONFIG } from "../tool-factories.testing.ts";
+import { formatByteSize, outputBudgetsFor } from "../budgets.ts";
+import { DEFAULT_OUTPUT_BUDGETS } from "../tool-factories.testing.ts";
+import { reportOf } from "../report.ts";
+import { createAnchorFormatter, CR_HINT, ROW_SEPARATOR } from "../anchor-format.ts";
 
 const DEFAULT_READ_MAX_BYTES = DEFAULT_OUTPUT_BUDGETS.readBytes;
 

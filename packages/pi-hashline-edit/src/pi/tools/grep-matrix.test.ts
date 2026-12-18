@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MATRIX_SYNTAX } from "../core/search-matrix.testing.ts";
-import { GREP_FLAGS } from "../core/search.ts";
-import { makeMockGrep } from "./grep-rg.testing.ts";
-const { DEFAULT_CONFIG } = await import("./tool-factories.testing.ts");
-import { reportOf } from "./report.ts";
-import { rejectsArgument } from "./argument-error.testing.ts";
-import { callTool } from "./tool-call.testing.ts";
+import { MATRIX_SYNTAX } from "../../core/search-matrix.testing.ts";
+import { GREP_FLAGS } from "../../core/search.ts";
+import { makeMockGrep } from "../grep-rg.testing.ts";
+const { DEFAULT_CONFIG } = await import("../tool-factories.testing.ts");
+import { reportOf } from "../report.ts";
+import { rejectsArgument } from "../argument-error.testing.ts";
+import { callTool } from "../tool-call.testing.ts";
 
 test("Cartesian JS syntax × case override → tool entry agrees with V8 before discovery", async (t) => {
   let discoveries = 0;

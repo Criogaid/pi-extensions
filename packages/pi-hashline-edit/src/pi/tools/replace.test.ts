@@ -1,5 +1,5 @@
-import { commandCompletion, commandOutput, type SessionCommand } from "./action-fusion.testing.ts";
-import { rejectsArgument, rejectsArguments } from "./argument-error.testing.ts";
+import { commandCompletion, commandOutput, type SessionCommand } from "../action-fusion.testing.ts";
+import { rejectsArgument, rejectsArguments } from "../argument-error.testing.ts";
 /** Tool-level replace contracts: byte preservation, matching, and failures. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -7,14 +7,14 @@ import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initTheme, type Theme } from "@earendil-works/pi-coding-agent";
-import { makeReplaceTool } from "./tool-factories.testing.ts";
+import { makeReplaceTool } from "../tool-factories.testing.ts";
 import { validateToolArguments } from "@earendil-works/pi-ai";
-import { callTool } from "./tool-call.testing.ts";
-import { createActionFusionScheduler } from "./action-fusion.ts";
-import { runAlone } from "./mutation-runner.ts";
-import { DEFAULT_CONFIG } from "./tool-factories.testing.ts";
-import { reportOf } from "./report.ts";
-import { outputBudgetsFor } from "./budgets.ts";
+import { callTool } from "../tool-call.testing.ts";
+import { createActionFusionScheduler } from "../action-fusion.ts";
+import { runAlone } from "../mutation-runner.ts";
+import { DEFAULT_CONFIG } from "../tool-factories.testing.ts";
+import { reportOf } from "../report.ts";
+import { outputBudgetsFor } from "../budgets.ts";
 
 async function withDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), "hl-replace-"));

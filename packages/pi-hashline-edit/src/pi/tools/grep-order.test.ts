@@ -6,15 +6,15 @@ import { basename, join } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
-import { computeLineHash } from "../core/hash.ts";
-import { ROW_SEPARATOR } from "./anchor-format.ts";
-import { searchText, type SearchInput } from "../core/search.ts";
-import { loadConfig } from "./config.ts";
+import { computeLineHash } from "../../core/hash.ts";
+import { ROW_SEPARATOR } from "../anchor-format.ts";
+import { searchText, type SearchInput } from "../../core/search.ts";
+import { loadConfig } from "../config.ts";
 const DEFAULT_CONFIG = loadConfig(os.tmpdir());
-import { reportOf } from "./report.ts";
-import type { MockRg } from "./grep-rg.testing.ts";
-import type { WorkerError } from "./report-cause.ts";
-import { callTool } from "./tool-call.testing.ts";
+import { reportOf } from "../report.ts";
+import type { MockRg } from "../grep-rg.testing.ts";
+import type { WorkerError } from "../report-cause.ts";
+import { callTool } from "../tool-call.testing.ts";
 
 const REGEX_TIMEOUT: WorkerError = {
   code: "REGEX_TIMEOUT",
@@ -29,7 +29,7 @@ test("out-of-order file completions → listing order fixes rows, warnings, and 
   // Fix the pool size before its module loads, including on single-core CI hosts.
   t.mock.method(os, "availableParallelism", () => concurrentFiles + 1);
   syncBuiltinESMExports();
-  const { makeMockGrep } = await import("./grep-rg.testing.ts");
+  const { makeMockGrep } = await import("../grep-rg.testing.ts");
   t.mock.restoreAll();
   syncBuiltinESMExports();
 
@@ -153,7 +153,7 @@ test("out-of-order file completions → listing order fixes rows, warnings, and 
 });
 
 test("match limit reached before a repeated candidate → stop listing before later diagnostics", async (t) => {
-  const { makeMockGrep } = await import("./grep-rg.testing.ts");
+  const { makeMockGrep } = await import("../grep-rg.testing.ts");
   const dir = await fs.mkdtemp(join(os.tmpdir(), "hl-grep-duplicate-stop-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const file = join(dir, "fixture.txt");
@@ -197,7 +197,7 @@ test("file-associated failure → listing position decides failure or cutoff, wh
 }, async (t) => {
   t.mock.method(os, "availableParallelism", () => 3);
   syncBuiltinESMExports();
-  const { makeMockGrep } = await import("./grep-rg.testing.ts");
+  const { makeMockGrep } = await import("../grep-rg.testing.ts");
   t.mock.restoreAll();
   syncBuiltinESMExports();
   const dir = await fs.mkdtemp(join(os.tmpdir(), "hl-grep-failure-order-"));
@@ -322,7 +322,7 @@ test("partial budget consumed by an earlier file → later file has the same reg
 }, async (t) => {
   t.mock.method(os, "availableParallelism", () => 3);
   syncBuiltinESMExports();
-  const { makeMockGrep } = await import("./grep-rg.testing.ts");
+  const { makeMockGrep } = await import("../grep-rg.testing.ts");
   t.mock.restoreAll();
   syncBuiltinESMExports();
 
@@ -402,7 +402,7 @@ test("partial budget consumed by an earlier file → later file has the same reg
 });
 
 test("regex request fails before a later NUL → skip that file and search the next candidate", async (t) => {
-  const { makeMockGrep } = await import("./grep-rg.testing.ts");
+  const { makeMockGrep } = await import("../grep-rg.testing.ts");
   const dir = await fs.mkdtemp(join(os.tmpdir(), "hl-grep-late-nul-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const binaries = Array.from({ length: 4 }, (_, index) => join(dir, `binary-${index}.txt`));

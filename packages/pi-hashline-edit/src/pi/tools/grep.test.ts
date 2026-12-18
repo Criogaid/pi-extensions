@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
-import type { MockRg } from "./grep-rg.testing.ts";
-import { rejectsArgument, rejectsArguments } from "./argument-error.testing.ts";
+import type { MockRg } from "../grep-rg.testing.ts";
+import { rejectsArgument, rejectsArguments } from "../argument-error.testing.ts";
 /**
  * Deterministic grep override tests. The ripgrep process module is mocked;
  * fixture files live only in a per-test system temporary directory.
@@ -16,29 +16,29 @@ import { join, toNamespacedPath } from "node:path";
 import { pathToFileURL } from "node:url";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { Value } from "typebox/value";
-import { theme } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
-import { computeLineHash } from "../core/hash.ts";
-import { makeMockGrep } from "./grep-rg.testing.ts";
+import { theme } from "../../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+import { computeLineHash } from "../../core/hash.ts";
+import { makeMockGrep } from "../grep-rg.testing.ts";
 import { Worker } from "node:worker_threads";
-const { makeEditOverride, makeReadOverride } = await import("./tool-factories.testing.ts");
-import { callTool } from "./tool-call.testing.ts";
-const { DEFAULT_CONFIG } = await import("./tool-factories.testing.ts");
-import { formatByteSize, outputBudgetsFor } from "./budgets.ts";
-import { reportOf } from "./report.ts";
-const { grepCounts } = await import("./grep-output.testing.ts");
-const { CONTEXT_GAP, parseFileHeader } = await import("./grep-output.ts");
+const { makeEditOverride, makeReadOverride } = await import("../tool-factories.testing.ts");
+import { callTool } from "../tool-call.testing.ts";
+const { DEFAULT_CONFIG } = await import("../tool-factories.testing.ts");
+import { formatByteSize, outputBudgetsFor } from "../budgets.ts";
+import { reportOf } from "../report.ts";
+const { grepCounts } = await import("../grep-output.testing.ts");
+const { CONTEXT_GAP, parseFileHeader } = await import("../grep-output.ts");
 import {
   CONTEXT_SEPARATOR,
   parseDisplayRow,
   parseHashline,
   ROW_SEPARATOR,
-} from "./anchor-format.ts";
-import { expectToolFailure } from "./report-failure.testing.ts";
+} from "../anchor-format.ts";
+import { expectToolFailure } from "../report-failure.testing.ts";
 import { RegExpParser } from "@eslint-community/regexpp";
-import { COMMON_RG_ARGS, LINE_LISTING_ARGS, type CandidateLines } from "./rg-process.ts";
-const { DEFAULT_OUTPUT_BUDGETS } = await import("./tool-factories.testing.ts");
+import { COMMON_RG_ARGS, LINE_LISTING_ARGS, type CandidateLines } from "../rg-process.ts";
+const { DEFAULT_OUTPUT_BUDGETS } = await import("../tool-factories.testing.ts");
 
-import { lineCandidatePatterns } from "./rg-regex.ts";
+import { lineCandidatePatterns } from "../rg-regex.ts";
 
 type FakeOptions = {
   code?: number | null;

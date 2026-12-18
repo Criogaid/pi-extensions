@@ -1,10 +1,10 @@
 import { loadConfig, type HashlineEditConfig } from "./config.ts";
 import { outputBudgetsFor, type OutputBudgetProvider } from "./budgets.ts";
-import { makeReadOverride as read } from "./read-tool.ts";
-import { makeGrepOverride as grep } from "./grep-tool.ts";
-import { makeEditOverride as edit } from "./edit-tool.ts";
-import { makeReplaceTool as replace } from "./replace-tool.ts";
-import { makeWriteOverride as write } from "./write-tool.ts";
+import { makeReadOverride as read } from "./tools/read.ts";
+import { makeGrepOverride as grep } from "./tools/grep.ts";
+import { makeEditOverride as edit } from "./tools/edit.ts";
+import { makeReplaceTool as replace } from "./tools/replace.ts";
+import { makeWriteOverride as write } from "./tools/write.ts";
 import { runAlone, type MutationToolEnvironment } from "./mutation-runner.ts";
 import type { MutationScheduler } from "./mutation-result.ts";
 

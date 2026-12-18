@@ -1,13 +1,13 @@
 import { Value } from "typebox/value";
-import { ACTION_FUSION_PROGRESS_SCHEMA } from "./report-schema.ts";
+import { ACTION_FUSION_PROGRESS_SCHEMA } from "../report-schema.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import type { TuiMouseEvent } from "@earendil-works/pi-tui";
-import { CustomEntryComponent } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/custom-entry.js";
-import registerHashline from "../index.ts";
-import { bindTui } from "../testing/tui.testing.ts";
-import { openTestSession } from "../testing/session.testing.ts";
+import { CustomEntryComponent } from "../../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/custom-entry.js";
+import registerHashline from "../../index.ts";
+import { bindTui } from "../../testing/tui.testing.ts";
+import { openTestSession } from "../../testing/session.testing.ts";
 import { registerFusionCards } from "./fusion-card.ts";
 
 const output = Array.from({ length: 20 }, (_, i) => `command output ${i}`).join("\n");

@@ -10,7 +10,7 @@ import { HashlineError, PATH_ERROR_MESSAGES } from "../core/errors.ts";
 import { FileMutationError } from "./file-commit.ts";
 import { describeMutationFailure } from "./mutation-result.ts";
 import { formatArgumentError } from "./argument-error.ts";
-import { renderToolError, splitReport } from "./render.ts";
+import { renderToolError, splitReport } from "./render/cards.ts";
 import { causeOf, describeThrown } from "./report-cause.ts";
 import { reportOf, reportResult, describeFailure, renderReport, runTool } from "./report.ts";
 import { formatByteSize, MAX_UNNARROWED_SCAN_BYTES } from "./budgets.ts";

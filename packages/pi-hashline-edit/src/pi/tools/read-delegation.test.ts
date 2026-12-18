@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import * as pi from "@earendil-works/pi-coding-agent";
-import { callTool } from "./tool-call.testing.ts";
-import { loadConfig } from "./config.ts";
-import { outputBudgetsFor } from "./budgets.ts";
-import { reportOf } from "./report.ts";
+import { callTool } from "../tool-call.testing.ts";
+import { loadConfig } from "../config.ts";
+import { outputBudgetsFor } from "../budgets.ts";
+import { reportOf } from "../report.ts";
 
 test("read delegation → only images and NUL use native read on the canonical target", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "hashline-read-delegation-"));
@@ -31,7 +31,7 @@ test("read delegation → only images and NUL use native read on the canonical t
       },
     },
   });
-  const { makeReadOverride } = await import("./read-tool.ts");
+  const { makeReadOverride } = await import("./read.ts");
   const tool = makeReadOverride(
     { cwd: dir, config: loadConfig(dir), budgets: () => outputBudgetsFor(undefined) },
     true,

@@ -1,17 +1,17 @@
-import { commandCompletion, commandOutput, type SessionCommand } from "./action-fusion.testing.ts";
-import { rejectsArgument } from "./argument-error.testing.ts";
+import { commandCompletion, commandOutput, type SessionCommand } from "../action-fusion.testing.ts";
+import { rejectsArgument } from "../argument-error.testing.ts";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { makeWriteOverride } from "./tool-factories.testing.ts";
-import { createActionFusionScheduler } from "./action-fusion.ts";
-import { runAlone } from "./mutation-runner.ts";
-import { callTool } from "./tool-call.testing.ts";
-import { reportOf } from "./report.ts";
+import { makeWriteOverride } from "../tool-factories.testing.ts";
+import { createActionFusionScheduler } from "../action-fusion.ts";
+import { runAlone } from "../mutation-runner.ts";
+import { callTool } from "../tool-call.testing.ts";
+import { reportOf } from "../report.ts";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { theme } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+import { theme } from "../../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 initTheme("dark");
 
 const context = (cwd: string) => ({ cwd }) as any;

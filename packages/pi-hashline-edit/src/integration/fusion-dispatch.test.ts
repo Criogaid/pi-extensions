@@ -18,7 +18,7 @@ import {
   type CommandStatus,
 } from "../pi/report-schema.ts";
 import { createActionFusionScheduler, observeFusionToolCall } from "../pi/action-fusion.ts";
-import { registerFusionCards } from "../pi/fusion-card.ts";
+import { registerFusionCards } from "../pi/render/fusion-card.ts";
 import type { ThenRunInput } from "../pi/fusion-arguments.ts";
 import { DEFAULT_OUTPUT_BUDGETS, makeWriteOverride } from "../pi/tool-factories.testing.ts";
 import { contentText } from "@earendil-works/pi-ai";
