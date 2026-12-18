@@ -134,12 +134,17 @@ const ErrorCodeSchema = stringEnum([
   "STORAGE_ERROR",
 ] as const);
 export class TaskError extends Error {
+  readonly code: Static<typeof ErrorCodeSchema>;
+  readonly field: string;
+  readonly index?: number;
+  readonly id?: string;
+
   constructor(
-    readonly code: Static<typeof ErrorCodeSchema>,
-    readonly field: string,
+    code: Static<typeof ErrorCodeSchema>,
+    field: string,
     rule: string,
-    readonly index?: number,
-    readonly id?: string,
+    index?: number,
+    id?: string,
     options?: ErrorOptions,
   ) {
     const recovery =
@@ -147,6 +152,10 @@ export class TaskError extends Error {
         ? "In-memory task state unchanged. Disk state uncertain. Reload the session and verify before retrying creates."
         : "Task state unchanged.";
     super(`${field}: ${rule}. ${recovery}`, options);
+    this.code = code;
+    this.field = field;
+    this.index = index;
+    this.id = id;
   }
 }
 

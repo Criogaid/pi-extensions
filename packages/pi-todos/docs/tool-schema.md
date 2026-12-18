@@ -154,12 +154,13 @@ field shortening count Unicode code points.
 | Stored task serialized as JSON | 16,000 UTF-16 units |
 | JSON nesting, including the request or snapshot envelope | 32 object/array levels |
 | Summary page | 20 records and 8,000 UTF-8 bytes |
-| Detail result | 24,000 UTF-8 bytes |
+| Detail result | 24,000 UTF-8 bytes, but always the first selected task |
 | Current-task context | 20 records and 6,000 UTF-8 bytes |
 | Requirements/progress in context | At most 800 code points per field, shortened further when needed to fit |
 
-The record bound includes escaped text and metadata, ensuring at least one
-complete task can fit a detail response. Smaller summary and operation limits
+A detail response always includes the first selected task in full, even when
+its multi-byte text alone exceeds the byte budget, so `nextIds` always advances;
+later tasks are added while the response stays within the budget. Smaller summary and operation limits
 also bound write feedback. IDs must be positive decimal strings without a `#`,
 spaces, leading zeroes, or numeric coercion. Allocation stops at the largest
 safe integer. Input with unknown fields or another argument shape is rejected

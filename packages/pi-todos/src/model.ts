@@ -73,7 +73,9 @@ export function readTasks(state: TaskState, input: ReadInput): ReadResult {
         tasks: [...tasks, task],
         nextIds: input.ids.slice(tasks.length + 1),
       };
-      if (utf8Bytes(JSON.stringify(candidate)) > LIMITS.outputBytes) break;
+      // The first task always ships so `nextIds` advances: a task within the input limits can
+      // exceed the byte budget on its own when its text is multi-byte.
+      if (tasks.length > 0 && utf8Bytes(JSON.stringify(candidate)) > LIMITS.outputBytes) break;
       tasks.push(task);
     }
     return { view: "details", tasks, nextIds: input.ids.slice(tasks.length) };
