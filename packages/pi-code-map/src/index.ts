@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { registerCodeMap } from "./pi/index.ts";
+import { registerCodeMap } from "./pi/register.ts";
 
 export default function (pi: ExtensionAPI): void {
   registerCodeMap(pi);

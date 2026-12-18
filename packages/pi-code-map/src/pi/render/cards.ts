@@ -8,9 +8,9 @@ import {
   type ToolRenderResultOptions,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { CR_DISPLAY_NOTE, ROW_SEPARATOR } from "../core/hash.ts";
-import type { FilePlacement } from "../core/output-layout.ts";
-import { SLICE_ANCHORED_NOTE } from "../core/slice-text.ts";
+import { CR_DISPLAY_NOTE, ROW_SEPARATOR } from "../../core/hash.ts";
+import type { FilePlacement } from "../../core/output-layout.ts";
+import { SLICE_ANCHORED_NOTE } from "../../core/slice-text.ts";
 
 const COLLAPSED_OUTPUT_LINES = 15;
 const TERMINAL_CONTROL_RE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
