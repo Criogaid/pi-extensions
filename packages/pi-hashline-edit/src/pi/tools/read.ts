@@ -292,7 +292,12 @@ export function makeReadOverride(
         report?.lineTooLong,
         theme,
       );
-      return renderCardBody([body], theme, context, report ? reportLines(report, theme) : []);
+      return renderCardBody(
+        [body],
+        theme,
+        context,
+        report ? reportLines(report, theme, undefined, { expanded, cwd: context.cwd }) : [],
+      );
     },
 
     async execute(

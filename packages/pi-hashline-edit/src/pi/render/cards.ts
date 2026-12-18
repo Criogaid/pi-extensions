@@ -19,11 +19,18 @@ import {
   type ToolRenderResultOptions,
 } from "@earendil-works/pi-coding-agent";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { getCapabilities, hyperlink, Text, type Component } from "@earendil-works/pi-tui";
+import {
+  getCapabilities,
+  hyperlink,
+  Text,
+  type Component,
+  visibleWidth,
+  wrapTextWithAnsi,
+} from "@earendil-works/pi-tui";
 import { pathToFileURL } from "node:url";
-import { inspect } from "node:util";
-import type { HashlineRow } from "../anchor-format.ts";
-import { canonicalPath, shortenHomePath } from "../path.ts";
+import { inspect, stripVTControlCharacters } from "node:util";
+import { type HashlineRow, parseHashline, ROW_SEPARATOR } from "../anchor-format.ts";
+import { canonicalPath, serializePath, shortenHomePath } from "../path.ts";
 import type { MutationToolName, Report, ReportTool } from "../report-schema.ts";
 import { renderReport, reportEntries, reportOf, detailsReport } from "../report.ts";
 import { escapeControls } from "../../generated/terminal-text.ts";
@@ -37,8 +44,67 @@ const MAX_COLLAPSED_OUTPUT_LINES = 15;
 
 /** The host's keybinding formatter, which every tool render context carries. */
 type ExpandHints = Pick<KeybindingHints, "keyHint">;
-/** Failure rendering also receives the call's raw arguments when available. */
-type ErrorRenderContext = ExpandHints & { readonly args?: unknown };
+/** Failure rendering also receives the call's raw arguments and the session directory. */
+type ErrorRenderContext = ExpandHints & { readonly args?: unknown; readonly cwd?: string };
+
+/** How a card presents report facts: anchors only when expanded, paths relative to `cwd`. */
+export interface ReportView {
+  readonly expanded?: boolean;
+  readonly cwd?: string;
+}
+
+/**
+ * Text whose report rows wrap under their own indentation. Pi's Text starts every wrapped
+ * segment at column 0, so a long fact would read as a new row. Other rows render through
+ * Pi's Text unchanged; report rows follow its tab and width-padding rules.
+ */
+class HangingText extends Text {
+  readonly #plain: Text;
+  readonly #hanging: readonly string[];
+  #width: number | undefined;
+  #rendered: readonly string[] = [];
+
+  constructor(plain: readonly string[], hanging: readonly string[]) {
+    super([...plain, ...hanging].join("\n"), 0, 0);
+    this.#plain = new Text(plain.join("\n"), 0, 0);
+    this.#hanging = hanging;
+  }
+
+  override invalidate(): void {
+    super.invalidate();
+    this.#plain.invalidate();
+    this.#width = undefined;
+  }
+
+  override render(width: number): readonly string[] {
+    if (this.#width === width) return this.#rendered;
+    const hanging = this.#hanging.join("\n").trim()
+      ? this.#hanging
+          .flatMap((line) => hangingWrap(line.replace(/\t/g, "   "), Math.max(1, width)))
+          .map((line) => line + " ".repeat(Math.max(0, width - visibleWidth(line))))
+      : [];
+    const rendered = [...this.#plain.render(width), ...hanging];
+    this.#width = width;
+    this.#rendered = rendered;
+    return rendered;
+  }
+}
+
+/** Wrap one row; continuation segments start two columns past the row's own indentation. */
+function hangingWrap(line: string, width: number): string[] {
+  const [first, ...rest] = wrapTextWithAnsi(line, width);
+  if (!rest.length) return [first ?? ""];
+  const hang = (/^ */.exec(stripVTControlCharacters(line))?.[0].length ?? 0) + 2;
+  // Too narrow to indent: keep Pi's Text wrapping.
+  if (width - hang < 8) return [first, ...rest];
+  const pad = " ".repeat(hang);
+  return [
+    first,
+    ...wrapTextWithAnsi(rest.map((segment) => segment.trimStart()).join(" "), width - hang).map(
+      (segment) => pad + segment,
+    ),
+  ];
+}
 
 /** The last row of a collapsed preview that hides rows, in the form Pi's built-in cards use. */
 function hiddenRowsMarker(hidden: number, theme: Theme, hints: ExpandHints): string {
@@ -153,16 +219,22 @@ function publishDiffCounts(
     refreshHeader(counts);
 }
 
-/** Place already styled rows, the expand hint, and report rows in the Pi text component. */
+/**
+ * Place already styled rows, the expand hint, and report rows in one text component. Report
+ * rows, and `lines` when they are report rows too, wrap under their own indentation.
+ */
 export function renderCardBody(
   lines: readonly string[],
   theme: Theme,
   hints: ExpandHints,
   facts: readonly string[] = [],
   hidden = 0,
+  linesAreReport = false,
 ): Text {
   const more = hidden > 0 ? [hiddenRowsMarker(hidden, theme, hints)] : [];
-  return new Text([...lines, ...more, ...facts].join("\n"), 0, 0);
+  return linesAreReport
+    ? new HangingText([], [...lines, ...more, ...facts])
+    : new HangingText([...lines, ...more], facts);
 }
 
 /**
@@ -175,13 +247,42 @@ export function renderOutputPreview(
   theme: Theme,
   hints: ExpandHints,
   facts: readonly string[] = [],
+  linesAreReport = false,
 ): Text {
   const shown = expanded ? lines : lines.slice(0, MAX_COLLAPSED_OUTPUT_LINES);
-  return renderCardBody(shown, theme, hints, facts, lines.length - shown.length);
+  return renderCardBody(shown, theme, hints, facts, lines.length - shown.length, linesAreReport);
+}
+
+/**
+ * An observed `LINE#HASH§content` row as a reader states it. The anchor is protocol for the
+ * model, so a collapsed card shows only the line number.
+ */
+function observedText(value: string, view: ReportView): string {
+  const row = parseHashline(value);
+  if (!row) return `observed: ${value}`;
+  const anchor = view.expanded ? ` (${value.slice(0, value.indexOf(ROW_SEPARATOR))})` : "";
+  return `line ${row.lineNo} now${anchor}: ${row.content}`;
+}
+
+/** A path the report states absolutely, as the card shows paths: relative to the session. */
+function displayReportPath(path: string, view: ReportView): string {
+  if (view.cwd === undefined) return path;
+  try {
+    return shortenHomePath(serializePath(view.cwd, path));
+  } catch {
+    // A report restored from another platform can name a path this one cannot resolve.
+    return path;
+  }
 }
 
 /** A value on one line when it is a scalar; lists and objects continue on indented lines. */
-function factLines(key: string, value: unknown, theme: Theme, indent = ""): string[] {
+function factLines(
+  key: string,
+  value: unknown,
+  theme: Theme,
+  view: ReportView,
+  indent = "",
+): string[] {
   const label = `${indent}${theme.fg("accent", escapeControls(key))}:`;
   if (value === null || typeof value !== "object") {
     const [first, ...rest] = escapeControls(String(value)).split("\n");
@@ -190,21 +291,27 @@ function factLines(key: string, value: unknown, theme: Theme, indent = ""): stri
   if (!Array.isArray(value))
     return [
       label,
-      ...Object.entries(value).flatMap(([k, v]) => factLines(k, v, theme, `${indent}  `)),
+      ...Object.entries(value).flatMap(([k, v]) => factLines(k, v, theme, view, `${indent}  `)),
     ];
   return [
     label,
     ...value.flatMap((item: unknown) => {
-      if (item === null || typeof item !== "object")
-        return [`${indent}  - ${escapeControls(String(item))}`];
+      if (item === null || typeof item !== "object") {
+        const text = key === "missing" ? displayReportPath(String(item), view) : String(item);
+        return [`${indent}  - ${escapeControls(text)}`];
+      }
       // Scalar fields share the item's line; nested lists follow it.
       const entries = Object.entries(item);
       const scalars = entries.filter(([, v]) => v === null || typeof v !== "object");
       const nested = entries.filter(([, v]) => v !== null && typeof v === "object");
-      const fields = scalars.map(([k, v]) => `${k}: ${String(v)}`).join(" · ");
+      const fields = scalars
+        .map(([k, v]) =>
+          k === "observed" && typeof v === "string" ? observedText(v, view) : `${k}: ${String(v)}`,
+        )
+        .join(" · ");
       return [
         `${indent}  - ${escapeControls(fields)}`,
-        ...nested.flatMap(([k, v]) => factLines(k, v, theme, `${indent}    `)),
+        ...nested.flatMap(([k, v]) => factLines(k, v, theme, view, `${indent}    `)),
       ];
     }),
   ];
@@ -247,6 +354,7 @@ export function reportLines(
   report: Report,
   theme: Theme,
   shown: ReadonlySet<string> = new Set(),
+  view: ReportView = {},
 ): string[] {
   if (report.error === "INVALID_ARGUMENTS") return argumentLines(report, theme);
   const lines: string[] = [];
@@ -265,10 +373,11 @@ export function reportLines(
   }
   for (const [key, value] of reportEntries(report)) {
     if (HEADER_FIELDS.includes(key) || shown.has(key)) continue;
-    for (const line of factLines(key, value, theme)) lines.push(line);
+    for (const line of factLines(key, value, theme, view)) lines.push(line);
   }
+  // The model follows next; the reader sees what the model was told to do.
   if (report.next !== undefined)
-    lines.push(`${theme.fg("dim", "next:")} ${escapeControls(report.next)}`);
+    lines.push(theme.fg("dim", `model next: ${escapeControls(report.next)}`));
   return lines;
 }
 
@@ -313,14 +422,14 @@ export function renderUnverifiedOutput(
   report: Report | undefined,
   expanded: boolean,
   theme: Theme,
-  hints: ExpandHints,
+  hints: ExpandHints & { readonly cwd?: string },
 ): Text {
   return renderOutputPreview(
     payloadLines(content, theme),
     expanded,
     theme,
     hints,
-    report ? reportLines(report, theme) : [],
+    report ? reportLines(report, theme, undefined, { expanded, cwd: hints.cwd }) : [],
   );
 }
 
@@ -431,7 +540,7 @@ export function renderToolError(
   const report = reportOf(result, tool);
   const rawLines =
     report?.error !== undefined
-      ? reportLines(report, theme)
+      ? reportLines(report, theme, undefined, { expanded, cwd: context.cwd })
       : result.content.flatMap((block) =>
           block.type === "text" && block.text
             ? escapeControls(block.text)
@@ -446,7 +555,7 @@ export function renderToolError(
     else if (lines.length <= MAX_COLLAPSED_OUTPUT_LINES)
       suffix = [hiddenArgumentsMarker(theme, context)];
   }
-  return renderOutputPreview(lines, expanded, theme, context, suffix);
+  return renderOutputPreview(lines, expanded, theme, context, suffix, true);
 }
 
 /** Facts a mutation card presents another way: the command card owns then_run. */
@@ -493,7 +602,9 @@ export function diffCardRenderers<TArgs>(
       const { report, content } = splitReport(result, tool);
       if (!diff && content.length && content === result.content)
         return renderUnverifiedOutput(content, report, expanded, theme, context);
-      const facts = report ? reportLines(report, theme, MUTATION_CARD_SHOWN) : [];
+      const facts = report
+        ? reportLines(report, theme, MUTATION_CARD_SHOWN, { expanded, cwd: context.cwd })
+        : [];
       if (diff) {
         const rows = diff.split("\n");
         // Refresh in place: invalidation inside a renderer re-enters updateDisplay.

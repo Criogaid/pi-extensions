@@ -20,6 +20,7 @@ import {
   splitReport,
 } from "../render/cards.ts";
 import { shortenHomePath } from "../path.ts";
+import { escapeControls } from "../../generated/terminal-text.ts";
 import { CONTEXT_SEPARATOR, createAnchorFormatter, ROW_SEPARATOR } from "../anchor-format.ts";
 import { CONTEXT_GAP, grepOutput } from "../grep-output.ts";
 import { filterExplicitFilesByGlob, resolveSearchPaths } from "../grep-scope.ts";
@@ -108,6 +109,20 @@ function checkGrepArguments(args: unknown, report: ReportArgumentIssue) {
 }
 
 /** Build the grep override (a ToolDefinition fragment for registerTool). */
+/**
+ * The card title's patterns: quoted when literal, between slashes when a regex, and bare while
+ * `literal` is still streaming, so the title does not switch delimiters mid-stream.
+ */
+function patternTitle(patterns: readonly string[], literal: unknown): string {
+  // JSON leaves C1 controls and bidi marks raw, so the quoted form is escaped too.
+  if (literal === true)
+    return patterns.map((pattern) => escapeControls(JSON.stringify(pattern))).join(", ");
+  const escaped = patterns.map(escapeControls);
+  return literal === false
+    ? escaped.map((pattern) => `/${pattern}/`).join(", ")
+    : escaped.join(", ");
+}
+
 export function makeGrepOverride({ cwd, config, budgets }: ToolEnvironment) {
   const { hashLen } = config;
   const grepSchema = createGrepSchema(config.grep);
@@ -136,7 +151,7 @@ export function makeGrepOverride({ cwd, config, budgets }: ToolEnvironment) {
       const globs = streamedList(args?.glob);
       let text =
         theme.fg("toolTitle", theme.bold("grep ")) +
-        theme.fg("accent", `/${streamedList(args?.pattern).join(" | ")}/`) +
+        theme.fg("accent", patternTitle(streamedList(args?.pattern), args?.literal)) +
         theme.fg("toolOutput", ` in ${paths.length ? paths.map(shortenHomePath).join(" ") : "."}`);
       if (globs.length) text += theme.fg("toolOutput", ` (${globs.join(", ")})`);
       // Strict sampling streams unused optional fields as null.
@@ -165,7 +180,7 @@ export function makeGrepOverride({ cwd, config, budgets }: ToolEnvironment) {
         expanded,
         theme,
         context,
-        report ? reportLines(report, theme) : [],
+        report ? reportLines(report, theme, undefined, { expanded, cwd: context.cwd }) : [],
       );
     },
 
