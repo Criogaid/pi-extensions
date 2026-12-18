@@ -36,9 +36,9 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "tsc --project tsconfig.json && node --test \"dist/tests/*.test.js\"",
-    "typecheck": "tsc --noEmit --project tsconfig.json",
-    "pack:check": "tsc --project tsconfig.json && node --test dist/tests/package.test.js",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "pack:check": "node --test src/package.test.ts",
     "lint": "biome check .",
     "check": "npm run lint && npm run typecheck && npm test"
   },
