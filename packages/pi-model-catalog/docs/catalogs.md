@@ -12,7 +12,7 @@ Inheritance reads the session registry, including built-ins, providers in `model
 
 A catalog URL may return a model array, `{ "models": [...] }` or OpenAI-style `{ "data": [...] }`. Only chat models sync. Entries marked `image` or `classifier` are skipped. `type: "model"` indicates a model object and `display_name` can supply its name.
 
-Pi’s schemas validate remote metadata including thinking-level mappings, compatibility, sampling, input limits and prices. `src/host.ts` handles Pi module compatibility and reuses its configuration preprocessing. Catalog fields such as `provider`, `baseUrl` and headers cannot redirect inference or replace credentials.
+Pi’s schemas validate remote metadata including thinking-level mappings, compatibility, sampling, input limits and prices. `src/pi/host.ts` handles Pi module compatibility and reuses its configuration preprocessing. Catalog fields such as `provider`, `baseUrl` and headers cannot redirect inference or replace credentials.
 
 Discovery appends `/models` to OpenAI-compatible base URLs or `/v1/models` for `anthropic-messages`. Discovery uses the target provider’s authentication and headers. A standalone `catalogUrl` receives no inference credentials. Requests have a ten-second timeout and never follow redirects.
 

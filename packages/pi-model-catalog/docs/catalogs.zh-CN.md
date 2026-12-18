@@ -12,7 +12,7 @@
 
 目录 URL 接受模型数组、`{ "models": [...] }` 或 OpenAI 风格的 `{ "data": [...] }`。只同步聊天模型，跳过明确标为 `image` 或 `classifier` 的条目。`type: "model"` 表示模型对象，`display_name` 可作为显示名称。
 
-远端元数据使用 Pi 的校验定义，包括思考等级映射、兼容选项、采样参数、输入限制和价格等字段。Pi 的模块加载兼容及配置预处理函数复用集中在 `src/host.ts`。目录中携带的 `provider`、`baseUrl` 和请求头不会改变目标的路由或凭据。
+远端元数据使用 Pi 的校验定义，包括思考等级映射、兼容选项、采样参数、输入限制和价格等字段。Pi 的模块加载兼容及配置预处理函数复用集中在 `src/pi/host.ts`。目录中携带的 `provider`、`baseUrl` 和请求头不会改变目标的路由或凭据。
 
 端点探测为 OpenAI 兼容 API 在 base URL 下追加 `/models`，为 `anthropic-messages` 追加 `/v1/models`。探测使用目标提供商的认证和请求头。独立 `catalogUrl` 不发送推理凭据。请求不跟随重定向，超时 10 秒。
 

@@ -61,7 +61,7 @@ If that source fails, Pi reports the refresh error and retains the existing cata
 
 ### Unknown models
 
-For ID-only entries, metadata comes from a matching target or Pi model when available. Otherwise [UNKNOWN_MODEL_DEFAULTS](src/catalog.ts) supplies a 128,000-token context window, 16,384 maximum output tokens, text only, reasoning off and zero cost. Zero indicates missing pricing data. Use Pi’s `modelOverrides` for other capabilities or limits.
+For ID-only entries, metadata comes from a matching target or Pi model when available. Otherwise [UNKNOWN_MODEL_DEFAULTS](src/pi/catalog.ts) supplies a 128,000-token context window, 16,384 maximum output tokens, text only, reasoning off and zero cost. Zero indicates missing pricing data. Use Pi’s `modelOverrides` for other capabilities or limits.
 
 ## Configuration
 
