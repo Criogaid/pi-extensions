@@ -1,7 +1,7 @@
 /** Stable failure codes and recovery fields for plugin-handled errors. */
 
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { errorPayload } from "./generated/errors.ts";
+import { errorPayload } from "../generated/errors.ts";
 import type { JsonObject } from "@earendil-works/pi-ai";
 
 export type SubagentErrorCode =

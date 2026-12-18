@@ -85,6 +85,6 @@ Unit tests mock `createAgentSession` and `AgentSession`. Integration tests use t
 
 The workspace pins Pi 1.10.0. Earlier checks and a real-model smoke run covered the minimum peer version, Pi 1.5.2. Test on Linux and Windows with Node 22 (22.19+) and 24. Symlink tests skip where the OS forbids them, for example on Windows without Developer Mode.
 
-On every Pi upgrade, check [MCP forwarding](../src/mcp.ts). Tool selection and provenance checks depend on Pi's resource tool list and the `<inline:name>` paths Pi assigns to named inline extensions to distinguish parent tools from child registrations.
+On every Pi upgrade, check [MCP forwarding](../src/pi/mcp.ts). Tool selection and provenance checks depend on Pi's resource tool list and the `<inline:name>` paths Pi assigns to named inline extensions to distinguish parent tools from child registrations.
 
 This package was forked from Pi's official `examples/extensions/subagent` (rendering, usage accounting and the parallel pool) and the session runtime of [tintinweb/pi-subagents](https://github.com/tintinweb/pi-subagents). It dropped the prompt templates, chain mode and `pi` subprocess runner. Markdown files returned as [agent definitions](agents.md). The old interfaces have no compatibility layer.

@@ -9,7 +9,7 @@ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { projectConfigDirs } from "./agents.ts";
 import { SubagentError } from "./errors.ts";
-import { pluginConfigPath, readPluginConfig } from "./generated/config.ts";
+import { pluginConfigPath, readPluginConfig } from "../generated/config.ts";
 import { SUBAGENT_TOOL, THINKING_LEVELS } from "./names.ts";
 
 const PLUGIN = "pi-subagents";

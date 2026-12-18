@@ -46,7 +46,7 @@ function nameList(value: string | string[] | null | undefined): string[] | undef
 
 /** The agents this package ships. */
 function bundledAgentsDir(): string {
-  return fileURLToPath(new URL("../agents/", import.meta.url));
+  return fileURLToPath(new URL("../../agents/", import.meta.url));
 }
 
 export function userAgentsDir(): string {

@@ -74,6 +74,6 @@ Pi 的 `SessionManager` 把子会话文件放在父会话文件旁边，`parentS
 
 仓库开发环境固定使用 Pi 1.10.0。早期检查和真实模型冒烟测试覆盖了最低对等依赖版本 Pi 1.5.2。建议在 Linux 和 Windows 上使用 Node 22（22.19 及以上）和 24 测试。系统禁止创建符号链接时，例如 Windows 未开启开发者模式，相关测试会跳过。
 
-每次升级 Pi 时请核对 [MCP 转发逻辑](../src/mcp.ts)。工具选择和来源检查依赖 Pi 的资源工具名单，以及 Pi 为命名内联扩展分配的 `<inline:name>` 路径，后者用来区分父会话工具与子扩展注册的工具。
+每次升级 Pi 时请核对 [MCP 转发逻辑](../src/pi/mcp.ts)。工具选择和来源检查依赖 Pi 的资源工具名单，以及 Pi 为命名内联扩展分配的 `<inline:name>` 路径，后者用来区分父会话工具与子扩展注册的工具。
 
 本包的渲染、用量统计和并发池源自 Pi 官方的 `examples/extensions/subagent`，会话运行机制源自 [tintinweb/pi-subagents](https://github.com/tintinweb/pi-subagents)。扩展移除了提示模板、链式模式和 `pi` 子进程执行器，重新引入 Markdown 文件作为[代理定义](agents.zh-CN.md)，不保留旧接口兼容层。

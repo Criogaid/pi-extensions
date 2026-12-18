@@ -2,8 +2,8 @@
 
 import type { JsonObject } from "@earendil-works/pi-ai";
 import { CONTROL_TOOL, SUBAGENT_TOOL } from "./names.ts";
-import { saveFullOutput } from "./full-output.ts";
-import { formatTokens } from "./render.ts";
+import { saveFullOutput } from "../core/full-output.ts";
+import { formatTokens } from "./render/cards.ts";
 import {
   type ActiveRun,
   lostMemoryHistoryMessage,

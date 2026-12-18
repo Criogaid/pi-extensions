@@ -20,9 +20,9 @@ import {
   Spacer,
   Text,
 } from "@earendil-works/pi-tui";
-import { escapeControls, sanitizeInline } from "./generated/terminal-text.ts";
-import { type DisplayItem, isFinished, type RunRecord, type RunStatus } from "./runner.ts";
-import { addUsage, emptyUsage, type UsageStats } from "./usage.ts";
+import { escapeControls, sanitizeInline } from "../../generated/terminal-text.ts";
+import { type DisplayItem, isFinished, type RunRecord, type RunStatus } from "../runner.ts";
+import { addUsage, emptyUsage, type UsageStats } from "../usage.ts";
 
 /** One-line terminal text: a run of tabs and line breaks reads as one space, as in the status widget. */
 export function inlineText(text: string): string {

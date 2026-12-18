@@ -28,7 +28,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { Delivery } from "./delivery.ts";
 import { type RunErrorCode, SubagentError } from "./errors.ts";
-import { Limiter } from "./limiter.ts";
+import { Limiter } from "../core/limiter.ts";
 import { checkMcpTools, type ParentCall, ParentTools } from "./mcp.ts";
 import { OWN_TOOLS, SUBAGENT_TOOL, WORKFLOW_SKILL } from "./names.ts";
 import type { SessionSpec } from "./spec.ts";
