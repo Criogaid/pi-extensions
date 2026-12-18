@@ -7,10 +7,10 @@
     "pi-package",
     "pi"
   ],
-  "main": "dist/src/index.js",
-  "types": "dist/src/index.d.ts",
   "files": [
-    "dist/src",
+    "src/",
+    "!src/**/*.test.ts",
+    "!src/**/*.testing.ts",
     "README.md",
     "README.zh-CN.md",
     "docs/",
@@ -18,13 +18,11 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "prepack": "npm run build",
     "test": "node --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "bench": "node dist/bench/outline-bench.js",
+    "bench": "node bench/outline-bench.ts",
     "lint": "biome check .",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build"
+    "check": "npm run lint && npm run typecheck && npm test"
   },
   "dependencies": {
     "@repomix/tree-sitter-wasms": "^0.1.17",
@@ -34,13 +32,13 @@
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",
-    "@earendil-works/pi-coding-agent": ">=1.5.0",
-    "@earendil-works/pi-tui": ">=1.5.0",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
     "typebox": "*"
   },
   "pi": {
     "extensions": [
-      "./dist/src/index.js"
+      "./src/index.ts"
     ]
   },
   "license": "MIT",
@@ -55,5 +53,8 @@
   "homepage": "https://github.com/Criogaid/pi-extensions/tree/main/packages/pi-code-map#readme",
   "bugs": {
     "url": "https://github.com/Criogaid/pi-extensions/issues"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   }
 }

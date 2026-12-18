@@ -25,7 +25,6 @@
 git clone https://github.com/Criogaid/pi-extensions.git
 cd pi-extensions
 npm ci
-npm run build
 pi install ./packages/pi-code-map
 ```
 
@@ -235,7 +234,7 @@ Code Map 也能读取用户或项目 `settings.json` 中的 `hashlineEdit`。同
 
 ## 开发
 
-在仓库根目录运行以下命令。检查脚本先对源码执行类型检查和测试，再构建插件。Pi 加载的是 `dist`，修改源码后要先构建，再重新加载或运行基准测试。
+在仓库根目录运行以下命令。检查脚本依次运行 Biome、类型检查和测试。Pi 直接加载 TypeScript 源码，修改后执行 `/reload` 即可生效。
 
 ```sh
 npm run check -w packages/pi-code-map

@@ -81,10 +81,9 @@ Code Map 在 `session_start` 时记下各工作区生效的 [`hashLen`](../READM
 
 ### 在本地测量
 
-从仓库根目录运行，先构建一次。第一条基准测试命令使用默认文件，第二条演示如何自己指定文件，路径相对于包目录。
+从仓库根目录运行。第一条基准测试命令使用默认文件，第二条演示如何自己指定文件，路径相对于包目录。
 
 ```sh
-npm run build -w packages/pi-code-map
 npm run bench -w packages/pi-code-map
 npm run bench -w packages/pi-code-map -- src/core/outline.ts src/core/locate.ts
 ```

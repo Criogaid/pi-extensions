@@ -81,10 +81,9 @@ The smaller outputs answer narrower questions. Savings depend on the files and t
 
 ### Measure a checkout
 
-From the repository root, build once. The first benchmark uses the default files. The second shows how to supply your own paths relative to the package directory.
+From the repository root. The first benchmark uses the default files. The second shows how to supply your own paths relative to the package directory.
 
 ```sh
-npm run build -w packages/pi-code-map
 npm run bench -w packages/pi-code-map
 npm run bench -w packages/pi-code-map -- src/core/outline.ts src/core/locate.ts
 ```

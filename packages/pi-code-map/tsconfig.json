@@ -8,6 +8,7 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
     "declaration": false
   },
   "include": ["src/**/*.ts", "bench/**/*.ts"],

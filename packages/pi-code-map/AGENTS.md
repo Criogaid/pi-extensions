@@ -6,4 +6,4 @@
 
 Place new grammar registrations in `outline/languages.ts` and language-specific rules in `outline/rules`. Keep language tests out of the walker. Keep scanning, ranking and rendering separate. Split with `splitLines`, resolve tool paths with `resolveToolPath` and display forward slashes. Propagate aborts through scans and long loops via `throwIfAborted`. Use the local code-map and wide-outline comparisons when changing locate or parsing.
 
-Run type checks and tests against source before building. Pi loads `dist`, so rebuild and verify the original case there before finishing. Run benchmarks after building.
+Pi loads the TypeScript source directly; reproduce the original case with `/reload` before finishing.

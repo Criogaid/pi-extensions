@@ -25,7 +25,6 @@ Requires Pi 1.5.0 or later. Code Map is unpublished. Install from source with No
 git clone https://github.com/Criogaid/pi-extensions.git
 cd pi-extensions
 npm ci
-npm run build
 pi install ./packages/pi-code-map
 ```
 
@@ -235,7 +234,7 @@ In the historical six-file sample (`d84110a`, `o200k_base` BPE, `hashLen=2`), fu
 
 ## Development
 
-Run from the repository root. The check runs type checks and tests against source, then builds the extension. Pi loads `dist`, so rebuild before reloading changes or benchmarking.
+Run from the repository root. The check runs Biome, type checks and tests. Pi loads the TypeScript source directly, so `/reload` picks up changes.
 
 ```sh
 npm run check -w packages/pi-code-map

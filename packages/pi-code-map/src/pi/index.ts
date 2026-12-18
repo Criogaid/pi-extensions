@@ -181,6 +181,7 @@ export function registerCodeMap(pi: ExtensionAPI): void {
   registerCodeMapTool(pi, {
     name: "locate",
     label: "Locate Symbols",
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     promptSnippet:
       "Find symbol defs, references grouped by enclosing symbol, and optionally inline def bodies",
     promptGuidelines: [
@@ -238,6 +239,7 @@ export function registerCodeMap(pi: ExtensionAPI): void {
   registerCodeMapTool(pi, {
     name: "outline",
     label: "Code Outline",
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     promptSnippet: "Outline files or summarize the source files in a directory",
     promptGuidelines: [
       "Use outline on unfamiliar directories or on large files (>150 lines) before slicing.",
@@ -330,6 +332,7 @@ export function registerCodeMap(pi: ExtensionAPI): void {
   registerCodeMapTool(pi, {
     name: "read_slice",
     label: "Read Slice",
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     promptSnippet:
       "Read symbols/ranges from one or more files (anchors:true for files you will edit)",
     promptGuidelines: [
