@@ -33,7 +33,7 @@ jobs:
         with:
           script: |
             const { issueLabels, pullRequestLabels } = await import(
-              `${process.env.GITHUB_WORKSPACE}/scripts/automation/labels.mjs`
+              `${process.env.GITHUB_WORKSPACE}/scripts/automation/labels.ts`
             );
             const { owner, repo } = context.repo;
             const number = Number(process.env.VERSION_PR || context.issue.number);

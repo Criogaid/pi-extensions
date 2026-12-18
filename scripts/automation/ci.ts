@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { posix } from "node:path";
-import { pluginForPath, plugins } from "./plugins.mjs";
+import { pluginForPath, plugins } from "./plugins.ts";
 
 const grepInputs = [
   "src/core/case-fold*.ts",
@@ -16,9 +16,9 @@ const grepInputs = [
   "src/integration/grep-prefilter-coverage.test.ts",
 ];
 
-export function affected(paths) {
+export function affected(paths: readonly string[]): { selected: readonly string[]; grep: boolean } {
   let grep = false;
-  const selected = new Set();
+  const selected = new Set<string>();
   for (const path of paths) {
     const plugin = pluginForPath(path);
     const relative = plugin ? path.slice(`packages/${plugin}/`.length) : path;
@@ -40,10 +40,16 @@ export function affected(paths) {
   return { selected: plugins.filter((plugin) => selected.has(plugin)), grep };
 }
 
-export function checks(selected) {
-  const include = [];
+export interface CheckJob {
+  readonly plugin: string;
+  readonly os: string;
+  readonly node: string;
+}
+
+export function checks(selected: readonly string[]): CheckJob[] {
+  const include: CheckJob[] = [];
   for (const plugin of selected) {
-    const add = (os, node = "24") => include.push({ plugin, os, node });
+    const add = (os: string, node = "24") => include.push({ plugin, os, node });
     add("ubuntu-24.04");
     if (["pi-codex-compaction", "pi-hashline-edit", "pi-subagents"].includes(plugin)) {
       add("windows-latest");
@@ -61,14 +67,17 @@ export function checks(selected) {
   return include;
 }
 
-function plan(base) {
+function plan(base: string | undefined) {
   if (base && !/^0+$/.test(base)) {
     try {
       // HEAD is the merge result for PRs. Keep both paths of package moves.
       const diff = execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", base, "HEAD"]);
       return affected(diff.toString().split("\0").filter(Boolean));
     } catch (error) {
-      console.warn("Base diff unavailable, checking all plugins.", error.message);
+      console.warn(
+        "Base diff unavailable, checking all plugins.",
+        error instanceof Error ? error.message : error,
+      );
     }
   }
   return { selected: plugins, grep: true };
@@ -77,7 +86,7 @@ function plan(base) {
 if (import.meta.main) {
   const { selected, grep } = plan(process.env.BASE_SHA);
   appendFileSync(
-    process.env.GITHUB_OUTPUT,
+    process.env.GITHUB_OUTPUT ?? "",
     `matrix=${JSON.stringify(checks(selected))}\ngrep=${grep}\n`,
   );
 }

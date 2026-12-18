@@ -3,20 +3,37 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import semver from "semver";
-import { plugins } from "./plugins.mjs";
+import { plugins } from "./plugins.ts";
 
-export function manifestFor(plugin) {
-  assert(plugins.includes(plugin), "Select exactly one known plugin");
+export interface Manifest {
+  readonly name: string;
+  readonly version: string;
+  readonly private?: boolean;
+  readonly main?: string;
+  readonly files: readonly string[];
+  readonly keywords?: readonly string[];
+  readonly publishConfig?: unknown;
+  readonly repository?: { readonly url?: string; readonly directory?: string };
+  readonly pi: { readonly extensions: readonly string[] };
+}
+
+export function manifestFor(plugin: string | undefined): Manifest {
+  assert(plugin !== undefined && plugins.includes(plugin), "Select exactly one known plugin");
   return JSON.parse(readFileSync(`packages/${plugin}/package.json`, "utf8"));
 }
 
-export function releaseInfo(plugin, distTag, pkg) {
-  assert(plugins.includes(plugin), "Select exactly one known plugin");
+export function releaseInfo(
+  plugin: string | undefined,
+  distTag: string | undefined,
+  pkg: Manifest,
+): { tag: string; tarball: string } {
+  assert(plugin !== undefined && plugins.includes(plugin), "Select exactly one known plugin");
+  assert(distTag !== undefined, "Missing npm distribution tag");
   assert.equal(pkg.name, `@criogaid/${plugin}`);
   assert(!pkg.private, "Expected a public package");
   assert.deepEqual(pkg.publishConfig, { access: "public" }, "Unexpected publish settings");
   assert.equal(pkg.repository?.url, "git+https://github.com/Criogaid/pi-extensions.git");
-  assert.equal(pkg.repository.directory, `packages/${plugin}`);
+  assert.equal(pkg.repository?.directory, `packages/${plugin}`);
   assert(
     Array.isArray(pkg.keywords) && pkg.keywords.includes("pi-package"),
     "Missing pi-package keyword",
@@ -37,7 +54,7 @@ export function releaseInfo(plugin, distTag, pkg) {
   return { tag: `${plugin}@${version}`, tarball: `criogaid-${plugin}-${version}.tgz` };
 }
 
-export function releaseNotes(changelog, version) {
+export function releaseNotes(changelog: string, version: string): string {
   const sections = changelog.split(/^##\s+/m);
   for (const section of sections.slice(1)) {
     const [heading, ...lines] = section.split(/\r?\n/);
@@ -56,7 +73,7 @@ if (import.meta.main) {
   const pkg = manifestFor(PLUGIN);
   const { tag, tarball } = releaseInfo(PLUGIN, DIST_TAG, pkg);
   const changelog = readFileSync(`packages/${PLUGIN}/CHANGELOG.md`, "utf8");
-  writeFileSync(join(RUNNER_TEMP, "notes.md"), releaseNotes(changelog, pkg.version));
+  writeFileSync(join(RUNNER_TEMP ?? "", "notes.md"), releaseNotes(changelog, pkg.version));
   assert(!execFileSync("git", ["tag", "--list", tag]).length, `Tag ${tag} already exists`);
   const response = await fetch(
     `https://registry.npmjs.org/${encodeURIComponent(pkg.name)}/${pkg.version}`,
@@ -66,5 +83,5 @@ if (import.meta.main) {
     404,
     `Expected an unpublished version, registry returned ${response.status}`,
   );
-  appendFileSync(GITHUB_OUTPUT, `tag=${tag}\ntarball=${tarball}\n`);
+  appendFileSync(GITHUB_OUTPUT ?? "", `tag=${tag}\ntarball=${tarball}\n`);
 }

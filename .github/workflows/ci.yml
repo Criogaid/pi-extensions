@@ -26,7 +26,7 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - id: plan
-        run: node scripts/automation/ci.mjs
+        run: node scripts/automation/ci.ts
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
 
@@ -71,8 +71,7 @@ jobs:
       - run: npm ci
       - run: npm run check --workspace "$WORKSPACE"
         shell: bash
-      - if: matrix.plugin == 'pi-todos'
-        run: npm pack --workspace "$WORKSPACE" --dry-run --ignore-scripts --json
+      - run: node scripts/automation/pack.ts "${WORKSPACE#packages/}"
         shell: bash
 
   grep:

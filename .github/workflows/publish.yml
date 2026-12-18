@@ -52,13 +52,13 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - id: release
-        run: node scripts/automation/release.mjs
+        run: node scripts/automation/release.ts
       - run: npm run check:root
       - run: npm run check --workspace "packages/$PLUGIN"
       - name: Pack and verify the selected plugin
         run: |
           npm pack --workspace "packages/$PLUGIN" --ignore-scripts --json > "$RUNNER_TEMP/pack.json"
-          node scripts/automation/pack.mjs
+          node scripts/automation/pack.ts
       - name: Publish the verified tarball
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

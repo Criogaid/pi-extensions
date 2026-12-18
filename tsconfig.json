@@ -3,7 +3,9 @@
   "compilerOptions": {
     "target": "ES2023",
     "module": "NodeNext",
-    "noEmit": true
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true
   },
   "include": [
     "shared/**/*.ts",
