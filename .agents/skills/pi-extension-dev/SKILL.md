@@ -1,6 +1,6 @@
 ---
 name: pi-extension-dev
-description: Use when writing, reviewing, or restructuring code in a pi-extensions package, including tool declarations, results and errors, output limits, rendering, manifests, layout, formatting and tests.
+description: Use when writing, reviewing, or restructuring code in a pi-extensions package, including package layout and resources (extensions, skills, prompts, themes), tool declarations, contracts and errors, output limits, rendering, manifests, formatting and tests.
 ---
 
 # Pi extension development
@@ -17,16 +17,45 @@ Apply these conventions to every package in this repository. Pi's guides in `nod
 - Ship sources, both READMEs, `docs/`, `CHANGELOG.md` and `LICENSE` through `files`, and exclude `*.test.ts` and `*.testing.ts`.
 - Write commands, status text, errors and changelogs in English.
 
-## Layout
+## Package anatomy
 
-- Put logic that needs no Pi API, such as parsing, computation, formatting and state machines, in `src/core/`. Put registration, event handlers and host interaction in `src/pi/`. A package with little such logic keeps one layer instead of adding forwarding modules. Code in `src/core/` imports nothing from `@earendil-works/*` or test code. Keep its decisions apart from file, process and cache operations.
+A Pi package combines five resource layers (`packages.md`): extensions, skills, prompt templates, themes and the `package.json` manifest. Every package uses this tree and creates only the parts it needs, never empty directories or forwarding modules:
+
+```text
+package.json         pi manifest lists each resource path; keywords include pi-package
+src/index.ts         extension entry: default export that only wires the modules below together
+src/core/            logic that needs no Pi API: parsing, decisions, state machines, formatting
+src/pi/tools/        one module per tool: schema, declaration, execute and result mapping
+src/pi/commands/     slash commands and keyboard shortcuts
+src/pi/hooks/        pi.on(...) handlers: tool gates, context, compaction, provider and session events
+src/pi/providers/    registerProvider
+src/pi/render/       renderCall, renderResult and TUI components
+src/pi/*.ts          host glue shared inside src/pi/, such as settings and the session state owner
+skills/<name>/       on-demand instructions (SKILL.md plus references or scripts)
+prompts/*.md         user-invoked prompt templates
+themes/*.json        themes
+```
+
+- Code in `src/core/` imports nothing from `@earendil-works/*`, `src/pi/` or test code, and keeps its decisions apart from file, process and cache operations. A package with little such logic, such as pi-file-links or pi-model-catalog, keeps only `src/pi/`. Nothing imports `src/index.ts`.
+- Package-specific resources live beside the standard ones and are listed in `files`, such as pi-subagents' `agents/` definitions.
 - Each tarball loads on its own, so share code between packages through `shared/`: `npm run prepare` copies it into each package's `src/generated/`. Edit the `shared/` source, never a generated copy, and never import a sibling plugin.
 - Let orchestrators choose phases and enforce the total budget. Keep phases stateless, and separate decisions from file, process and cache operations.
 
+## Where model-facing text lives
+
+- A tool's `description`, schema, `promptSnippet` and `promptGuidelines` are sent with every request while the tool is active. Keep there only what a model needs to call the tool correctly, each part backed by a recorded failure or use.
+- Multi-step workflows and rarely needed usage go in a skill, which Pi advertises by name and description and loads on demand. A model may skip a skill, so moving declaration text into one needs a comparison with a non-Claude model showing the tool is still used correctly.
+- A reusable task the user starts by name is a prompt template. Project and personal rules belong to the user's AGENTS.md or system prompt files, which a package never ships or edits.
+
 ## Code
 
-- Use named exports except for the extension entry. Prefer top-level functions and readonly interfaces, and give mutable state one clear owner.
-- Narrow external input from `unknown`, report invalid arguments in English, and document any deliberate recovery.
+- Use named exports except for the extension entry. Use functions for stateless logic; a class owns state and its lifecycle. Give mutable state one clear owner, and keep simple steps together instead of moving branches into helpers.
+- Pass explicitly typed structures between modules, and use required fields and discriminated unions for known states. Convert external formats at the boundary, and define each text parser and formatter together.
+- Narrow external input from `unknown` at entry, check its dynamic and semantic constraints and resolve defaults there; downstream code trusts the result. Fix a gap at the entry point responsible for it.
+- Never write `any`. Each `as` or non-null `!` carries a comment naming the invariant the type system cannot express. Mark borrowed inputs and shared data `readonly`.
+- Within a contract, represent equivalent failures the same way. A validation error names the field, the violated rule and the allowed form, in English. Recover explicitly or propagate the cause, and explain why any ignored failure is harmless.
+- Keep one definition for rules that must change together: derive types, defaults and bounds from TypeBox schemas, and interpolate shared values into descriptions, prompts and errors. Share logic only when meaning and failure semantics agree.
+- Change a contract, format, message or name together with all its callers and readers. Remove paths, exports and parameters a change makes obsolete, and leave no shims or unrequested TODOs. Migrate a known persisted format at input and write only the current one.
 - Use named, bounded regexes on arbitrary text.
 
 ## Tool declarations
