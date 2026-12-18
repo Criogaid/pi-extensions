@@ -2,8 +2,8 @@ import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getCapabilities } from "@earendil-works/pi-tui";
-import { codeFileTarget, type FileContext, rewriteFileLinks, toFileUrl } from "../src/links.ts";
-import { detectWslPaths } from "../src/wsl.ts";
+import { codeFileTarget, type FileContext, rewriteFileLinks, toFileUrl } from "./pi/links.ts";
+import { detectWslPaths } from "./pi/wsl.ts";
 
 function existingFileUrl(text: string, context: FileContext): string | undefined {
   const target = codeFileTarget(text, context);

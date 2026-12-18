@@ -12,7 +12,6 @@
     "terminal"
   ],
   "files": [
-    "extensions",
     "src",
     "!src/**/*.test.ts",
     "!src/**/*.testing.ts",
@@ -23,7 +22,7 @@
   ],
   "pi": {
     "extensions": [
-      "./extensions/file-links.ts"
+      "./src/index.ts"
     ]
   },
   "scripts": {
