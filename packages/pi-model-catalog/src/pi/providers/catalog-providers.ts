@@ -143,15 +143,26 @@ export function registerCatalogProviders(pi: ExtensionAPI, agentDir: string, con
     }
     if (ctx.mode === "rpc" && registered.length > 0) {
       // Pi's RPC startup refresh runs before session_start. Run the same refresh for newly registered catalogs.
+      const startup = new AbortController();
+      const unsubscribe = pi.on("session_shutdown", (_event, closing) => {
+        if (closing.modelRegistry === registry) startup.abort();
+      });
+      const notify = (message: string) => {
+        if (!startup.signal.aborted) ctx.ui.notify(message, "error");
+      };
       void registry
-        .refresh({ providers: registered })
-        .then((result) => {
-          if (!result.aborted)
-            for (const [id, error] of result.errors)
-              ctx.ui.notify(providerError(id, error), "error");
-        })
+        .refresh({ providers: registered, signal: startup.signal })
+        .then(
+          (result) => {
+            if (!result.aborted)
+              for (const [id, error] of result.errors) notify(providerError(id, error));
+          },
+          (error: unknown) => notify(error instanceof Error ? error.message : String(error)),
+        )
+        .finally(unsubscribe)
         .catch((error: unknown) => {
-          ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+          // Direct SDK disposal can invalidate the UI without emitting session_shutdown.
+          console.warn("pi-model-catalog could not report the RPC refresh error:", error);
         });
     }
     if (failures.length > 0) throw new Error(failures.join("\n"));

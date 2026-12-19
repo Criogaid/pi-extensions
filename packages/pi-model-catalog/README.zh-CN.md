@@ -99,7 +99,7 @@ Pi 按下列顺序为每个提供商选择第一个适用的来源。
 
 端点探测为 OpenAI 兼容 API 在 base URL 下追加 `/models`，为 `anthropic-messages` 追加 `/v1/models`。探测使用目标提供商的认证和请求头。独立 `catalogUrl` 不发送推理凭据。请求不跟随重定向，超时 10 秒。
 
-URL 和探测目录通过 Pi 的 `refreshModels` 和 `publish` 接口保存在 `models-store.json`。启动时先恢复缓存，再由 Pi 的联网刷新获取新目录。离线模式不请求目录。继承使用来源缓存，并忽略目标以前的 URL 缓存，避免旧目录覆盖继承结果。
+URL 和探测目录通过 Pi 的 `refreshModels` 和 `publish` 接口保存在 `models-store.json`。启动时先恢复缓存，再由 Pi 的联网刷新获取新目录。离线模式不请求目录。关闭或切换 RPC 会话时，插件会取消原会话在启动时发起的后台刷新。继承使用来源缓存，并忽略目标以前的 URL 缓存，避免旧目录覆盖继承结果。
 
 详见[目录格式、继承和刷新流程](docs/catalogs.zh-CN.md)。
 

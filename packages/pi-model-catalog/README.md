@@ -99,7 +99,7 @@ The extension connects to Pi’s model registry at session start to fetch and va
 
 Discovery appends `/models` to OpenAI-compatible base URLs or `/v1/models` for `anthropic-messages`. Discovery uses the target provider’s authentication and headers. A standalone `catalogUrl` receives no inference credentials. Requests have a ten-second timeout and never follow redirects.
 
-URL and discovered catalogs persist in `models-store.json` via Pi’s `refreshModels` and `publish`. Startup restores cached data before Pi’s online refresh. Offline mode makes no catalog requests. Inheritance uses the source cache and ignores stale target URL caches.
+URL and discovered catalogs persist in `models-store.json` via Pi’s `refreshModels` and `publish`. Startup restores cached data before Pi’s online refresh. Offline mode makes no catalog requests. Closing or switching RPC sessions cancels the outgoing session’s background startup refresh. Inheritance uses the source cache and ignores stale target URL caches.
 
 See [catalog formats, inheritance and refresh behavior](docs/catalogs.md).
 
