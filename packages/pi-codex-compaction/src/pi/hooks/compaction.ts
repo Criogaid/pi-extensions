@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { sanitizeInline } from "../../generated/terminal-text.ts";
 import { capableModel } from "../capability.ts";
 import { parseCheckpointDetails } from "../checkpoint.ts";
 import { selectReasoningMode } from "../effort-updates.ts";
@@ -12,7 +13,7 @@ import {
   INCOMPATIBLE_BACKEND_WARNING,
   type CompletionEntryData,
   compatibleIdentity,
-  errorMessage,
+  displayError,
   createCompactionRun,
   compactFallback,
   compactRemotely,
@@ -23,7 +24,9 @@ import type { CompactionRuntime } from "../runtime.ts";
 export function registerCompactionHooks(pi: ExtensionAPI, runtime: CompactionRuntime): void {
   pi.registerEntryRenderer<CompletionEntryData>(COMPLETION_ENTRY_TYPE, (entry, _options, theme) => {
     const message = entry.data?.message;
-    return typeof message === "string" ? new Text(theme.fg("success", message), 1, 0) : undefined;
+    return typeof message === "string"
+      ? new Text(theme.fg("success", sanitizeInline(message)), 0, 0)
+      : undefined;
   });
 
   pi.on("session_before_compact", async (event, ctx) => {
@@ -49,7 +52,7 @@ export function registerCompactionHooks(pi: ExtensionAPI, runtime: CompactionRun
       } catch (error) {
         if (owned() && ctx.hasUI) {
           ctx.ui.notify(
-            `Could not read compaction settings; compaction stopped. ${errorMessage(error)}`,
+            `Could not read compaction settings; compaction stopped. ${displayError(error)}`,
             "error",
           );
         }

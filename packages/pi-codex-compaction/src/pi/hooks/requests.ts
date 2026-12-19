@@ -12,7 +12,7 @@ import {
   providerRequestInputs,
   canonicalMessages,
   replayCheckpoint,
-  errorMessage,
+  displayError,
 } from "../compaction.ts";
 import type { CompactionRuntime } from "../runtime.ts";
 
@@ -139,7 +139,7 @@ export function registerRequestHooks(pi: ExtensionAPI, runtime: CompactionRuntim
         runtime.warnOnce(
           ctx,
           "request-snapshot",
-          `Could not record the provider request snapshot. ${errorMessage(error)}`,
+          `Could not record the provider request snapshot. ${displayError(error)}`,
         );
       }
     }

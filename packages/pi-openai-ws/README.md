@@ -78,6 +78,8 @@ If set, `PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Merge this example into yo
 | `websocket` | Reuse the socket and send full input every time. |
 | `sse` | Go directly to Pi’s built-in OpenAI Responses provider. |
 
+WebSocket handshake and idle timeouts cannot exceed 2,147,483,647 ms. Larger values stop the request before it connects.
+
 If `transport` is absent, Pi migrates the legacy setting `websockets: true` to `websocket` and `false` to `sse`. Direct SDK callers that omit `transport` get the built-in SSE provider.
 
 ## How it works

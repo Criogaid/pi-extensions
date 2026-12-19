@@ -14,12 +14,14 @@ import { ResponsesSse } from "../sse.ts";
 const responses = openAIResponsesApi();
 // WS progress resets the idle timer. The SDK timer covers the whole wait
 // for the first visible event, so keep it out of the way on this leg only.
-const SDK_TIMEOUT_MS = 2_147_483_647;
+const MAX_TIMER_MS = 2_147_483_647;
 
 function connectTimeout(ms: number | undefined) {
   if (ms === undefined) return;
   if (!Number.isFinite(ms) || ms < 0)
     throw new Error("websocketConnectTimeoutMs must be a non-negative number of milliseconds");
+  if (ms > MAX_TIMER_MS)
+    throw new Error(`websocketConnectTimeoutMs must not exceed ${MAX_TIMER_MS} milliseconds`);
   return Math.floor(ms);
 }
 
@@ -29,11 +31,14 @@ export const stream: StreamFunction<Api, SimpleStreamOptions> = (model, context,
   return lazyStream(model, async () => forward(), undefined, options.signal);
 
   async function* forward() {
+    // Node turns overflowing timers into 1 ms waits. Validate before opening a socket.
+    const { timeoutMs } = options;
+    if (timeoutMs !== undefined && timeoutMs > MAX_TIMER_MS)
+      throw new Error(`timeoutMs must not exceed ${MAX_TIMER_MS} milliseconds`);
+    const websocketConnectTimeoutMs = connectTimeout(options.websocketConnectTimeoutMs);
     const session = transportSession(options);
     const sse = new ResponsesSse();
     const stopSocket = new AbortController();
-    const { timeoutMs } = options;
-    const websocketConnectTimeoutMs = connectTimeout(options.websocketConnectTimeoutMs);
     let recovery: Recovery | undefined;
     let frames: ReturnType<Recovery["frames"]> | undefined;
     let failure: { error: unknown } | undefined;
@@ -57,7 +62,7 @@ export const stream: StreamFunction<Api, SimpleStreamOptions> = (model, context,
       maxRetries: 0,
       timeoutMs:
         timeoutMs === undefined || (Number.isInteger(timeoutMs) && timeoutMs >= 0)
-          ? SDK_TIMEOUT_MS
+          ? MAX_TIMER_MS
           : timeoutMs,
       signal: session.signal
         ? AbortSignal.any([session.signal, stopSocket.signal])

@@ -52,6 +52,8 @@ pi install ./packages/pi-codex-compaction
 
 执行 `/codex-compaction`，在 `Summary model` 中搜索模型并选择思考等级。例如，选中 `gpt-6.1-sol` 和 `high` 后，只有生成文字摘要时才用这组设置。V2 仍由对话模型处理。选择 `Use the chat model` 可恢复默认设置。
 
+如果两个模型的显示名称完全相同，RPC 无法区分它们，请在配置文件中直接设置 `summaryModel`。
+
 如果希望每次都生成文字摘要，关闭 `Remote Compaction V2`。在 `/compact` 后附加的要求（如 `/compact 保留尚未完成的任务`）只对文字摘要生效，V2 会忽略这些要求。
 
 ### 开启持续推理（仅源码版）

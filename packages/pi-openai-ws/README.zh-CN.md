@@ -78,6 +78,8 @@ pi install ./packages/pi-openai-ws
 | `websocket` | 复用连接，每次发送完整输入。 |
 | `sse` | 直接使用 Pi 内置的 OpenAI Responses 实现。 |
 
+WebSocket 握手和空闲超时最多可设为 2,147,483,647 毫秒。超过上限时，请求会在连接前报错。
+
 Pi 会在未指定 `transport` 时将旧设置 `websockets: true` 迁移为 `websocket`，将 `false` 迁移为 `sse`。直接调用 SDK 时，如果调用方没有传入 `transport`，扩展会使用内置的 SSE 实现。
 
 ## 工作原理
