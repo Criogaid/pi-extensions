@@ -286,9 +286,7 @@ export function renderPlan(plan: SlicePlan, maxBytes: number, pageBytes: number)
     { maxBytes, pageBytes },
   );
   return {
-    resolvedRanges: [...plan.primary, ...plan.dependencies].map(
-      ({ symbols: _symbols, ...range }) => range,
-    ),
+    resolvedRanges: [...plan.primary, ...plan.dependencies],
     shownRanges,
     missingSymbols: plan.missingSymbols,
     truncated,

@@ -215,18 +215,16 @@ export function extractStaticJsPropertyName(
     keyNode.type === "computed_property_name"
       ? namedChildrenOf(keyNode).find((c) => c.type !== "comment")
       : keyNode;
-  if (!literal || literal.text.length < 2) return null;
   const isStatic =
-    literal.type === "string" ||
-    (literal.type === "template_string" &&
+    literal?.type === "string" ||
+    (literal?.type === "template_string" &&
       namedChildrenOf(literal).every((c) => c.type !== "template_substitution"));
-  return isStatic
-    ? {
-        name: decodeJsStringLiteralContent(literal.text.slice(1, -1)),
-        spanNode: literal,
-        fromLiteral: true,
-      }
-    : null;
+  if (!literal || !isStatic || literal.text.length < 2) return null;
+  return {
+    name: decodeJsStringLiteralContent(literal.text.slice(1, -1)),
+    spanNode: literal,
+    fromLiteral: true,
+  };
 }
 
 /** Extract the declaring identifier node (and normalized name) across TS, Python, Go, C/C++, C#, Rust, Java AST shapes. */
