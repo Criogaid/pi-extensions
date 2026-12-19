@@ -5,8 +5,9 @@ import { copyFileSync, mkdirSync } from "node:fs";
 const SHARED_MODULES: Readonly<Record<string, readonly string[]>> = {
   "pi-code-map": ["budgets.ts", "config.ts", "host-version.ts", "terminal-text.ts"],
   "pi-codex-compaction": ["host-version.ts", "terminal-text.ts"],
+  "pi-file-links": ["host-version.ts"],
   "pi-hashline-edit": ["budgets.ts", "config.ts", "host-version.ts", "terminal-text.ts"],
-  "pi-model-catalog": ["config.ts"],
+  "pi-model-catalog": ["config.ts", "host-version.ts"],
   "pi-shell-distill": ["config.ts", "host-version.ts"],
   "pi-subagents": ["budgets.ts", "config.ts", "errors.ts", "host-version.ts", "terminal-text.ts"],
   "pi-todos": ["budgets.ts", "config.ts", "errors.ts", "host-version.ts", "terminal-text.ts"],

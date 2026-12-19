@@ -108,7 +108,7 @@ Run from the repository root.
 npm run check -w packages/pi-file-links
 ```
 
-Requires Pi 0.84.0 or later, which added `pi.registerMarkdownTransformer`; older versions stop at load with an error naming it. Use Node.js 22.19+. Development dependencies target Pi 1.10.0. Pi loads the [entry point](src/index.ts) through `pi.extensions` in [package.json](package.json) and supplies runtime modules.
+Requires Pi 0.84.0 or later, which added `pi.registerMarkdownTransformer`; an older Pi stops at load with an error stating this. Use Node.js 22.19+. Development dependencies target Pi 1.10.0. Pi loads the [entry point](src/index.ts) through `pi.extensions` in [package.json](package.json) and supplies runtime modules.
 
 In WSL, the [extension tests](https://github.com/Criogaid/pi-extensions/blob/main/packages/pi-file-links/src/extension.test.ts) also compare terminal targets with the system’s `wslpath -w`.
 

@@ -3,6 +3,7 @@
 // aligned with the host renderer, including links after prices and CJK punctuation.
 // parity.test.ts checks the resulting links against Pi's own Markdown component.
 import { Marked, type Tokens } from "@earendil-works/pi-tui";
+import { requirePiVersion } from "../generated/host-version.ts";
 
 const STRICT_STRIKETHROUGH_REGEX = /^(~~)(?=[^\s~])((?:\\.|[^\\])*?(?:\\.|[^\s~\\]))\1(?=[^~]|$)/;
 const CJK_SCRIPTS =
@@ -175,6 +176,9 @@ const LATEX_MARKDOWN_EXTENSIONS: readonly TokenizerExtension[] = [
 
 /** A Marked instance with Pi's bare URL, strikethrough and LaTeX rules. */
 export function createPiParser(): Marked {
+  // The parser is built while the extension loads, so an older Pi must be reported before it.
+  // Pi 0.84.0 added both the Marked export and `pi.registerMarkdownTransformer`.
+  requirePiVersion("pi-file-links", "0.84.0");
   const parser = new Marked();
   class MarkdownTokenizer extends parser.Tokenizer {
     override url(src: string) {
