@@ -1,4 +1,5 @@
 import http from "node:http";
+import { promisify } from "node:util";
 import type { TestContext } from "node:test";
 import type { AddressInfo, Socket } from "node:net";
 import { type WebSocket, WebSocketServer } from "ws";
@@ -10,6 +11,7 @@ export interface WireFrame extends WireObject {
   tools?: WireObject[];
 }
 export interface GatewayLog {
+  openConnections(): Promise<number>;
   requests: {
     path: string | undefined;
     auth: string | undefined;
@@ -127,6 +129,7 @@ export async function gateway(t: TestContext) {
     reject: false,
     tool: false,
     url: "",
+    openConnections: () => promisify(server.getConnections).call(server),
   };
   const server = http.createServer(async (req, res) => {
     let data = "";
