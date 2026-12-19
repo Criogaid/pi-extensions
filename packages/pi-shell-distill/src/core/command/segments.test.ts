@@ -10,7 +10,19 @@ describe("parseCommandSegments", () => {
     ["sudo -u bob git diff", [gitDiff]],
     ["FOO=1 npx -p x git diff", [gitDiff]],
     ["bash -lc 'git diff | cat'", [gitDiff, cat]],
-    ["ssh host 'cat a.log'", [{ ...cat, args: ["a.log"] }]],
+    ["ssh host 'cat sample.log'", [{ ...cat, args: ["sample.log"] }]],
+    ["ssh host cat sample.log", [{ ...cat, args: ["sample.log"] }]],
+    ["ssh -p 22 -i k u@h cat a.log", [{ ...cat, args: ["a.log"] }]],
+    [
+      "ssh -tt -oX=y h -p 2 'cd /x && cat a | head'",
+      [
+        { exe: "cd", args: ["/x"], inputRedirectTargets: [] },
+        { ...cat, args: ["a"] },
+        { exe: "head", args: [], inputRedirectTargets: [] },
+      ],
+    ],
+    ["ssh -- h npm test", [{ exe: "npm", args: ["test"], inputRedirectTargets: [] }]],
+    ["ssh -p 22 host", [{ exe: "ssh", args: ["-p", "22", "host"], inputRedirectTargets: [] }]],
     ["bash -c", [{ exe: "bash", args: ["-c"], inputRedirectTargets: [] }]],
     [
       "bash -c 'cat < inner.log; git diff' < outer.log",

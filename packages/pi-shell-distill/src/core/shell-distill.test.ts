@@ -990,13 +990,20 @@ describe("distillShellOutput", () => {
     const raw = [...checkLines, "ℹ tests 30", "ℹ pass 30"].join("\n");
 
     // `ls && head -80 <log>`, leading-space `" head -80 log"`, and `cat pytest.log` must not fold as test_runner.
-    for (const cmd of ["ls -la && head -80 build.log", "  head -80 build.log", "cat pytest.log"]) {
+    for (const cmd of [
+      "ls -la && head -80 build.log",
+      "  head -80 build.log",
+      "cat pytest.log",
+      "ssh host cat sample.log",
+      "ssh host 'cat sample.log'",
+    ]) {
       const r = distillShellOutput(raw, { command: cmd, isError: false });
       assert.ok(
         !r.stages.includes("test_runner"),
         `command ${JSON.stringify(cmd)} must not fire test_runner`,
       );
       assert.equal(r.changed, false);
+      assert.equal(r.text, raw, cmd);
     }
 
     const checklist = [...checkLines, "PASS"].join("\n");

@@ -180,10 +180,11 @@ describe("distillCodemodeOutput", () => {
   it("unwraps homogeneous Promise.allSettled arrays", () => {
     const sliceText =
       'src/foo.ts · 50 lines (1 slice)\n--- L1-L5 (bar) ---\nfunction bar() {\n  return "ok";\n}';
-    const grepObj = {
-      text: 'src/foo.ts · 1 match\n1#AB│function bar() {\n2#CD│  return "ok";',
-      matches: 1,
-      files: 1,
+    const shell = {
+      output: "first\nsecond\nthird\n",
+      truncated: false,
+      exit_code: 0,
+      wall_time_seconds: 0.1,
     };
     const homoRaw = [
       "Script completed",
@@ -192,7 +193,7 @@ describe("distillCodemodeOutput", () => {
       "",
       JSON.stringify([
         { status: "fulfilled", value: sliceText },
-        { status: "fulfilled", value: grepObj },
+        { status: "fulfilled", value: shell },
         { status: "rejected", reason: null },
         { status: "rejected", reason: "null" },
       ]),
@@ -202,7 +203,9 @@ describe("distillCodemodeOutput", () => {
     assert.equal(res.changed, true);
     assert.ok(!res.text.includes('return \\"ok\\"'));
     assert.ok(res.text.includes('return "ok";'));
-    assert.ok(res.text.includes("matches=1 files=1"));
+    assert.ok(
+      res.text.includes(`[truncated=false exit_code=0 wall_time_seconds=0.1]\n${shell.output}`),
+    );
     assert.ok(res.text.includes("[2 rejected]\nnull"));
     assert.ok(res.text.includes('[3 rejected]\n"null"'));
   });
@@ -996,36 +999,37 @@ describe("distillCodemodeOutput", () => {
     }
   });
 
-  it("unwraps valid Hashline read and grep metadata envelopes", () => {
-    for (const validHashline of [
-      { text: "line 1\nline 2\nline 3\n", matches: 100, files: 3, matchLimit: 100 },
-      { text: "line 1\nline 2\nline 3\n", outputLimit: "32 KiB" },
-      { text: "line 1\nline 2\nline 3\n", next: "Narrow path, glob, or pattern." },
-      {
-        text: "line 1\nline 2\nline 3\n",
-        nextOffset: 10,
-        lineTooLong: "32 KiB",
-        outputLimit: "32 KiB",
-      },
-      {
-        text: "line 1\nline 2\nline 3\n",
-        matches: 2,
-        files: 1,
-        scanLimit: "50 MiB",
-        linePreviewLimit: 200,
-        invalidUtf8: ["bad.bin"],
-        literalPipe: true,
-        diagnostics: "rg warning",
-      },
+  it("unwraps Hashline read pages with current metadata", () => {
+    const text = "line 1\nline 2\nline 3\n";
+    for (const metadata of [
+      { nextOffset: 1 },
+      { truncated: true },
+      { lineTooLong: true },
+      { nativeRead: true },
     ]) {
-      const rValid = distillCodemodeOutput(JSON.stringify(validHashline), {
-        spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
-      });
-      assert.equal(
-        rValid.changed,
-        true,
-        `expected valid Hashline envelope to unwrap: ${JSON.stringify(validHashline)}`,
-      );
+      const raw = JSON.stringify({ text, ...metadata });
+      const result = distillCodemodeOutput(raw);
+      assert.equal(result.changed, true, raw);
+      const [key, value] = Object.entries(metadata)[0];
+      assert.ok(result.text.includes(`[${key}=${value}]\n${text}`), raw);
+    }
+  });
+
+  it("keeps legacy and invalid Hashline metadata verbatim", () => {
+    const text = "line 1\nline 2\nline 3\n";
+    for (const metadata of [
+      { matches: 2, files: 1 },
+      { lineTooLong: "32 KiB" },
+      { outputLimit: "32 KiB" },
+      { next: "Narrow path, glob, or pattern." },
+      { nextOffset: 0 },
+      { nextOffset: 1.5 },
+      { truncated: false },
+    ]) {
+      const raw = JSON.stringify({ text, ...metadata });
+      const result = distillCodemodeOutput(raw);
+      assert.equal(result.changed, false, raw);
+      assert.equal(result.text, raw);
     }
   });
 
