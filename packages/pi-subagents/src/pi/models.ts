@@ -127,25 +127,38 @@ export function modelsPrompt(
   ].join("\n");
 }
 
-/** Accepts `provider/id` or a bare id (which may contain `/`) that names exactly one available model. */
-export function resolveModel(registry: ModelRegistry, ref: string): Model<Api> {
-  const available = registry.getAvailable();
-  const exact = available.find((m) => modelRef(m) === ref);
-  if (exact) return exact;
-  const matches = available.filter((m) => m.id === ref);
-  if (matches.length === 1) return matches[0];
-  if (matches.length > 1) {
+export function modelRef(model: Model<Api>): string {
+  return `${model.provider}/${model.id}`;
+}
+
+/** The one available model a `provider/id` names. Both parts may contain `/`, so two models can share one. */
+export function modelByRef(registry: ModelRegistry, ref: string): Model<Api> {
+  const [model, ...others] = registry.getAvailable().filter((m) => modelRef(m) === ref);
+  if (!model) {
+    throw new SubagentError("UNKNOWN_MODEL", `Unknown or unavailable model "${ref}".`, {
+      model: ref,
+    });
+  }
+  if (others.length > 0) {
     throw new SubagentError(
       "AMBIGUOUS_MODEL",
-      `Model "${ref}" is ambiguous: ${matches.map(modelRef).join(", ")}. Use provider/id.`,
+      `Model "${ref}" is ambiguous: ${others.length + 1} available models have this provider/id. Use another model.`,
       { model: ref },
     );
   }
-  throw new SubagentError("UNKNOWN_MODEL", `Unknown or unavailable model "${ref}".`, {
-    model: ref,
-  });
+  return model;
 }
 
-export function modelRef(model: Model<Api>): string {
-  return `${model.provider}/${model.id}`;
+/** Find the model a user or agent asked for: `provider/id`, or a bare id that names exactly one available model. */
+export function resolveModel(registry: ModelRegistry, name: string): Model<Api> {
+  const refs = registry.getAvailable().map((m) => ({ id: m.id, ref: modelRef(m) }));
+  const matches = refs.some(({ ref }) => ref === name) ? [] : refs.filter(({ id }) => id === name);
+  if (matches.length > 1) {
+    throw new SubagentError(
+      "AMBIGUOUS_MODEL",
+      `Model "${name}" is ambiguous: ${matches.map(({ ref }) => ref).join(", ")}. Use provider/id.`,
+      { model: name },
+    );
+  }
+  return modelByRef(registry, matches[0]?.ref ?? name);
 }

@@ -20,8 +20,7 @@ import {
 import { oneLine } from "../core/text.ts";
 import type { ActiveRun, RunRecord } from "./run.ts";
 import type { SubagentRegistry } from "./runner.ts";
-import { lostMemoryHistoryMessage } from "./session.ts";
-import type { SessionSpec } from "./spec.ts";
+import { lostMemoryHistoryMessage, type SessionSpec } from "./spec.ts";
 
 type RequestedSlot =
   | { readonly kind: "target"; readonly target: ActiveRun | RunRecord }
