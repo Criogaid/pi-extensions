@@ -8,7 +8,7 @@ import { Check, Errors } from "typebox/value";
 import type { AgentDefinition } from "./agents.ts";
 import { SubagentError } from "./errors.ts";
 import { isMcpTool } from "./mcp.ts";
-import { modelRef, readModelChoices, resolveModel } from "./models.ts";
+import { modelByRef, modelRef, readModelChoices, resolveModel } from "./models.ts";
 import { CONTROL_TOOL, OWN_TOOLS, THINKING_LEVELS } from "./names.ts";
 import { preview } from "../core/text.ts";
 
@@ -98,6 +98,13 @@ export function parseSessionSpec(data: unknown): SessionSpec | string {
     .join(", ");
 }
 
+/** Why a session that ran without a session file cannot be opened again; undefined when it can. */
+export function lostMemoryHistoryMessage({ id, file, runtime }: SessionSpec): string | undefined {
+  if (!file && runtime !== undefined) {
+    return `Subagent session ${id} cannot continue: its history lived only in memory. Omit the session field to start a new session.`;
+  }
+}
+
 type RunTarget =
   | { readonly kind: "continue"; readonly id: string }
   | { readonly kind: "new"; readonly agent?: string; readonly tools?: readonly string[] };
@@ -137,7 +144,10 @@ export function resolveSpec(
     );
   }
   const modelName = item.model ?? agent?.model;
-  const model = modelName ? resolveModel(from.models, modelName) : from.model;
+  // The session keeps only the ref, so an inherited model must be the one its ref names too.
+  const model = modelName
+    ? resolveModel(from.models, modelName)
+    : from.model && modelByRef(from.models, modelRef(from.model));
   // A model the user set up with a thinking level runs at it when it was chosen and no level was.
   const listed =
     modelName && model && item.thinking === undefined && agent?.thinking === undefined

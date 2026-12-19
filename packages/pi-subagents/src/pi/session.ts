@@ -22,9 +22,9 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { SubagentError } from "./errors.ts";
 import { type ParentCall, ParentTools } from "./mcp.ts";
-import { resolveModel } from "./models.ts";
+import { modelByRef } from "./models.ts";
 import { OWN_TOOLS, WORKFLOW_SKILL } from "./names.ts";
-import type { SessionSpec } from "./spec.ts";
+import { lostMemoryHistoryMessage, type SessionSpec } from "./spec.ts";
 
 /** Pi's built-in extensions the parent session loaded. A subagent never gets one the parent lacks. */
 interface Builtins {
@@ -150,12 +150,6 @@ export async function openSession(host: Host, spec: SessionSpec): Promise<LiveSe
     : { state: "recorded", spec: { ...spec, runtime }, session, parentTools };
 }
 
-export function lostMemoryHistoryMessage({ id, file, runtime }: SessionSpec): string | undefined {
-  if (!file && runtime !== undefined) {
-    return `Subagent session ${id} cannot continue: its history lived only in memory. Omit the session field to start a new session.`;
-  }
-}
-
 function checkColdSession(spec: SessionSpec): void {
   const historyError = lostMemoryHistoryMessage(spec);
   if (historyError)
@@ -236,7 +230,7 @@ async function buildSession(
     settingsManager,
     resourceLoader,
     sessionManager,
-    ...(spec.model && { model: resolveModel(host.modelRegistry, spec.model) }),
+    ...(spec.model && { model: modelByRef(host.modelRegistry, spec.model) }),
     ...(spec.thinking && { thinkingLevel: spec.thinking }),
     tools: config.tools,
     excludeTools: config.excludeTools,

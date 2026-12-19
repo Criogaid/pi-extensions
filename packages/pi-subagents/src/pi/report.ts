@@ -6,7 +6,7 @@ import { saveFullOutput } from "../core/full-output.ts";
 import { formatDuration, formatTokens, oneLine, preview, sliceUtf8 } from "../core/text.ts";
 import type { ActiveRun, RunRecord } from "./run.ts";
 import { MAX_CONCURRENT_RUNS, type SubagentRegistry } from "./runner.ts";
-import { lostMemoryHistoryMessage } from "./session.ts";
+import { lostMemoryHistoryMessage } from "./spec.ts";
 
 const PER_RUN_OUTPUT_CAP = 50 * 1024;
 export const PEEK_ACTIVITY_COUNT = 10;

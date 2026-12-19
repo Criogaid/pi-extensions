@@ -1,9 +1,9 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { sanitizeInline } from "../../generated/terminal-text.ts";
 import { modelRef, modelsPrompt, readModelChoices } from "../models.ts";
 import { MODELS_SECTION, SESSION_ENTRY_TYPE, SUBAGENT_TOOL } from "../names.ts";
 import { parseSessionSpec, type SessionSpec } from "../spec.ts";
-
 import type { SubagentRuntime } from "../runtime.ts";
 
 /** Follows the parent's branch, lists the configured models each turn and delivers background results. */
@@ -21,7 +21,7 @@ export function registerLifecycleHooks(pi: ExtensionAPI, runtime: SubagentRuntim
     for (const entry of ctx.sessionManager.getBranch()) {
       if (entry.type !== "custom" || entry.customType !== SESSION_ENTRY_TYPE) continue;
       const spec = parseSessionSpec(entry.data);
-      if (typeof spec === "string") problems.push(`${entry.id}: ${spec}`);
+      if (typeof spec === "string") problems.push(sanitizeInline(`${entry.id}: ${spec}`));
       else specs.set(spec.id, spec);
     }
     const message =
