@@ -52,6 +52,13 @@ it("strips the trailing slash in sub/ only for directory decisions", () => {
   assert.equal(filter.matchesFile("sub/a.ts"), false);
 });
 
+it("excludes the directory itself with !sub/ without excluding a file named sub", () => {
+  const filter = compileGlobs(["!sub/"]);
+  assert.equal(filter.dirVerdict("sub"), "excluded");
+  assert.equal(filter.matchesFile("sub"), true);
+  assert.equal(filter.matchesFile("sub/a.ts"), false);
+});
+
 it("matches both brace alternatives but not other extensions", () => {
   const filter = compileGlobs(["*.{ts,tsx}"]);
   assert.equal(filter.matchesFile("sub/a.ts"), true);

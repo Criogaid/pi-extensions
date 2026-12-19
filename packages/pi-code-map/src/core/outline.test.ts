@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { computeLineHash, formatAnchoredLine } from "./hash.ts";
 import { formatOutline, outlineFile } from "./outline.ts";
+import { maskMarkdownHtmlComments } from "./outline/markdown.ts";
 import { sliceForTest as readSlice } from "./code-map.testing.ts";
 
 describe("outlineFile (multi-language WASM + Markdown)", () => {
@@ -609,6 +610,28 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
       md10.entries.map((e) => e.name),
       ["Real"],
     );
+  });
+
+  it("keeps the original comment line in a Markdown list item's pre block", () => {
+    const source = "- <pre>\n  <!-- sym -->\n  </pre>";
+    assert.equal(maskMarkdownHtmlComments(source), source);
+  });
+
+  it("masks the comment after an incomplete div tag", () => {
+    assert.equal(maskMarkdownHtmlComments("<div <!-- sym -->"), `<div ${" ".repeat(12)}`);
+  });
+
+  it("masks a multiline comment inside a div without touching the surrounding HTML", () => {
+    const source = "<div>\n<!-- first\nsym\nlast -->tail\n</div>";
+    assert.equal(
+      maskMarkdownHtmlComments(source),
+      ["<div>", " ".repeat(10), " ".repeat(3), `${" ".repeat(8)}tail`, "</div>"].join("\n"),
+    );
+  });
+
+  it("masks an inline comment across a lazy blockquote continuation", () => {
+    const masked = maskMarkdownHtmlComments("> text <!--\nsym --> tail").split("\n");
+    assert.equal(masked[1], `${" ".repeat(8)}tail`);
   });
 
   it("extracts C++ constexpr and deeply parenthesized declarations", async () => {
