@@ -25,7 +25,7 @@
 pi install npm:@criogaid/pi-codex-compaction
 ```
 
-The npm release (0.6.0) requires Pi 1.5.0 or later. Install the current workspace from source for `/persistent` or incremental V2 requests over WebSocket. Neither feature is in 0.6.0.
+Both the npm release (0.6.0) and the source version require Pi 1.5.0 or later. The source version checks this at load time. Install the current workspace from source for `/persistent` or incremental V2 requests over WebSocket. Neither feature is in 0.6.0.
 
 <details>
 <summary>Install from source</summary>

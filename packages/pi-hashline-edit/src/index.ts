@@ -17,6 +17,7 @@ import type {
   InputEvent,
   SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
+import { requirePiVersion } from "./generated/host-version.ts";
 import { loadConfig } from "./pi/config.ts";
 import { prepareReplay } from "./pi/replay.ts";
 
@@ -33,6 +34,7 @@ async function activate(pi: ExtensionAPI, ctx: ExtensionContext) {
 }
 
 export default function hashlineEdit(pi: ExtensionAPI) {
+  requirePiVersion("pi-hashline-edit", "1.5.0");
   // Global extensions may load before Pi asks whether to trust the project.
   const finishReplay = prepareReplay(pi);
   let activation: ReturnType<typeof activate> | undefined;

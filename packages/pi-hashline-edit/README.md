@@ -23,7 +23,7 @@
 
 ## Installation
 
-Requires Pi 1.5.0 or later and local files. For remote or custom storage, set [`enabled`](#configuration) to `false` and reload Pi to restore the built-in tools.
+Requires Pi 1.5.0 or later and local files. On older hosts the extension stops at load time and reports the required version. For remote or custom storage, set [`enabled`](#configuration) to `false` and reload Pi to restore the built-in tools.
 
 ```sh
 pi install npm:@criogaid/pi-hashline-edit

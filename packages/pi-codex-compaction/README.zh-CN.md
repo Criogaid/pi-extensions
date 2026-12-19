@@ -25,7 +25,7 @@
 pi install npm:@criogaid/pi-codex-compaction
 ```
 
-npm 版 0.6.0 需要 Pi 1.5.0 或更新版本。要使用 `/persistent` 或让 V2 通过 WebSocket 增量发送输入，请安装当前仓库的源码版。这两项功能尚未包含在 0.6.0 中。
+npm 版 0.6.0 和源码版均需要 Pi 1.5.0 或更新版本。源码版会在加载时检查 Pi 版本。要使用 `/persistent` 或让 V2 通过 WebSocket 增量发送输入，请安装当前仓库的源码版。这两项功能尚未包含在 0.6.0 中。
 
 <details>
 <summary>从源码安装</summary>
