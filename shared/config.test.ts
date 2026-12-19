@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -50,6 +58,33 @@ test("conflicting standalone file is removed only after the replacement validate
   writeFileSync(file, '{"enabled":true}');
   assert.equal(readPluginConfig(source), true);
   assert.equal(existsSync(legacyFile), false);
+});
+
+test("an unreadable legacy config is preserved and only fails without a current config", (t) => {
+  for (const legacyKey of [undefined, "todos"]) {
+    for (const kind of ["invalid UTF-8", "directory"]) {
+      const { file, legacyFile, source } = fixture(t);
+      const options = { ...source, legacyKey };
+      const bytes = Buffer.from([0xff]);
+      if (kind === "directory") mkdirSync(legacyFile);
+      else writeFileSync(legacyFile, bytes);
+
+      assert.throws(() => readPluginConfig(options), kind);
+      assert.equal(existsSync(file), false);
+
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, '{"enabled":false}');
+      const warn = t.mock.method(console, "warn", () => {});
+      try {
+        assert.equal(readPluginConfig(options), false, kind);
+        assert.equal(warn.mock.callCount(), 1);
+      } finally {
+        warn.mock.restore();
+      }
+      if (kind === "directory") assert(statSync(legacyFile).isDirectory());
+      else assert.deepEqual(readFileSync(legacyFile), bytes);
+    }
+  }
 });
 
 test("a shared XDG and extensions directory never causes the new file to delete itself", (t) => {

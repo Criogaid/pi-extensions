@@ -17,9 +17,9 @@ test("escapeControls displays C0 and C1 controls as four lowercase hex digits", 
 test("escapeControls displays bidi controls and Unicode line separators", () => {
   assert.equal(
     escapeControls(
-      "\u200e\u200f\u2028\u2029\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\t\n",
+      "\u061c\u200e\u200f\u2028\u2029\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\t\nعربي",
     ),
-    "\\u200e\\u200f\\u2028\\u2029\\u202a\\u202b\\u202c\\u202d\\u202e\\u2066\\u2067\\u2068\\u2069\t\n",
+    "\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a\\u202b\\u202c\\u202d\\u202e\\u2066\\u2067\\u2068\\u2069\t\nعربي",
   );
 });
 
@@ -51,7 +51,7 @@ test("sanitizeInline turns line breaks and tabs into spaces", () => {
 
 test("sanitizeInline removes bare controls and bidi formatting characters", () => {
   assert.equal(sanitizeInline("a\u0007b\u007fc\u202egfedcba\u202c"), "abcgfedcba");
-  assert.equal(sanitizeInline("a\u0000\u0085\u200e\u200f\u202a\u2066b\u2069"), "ab");
+  assert.equal(sanitizeInline("a\u0000\u0085\u200e\u200f\u202a\u2066b\u2069\u061cعربي"), "abعربي");
 });
 
 test("sanitizeInline preserves ordinary text and Unicode", () => {
