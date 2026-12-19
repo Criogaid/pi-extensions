@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir, homedir } from "node:os";
-import { computeLineHash } from "../core/hash.ts";
+import { computeLineHash } from "../generated/line-hash.ts";
 import { createActionFusionScheduler } from "./action-fusion.ts";
 import { commandCompletion } from "./action-fusion.testing.ts";
 import { makeEditOverride } from "./tool-factories.testing.ts";

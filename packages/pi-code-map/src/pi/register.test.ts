@@ -653,8 +653,14 @@ describe("registerCodeMap Pi adapter validation", () => {
         );
       assert.match(globalSlice.content[0].text, /1#[0-9A-HJKMNP-TV-Z]{5}§hello world/);
       assert.throws(() => resolveEffectiveHashLen(extWorkspace));
-      writeFileSync(configFile, JSON.stringify({ hashLen: 2.5 }));
-      assert.equal(resolveEffectiveHashLen(extWorkspace), 4);
+      for (const hashLen of [1, 9, 2.5, "4", null]) {
+        writeFileSync(configFile, JSON.stringify({ hashLen }));
+        assert.equal(
+          resolveEffectiveHashLen(extWorkspace),
+          4,
+          `hashLen=${JSON.stringify(hashLen)}`,
+        );
+      }
       assert.equal(readFileSync(legacyFile, "utf8"), legacy);
 
       // Round-24: all three Pi tools reject immediately when given an aborted AbortSignal.

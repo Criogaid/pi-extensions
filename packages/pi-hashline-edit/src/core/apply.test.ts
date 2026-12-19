@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeLineHash } from "./hash.ts";
+import { computeLineHash } from "../generated/line-hash.ts";
 import { splitLines } from "./lines.ts";
 import { applyEdits } from "./apply.ts";
 import { HashlineError } from "./errors.ts";

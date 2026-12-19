@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import fc from "fast-check";
 import { applyEdits } from "./apply.ts";
-import { computeLineHash } from "./hash.ts";
+import { computeLineHash } from "../generated/line-hash.ts";
 import { splitLines } from "./lines.ts";
 import { applyReplacements } from "./replace.ts";
 import type { Edit } from "./types.ts";

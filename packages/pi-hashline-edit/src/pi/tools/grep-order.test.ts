@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
-import { computeLineHash } from "../../core/hash.ts";
+import { computeLineHash } from "../../generated/line-hash.ts";
 import { ROW_SEPARATOR } from "../anchor-format.ts";
 import { searchText, type SearchInput } from "../../core/search.ts";
 import { loadConfig } from "../config.ts";

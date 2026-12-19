@@ -1,6 +1,6 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeLineHash } from "./hash.ts";
+import { test } from "node:test";
+import { computeLineHash } from "./line-hash.ts";
 
 const ALLOWED = new Set("0123456789ABCDEFGHJKMNPQRSTVWXYZ");
 
@@ -19,8 +19,25 @@ test("computeLineHash is stable and uses the configured base32 length", () => {
   }
 });
 
-test("Unicode source → produces the published base32 checksum", () => {
-  assert.equal(computeLineHash(1, "é🙂", 4), "R2BJ");
+test("saved anchors retain the checksums from pi-hashline-edit at 817c7c7", () => {
+  const vectors = [
+    [1, "é🙂", 2, "BJ"],
+    [1, "é🙂", 4, "R2BJ"],
+    [1, "é🙂", 8, "03QNR2BJ"],
+    [1, "\uFEFFhello", 4, "TWWX"],
+    [2, "a\rb", 4, "0SQB"],
+    [1, "", 4, "P1X2"],
+    [123, "hello", 4, "E891"],
+    [99, "function test() {}", 6, "F1066P"],
+    [10000, "long line with symbols !@#$%^&*()_+-=[]{}|;:,.<>?/`~", 6, "FNRBK0"],
+  ] as const;
+  for (const [line, content, len, expected] of vectors) {
+    assert.equal(
+      computeLineHash(line, content, len),
+      expected,
+      JSON.stringify([line, content, len]),
+    );
+  }
 });
 
 test("different line number → different hash (even for identical content)", () => {
@@ -35,34 +52,4 @@ test("different content → different hash", () => {
 test("truncated checksums can collide", () => {
   assert.equal(computeLineHash(1, "const value = 558;", 4), "TM02");
   assert.equal(computeLineHash(1, "const value = 9344;", 4), "TM02");
-});
-
-test("computeLineHash produces output identical to hashing full interpolated string", () => {
-  function referenceHash(line: number, content: string, len: number): string {
-    let h = 0x811c9dc5;
-    const str = `${line}\n${content}`;
-    for (let i = 0; i < str.length; i++) {
-      h ^= str.charCodeAt(i);
-      h = Math.imul(h, 0x01000193);
-    }
-    let s = "";
-    const BASE32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    let n = h >>> 0;
-    for (let i = 0; i < len; i++) {
-      s = BASE32[n & 31] + s;
-      n = n >>> 5;
-    }
-    return s;
-  }
-  for (const line of [1, 9, 10, 99, 100, 999, 10000]) {
-    for (const content of [
-      "",
-      "a",
-      "function test() {}",
-      "long line with symbols !@#$%^&*()_+-=[]{}|;:,.<>?/`~",
-    ]) {
-      assert.equal(computeLineHash(line, content, 4), referenceHash(line, content, 4));
-      assert.equal(computeLineHash(line, content, 6), referenceHash(line, content, 6));
-    }
-  }
 });

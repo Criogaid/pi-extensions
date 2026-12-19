@@ -17,7 +17,7 @@ import { pathToFileURL } from "node:url";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { Value } from "typebox/value";
 import { theme } from "../../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
-import { computeLineHash } from "../../core/hash.ts";
+import { computeLineHash } from "../../generated/line-hash.ts";
 import { makeMockGrep } from "../grep-rg.testing.ts";
 import { Worker } from "node:worker_threads";
 const { makeEditOverride, makeReadOverride } = await import("../tool-factories.testing.ts");

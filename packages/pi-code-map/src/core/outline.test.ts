@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { computeLineHash, formatAnchoredLine } from "./hash.ts";
+import { formatAnchoredLine } from "./anchor-format.ts";
+import { computeLineHash } from "../generated/line-hash.ts";
 import { formatOutline, outlineFile } from "./outline.ts";
 import { maskMarkdownHtmlComments } from "./outline/markdown.ts";
 import { sliceForTest as readSlice } from "./code-map.testing.ts";
@@ -1130,8 +1131,7 @@ describe("outlineFile (multi-language WASM + Markdown)", () => {
   });
 
   it("formats default-length hash anchors", () => {
-    assert.equal(computeLineHash(1, "abc").length, 4);
-    assert.equal(formatAnchoredLine(1, "abc"), `1#${computeLineHash(1, "abc", 4)}§abc`);
+    assert.equal(formatAnchoredLine(1, "abc"), "1#4HA6§abc");
   });
 
   it("extracts JavaScript shorthand exports and hoisted objects", async () => {
