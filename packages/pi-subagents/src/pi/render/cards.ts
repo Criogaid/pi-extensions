@@ -21,7 +21,8 @@ import {
   Text,
 } from "@earendil-works/pi-tui";
 import { escapeControls, sanitizeInline } from "../../generated/terminal-text.ts";
-import { type DisplayItem, isFinished, type RunRecord, type RunStatus } from "../runner.ts";
+import { formatTokens } from "../../core/text.ts";
+import { type DisplayItem, isFinished, type RunRecord, type RunStatus } from "../run.ts";
 import { addUsage, emptyUsage, type UsageStats } from "../usage.ts";
 
 /** One-line terminal text: a run of tabs and line breaks reads as one space, as in the status widget. */
@@ -31,13 +32,6 @@ export function inlineText(text: string): string {
 
 const COLLAPSED_ITEM_COUNT = 10;
 const COLLAPSED_ITEMS_PER_RUN = 5;
-
-export function formatTokens(count: number): string {
-  if (count < 1000) return count.toString();
-  if (count < 10000) return `${(count / 1000).toFixed(1)}k`;
-  if (count < 1000000) return `${Math.round(count / 1000)}k`;
-  return `${(count / 1000000).toFixed(1)}M`;
-}
 
 function formatUsageStats(usage: UsageStats, model?: string, thinking?: string): string {
   const parts: string[] = [];

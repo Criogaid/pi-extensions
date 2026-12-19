@@ -11,13 +11,12 @@ import { escapeControls } from "../../generated/terminal-text.ts";
 import { inlineText, renderRuns } from "../render/cards.ts";
 import {
   listSessions,
-  oneLine,
   PEEK_ACTIVITY_COUNT,
   peekSections,
-  preview,
   type SubagentDetails,
   snapshot,
 } from "../report.ts";
+import { oneLine, preview } from "../../core/text.ts";
 import { stringEnum } from "../spec.ts";
 import { waitOrStop } from "../waiting.ts";
 

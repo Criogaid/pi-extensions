@@ -7,7 +7,9 @@ import { Delivery } from "./delivery.ts";
 import { excludedExtensions, installParentForwarding } from "./mcp.ts";
 import { RESULT_MESSAGE_TYPE, SESSION_ENTRY_TYPE } from "./names.ts";
 import { report, type SubagentDetails, snapshot } from "./report.ts";
-import { type Host, type RunRecord, SubagentRegistry } from "./runner.ts";
+import type { RunRecord } from "./run.ts";
+import { SubagentRegistry } from "./runner.ts";
+import type { Host } from "./session.ts";
 import type { SessionSpec } from "./spec.ts";
 import { StatusDisplay } from "./render/status.ts";
 

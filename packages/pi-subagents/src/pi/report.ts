@@ -3,14 +3,10 @@
 import type { JsonObject } from "@earendil-works/pi-ai";
 import { CONTROL_TOOL, SUBAGENT_TOOL } from "./names.ts";
 import { saveFullOutput } from "../core/full-output.ts";
-import { formatTokens } from "./render/cards.ts";
-import {
-  type ActiveRun,
-  lostMemoryHistoryMessage,
-  MAX_CONCURRENT_RUNS,
-  type RunRecord,
-  type SubagentRegistry,
-} from "./runner.ts";
+import { formatDuration, formatTokens, oneLine, preview, sliceUtf8 } from "../core/text.ts";
+import type { ActiveRun, RunRecord } from "./run.ts";
+import { MAX_CONCURRENT_RUNS, type SubagentRegistry } from "./runner.ts";
+import { lostMemoryHistoryMessage } from "./session.ts";
 
 const PER_RUN_OUTPUT_CAP = 50 * 1024;
 export const PEEK_ACTIVITY_COUNT = 10;
@@ -22,35 +18,6 @@ const PEEK_FINISHED_OUTPUT_CHARS = 300;
 const COMPACT_ACTIVITY_CHARS = 80;
 const INLINE_ERROR_MAX_BYTES = 240;
 const LINE_SPLIT = /\r\n|[\r\n\u2028\u2029]/;
-
-/** Collapse CR, LF, Unicode line separators, and whitespace runs into single spaces on one line. */
-export function oneLine(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
-}
-
-export function preview(text: string, max: number): string {
-  const line = oneLine(text);
-  if (line.length <= max) return line;
-  // Cut only between complete UTF-16 characters.
-  const last = line.charCodeAt(max - 1);
-  const end = last >= 0xd800 && last <= 0xdbff ? max - 1 : max;
-  return `${line.slice(0, end)}...`;
-}
-
-/** Cut UTF-8 text to at most `maxBytes` on whole Unicode code points so surrogate pairs stay intact. */
-function sliceUtf8(text: string, maxBytes: number): { text: string; omittedBytes: number } {
-  const total = Buffer.byteLength(text, "utf8");
-  if (total <= maxBytes) return { text, omittedBytes: 0 };
-  let size = 0;
-  let end = 0;
-  for (const char of text) {
-    const charBytes = Buffer.byteLength(char, "utf8");
-    if (size + charBytes > maxBytes) break;
-    size += charBytes;
-    end += char.length;
-  }
-  return { text: text.slice(0, end), omittedBytes: total - size };
-}
 
 function truncationNotice(omittedBytes: number, session: string, fullPath?: string): string {
   const full = fullPath ? ` Full output: ${fullPath}.` : "";
@@ -84,14 +51,6 @@ export function report(runs: readonly RunRecord[]): string {
       return `### ${oneLine(run.name)} (${sessionTag(run.session, run.dispatchId)}): ${run.status}\n\n${truncateOutput(body, run.session)}`;
     })
     .join("\n\n---\n\n");
-}
-
-function formatDuration(ms: number): string {
-  const seconds = Math.round(Math.max(0, ms) / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m${seconds % 60}s`;
-  return `${Math.floor(minutes / 60)}h${minutes % 60}m`;
 }
 
 /** The end of a text, cut at code points and marked when cut. */
@@ -205,7 +164,7 @@ export function formatFinishedDirectRun(run: RunRecord): { line: string; body?: 
       session: run.session,
       dispatchId: run.dispatchId,
       partial: Boolean(run.output),
-      text: truncateOutput(combined, run.session, PER_RUN_OUTPUT_CAP),
+      text: truncateOutput(combined, run.session),
     },
   };
 }
