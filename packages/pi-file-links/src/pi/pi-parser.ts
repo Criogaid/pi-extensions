@@ -1,7 +1,7 @@
 // Adapted from @earendil-works/pi-tui 1.10.0 (packages/tui/src/components/markdown.ts
 // and utils.ts, MIT). Pi exports Marked but not its configured parser. Keep link boundaries
 // aligned with the host renderer, including links after prices and CJK punctuation.
-// test/parity.test.ts checks the resulting links against Pi's own Markdown component.
+// parity.test.ts checks the resulting links against Pi's own Markdown component.
 import { Marked, type Tokens } from "@earendil-works/pi-tui";
 
 const STRICT_STRIKETHROUGH_REGEX = /^(~~)(?=[^\s~])((?:\\.|[^\\])*?(?:\\.|[^\s~\\]))\1(?=[^~]|$)/;
