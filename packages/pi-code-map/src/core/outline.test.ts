@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { computeLineHash, formatAnchoredLine } from "./hash.ts";
 import { formatOutline, outlineFile } from "./outline.ts";
-import { readSlice } from "./slice.ts";
+import { sliceForTest as readSlice } from "./code-map.testing.ts";
 
 describe("outlineFile (multi-language WASM + Markdown)", () => {
   for (const prefix of ["", "a"]) {
@@ -1500,7 +1500,7 @@ describe("readSlice", () => {
       anchors: true,
       hashLen: 2,
     });
-    assert.equal(res.totalLines, 3);
+    assert.equal(res.plan.lines.length, 3);
     assert.deepEqual(res.text.split("\n").slice(2), [
       "1#WK§\uFEFFexport function first() {",
       "2#WD§  return 1;",

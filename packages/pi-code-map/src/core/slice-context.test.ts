@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import { readSlice } from "./slice.ts";
+import { sliceForTest as readSlice } from "./code-map.testing.ts";
 
 it("expands context at file boundaries and merges only ranges that touch after expansion", async () => {
   const source = Array.from({ length: 13 }, (_, index) => `line ${index + 1}`).join("\n");
@@ -124,7 +124,7 @@ it("reads an empty file as zero lines without emitting a phantom anchor", async 
     wholeFile: true,
     anchors: true,
   });
-  assert.equal(result.totalLines, 0);
+  assert.equal(result.plan.lines.length, 0);
   assert.deepEqual(result.shownRanges, []);
   assert.equal(result.text, "empty.txt · 0 lines (0 slices, anchored)");
 });

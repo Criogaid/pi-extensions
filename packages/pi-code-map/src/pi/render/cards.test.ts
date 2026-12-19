@@ -14,7 +14,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { theme } from "../../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { CR_DISPLAY_NOTE } from "../../core/hash.ts";
-import { registerCodeMap } from "../register.ts";
+import registerCodeMap from "../../index.ts";
 
 initTheme("dark");
 
@@ -75,6 +75,7 @@ function fixture(t: TestContext) {
       assert.ok(tool?.renderCall && tool.renderResult);
       const result = await tool.execute(name, args, undefined, undefined, {
         cwd,
+        isProjectTrusted: () => false,
       } as ExtensionToolContext);
       const payload = result.content[0];
       assert.equal(payload?.type, "text");
@@ -325,4 +326,36 @@ it("preserves TUI card offsets and strips the anchored header tag when the CR di
   assert.ok(locatedCard.body.includes(`cr-demo.ts · 3 lines (1 slice)${CR_DISPLAY_NOTE}`));
   assert.ok(locatedCard.body.includes("   1: export function crDemo() {␍"));
   assert.ok(locatedCard.body.includes("   2:   return 'a␍b';"));
+});
+
+it("keeps control characters out of card titles and keeps query and path titles on one line", (t) => {
+  const { renderTitle } = fixture(t);
+  const unsafe = "a\u202eb\u2028c\u2029d\ne";
+  assert.deepEqual(renderTitle("locate", { queries: [unsafe], path: unsafe }), [
+    "locate ab c d e in ab c d e",
+  ]);
+  assert.deepEqual(renderTitle("outline", { paths: [unsafe] }), ["outline ab c d e"]);
+  assert.deepEqual(renderTitle("read_slice", { path: unsafe }), ["read_slice ab c d e"]);
+  assert.deepEqual(renderTitle("read_slice", { files: [{ path: unsafe }] }), [
+    "read_slice ab c d e",
+  ]);
+});
+
+it("escapes bidi controls and Unicode line separators in card output", async (t) => {
+  const { write, call } = fixture(t);
+  const unsafe = "a\u202eb\u2028c\u2029d";
+  write("unsafe.txt", unsafe);
+  const slice = await call("read_slice", {
+    path: "unsafe.txt",
+    ranges: [{ start: 1, end: 1 }],
+  });
+  assert.ok(slice.text.includes(unsafe), "the model-facing text is unchanged");
+  const escaped = String.raw`a\u202eb\u2028c\u2029d`;
+  const expanded = slice.render(true);
+  assert.ok(expanded.body.includes(`   1: ${escaped}`));
+  assert.doesNotMatch(expanded.styled.join("\n"), /[\u202e\u2028\u2029]/u);
+
+  // A rewritten result has no matching source layout: its fallback renderer must also be safe.
+  const rewritten = { ...slice.result, content: [{ type: "text" as const, text: unsafe }] };
+  assert.deepEqual(slice.render(true, rewritten).body, [escaped]);
 });

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { utf8Bytes } from "../../core/text.ts";
 import { it } from "node:test";
 import { CR_DISPLAY_NOTE, formatAnchor } from "../../core/hash.ts";
-import { planSlices, pagePlan, readSlice, SLICE_PAGE_BYTES } from "../../core/slice.ts";
+import { planSlices, pagePlan } from "../../core/slice.ts";
+import { sliceForTest as readSlice, SLICE_BYTES } from "../../core/code-map.testing.ts";
 import { record, setup } from "../tool-fixture.testing.ts";
 
 it("keeps raw characters in merged slices and matches Hashline anchors on every line", async (t) => {
@@ -313,8 +314,8 @@ it("joins plain slices with CRLF only after CR-ending lines, without trailing ex
 
 it("budgets the extra CR only at actual internal joins and avoids false lineTooLong on exact fit", async (t) => {
   const { write, run } = setup(t);
-  const exactLine = "x".repeat(SLICE_PAGE_BYTES - 3) + "\r";
-  assert.equal(utf8Bytes(exactLine.replace("\r", "␍")), SLICE_PAGE_BYTES);
+  const exactLine = "x".repeat(SLICE_BYTES - 3) + "\r";
+  assert.equal(utf8Bytes(exactLine.replace("\r", "␍")), SLICE_BYTES);
   write("exact.txt", `${exactLine}\r\ny\r\n`);
 
   const exactRes = await run("read_slice", { path: "exact.txt", ranges: [{ start: 1, end: 2 }] });
@@ -331,9 +332,9 @@ it("budgets the extra CR only at actual internal joins and avoids false lineTooL
   record(exactRes.data);
   assert.ok(Array.isArray(exactRes.data.files) && !("lineTooLong" in exactRes.data.files[0]));
 
-  // When line 1 ends with CR, an internal join with line 2 uses CRLF (2 bytes), so formatted L1 + 1 + L2 === SLICE_PAGE_BYTES
+  // When line 1 ends with CR, an internal join with line 2 uses CRLF (2 bytes), so formatted L1 + 1 + L2 === SLICE_BYTES
   // overflows by 1 byte on a contiguous slice, whereas disjoint slices have no internal join and both fit.
-  const line1 = "a".repeat(SLICE_PAGE_BYTES - 5) + "\r"; // 31,998 formatted bytes
+  const line1 = "a".repeat(SLICE_BYTES - 5) + "\r"; // 31,998 formatted bytes
   const line2 = "b"; // 31,998 + 2 (\r\n) + 1 = 32,001 > 32,000
   write("join-budget.txt", `${line1}\r\n${line2}\r\n${line2}\r\n`);
 

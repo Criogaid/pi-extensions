@@ -5,9 +5,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
-import { locateSymbols } from "./locate.ts";
+import { locateForTest as locateSymbols, sliceForTest as readSlice } from "./code-map.testing.ts";
 import { resolveToolPath } from "./lines.ts";
-import { readSlice } from "./slice.ts";
 import { outlineFile } from "./outline.ts";
 
 function isolateGitConfig(dir: string): () => void {
@@ -800,7 +799,7 @@ describe("locateSymbols", () => {
     const fakeHome = mkdtempSync(join(tmpdir(), "pi-locate-empty-home-"));
     t.after(() => rmSync(fakeHome, { recursive: true, force: true }));
     const { execFileSync } = await import("node:child_process");
-    const locateUrl = new URL("./locate.ts", import.meta.url).href;
+    const locateUrl = new URL("./code-map.testing.ts", import.meta.url).href;
     const nodeFallbackDir = mkdtempSync(join(tmpdir(), "pi-locate-node-fb-"));
     t.after(() => rmSync(nodeFallbackDir, { recursive: true, force: true }));
     for (let i = 0; i < 2001; i++) {
@@ -828,18 +827,18 @@ describe("locateSymbols", () => {
         return entries;
       };
       syncBuiltinESMExports();
-      const { locateSymbols } = await import(${JSON.stringify(locateUrl)});
+      const { locateForTest: locateSymbols } = await import(${JSON.stringify(locateUrl)});
       const r1 = await locateSymbols({ cwd, glob: ["zz.ts"], queries: ["UniqueNodeGlob"] });
       const r2 = await locateSymbols({ cwd, glob: ["**/*.TS"], queries: ["UniqueNodeGlob"] });
       const r3 = await locateSymbols({ cwd, queries: ["SecretHidden"] });
       const capped = await locateSymbols({ cwd, queries: ["CappedNeedle"], include: "refs", maxRefsPerQuery: 1 });
       // Exercise the registered adapter with the same capped walk and no ripgrep on PATH.
-      const { registerCodeMap } = await import(${JSON.stringify(new URL("../pi/register.ts", import.meta.url).href)});
+      const { default: registerCodeMap } = await import(${JSON.stringify(new URL("../index.ts", import.meta.url).href)});
       const tools = new Map();
       registerCodeMap({ registerTool(tool) { tools.set(tool.name, tool); }, on() {} });
       const result = await tools.get("locate").execute("scan", {
         queries: ["CappedNeedle"], include: "refs", maxRefsPerQuery: 1,
-      }, undefined, undefined, { cwd });
+      }, undefined, undefined, { cwd, isProjectTrusted: () => false });
       console.log(JSON.stringify({ r1: r1.totalDefs, r2: r2.totalDefs, r3, capped, data: result.structuredContent }));
     `;
     const out = execFileSync(process.execPath, ["--input-type=module", "-e", probeCode], {
@@ -889,7 +888,7 @@ describe("locateSymbols", () => {
     const fakeHome = mkdtempSync(join(tmpdir(), "pi-locate-empty-home-"));
     t.after(() => rmSync(fakeHome, { recursive: true, force: true }));
     const { execFileSync } = await import("node:child_process");
-    const locateUrl = new URL("./locate.ts", import.meta.url).href;
+    const locateUrl = new URL("./code-map.testing.ts", import.meta.url).href;
     const r5NodeDir = mkdtempSync(join(tmpdir(), "pi-locate-node-r5-"));
     try {
       mkdirSync(join(r5NodeDir, ".git", "info"), { recursive: true });
@@ -942,7 +941,7 @@ describe("locateSymbols", () => {
         Buffer.concat([Buffer.from("BadUtf8(); //"), Buffer.from([0xff])]),
       );
       const probeCodeR5 = `
-        const { locateSymbols } = await import(${JSON.stringify(locateUrl)});
+        const { locateForTest: locateSymbols } = await import(${JSON.stringify(locateUrl)});
         const cwd = ${JSON.stringify(r5NodeDir)};
         const dotMatch = await locateSymbols({ cwd, glob: ["*.ts"], queries: ["SecretHidden"] });
         const dirExcl = await locateSymbols({ cwd, glob: ["!sub"], queries: ["SubMarker"] });
@@ -1062,7 +1061,7 @@ describe("locateSymbols", () => {
     const fakeHome = mkdtempSync(join(tmpdir(), "pi-locate-empty-home-"));
     t.after(() => rmSync(fakeHome, { recursive: true, force: true }));
     const { execFileSync } = await import("node:child_process");
-    const locateUrl = new URL("./locate.ts", import.meta.url).href;
+    const locateUrl = new URL("./code-map.testing.ts", import.meta.url).href;
     const nonGitParent = mkdtempSync(join(tmpdir(), "pi-locate-nongit-"));
     try {
       const wsDir = join(nonGitParent, "ws");
@@ -1083,7 +1082,7 @@ describe("locateSymbols", () => {
            const exists = fs.existsSync;
            fs.existsSync = (path) => basename(path) !== ".git" && exists(path);
            syncBuiltinESMExports();
-           const { locateSymbols } = await import(${JSON.stringify(locateUrl)});
+           const { locateForTest: locateSymbols } = await import(${JSON.stringify(locateUrl)});
            const r1 = await locateSymbols({ cwd: ${JSON.stringify(wsDir)}, queries: ["NonGitSym"] });
            const r2 = await locateSymbols({ cwd: ${JSON.stringify(wsDir)}, queries: ["AncOmitSym"] });
            console.log(JSON.stringify({ r1: r1.totalDefs, r2: r2.totalDefs }));`,
@@ -1117,7 +1116,7 @@ describe("locateSymbols", () => {
     const fakeHome = mkdtempSync(join(tmpdir(), "pi-locate-empty-home-"));
     t.after(() => rmSync(fakeHome, { recursive: true, force: true }));
     const { execFileSync } = await import("node:child_process");
-    const locateUrl = new URL("./locate.ts", import.meta.url).href;
+    const locateUrl = new URL("./code-map.testing.ts", import.meta.url).href;
     const r9GitDir = mkdtempSync(join(tmpdir(), "pi-locate-r9-git-"));
     const r9Xdg = mkdtempSync(join(tmpdir(), "pi-locate-r9-xdg-"));
     try {
@@ -1185,7 +1184,7 @@ describe("locateSymbols", () => {
         [
           "--input-type=module",
           "-e",
-          `const { locateSymbols } = await import(${JSON.stringify(locateUrl)});
+          `const { locateForTest: locateSymbols } = await import(${JSON.stringify(locateUrl)});
            const sp = await locateSymbols({ cwd: ${JSON.stringify(r9GitDir)}, queries: ["SpaceNeedle"] });
            const es = await locateSymbols({ cwd: ${JSON.stringify(r9GitDir)}, queries: ["EscStarNeedle"] });
            const nr = await locateSymbols({ cwd: ${JSON.stringify(r9GitDir)}, queries: ["NestedRepoNeedle"] });
@@ -1233,7 +1232,7 @@ describe("locateSymbols", () => {
         [
           "--input-type=module",
           "-e",
-          `const { locateSymbols } = await import(${JSON.stringify(locateUrl)});
+          `const { locateForTest: locateSymbols } = await import(${JSON.stringify(locateUrl)});
            const hc = await locateSymbols({ cwd: ${JSON.stringify(r9GitDir)}, queries: ["HomeConfigNeedle"] });
            const em = await locateSymbols({ cwd: ${JSON.stringify(r9GitDir)}, queries: ["EmbeddedStarNeedle"] });
            console.log(JSON.stringify({ hc: hc.totalDefs, em: em.totalDefs }));`,
@@ -1288,7 +1287,7 @@ describe("locateSymbols", () => {
           [
             "--input-type=module",
             "-e",
-            `const { locateSymbols } = await import(${JSON.stringify(locateUrl)});
+            `const { locateForTest: locateSymbols } = await import(${JSON.stringify(locateUrl)});
              const r = await locateSymbols({ cwd: ${JSON.stringify(r9GitDir)}, queries: ["HomeConfigNeedle"] });
              console.log(r.totalDefs);`,
           ],

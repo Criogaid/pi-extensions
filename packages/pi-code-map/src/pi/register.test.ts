@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
-import { registerCodeMap, resolveEffectiveHashLen } from "./register.ts";
+import registerCodeMap from "../index.ts";
+import { resolveEffectiveHashLen } from "./hash-len.ts";
 import { checkError } from "./tool-fixture.testing.ts";
 
 function createMockPi() {
@@ -97,11 +98,18 @@ describe("registerCodeMap Pi adapter validation", () => {
       // Pi's tool_call hooks can mutate validated arguments in place.
       Object.assign(validated, { [field]: extra });
       await assert.rejects(
-        () => tool.execute(name, validated, undefined, undefined, { cwd }),
+        () =>
+          tool.execute(name, validated, undefined, undefined, {
+            cwd,
+            isProjectTrusted: () => false,
+          }),
         new RegExp(`Validation failed for tool "${name}":\\s+- ${field}:`),
       );
       Object.assign(validated, { [field]: extra.slice(0, 2) });
-      const result = await tool.execute(name, validated, undefined, undefined, { cwd });
+      const result = await tool.execute(name, validated, undefined, undefined, {
+        cwd,
+        isProjectTrusted: () => false,
+      });
       assert.match(result.content[0].text, /demo\.ts/);
       assert.ok(Value.Check(tool.outputSchema, result.structuredContent));
       assert.ok(!("text" in result.structuredContent));
@@ -133,7 +141,7 @@ describe("registerCodeMap Pi adapter validation", () => {
         { paths: ["auth", "auth/sessions.ts"] },
         undefined,
         undefined,
-        { cwd: dir },
+        { cwd: dir, isProjectTrusted: () => false },
       );
       assert.equal(mixed.isError, false);
       const [directory, file] = mixed.content[0].text.split("\n\n");
@@ -166,7 +174,7 @@ describe("registerCodeMap Pi adapter validation", () => {
         { paths: ["auth"], filter: "handleLogin" },
         undefined,
         undefined,
-        { cwd: dir },
+        { cwd: dir, isProjectTrusted: () => false },
       );
       assert.match(filtered.content[0].text, /login\.ts {2}handleLogin/);
       assert.doesNotMatch(filtered.content[0].text, /sessions\.ts/);
@@ -189,7 +197,10 @@ describe("registerCodeMap Pi adapter validation", () => {
     registerCodeMap(pi);
     const result = await tools
       .get("outline")
-      .execute("outline-cap", { paths: ["."] }, undefined, undefined, { cwd: dir });
+      .execute("outline-cap", { paths: ["."] }, undefined, undefined, {
+        cwd: dir,
+        isProjectTrusted: () => false,
+      });
 
     assert.equal(result.isError, false);
     const text = result.content[0].text;
@@ -243,7 +254,7 @@ describe("registerCodeMap Pi adapter validation", () => {
         },
         undefined,
         undefined,
-        { cwd: dir },
+        { cwd: dir, isProjectTrusted: () => false },
       );
       assert.equal(result.isError, false);
       const [primary, local] = result.content[0].text.split("=== LOCAL DEPENDENCIES ===");
@@ -263,7 +274,7 @@ describe("registerCodeMap Pi adapter validation", () => {
         },
         undefined,
         undefined,
-        { cwd: dir },
+        { cwd: dir, isProjectTrusted: () => false },
       );
       assert.equal(direct.content[0].text.match(/function parseBody/g)?.length, 1);
       assert.deepEqual(direct.structuredContent.files[0].dependencies, [
@@ -278,7 +289,7 @@ describe("registerCodeMap Pi adapter validation", () => {
         { path: "login.ts", ranges: [{ start: 3, end: 3 }], bundle: "local" },
         undefined,
         undefined,
-        { cwd: dir },
+        { cwd: dir, isProjectTrusted: () => false },
       );
       assert.equal(invalid.isError, true);
       assert.match(invalid.content[0].text, /requires a non-empty symbols array/);
@@ -310,7 +321,7 @@ describe("registerCodeMap Pi adapter validation", () => {
         },
         undefined,
         undefined,
-        { cwd: dir },
+        { cwd: dir, isProjectTrusted: () => false },
       );
       assert.equal(batchRes.isError, false);
       assert.match(batchRes.content[0].text, /1#[0-9A-HJKMNP-TV-Z]+§export function alpha/);
@@ -350,7 +361,7 @@ describe("registerCodeMap Pi adapter validation", () => {
         { files: [{ path: "a.ts" }, { path: "b.ts" }] },
         undefined,
         undefined,
-        { cwd: dir },
+        { cwd: dir, isProjectTrusted: () => false },
       );
       assert.equal(wholeBatch.isError, false);
       assert.ok(wholeBatch.content[0].text.includes("export function alpha()"));
@@ -362,7 +373,7 @@ describe("registerCodeMap Pi adapter validation", () => {
         { path: "a.ts", symbols: ["alpha"], files: [{ path: "b.ts" }] },
         undefined,
         undefined,
-        { cwd: dir },
+        { cwd: dir, isProjectTrusted: () => false },
       );
       assert.equal(mixedRes.isError, true);
       assert.ok(/cannot mix/i.test(mixedRes.content[0].text));
@@ -375,7 +386,7 @@ describe("registerCodeMap Pi adapter validation", () => {
         { queries: ["alpha"], readDefs: true, anchors: false },
         undefined,
         undefined,
-        { cwd: dir },
+        { cwd: dir, isProjectTrusted: () => false },
       );
       assert.equal(locRes.isError, undefined);
       assert.ok(locRes.content[0].text.includes("a.ts [L1-3]"));
@@ -413,7 +424,7 @@ describe("registerCodeMap Pi adapter validation", () => {
         { path: "nope.ts", ranges: [{ start: 1, end: 2 }] },
         undefined,
         undefined,
-        { cwd: dir },
+        { cwd: dir, isProjectTrusted: () => false },
       );
       assert.equal(missingRes.isError, true);
       assert.ok(missingRes.content[0].text.includes("nope.ts"));
@@ -424,7 +435,7 @@ describe("registerCodeMap Pi adapter validation", () => {
         { path: "bin.dat", ranges: [{ start: 1, end: 2 }] },
         undefined,
         undefined,
-        { cwd: dir },
+        { cwd: dir, isProjectTrusted: () => false },
       );
       assert.equal(binRes.isError, true);
       assert.ok(/binary|NUL/i.test(binRes.content[0].text));
@@ -432,6 +443,7 @@ describe("registerCodeMap Pi adapter validation", () => {
 
       const emptyRes = await readSliceTool.execute("3", { path: "nope.ts" }, undefined, undefined, {
         cwd: dir,
+        isProjectTrusted: () => false,
       });
       assert.equal(emptyRes.isError, true);
       checkError(emptyRes.structuredContent, "INVALID_ARGUMENTS");
@@ -444,7 +456,7 @@ describe("registerCodeMap Pi adapter validation", () => {
         { path: "bad.txt", ranges: [{ start: 1, end: 1 }], anchors: true },
         undefined,
         undefined,
-        { cwd: dir },
+        { cwd: dir, isProjectTrusted: () => false },
       );
       assert.equal(badRes.isError, true);
       assert.ok(badRes.content[0].text.includes("UNSUPPORTED_ENCODING"));
@@ -650,16 +662,18 @@ describe("registerCodeMap Pi adapter validation", () => {
       const aborted = AbortSignal.abort();
       await assert.rejects(
         () =>
-          tools
-            .get("locate")
-            .execute("ab-1", { queries: ["work"] }, aborted, undefined, { cwd: extWorkspace }),
+          tools.get("locate").execute("ab-1", { queries: ["work"] }, aborted, undefined, {
+            cwd: extWorkspace,
+            isProjectTrusted: () => false,
+          }),
         /aborted/i,
       );
       await assert.rejects(
         () =>
-          tools
-            .get("outline")
-            .execute("ab-2", { paths: ["w.ts"] }, aborted, undefined, { cwd: extWorkspace }),
+          tools.get("outline").execute("ab-2", { paths: ["w.ts"] }, aborted, undefined, {
+            cwd: extWorkspace,
+            isProjectTrusted: () => false,
+          }),
         /aborted/i,
       );
       await assert.rejects(
@@ -668,6 +682,7 @@ describe("registerCodeMap Pi adapter validation", () => {
             .get("read_slice")
             .execute("ab-3", { path: "w.ts", symbols: ["work"] }, aborted, undefined, {
               cwd: extWorkspace,
+              isProjectTrusted: () => false,
             }),
         /aborted/i,
       );
@@ -677,6 +692,7 @@ describe("registerCodeMap Pi adapter validation", () => {
             .get("read_slice")
             .execute("ab-4", { files: [{ path: "w.ts", symbols: ["work"] }] }, aborted, undefined, {
               cwd: extWorkspace,
+              isProjectTrusted: () => false,
             }),
         /aborted/i,
       );
