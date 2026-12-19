@@ -60,7 +60,10 @@ export interface NameInfo {
   readonly alreadyNormalized?: boolean;
 }
 
-function extractOperatorCastNameInfo(opCast: SyntaxNode): NameInfo {
+function extractOperatorCastNameInfo({
+  cast: opCast,
+  scopes,
+}: NonNullable<ReturnType<typeof unwrapOperatorCast>>): NameInfo {
   const opTok = opCast.children.find(
     (c): c is SyntaxNode => c !== null && !c.isNamed && c.type === "operator",
   );
@@ -75,9 +78,9 @@ function extractOperatorCastNameInfo(opCast: SyntaxNode): NameInfo {
   }
   const endPos = fnDecl ? fnDecl.startPosition : opCast.endPosition;
   const raw = textWithoutComments(opCast, fnDecl ? fnDecl.startIndex : opCast.endIndex);
-  const name = normalizeOperatorSpelling(raw.replace(/\s+/g, " ").trim());
+  const name = normalizeOperatorSpelling(raw.replace(/\s+/g, " ").trim()) || "operator";
   return {
-    name: name || "operator",
+    name: [...scopes, name].join("::"),
     nameLine: startRow + 1,
     nameCol: startNode.startPosition.column,
     nameEndCol: endPos.row === startRow ? endPos.column : Infinity,
@@ -90,15 +93,7 @@ function extractOperatorCastNameInfo(opCast: SyntaxNode): NameInfo {
  */
 function extractQualifiedIdentifierInfo(qNode: SyntaxNode): NameInfo {
   const opCast = unwrapOperatorCast(qNode);
-  if (opCast) {
-    const info = extractOperatorCastNameInfo(opCast.cast);
-    return {
-      name: opCast.scopes.length > 0 ? `${opCast.scopes.join("::")}::${info.name}` : info.name,
-      nameLine: info.nameLine,
-      nameCol: info.nameCol,
-      nameEndCol: info.nameEndCol,
-    };
-  }
+  if (opCast) return extractOperatorCastNameInfo(opCast);
   const parts: string[] = [];
   let cur: SyntaxNode | null = qNode;
   while (cur && cur.type === "qualified_identifier") {
@@ -216,47 +211,22 @@ export function extractStaticJsPropertyName(
   if (keyNode.type === "property_identifier" || keyNode.type === "private_property_identifier") {
     return { name: keyNode.text, spanNode: keyNode, fromLiteral: false };
   }
-  if (keyNode.type === "string" && keyNode.text.length >= 2) {
-    return {
-      name: decodeJsStringLiteralContent(keyNode.text.slice(1, -1)),
-      spanNode: keyNode,
-      fromLiteral: true,
-    };
-  }
-  if (
-    keyNode.type === "template_string" &&
-    keyNode.text.length >= 2 &&
-    namedChildrenOf(keyNode).every((c) => c.type !== "template_substitution")
-  ) {
-    return {
-      name: decodeJsStringLiteralContent(keyNode.text.slice(1, -1)),
-      spanNode: keyNode,
-      fromLiteral: true,
-    };
-  }
-  if (keyNode.type === "computed_property_name") {
-    const inner = namedChildrenOf(keyNode).find((c) => c.type !== "comment");
-    if (!inner) return null;
-    if (inner.type === "string" && inner.text.length >= 2) {
-      return {
-        name: decodeJsStringLiteralContent(inner.text.slice(1, -1)),
-        spanNode: inner,
+  const literal =
+    keyNode.type === "computed_property_name"
+      ? namedChildrenOf(keyNode).find((c) => c.type !== "comment")
+      : keyNode;
+  if (!literal || literal.text.length < 2) return null;
+  const isStatic =
+    literal.type === "string" ||
+    (literal.type === "template_string" &&
+      namedChildrenOf(literal).every((c) => c.type !== "template_substitution"));
+  return isStatic
+    ? {
+        name: decodeJsStringLiteralContent(literal.text.slice(1, -1)),
+        spanNode: literal,
         fromLiteral: true,
-      };
-    }
-    if (
-      inner.type === "template_string" &&
-      inner.text.length >= 2 &&
-      namedChildrenOf(inner).every((c) => c.type !== "template_substitution")
-    ) {
-      return {
-        name: decodeJsStringLiteralContent(inner.text.slice(1, -1)),
-        spanNode: inner,
-        fromLiteral: true,
-      };
-    }
-  }
-  return null;
+      }
+    : null;
 }
 
 /** Extract the declaring identifier node (and normalized name) across TS, Python, Go, C/C++, C#, Rust, Java AST shapes. */
@@ -314,18 +284,7 @@ export function extractNameInfo(node: SyntaxNode): NameInfo {
   }
 
   const directOpCast = unwrapOperatorCast(node);
-  if (directOpCast) {
-    const info = extractOperatorCastNameInfo(directOpCast.cast);
-    return {
-      name:
-        directOpCast.scopes.length > 0
-          ? `${directOpCast.scopes.join("::")}::${info.name}`
-          : info.name,
-      nameLine: info.nameLine,
-      nameCol: info.nameCol,
-      nameEndCol: info.nameEndCol,
-    };
-  }
+  if (directOpCast) return extractOperatorCastNameInfo(directOpCast);
 
   if (node.type === "type_alias_statement") {
     const left = node.childForFieldName("left") ?? namedChildrenOf(node)[0] ?? null;
@@ -435,15 +394,7 @@ export function extractNameInfo(node: SyntaxNode): NameInfo {
       : node.childForFieldName("declarator");
   while (decl) {
     const opCast = unwrapOperatorCast(decl);
-    if (opCast) {
-      const info = extractOperatorCastNameInfo(opCast.cast);
-      return {
-        name: opCast.scopes.length > 0 ? `${opCast.scopes.join("::")}::${info.name}` : info.name,
-        nameLine: info.nameLine,
-        nameCol: info.nameCol,
-        nameEndCol: info.nameEndCol,
-      };
-    }
+    if (opCast) return extractOperatorCastNameInfo(opCast);
     if (decl.type === "qualified_identifier") {
       // Member-pointer declarators like `Foo::*const cb` wrap a `pointer_type_declarator` under `qualified_identifier.name`;
       // follow it to the bound identifier `cb` instead of returning `Foo::*const cb`.
