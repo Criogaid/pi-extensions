@@ -9,7 +9,6 @@ import {
   matchStack,
   type MdContainer,
   peelOneBlockquote,
-  sameContainers,
 } from "./markdown/containers.ts";
 import { countLinkRefLines } from "./markdown/link-refs.ts";
 import { MAX_SIGNATURE_CHARS } from "./signature.ts";
@@ -61,7 +60,6 @@ interface Paragraph {
   /** Zero-based index of its first line. Its lines are consecutive. */
   readonly start: number;
   readonly lines: string[];
-  readonly containers: readonly MdContainer[];
 }
 
 /** The marker of an opening code fence. A backtick fence cannot have backticks after its marker. */
@@ -206,7 +204,7 @@ function parseHeadings(lines: readonly string[], masked: string[] | null): Headi
     // A Setext underline comes before thematic breaks, because `---` after a paragraph is an h2. After nothing but
     // link reference definitions it is a thematic break.
     const open: Paragraph | null = paragraph;
-    if (open && !isLazy && sameContainers(containers, open.containers)) {
+    if (open && !isLazy) {
       const underline = /^ {0,3}(=+|-+)[ \t]*$/.exec(cur);
       if (underline) {
         const definitionLines = countLinkRefLines(open.lines);
@@ -271,7 +269,7 @@ function parseHeadings(lines: readonly string[], masked: string[] | null): Headi
     if (paragraph) (paragraph as Paragraph).lines.push(cur);
     // Text indented by 4 or more columns is code.
     else if (leadingIndentCols(cur, col) < 4) {
-      paragraph = { start: i, lines: [cur], containers: [...containers] };
+      paragraph = { start: i, lines: [cur] };
     }
   }
   closeParagraph();

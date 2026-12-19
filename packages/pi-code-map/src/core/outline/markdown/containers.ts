@@ -6,17 +6,6 @@ export type MdContainer =
 /** CommonMark blank lines and syntactic whitespace contain ONLY ASCII spaces/tabs (never U+00A0 NBSP). */
 export const isMdBlank = (s: string): boolean => /^[ \t]*$/.test(s);
 
-export function sameContainers(a: readonly MdContainer[], b: readonly MdContainer[]): boolean {
-  return (
-    a.length === b.length &&
-    a.every((c, i) => {
-      const other = b[i];
-      if (c.kind === "bq") return other.kind === "bq";
-      return other.kind === "list" && c.contentIndent === other.contentIndent;
-    })
-  );
-}
-
 /** Any content, including a child block, makes the open list items non-empty, so a later blank line keeps them open. */
 export function markNonEmpty(containers: readonly MdContainer[]): void {
   for (const c of containers) if (c.kind === "list") c.emptySoFar = false;
