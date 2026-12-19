@@ -23,19 +23,18 @@ import {
   HashlineError,
   pathError,
 } from "../core/errors.ts";
+import { ERROR_DEFINITIONS, type ErrorCode } from "../core/report-facts.ts";
 import { boundedText, causeOf } from "./report-cause.ts";
 import { leadingEntriesWithin, MAX_UNNARROWED_SCAN_BYTES, type OutputBudgets } from "./budgets.ts";
 import { cancellationError } from "./error-text.ts";
 import { serializeAbsolutePath } from "./path.ts";
 import {
   BOUNDED_LISTS,
-  ERROR_DEFINITIONS,
   MODEL_OMITTED_FIELDS,
   OUTCOME_NEXT,
   PUBLICATION_NEXT,
   REPORT_SCHEMA,
   WIRE_REPORT_SCHEMA,
-  type ErrorCode,
   type FailureReport,
   type OutcomeVariant,
   type ModelOmittedField,

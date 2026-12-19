@@ -14,7 +14,7 @@ import { diagnoseArguments, nativeArgumentIssue, propertyPath } from "./argument
 import { formatArgumentError } from "./argument-error.ts";
 import type { OutputBudgetProvider } from "./budgets.ts";
 import { parseArgumentPath, type ResolvedArgumentPath } from "./path.ts";
-import type { ArgumentIssue } from "./report-schema.ts";
+import type { ArgumentIssue } from "../core/report-facts.ts";
 
 /** Report one semantic issue: what is wrong (a fact), and how to correct it when the fact alone does not say. */
 export type ReportArgumentIssue = (field: string, reason: string, fix?: string) => void;

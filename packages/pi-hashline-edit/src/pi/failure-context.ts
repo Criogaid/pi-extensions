@@ -5,7 +5,7 @@
  * A failure entry states what was cited and what the search found. Neighborhoods
  * add observations around shifted and ambiguous candidates. Each list has its
  * own byte budget and an explicit omission count. The recovery instruction is
- * the report's `next`, derived from the code in report-schema.ts.
+ * the report's `next`, derived from the code in core/report-facts.ts.
  *
  * @module pi-hashline-edit/pi
  */
@@ -16,7 +16,8 @@ import type { AnchorFailure } from "../core/types.ts";
 import { mergeRanges } from "../core/ranges.ts";
 import { HashlineError } from "../core/errors.ts";
 import { formatByteSize, leadingEntriesWithin, type OutputBudgets } from "./budgets.ts";
-import type { AnchorFailureFact, AnchorRecovery, ErrorFacts } from "./report-schema.ts";
+import type { AnchorFailureFact, ErrorFacts } from "../core/report-facts.ts";
+import type { AnchorRecovery } from "./report-schema.ts";
 
 type MismatchFacts = ErrorFacts<"ANCHOR_MISMATCH">;
 

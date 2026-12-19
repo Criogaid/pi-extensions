@@ -6,7 +6,8 @@
 import type { OutputBudgets } from "./budgets.ts";
 import { renderReport, type ReportText } from "./report.ts";
 import { boundedText } from "./report-cause.ts";
-import type { ArgumentIssue, FailureReport } from "./report-schema.ts";
+import type { ArgumentIssue } from "../core/report-facts.ts";
+import type { FailureReport } from "./report-schema.ts";
 
 type ArgumentRejection = ReportText<Extract<FailureReport, { error: "INVALID_ARGUMENTS" }>>;
 

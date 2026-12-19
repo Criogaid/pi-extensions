@@ -1,12 +1,10 @@
 /**
  * The classified error shared by core and the tool layer.
  *
- * Codes, their facts, and their recovery are defined once in
- * src/pi/report-schema.ts; core imports only its types, which are erased at
- * runtime. src/pi/report.ts turns every failure into the one model-facing report.
+ * Only types cross this boundary: workers must not load TypeBox at runtime.
  */
 
-import type { ErrorCode, ErrorFacts, NextVariant } from "../pi/report-schema.ts";
+import type { ErrorCode, ErrorFacts, NextVariant } from "./report-facts.ts";
 
 /** Options of a failure of `C`: its facts are required exactly when the code has required facts. */
 export type HashlineErrorOptions<C extends ErrorCode> = {

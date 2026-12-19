@@ -15,7 +15,7 @@ import {
 } from "typebox";
 import type { TLocalizedValidationError } from "typebox/error";
 import { Value } from "typebox/value";
-import type { ArgumentIssue } from "./report-schema.ts";
+import type { ArgumentIssue } from "../core/report-facts.ts";
 
 interface ArgumentDiagnostics {
   readonly issues: readonly ArgumentIssue[];
