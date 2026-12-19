@@ -1,4 +1,5 @@
-import { isRecord } from "./text.ts";
+import { parseJsonRecordLine } from "./text.ts";
+
 const GO_TEST_JSON_ACTIONS = new Set([
   "start",
   "run",
@@ -55,13 +56,6 @@ export function isGoTestJsonEventRecord(
 }
 
 export function isGoTestJsonEventLine(line: string, allowPackageless = false): boolean {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return false;
-  try {
-    const parsed: unknown = JSON.parse(trimmed);
-    if (!isRecord(parsed)) return false;
-    return isGoTestJsonEventRecord(parsed, allowPackageless);
-  } catch {
-    return false;
-  }
+  const record = parseJsonRecordLine(line);
+  return record !== null && isGoTestJsonEventRecord(record, allowPackageless);
 }
