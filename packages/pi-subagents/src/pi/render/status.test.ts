@@ -4,7 +4,8 @@ import type { ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent"
 import { type Component, type TUI, visibleWidth } from "@earendil-works/pi-tui";
 import { beforeEach, describe, it, type Mock, mock } from "node:test";
 import { UI_KEY } from "../names.ts";
-import type { ActiveRun, SubagentRegistry } from "../runner.ts";
+import type { ActiveRun } from "../run.ts";
+import type { SubagentRegistry } from "../runner.ts";
 import { StatusDisplay } from "./status.ts";
 import { emptyUsage } from "../usage.ts";
 import { stub, usage } from "../../fixtures.testing.ts";

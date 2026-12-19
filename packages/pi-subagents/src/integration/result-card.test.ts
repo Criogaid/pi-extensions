@@ -11,7 +11,7 @@ import {
 } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { RESULT_MESSAGE_TYPE } from "../pi/names.ts";
 import { renderResultCard } from "../pi/render/cards.ts";
-import type { RunRecord } from "../pi/runner.ts";
+import type { RunRecord } from "../pi/run.ts";
 import { emptyUsage } from "../pi/usage.ts";
 
 const width = 50;
