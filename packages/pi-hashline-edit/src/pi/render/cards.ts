@@ -339,8 +339,6 @@ function formatRequestArguments(args: unknown): string {
   }
 }
 
-export { escapeControls };
-
 /**
  * The hash a card stores beside the model text it will parse. A hook can rewrite the text and
  * keep the details; a different hash means the card shows the text as it is.

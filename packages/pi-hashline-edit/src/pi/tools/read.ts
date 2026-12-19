@@ -32,9 +32,9 @@ import {
   ROW_SEPARATOR,
 } from "../anchor-format.ts";
 import { serializePath } from "../path.ts";
+import { escapeControls } from "../../generated/terminal-text.ts";
 import {
   displayHash,
-  escapeControls,
   renderCardBody,
   renderCodeRows,
   renderPlainOutputLine,
