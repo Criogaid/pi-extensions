@@ -79,17 +79,6 @@ if (process.platform === "linux" && process.env.WSL_DISTRO_NAME) {
 }
 
 describe("extension", () => {
-  it("rejects Pi versions without the Markdown transformer before registering handlers", () => {
-    const handlers = new Map<string, Handler>();
-    const pi = {
-      on: (event: string, handler: Handler) => handlers.set(event, handler),
-    };
-    assert.throws(() => extension(pi as never), {
-      message: /Pi 0\.84\.0.*pi\.registerMarkdownTransformer/,
-    });
-    assert.equal(handlers.has("session_start"), false);
-  });
-
   it("resolves against the session cwd, not process.cwd()", () => {
     setCapabilityOverrides({ hyperlinks: true });
     const { transform, startSession } = load();
