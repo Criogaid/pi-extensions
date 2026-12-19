@@ -198,7 +198,7 @@ export const FACT_FIELDS = {
   ),
   exitCode: tuiFact(Type.Union([Type.Integer(), Type.Null()])),
 
-  // read window (read-tool.ts).
+  // Read window (tools/read.ts).
   totalLines: modelFact(
     Type.Integer({ minimum: 0, description: "Lines in the file." }),
     "Set offset to a line the file has.",
