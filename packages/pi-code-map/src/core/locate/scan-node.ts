@@ -1,6 +1,6 @@
 import { type Dirent, readdirSync, readFileSync, type Stats, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isDirAllowedByGlobs, isDirExcludedByGlobs, matchesGlobs } from "./globs.ts";
+import { compileGlobs } from "./globs.ts";
 import { throwIfAborted } from "../abort.ts";
 import {
   findGitContext,
@@ -42,19 +42,14 @@ export async function scanWithNode({
   let hitCap = false;
   let fileLimit: number | undefined;
 
-  const hasPositiveGlob = Boolean(
-    globs?.some((g) => {
-      const trimmed = g.trim();
-      return trimmed.length > 0 && !trimmed.startsWith("!");
-    }),
-  );
+  const globFilter = compileGlobs(globs);
 
   const yieldToTimers = () => new Promise<void>((r) => setTimeout(r, 0));
 
   if (st.isFile()) {
     // Ripgrep searches an explicitly named positional file without applying ignore rules.
     const rel = toDisplayPath(cwd, targetPath);
-    if (matchesGlobs(rel, globs)) {
+    if (globFilter.matchesFile(rel)) {
       files.push(targetPath);
     }
   } else {
@@ -143,8 +138,9 @@ export async function scanWithNode({
         const rel = toDisplayPath(cwd, full);
         if (e.isDirectory()) {
           if (e.name === ".git") continue;
-          if (isDirExcludedByGlobs(rel, globs)) continue;
-          const dirAllowedByGlob = isDirAllowedByGlobs(rel, globs);
+          const verdict = globFilter.dirVerdict(rel);
+          if (verdict === "excluded") continue;
+          const dirAllowedByGlob = verdict === "allowed";
           // Match ripgrep's hidden-directory policy even under `--no-ignore`: skip dot-dirs unless a positive glob matches the dir itself.
           if (e.name.startsWith(".") && !dirAllowedByGlob) continue;
           if (!noIgnore && !dirAllowedByGlob && isIgnoredByRules(full, true, activeRules, normRoot))
@@ -152,9 +148,13 @@ export async function scanWithNode({
           await walk(full, activeRules, nextInGitRepo, false);
         } else if (e.isFile()) {
           // Apply caller file globs BEFORE hidden-file and file-level ignore checks (matching rg --glob precedence).
-          if (!matchesGlobs(rel, globs)) continue;
-          if (!hasPositiveGlob && e.name.startsWith(".")) continue;
-          if (!noIgnore && !hasPositiveGlob && isIgnoredByRules(full, false, activeRules, normRoot))
+          if (!globFilter.matchesFile(rel)) continue;
+          if (!globFilter.hasPositive && e.name.startsWith(".")) continue;
+          if (
+            !noIgnore &&
+            !globFilter.hasPositive &&
+            isIgnoredByRules(full, false, activeRules, normRoot)
+          )
             continue;
           files.push(full);
           if (files.length >= MAX_NODE_SCAN_FILES) {

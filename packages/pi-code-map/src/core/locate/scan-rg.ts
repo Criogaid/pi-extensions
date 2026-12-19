@@ -3,7 +3,7 @@ import { existsSync, type Stats, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { abortError, throwIfAborted } from "../abort.ts";
-import { matchesGlobs } from "./globs.ts";
+import { compileGlobs } from "./globs.ts";
 import { escapeRegex } from "./query.ts";
 import { scanWithNode } from "./scan-node.ts";
 import {
@@ -145,7 +145,7 @@ async function scanWithRg(
   } catch {
     // Let rg handle stat errors.
   }
-  if (targetStat?.isFile() && !matchesGlobs(toDisplayPath(cwd, targetPath), globs)) {
+  if (targetStat?.isFile() && !compileGlobs(globs).matchesFile(toDisplayPath(cwd, targetPath))) {
     return { matches: [], hitCap: false };
   }
   const useRegex = scanPlan.regexes.length > 0;

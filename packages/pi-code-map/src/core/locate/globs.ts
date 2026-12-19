@@ -129,85 +129,56 @@ export function toUtf8ByteString(s: string): string {
   return Buffer.from(s, "utf8").toString("latin1");
 }
 
-export function matchesGlobs(relPath: string, globs?: readonly string[]): boolean {
-  if (!globs || globs.length === 0) return true;
-  const normBytes = toUtf8ByteString(relPath);
-  const rules: Array<{ negated: boolean; re: RegExp }> = [];
-  for (const raw of globs) {
-    if (!raw.trim()) continue;
-    // Match ripgrep `--glob` case-sensitive UTF-8 byte semantics while preserving significant leading/trailing spaces.
-    const negated = raw.startsWith("!");
-    const pattern = negated ? raw.slice(1) : raw;
-    rules.push({ negated, re: globToRegExp(toUtf8ByteString(pattern)) });
-  }
-  if (rules.length === 0) return true;
+/** Caller globs with ripgrep's `--glob` semantics: ordered, case-sensitive, the last match decides. */
+export interface GlobFilter {
+  /** Whether any glob includes rather than excludes. */
+  readonly hasPositive: boolean;
+  matchesFile(relPath: string): boolean;
+  /** What the last glob matching the directory itself says about it; undefined when none does. */
+  dirVerdict(relDir: string): "allowed" | "excluded" | undefined;
+}
 
-  // Build ancestor directory prefixes (`sub`, `sub/deep`) so directory exclusions like `!sub`
-  // prevent descending into `sub` unless a later positive rule explicitly re-includes `sub` itself.
-  const ancestors: string[] = [];
-  const segs = relPath.split("/");
-  for (let i = 1; i < segs.length; i++) {
-    ancestors.push(segs.slice(0, i).join("/"));
-  }
-  if (ancestors.some((a) => isDirExcludedByGlobs(a, globs))) {
-    return false;
-  }
+export function compileGlobs(globs: readonly string[] = []): GlobFilter {
+  // Leading and trailing spaces are significant, so only blank globs are dropped.
+  const rules = globs
+    .filter((raw) => raw.trim())
+    .map((raw) => {
+      const negated = raw.startsWith("!");
+      const pattern = negated ? raw.slice(1) : raw;
+      // Strip a trailing `/` only for explicit directory patterns like `sub/` or `!sub/`,
+      // leaving `sub/**` intact (`^sub/.*$`) so `!sub/**` excludes children without pruning `sub`.
+      const dirPattern =
+        pattern.endsWith("/") && !pattern.endsWith("/**") ? pattern.slice(0, -1) : pattern;
+      return {
+        negated,
+        file: globToRegExp(toUtf8ByteString(pattern)),
+        dir: globToRegExp(toUtf8ByteString(dirPattern)),
+      };
+    });
+  const hasPositive = rules.some((rule) => !rule.negated);
 
-  // Ripgrep `--glob` ordered semantics: if any positive glob exists, start unmatched; otherwise start matched.
-  let matched = !rules.some((r) => !r.negated);
-  for (const rule of rules) {
-    if (rule.negated) {
-      if (rule.re.test(normBytes)) {
-        matched = false;
+  const dirVerdict: GlobFilter["dirVerdict"] = (relDir) => {
+    const bytes = toUtf8ByteString(relDir);
+    const last = rules.findLast((rule) => rule.dir.test(bytes));
+    return last && (last.negated ? "excluded" : "allowed");
+  };
+  return {
+    hasPositive,
+    dirVerdict,
+    matchesFile(relPath) {
+      if (rules.length === 0) return true;
+      // A directory exclusion like `!sub` prevents descending into `sub` unless a later positive glob
+      // matches `sub` itself.
+      for (
+        let slash = relPath.indexOf("/");
+        slash !== -1;
+        slash = relPath.indexOf("/", slash + 1)
+      ) {
+        if (dirVerdict(relPath.slice(0, slash)) === "excluded") return false;
       }
-    } else if (rule.re.test(normBytes)) {
-      matched = true;
-    }
-  }
-  return matched;
-}
-
-function compileDirGlobRegExp(pattern: string): RegExp {
-  // Strip a trailing `/` only for explicit directory patterns like `sub/` or `!sub/`,
-  // leaving `sub/**` intact (`^sub/.*$`) so `!sub/**` excludes children without pruning `sub`.
-  const trimmed =
-    pattern.endsWith("/") && !pattern.endsWith("/**") ? pattern.slice(0, -1) : pattern;
-  return globToRegExp(toUtf8ByteString(trimmed));
-}
-
-export function isDirExcludedByGlobs(relDir: string, globs?: readonly string[]): boolean {
-  if (!globs || globs.length === 0) return false;
-  const normBytes = toUtf8ByteString(relDir);
-  const rules: Array<{ negated: boolean; re: RegExp }> = [];
-  for (const raw of globs) {
-    if (!raw.trim()) continue;
-    if (raw.startsWith("!")) rules.push({ negated: true, re: compileDirGlobRegExp(raw.slice(1)) });
-    else rules.push({ negated: false, re: compileDirGlobRegExp(raw) });
-  }
-  let excluded = false;
-  for (const rule of rules) {
-    const hitsDir = rule.re.test(normBytes);
-    if (rule.negated) {
-      if (hitsDir) excluded = true;
-    } else if (excluded && hitsDir) {
-      // Clear a directory exclusion ONLY when a later positive rule matches this directory itself.
-      excluded = false;
-    }
-  }
-  return excluded;
-}
-
-export function isDirAllowedByGlobs(relDir: string, globs?: readonly string[]): boolean {
-  if (!globs || globs.length === 0) return false;
-  const normBytes = toUtf8ByteString(relDir);
-  let allowed = false;
-  for (const raw of globs) {
-    if (!raw.trim()) continue;
-    const negated = raw.startsWith("!");
-    const re = compileDirGlobRegExp(negated ? raw.slice(1) : raw);
-    if (re.test(normBytes)) {
-      allowed = !negated;
-    }
-  }
-  return allowed;
+      const bytes = toUtf8ByteString(relPath);
+      const last = rules.findLast((rule) => rule.file.test(bytes));
+      return last ? !last.negated : !hasPositive;
+    },
+  };
 }

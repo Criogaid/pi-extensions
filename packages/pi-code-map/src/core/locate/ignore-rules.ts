@@ -154,11 +154,7 @@ function parseIgnoreFileRules(
   return rules;
 }
 
-export function loadRepoLocalExcludeRules(gitCtx: {
-  root: string;
-  gitDir: string;
-  commonGitDir: string;
-}): IgnoreRule[] {
+export function loadRepoLocalExcludeRules(gitCtx: GitContext): IgnoreRule[] {
   const baseAbsDir = normAbsPath(gitCtx.root);
   const rules: IgnoreRule[] = [];
   const globalExcludes = resolveGlobalGitExcludesPath();
