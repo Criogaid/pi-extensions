@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { JsonObject, TranscriptContext } from "@earendil-works/pi-ai";
+import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, it } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 
@@ -62,13 +63,15 @@ import {
   createMockCtx,
   createMockPi,
   makeAssistantMessage,
+  makeState,
+  makeTask,
   makeToolResult,
   makeUserMessage,
 } from "../fixtures.testing.ts";
 import { buildTaskContext } from "./context.ts";
 import registerExtension from "../index.ts";
 import { isRecord } from "./schema.ts";
-import { replayFromBranch, TASKS_SNAPSHOT_TYPE } from "./persistence.ts";
+import { replayFromBranch, snapshotOf, TASKS_SNAPSHOT_TYPE } from "./persistence.ts";
 import { getTaskState } from "./store.ts";
 
 const directories: string[] = [];
@@ -445,7 +448,15 @@ it("preserves status during progress updates and clears optional fields through 
   assert.ok(isRecord(h.state().tasks[0]) && !("owner" in h.state().tasks[0]));
 });
 
-async function setupCodemode() {
+async function setupCodemode({
+  bind = true,
+  snapshots = [],
+  hook,
+}: {
+  bind?: boolean;
+  snapshots?: readonly unknown[];
+  hook?: ExtensionFactory;
+} = {}) {
   const directory = mkdtempSync(join(tmpdir(), "pi-task-codemode-"));
   directories.push(directory);
   const faux = fauxProvider({ provider: "task-context-probe" });
@@ -470,11 +481,16 @@ async function setupCodemode() {
     noPromptTemplates: true,
     noThemes: true,
     noContextFiles: true,
-    extensionFactories: [registerExtension, createCodemodeExtension({ models: false })],
+    extensionFactories: [
+      registerExtension,
+      ...(hook ? [hook] : []),
+      createCodemodeExtension({ models: false }),
+    ],
   });
   await resourceLoader.reload();
   assert.deepEqual(resourceLoader.getExtensions().errors, []);
   const manager = SessionManager.inMemory(directory);
+  const snapshotIds = snapshots.map((data) => manager.appendCustomEntry(TASKS_SNAPSHOT_TYPE, data));
   const { session } = await createAgentSession({
     cwd: directory,
     agentDir: join(directory, "agent"),
@@ -485,14 +501,30 @@ async function setupCodemode() {
     resourceLoader,
     tools: ["TaskWrite", "TaskRead", "codemode"],
   });
-  await session.bindExtensions({});
+  if (bind) await session.bindExtensions({});
   const requests: TranscriptContext["messages"][] = [];
   const record =
     (response: ReturnType<typeof fauxAssistantMessage>) => (context: TranscriptContext) => {
       requests.push(structuredClone(context.messages));
       return response;
     };
-  return { session, manager, faux, requests, record };
+  async function call(name: string, args: JsonObject) {
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" }),
+      fauxAssistantMessage("done"),
+    ]);
+    await session.prompt(`Call ${name}`);
+    const result = session.messages.findLast((message) => message.role === "toolResult");
+    if (result?.role !== "toolResult") throw new Error("Missing tool result");
+    assert.equal(result.toolName, name);
+    return result;
+  }
+  const snapshotCount = () =>
+    manager
+      .getEntries()
+      .filter((entry) => entry.type === "custom" && entry.customType === TASKS_SNAPSHOT_TYPE)
+      .length;
+  return { session, manager, faux, requests, record, call, snapshotIds, snapshotCount };
 }
 
 function expectAppendOnlyRequests(requests: readonly TranscriptContext["messages"][]): void {
@@ -501,6 +533,106 @@ function expectAppendOnlyRequests(requests: readonly TranscriptContext["messages
     assert.deepEqual(requests[index]?.slice(0, previous.length), previous);
   }
 }
+
+describe("task tools through the SDK lifecycle and mutable hooks", () => {
+  const saved = makeState([makeTask("7")], 7);
+  for (const readFirst of [true, false]) {
+    it(`restores the SDK branch without binding extensions (${readFirst ? "read" : "write"} first)`, async () => {
+      const h = await setupCodemode({ bind: false, snapshots: [snapshotOf(saved)] });
+      try {
+        if (readFirst) {
+          const read = await h.call("TaskRead", {});
+          assert.equal(read.isError, false);
+          assert.partialDeepStrictEqual(read.details, { tasks: [{ id: "7" }] });
+          assert.equal(h.snapshotCount(), 1);
+        }
+        const write = await h.call("TaskWrite", createArgs("Continue"));
+        assert.equal(write.isError, false);
+        assert.partialDeepStrictEqual(write.details, { outcomes: [{ id: "8" }] });
+        const read = await h.call("TaskRead", { view: "details", ids: ["7", "8"] });
+        assert.equal(read.isError, false);
+        assert.partialDeepStrictEqual(read.details, {
+          tasks: [saved.tasks[0], { id: "8", subject: "Continue" }],
+        });
+        assert.equal(h.snapshotCount(), 2);
+        assert.deepEqual(
+          replayFromBranch(h.manager.getBranch()),
+          getTaskState(h.manager.getSessionId()),
+        );
+      } finally {
+        h.session.dispose();
+      }
+    });
+  }
+
+  it("blocks repeated SDK access to an invalid snapshot until a valid branch is selected", async () => {
+    const h = await setupCodemode({ bind: false, snapshots: [snapshotOf(saved), { version: 1 }] });
+    try {
+      for (const [name, args] of [
+        ["TaskRead", {}],
+        ["TaskWrite", createArgs("Blocked")],
+        ["TaskRead", {}],
+      ] as const) {
+        const result = await h.call(name, args);
+        assert.equal(result.isError, true);
+        assert.partialDeepStrictEqual(result.details, { error: "ABORTED" });
+        assert.equal(h.snapshotCount(), 2);
+      }
+      await h.session.navigateTree(h.snapshotIds[0]);
+      const read = await h.call("TaskRead", {});
+      assert.equal(read.isError, false);
+      assert.partialDeepStrictEqual(read.details, { tasks: [{ id: "7" }] });
+      const write = await h.call("TaskWrite", createArgs("Recovered"));
+      assert.equal(write.isError, false);
+      assert.partialDeepStrictEqual(write.details, { outcomes: [{ id: "8" }] });
+      assert.equal(h.snapshotCount(), 3);
+    } finally {
+      h.session.dispose();
+    }
+  });
+
+  it("revalidates mutated tool_call arguments before changing state or returning details", async () => {
+    let subject = "  ";
+    const h = await setupCodemode({
+      snapshots: [snapshotOf(saved)],
+      hook: (pi) => {
+        pi.on("tool_call", (event) => {
+          if (event.toolName === "TaskWrite" && "operations" in event.input) {
+            const operations = event.input.operations;
+            assert.ok(
+              Array.isArray(operations) && isRecord(operations[0]) && isRecord(operations[0].task),
+            );
+            operations[0].task.subject = subject;
+          } else if (event.toolName === "TaskRead" && "ids" in event.input) {
+            event.input.ids = ["7", "7"];
+          }
+        });
+      },
+    });
+    try {
+      const write = await h.call("TaskWrite", createArgs("Valid before hook"));
+      assert.equal(write.isError, true);
+      assert.partialDeepStrictEqual(write.details, { error: "INVALID_ARGUMENTS" });
+      const read = await h.call("TaskRead", { view: "details", ids: ["7"] });
+      assert.equal(read.isError, true);
+      assert.partialDeepStrictEqual(read.details, { error: "INVALID_ARGUMENTS" });
+      assert.deepEqual(getTaskState(h.manager.getSessionId()), saved);
+      assert.equal(h.snapshotCount(), 1);
+      assert.deepEqual(replayFromBranch(h.manager.getBranch()), saved);
+
+      subject = "Changed by hook";
+      const changed = await h.call("TaskWrite", createArgs("Original subject"));
+      assert.equal(changed.isError, false);
+      assert.partialDeepStrictEqual(changed.details, { outcomes: [{ id: "8" }] });
+      const state = replayFromBranch(h.manager.getBranch());
+      assert.partialDeepStrictEqual(state.tasks, [saved.tasks[0], { id: "8", subject }]);
+      assert.deepEqual(getTaskState(h.manager.getSessionId()), state);
+      assert.equal(h.snapshotCount(), 2);
+    } finally {
+      h.session.dispose();
+    }
+  });
+});
 
 describe("task context through the real codemode sandbox", () => {
   it("exposes read and write types and flat errors to scripts in only mode", async () => {
