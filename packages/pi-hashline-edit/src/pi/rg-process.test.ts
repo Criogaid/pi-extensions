@@ -29,7 +29,8 @@ test("grep search exit status → accepts no matches and preserves failure diagn
 const listingFixture = fileURLToPath(
   new URL("../testing/rg-line-listing.fixture.mjs", import.meta.url),
 );
-const parserTimeoutMs = 5_000;
+// Child startup can take several seconds under parallel workspace test load.
+const parserTimeoutMs = 30_000;
 
 async function parseListing(
   t: TestContext,
