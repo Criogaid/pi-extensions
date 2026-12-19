@@ -15,6 +15,7 @@ import {
   visibleWidth,
   type Component,
 } from "@earendil-works/pi-tui";
+import { createPersistentFooter } from "./persistent-footer.ts";
 import codexCompaction from "../../index.ts";
 import {
   isolateAgentConfig,
@@ -96,6 +97,28 @@ async function startFixture(
   assert.equal(fixture.session.thinkingLevel, "xhigh");
   return fixture;
 }
+
+test("persistent replaces a raw native model label without leaking its terminal controls", async (t) => {
+  const id = "gpt-\u001b[31m6.3\u202e\u0007\u0085\nastra";
+  const fixture = await sessionFixture({
+    models: (base) => [{ ...publicAstraModel(base), id }],
+    extensions: [
+      (pi) => {
+        pi.on("session_start", (_event, ctx) => {
+          if (ctx.mode === "tui") createPersistentFooter(ctx).set("Persistent");
+        });
+      },
+    ],
+  });
+  t.after(() => fixture.close());
+  const { native, tui } = await bindTerminal(fixture, true);
+  assert.ok(native.render(wide)[1].includes(id));
+  const line = tui.render(wide)[1];
+  assert.ok(line.endsWith("(openai) gpt-6.3 astra • Persistent\u001b[0m"));
+  assert.equal(visibleWidth(line), wide);
+  assert.equal(fixture.session.model?.id, id);
+  assert.deepEqual(fixture.errors, []);
+});
 
 test("persistent replaces the native thinking label while a task is running", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: start });

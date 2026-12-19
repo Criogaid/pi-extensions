@@ -13,6 +13,7 @@ import {
   type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
+import { Text } from "@earendil-works/pi-tui";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import {
   SessionManager,
@@ -1666,6 +1667,22 @@ test("keeps projection failures silent without a UI or a compatible model identi
   }
 });
 
+test("historical completion messages render on one safe line without changing entry data", () => {
+  const mock = mockPi("low");
+  codexCompaction(mock.pi);
+  const render = mock.entryRenderers.get("pi-codex-compaction-completed");
+  assert.ok(render);
+  const message = "Done \u001b[31mRED\u001b[0m\u202e\u0007\u0085\nA\u2028B\u2029C";
+  const entry = { data: { message } };
+  const component = render(entry, {}, { fg: (_color: string, value: string) => value });
+  assert.ok(component instanceof Text);
+  assert.deepEqual(
+    component.render(80).map((line) => line.trimEnd()),
+    ["Done RED A B C"],
+  );
+  assert.equal(entry.data.message, message);
+});
+
 const fallbackModel: Model<"openai-responses"> = {
   ...model,
   provider: "cheap-provider",
@@ -1675,12 +1692,12 @@ const fallbackModel: Model<"openai-responses"> = {
 };
 const astraModel: Model<"openai-responses"> = { ...model, id: "astra", compat: undefined };
 
-async function configureFallback(thinkingLevel = "high") {
+async function configureFallback(thinkingLevel = "high", modelId = fallbackModel.id) {
   await writeFile(
     fallbackSettingsPath,
     JSON.stringify({
       version: 2,
-      summaryModel: { provider: fallbackModel.provider, model: fallbackModel.id, thinkingLevel },
+      summaryModel: { provider: fallbackModel.provider, model: modelId, thinkingLevel },
     }),
   );
 }
@@ -1688,6 +1705,7 @@ async function configureFallback(thinkingLevel = "high") {
 async function fallbackFixture(
   options: {
     currentModel?: Model<"openai-responses">;
+    modelId?: string;
     stopReason?: "stop" | "length" | "error" | "aborted";
     firstResponse?: { stopReason: "error" | "aborted"; errorMessage?: string };
     retry?: TestSettings["retry"];
@@ -1699,6 +1717,7 @@ async function fallbackFixture(
 ) {
   const calls: Array<{
     model: Model<"openai-responses">;
+    requestedId: string;
     context: Context;
     options?: SimpleStreamOptions;
   }> = [];
@@ -1708,7 +1727,11 @@ async function fallbackFixture(
       remoteRequests++;
     }),
   );
-  const configured = { ...fallbackModel, thinkingLevelMap: options.thinkingLevelMap };
+  const configured = {
+    ...fallbackModel,
+    id: options.modelId ?? fallbackModel.id,
+    thinkingLevelMap: options.thinkingLevelMap,
+  };
   registry.registerProvider({
     id: fallbackModel.provider,
     name: "Cheap provider",
@@ -1728,7 +1751,12 @@ async function fallbackFixture(
         let errorMessage;
         try {
           await streamOptions?.onPayload?.({ model: requestModel.id, input: [] }, requestModel);
-          calls.push({ model: configured, context: requestContext, options: streamOptions });
+          calls.push({
+            model: configured,
+            requestedId: requestModel.id,
+            context: requestContext,
+            options: streamOptions,
+          });
           if (calls.length === 1 && options.firstResponse) {
             ({ stopReason, errorMessage } = options.firstResponse);
           }
@@ -1744,7 +1772,7 @@ async function fallbackFixture(
           ],
           api: fallbackModel.api,
           provider: fallbackModel.provider,
-          model: fallbackModel.id,
+          model: requestModel.id,
           usage,
           stopReason,
           errorMessage:
@@ -1854,6 +1882,28 @@ for (const reason of ["manual", "threshold", "overflow"] as const) {
     assert.equal(fixture.statuses.get("codex-compaction"), undefined);
   });
 }
+
+test("summary requests keep raw model IDs while notices clean labels and escape provider errors", async () => {
+  const modelId = "gpt-\u001b[31m6\u202e\nsol";
+  await configureFallback("high", modelId);
+  const fixture = await fallbackFixture({
+    modelId,
+    firstResponse: {
+      stopReason: "error",
+      errorMessage: "bad\u001b[31m\u202e\u0007\u0085\nnext\u2028line",
+    },
+  });
+  assert.deepEqual(await fixture.run(), { cancel: true });
+  assert.equal(fixture.calls[0].requestedId, modelId);
+  const info = fixture.notifications.find((item) => item.level === "info");
+  assert.ok(info?.message.includes("cheap-provider/gpt-6 sol (high)"));
+  const error = fixture.notifications.find((item) => item.level === "error");
+  assert.ok(error);
+  assert.ok(
+    error.message.includes("bad\\u001b[31m\\u202e\\u0007\\u0085\nnext\\u2028line"),
+    error.message,
+  );
+});
 
 test("uses the configured fallback after a remote failure and preserves legacy behavior without configuration", async () => {
   await configureFallback();
