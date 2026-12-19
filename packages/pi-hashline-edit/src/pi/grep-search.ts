@@ -53,7 +53,6 @@ interface Queued {
   readonly candidate: Candidate;
   readonly position: number;
 }
-/** A searched candidate, including fatal failures that only matter before the ordered cutoff. */
 /**
  * One candidate's search: its matches, none, or none because a NUL appeared after the worker
  * failed on earlier text, so the slot needs a fresh worker.
@@ -65,7 +64,7 @@ type FileSearch =
 
 const NO_MATCH = { kind: "none" } as const satisfies FileSearch;
 
-/** A searched candidate waiting to commit in listing order. */
+/** Commit in listing order: fatal failures only matter before the ordered cutoff. */
 type Settled =
   | Exclude<FileSearch, { readonly kind: "restart" }>
   | { readonly kind: "warning"; readonly warning: SearchWarning }

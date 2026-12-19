@@ -13,7 +13,7 @@ import {
   initTheme,
 } from "@earendil-works/pi-coding-agent";
 import { theme } from "../../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
-import { CR_DISPLAY_NOTE } from "../../core/hash.ts";
+import { CR_DISPLAY_NOTE } from "../../core/anchor-format.ts";
 import registerCodeMap from "../../index.ts";
 
 initTheme("dark");

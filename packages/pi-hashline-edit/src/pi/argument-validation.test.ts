@@ -13,7 +13,7 @@ import { argumentError, rejectsArgument } from "./argument-error.testing.ts";
 import { POSITIVE_SAFE_INTEGER } from "./schema.ts";
 import { reportOf } from "./report.ts";
 import { createAnchorFormatter } from "./anchor-format.ts";
-import { computeLineHash } from "../core/hash.ts";
+import { computeLineHash } from "../generated/line-hash.ts";
 
 // Load candidate-dependent helpers only after grep-rg.testing registers the module mock.
 const { grepCounts } = await import("./grep-output.testing.ts");

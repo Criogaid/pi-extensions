@@ -17,7 +17,7 @@ import { makeWriteOverride } from "../tool-factories.testing.ts";
 import { makeReplaceTool } from "../tool-factories.testing.ts";
 import { makeGrepOverride } from "../tool-factories.testing.ts";
 import { createActionFusionScheduler } from "../action-fusion.ts";
-import { computeLineHash } from "../../core/hash.ts";
+import { computeLineHash } from "../../generated/line-hash.ts";
 import { ROW_SEPARATOR } from "../anchor-format.ts";
 import { splitLines } from "../../core/lines.ts";
 import { callTool } from "../tool-call.testing.ts";

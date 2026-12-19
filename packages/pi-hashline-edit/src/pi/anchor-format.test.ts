@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { computeLineHash } from "../core/hash.ts";
+import { computeLineHash } from "../generated/line-hash.ts";
 import {
   anchorPattern,
   CONTEXT_SEPARATOR,

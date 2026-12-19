@@ -1,5 +1,5 @@
 /**
- * Per-line content hash.
+ * The line checksum shared by Hashline and Code Map. Saved anchors must remain byte-compatible.
  *
  * The hash mixes the 1-based line number into the line content. It is a compact
  * checksum of (position, content), not a unique identifier: truncation and the
@@ -16,8 +16,6 @@
  *   apply.)
  * - Content alone would make identical lines (blank lines, `}`) share the same
  *   checksum systematically; mixing the line number avoids that common case.
- *
- * @module pi-hashline-edit/core
  */
 
 /** Crockford base32 alphabet (without I/L/O/U to avoid ambiguous characters). Exactly 32 characters. */
@@ -52,14 +50,15 @@ function toBase32(n: number, len: number): string {
   return encoded;
 }
 
-/** Supported hash lengths: two characters minimum; eight is the widest useful encoding. */
+/** Settings and anchor parsers in both packages use these lengths. */
 export const HASH_LEN_MIN = 2;
 export const HASH_LEN_MAX = 8;
+export const DEFAULT_HASH_LEN = 4;
 
 /**
  * Compute the hash of a single line from its 1-based line number and content.
  *
- * Another package that prints the same anchors must repeat these rules exactly: 32-bit FNV-1a
+ * Both packages must use the same input and encoding: 32-bit FNV-1a
  * over the UTF-16 code units of the decimal line number, LF and the content. The content has no
  * line terminator and keeps a leading BOM and a lone CR. Each character encodes 5 bits from
  * HASH_ALPHABET, taken from the low end, and the first character taken comes last. Check value:

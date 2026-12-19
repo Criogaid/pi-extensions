@@ -10,7 +10,7 @@ import * as path from "node:path";
 import { readPluginConfig } from "../generated/config.ts";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
-import { HASH_LEN_MAX, HASH_LEN_MIN } from "../core/hash.ts";
+import { DEFAULT_HASH_LEN, HASH_LEN_MAX, HASH_LEN_MIN } from "../generated/line-hash.ts";
 import { GREP_CONTEXT_RANGE, integerRange, POSITIVE_SAFE_INTEGER } from "./schema.ts";
 import { MAX_CONTENT_KIB, type OutputBudgetProvider } from "./budgets.ts";
 
@@ -42,7 +42,7 @@ const configSchema = Type.Object({
   }),
   hashLen: integerSetting(
     integerRange(HASH_LEN_MIN, HASH_LEN_MAX),
-    4,
+    DEFAULT_HASH_LEN,
     "Line hash length shared by every anchored tool.",
   ),
   shiftRadius: integerSetting(

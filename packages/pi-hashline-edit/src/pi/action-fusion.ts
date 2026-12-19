@@ -104,7 +104,8 @@ function bashTimeoutSeconds(timeout: unknown): number | undefined {
     return timeout;
 }
 
-/** Session listeners can replace array methods and block properties. Read indexed values once. */
+/** Pi emits tool_execution_end with this same result before ctx.executeTool resolves.
+ * Snapshot each block once so timeout detection and the final report use the same text. */
 function snapshotOutput(
   source: CommandResult["content"],
   recordObserverFailure: (error: unknown) => void,

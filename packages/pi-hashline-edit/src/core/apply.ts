@@ -29,7 +29,7 @@
  * @module pi-hashline-edit/core
  */
 
-import { computeLineHash } from "./hash.ts";
+import { computeLineHash } from "../generated/line-hash.ts";
 import {
   newLineSeparator,
   hasFinalNewline,

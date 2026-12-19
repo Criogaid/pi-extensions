@@ -1,6 +1,6 @@
 import { commandCompletion, commandOutput, type SessionCommand } from "./action-fusion.testing.ts";
 import { rejectsArgument } from "./argument-error.testing.ts";
-import { computeLineHash } from "../core/hash.ts";
+import { computeLineHash } from "../generated/line-hash.ts";
 import { pairwise } from "../testing/pairwise.testing.ts";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import assert from "node:assert/strict";

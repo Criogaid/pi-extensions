@@ -1,3 +1,5 @@
+import { type SessionCtx, sessionIdOf } from "./host.ts";
+import { replayFromBranch } from "./persistence.ts";
 import { EMPTY_STATE, type TaskState } from "./model.ts";
 import { TaskError } from "./schema.ts";
 
@@ -14,6 +16,27 @@ const sessions = new Map<string, TaskState | Error>();
  */
 let foreground: string | undefined;
 
+export function restoreTaskState(
+  sessionId: string,
+  manager: SessionCtx["sessionManager"],
+): Error | undefined {
+  try {
+    setTaskState(sessionId, replayFromBranch(manager.getBranch()));
+  } catch (cause) {
+    const error = cause instanceof Error ? cause : new Error(String(cause));
+    failSession(sessionId, error);
+    return error;
+  }
+}
+
+// SDK sessions can execute tools before bindExtensions emits session_start.
+export function openTaskSession(ctx: SessionCtx): { id: string; state: TaskState } {
+  const id = sessionIdOf(ctx);
+  if (!sessions.has(id)) restoreTaskState(id, ctx.sessionManager);
+  return { id, state: getTaskState(id) };
+}
+
+/** Read the live cache only. Context projection reads its own historical snapshot. */
 export function getTaskState(sessionId: string): TaskState {
   const state = sessions.get(sessionId);
   if (state instanceof Error)
@@ -21,6 +44,7 @@ export function getTaskState(sessionId: string): TaskState {
       "ABORTED",
       "session",
       "task restoration failed; start a new session or select a valid branch",
+      { cause: state },
     );
   return state ?? EMPTY_STATE;
 }

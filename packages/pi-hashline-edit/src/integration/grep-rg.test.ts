@@ -30,7 +30,7 @@ const { makeReplaceTool } = await import("../pi/tool-factories.testing.ts");
 import { runRgPaths } from "../pi/rg-process.ts";
 const { DEFAULT_OUTPUT_BUDGETS } = await import("../pi/tool-factories.testing.ts");
 const MAX_RG_RECORD_BYTES = 16 * 1024 * 1024;
-import { computeLineHash } from "../core/hash.ts";
+import { computeLineHash } from "../generated/line-hash.ts";
 import { CONTEXT_SEPARATOR, ROW_SEPARATOR } from "../pi/anchor-format.ts";
 import { callTool } from "../pi/tool-call.testing.ts";
 const { DEFAULT_CONFIG, makeGrepOverride } = await import("../pi/tool-factories.testing.ts");

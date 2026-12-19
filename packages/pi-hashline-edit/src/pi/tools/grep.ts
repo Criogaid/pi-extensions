@@ -2,7 +2,7 @@
  * Override grep: only complete valid UTF-8 rows can carry edit anchors.
  * grep-scope admits paths, grep-candidates selects candidates with rg, grep-search matches
  * them with native JavaScript (core/search), grep-output states the payload and every report
- * fact, and grep-render draws the card. This module owns the schema and execution order.
+ * fact, and render/grep.ts draws the card. This module owns the schema and execution order.
  * @module pi-hashline-edit/pi
  */
 

@@ -1,5 +1,6 @@
 import { CodeMapError } from "./errors.ts";
-import { DEFAULT_HASH_LEN, formatAnchoredLine, formatLineContent } from "./hash.ts";
+import { DEFAULT_HASH_LEN } from "../generated/line-hash.ts";
+import { formatAnchoredLine, formatLineContent } from "./anchor-format.ts";
 import { logicalSeparator, splitLines } from "./lines.ts";
 import {
   findLocalDependencies,

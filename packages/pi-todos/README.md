@@ -109,7 +109,7 @@ To link tasks before you know their IDs, give the first one a `ref`. Later `depe
 }
 ```
 
-Each outcome reports its ID and echoes any `ref`. A `delete` removes the task and references to it. Its `released` list names former dependents. If several deletions affect the same dependent, only the first lists it. A missing ID or an invalid final dependency graph rejects the entire batch.
+Each outcome reports its ID and echoes any `ref`. A `delete` removes the task and references to it. Its `released` list names former dependents. If several deletions affect the same dependent, only the first lists it. A missing ID or an invalid final dependency graph rejects the entire batch. Both task tools reject invalid arguments even if another extension introduced them in a `tool_call` hook.
 
 A successful write reports the net `changed` flag, ordered `outcomes` and a bounded `active` summary. When available, `nextReady` suggests the first unowned pending task with no open blockers.
 
@@ -157,7 +157,7 @@ On upgrade, settings migrate from `~/.config/pi-todos/config.json` or `$XDG_CONF
 
 ## How it works
 
-Each change saves one snapshot on the current branch before updating the live plan. Reads and batches with no net change save nothing. Child and headless sessions have their own state. Only the foreground terminal session controls the panel.
+Each change saves one snapshot on the current branch before updating the live plan. Reads and batches with no net change save nothing. Child and headless sessions have their own state. In SDK sessions, the first task call restores the branch even if the host hasn’t called `bindExtensions()`. Only the foreground terminal session controls the panel.
 
 With `taskContext` enabled, Pi finds the first write whose result is still visible and uses the last snapshot before it. Nested call IDs identify the enclosing tool even if its diagnostic call list is incomplete. Pi places this view after the last compaction summary, or first if there is none. Appending messages leaves this shared prefix intact.
 

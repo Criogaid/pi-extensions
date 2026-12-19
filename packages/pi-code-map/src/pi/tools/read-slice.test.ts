@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { utf8Bytes } from "../../core/text.ts";
 import { it } from "node:test";
-import { CR_DISPLAY_NOTE, formatAnchor } from "../../core/hash.ts";
+import { CR_DISPLAY_NOTE, formatAnchor } from "../../core/anchor-format.ts";
 import { planSlices, pagePlan } from "../../core/slice.ts";
 import { sliceForTest as readSlice, SLICE_BYTES } from "../../core/code-map.testing.ts";
 import { record, setup } from "../tool-fixture.testing.ts";

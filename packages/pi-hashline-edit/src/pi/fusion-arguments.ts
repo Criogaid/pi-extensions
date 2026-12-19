@@ -75,7 +75,11 @@ function rawCommandText(value: unknown): string {
   return typeof text === "string" ? text : "";
 }
 
-/** Let structuredClone observe fields in their original order and with the original receiver. */
+/**
+ * ctx.executeTool forwards the caller's object, and tool_call hooks can change it after validation.
+ * Keep structuredClone's read order and receiver: eagerly spreading a throwing then_run getter
+ * would reject the file operation instead of just the follow-up.
+ */
 function mapFollowUp(
   input: unknown,
   visit: (read: () => { then_run: unknown }) => unknown,

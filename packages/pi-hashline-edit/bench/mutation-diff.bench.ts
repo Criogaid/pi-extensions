@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { cpus, tmpdir, version as osVersion } from "node:os";
 import { join, resolve } from "node:path";
@@ -20,16 +21,21 @@ type MutationCall = [name: "edit", args: EditArgs] | [name: "replace", args: Rep
 type AnchorFormatter = (row: number, body: string) => string;
 
 export async function loadTools(root: string, cwd: string, actionFusion: boolean) {
-  const from = <Module>(path: string): Promise<Module> =>
-    import(pathToFileURL(join(root, "src", path)).href);
+  // Historical baselines predate the shared checksum and the tools directory.
+  const from = <Module>(path: string, legacy?: string): Promise<Module> => {
+    const file = join(root, "src", path);
+    return import(
+      pathToFileURL(legacy && !existsSync(file) ? join(root, "src", legacy) : file).href
+    );
+  };
   const [hash, budgets, config, mutation, fusion, edit, replace, fixture] = await Promise.all([
-    from<typeof import("../src/core/hash.ts")>("core/hash.ts"),
+    from<typeof import("../src/generated/line-hash.ts")>("generated/line-hash.ts", "core/hash.ts"),
     from<typeof import("../src/pi/budgets.ts")>("pi/budgets.ts"),
     from<typeof import("../src/pi/config.ts")>("pi/config.ts"),
     from<typeof import("../src/pi/mutation-runner.ts")>("pi/mutation-runner.ts"),
     from<typeof import("../src/pi/action-fusion.ts")>("pi/action-fusion.ts"),
-    from<typeof import("../src/pi/tools/edit.ts")>("pi/edit-tool.ts"),
-    from<typeof import("../src/pi/tools/replace.ts")>("pi/replace-tool.ts"),
+    from<typeof import("../src/pi/tools/edit.ts")>("pi/tools/edit.ts", "pi/edit-tool.ts"),
+    from<typeof import("../src/pi/tools/replace.ts")>("pi/tools/replace.ts", "pi/replace-tool.ts"),
     from<typeof import("../src/pi/tool-call.testing.ts")>("pi/tool-call.testing.ts"),
   ]);
   const settings = { ...config.loadConfig(cwd), actionFusion };

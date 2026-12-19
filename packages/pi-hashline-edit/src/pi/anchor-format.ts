@@ -7,7 +7,12 @@
  * @module pi-hashline-edit/pi
  */
 
-import { computeLineHash, HASH_ALPHABET, HASH_LEN_MIN, HASH_LEN_MAX } from "../core/hash.ts";
+import {
+  computeLineHash,
+  HASH_ALPHABET,
+  HASH_LEN_MIN,
+  HASH_LEN_MAX,
+} from "../generated/line-hash.ts";
 
 const LINE_NUMBER = "([1-9][0-9]*)";
 

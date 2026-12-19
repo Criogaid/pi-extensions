@@ -31,7 +31,7 @@ const FILE_HEADER = /^(.+?) · (\d+ match(?:es)?)$/s;
 
 /**
  * The row between two groups of rows that are not adjacent lines of one file, as ripgrep prints
- * it. Only a search with context rows has groups; grep-render reads this row back for the TUI.
+ * it. Only a search with context rows has groups; render/grep.ts reads this row back for the TUI.
  */
 export const CONTEXT_GAP = "--";
 

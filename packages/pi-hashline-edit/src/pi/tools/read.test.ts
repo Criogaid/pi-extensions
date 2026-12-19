@@ -10,7 +10,7 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
 import { makeReadOverride } from "../tool-factories.testing.ts";
-import { computeLineHash } from "../../core/hash.ts";
+import { computeLineHash } from "../../generated/line-hash.ts";
 import { callTool } from "../tool-call.testing.ts";
 import { DEFAULT_CONFIG } from "../tool-factories.testing.ts";
 import { formatByteSize, outputBudgetsFor } from "../budgets.ts";

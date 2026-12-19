@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import { CR_DISPLAY_NOTE, formatAnchor } from "../../core/hash.ts";
+import { CR_DISPLAY_NOTE, formatAnchor } from "../../core/anchor-format.ts";
 import { LOCATE_BYTES, locateForTest as locateSymbols } from "../../core/code-map.testing.ts";
 import { checkError, record, setup } from "../tool-fixture.testing.ts";
 

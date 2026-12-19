@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { throwIfAborted } from "./abort.ts";
 import { CodeMapError, type Failure, failureOf, formatFailure } from "./errors.ts";
-import { DEFAULT_HASH_LEN } from "./hash.ts";
+import { DEFAULT_HASH_LEN } from "../generated/line-hash.ts";
 import { resolveToolPath } from "./lines.ts";
 import { groupByFile, MAX_PARSED_FILES, selectFilesToParse } from "./locate/candidates.ts";
 import {

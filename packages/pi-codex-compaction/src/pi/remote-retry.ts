@@ -491,79 +491,17 @@ export class CompactionAttempt {
     signal: AbortSignal,
     completed: () => boolean,
   ): ReadableStream<Uint8Array> {
-    const reader = source.getReader();
     const sse = new SseEvidenceObserver(this, this.api);
-    let chunk: Uint8Array | undefined;
-    let offset = 0;
-    let closed = false;
-    let abort: () => void;
-    const cleanup = () => {
-      closed = true;
-      chunk = undefined;
-      signal.removeEventListener("abort", abort);
-    };
-    const cancelSource = (reason?: unknown) => {
-      cleanup();
-      // A tee peer can keep cancellation pending after this consumer has stopped.
-      // The wrapper already delivered its outcome, so observe and ignore a later cancellation error.
-      void reader.cancel(reason).catch(() => undefined);
-      reader.releaseLock();
-    };
-    return new ReadableStream<Uint8Array>(
-      {
-        start(controller) {
-          abort = () => {
-            if (closed) return;
-            controller.error(signal.reason);
-            cancelSource(signal.reason);
-          };
-          signal.addEventListener("abort", abort, { once: true });
-          if (signal.aborted) abort();
-        },
-        pull: async (controller) => {
-          try {
-            if (completed()) {
-              controller.close();
-              cancelSource();
-              return;
-            }
-            if (!chunk) {
-              const result = await reader.read();
-              if (closed) return;
-              if (result.done) {
-                sse.finish();
-                this.eof = true;
-                cleanup();
-                reader.releaseLock();
-                controller.close();
-                return;
-              }
-              chunk = result.value;
-            }
-            // Observe each record before delivery: the SDK can intercept named errors before Pi sees them.
-            const end = sse.recordEnd(chunk, offset);
-            controller.enqueue(
-              offset === 0 && end === chunk.length ? chunk : chunk.subarray(offset, end),
-            );
-            if (end === chunk.length) {
-              chunk = undefined;
-              offset = 0;
-            } else offset = end;
-          } catch (error) {
-            if (closed) return;
-            this.fetchFailed(error);
-            cleanup();
-            reader.releaseLock();
-            controller.error(error);
-          }
-        },
-        cancel(reason) {
-          if (closed) return;
-          cancelSource(reason);
-        },
+    return observeBody(source, signal, {
+      completed,
+      // The SDK can intercept named errors before Pi sees them. Observe one record per pull.
+      inspect: (chunk, offset) => sse.recordEnd(chunk, offset),
+      finish: () => {
+        sse.finish();
+        this.eof = true;
       },
-      { highWaterMark: 0 },
-    );
+      failed: (error) => this.fetchFailed(error),
+    });
   }
 
   private observeErrorBody(
@@ -572,21 +510,9 @@ export class CompactionAttempt {
     retryAt: number | undefined,
     signal: AbortSignal,
   ): ReadableStream<Uint8Array> {
-    const reader = source.getReader();
     const decoder = new TextDecoder();
     let errorBody = "";
     let errorBodyTooLarge = false;
-    let closed = false;
-    let abort: () => void;
-    const cleanup = () => {
-      closed = true;
-      signal.removeEventListener("abort", abort);
-    };
-    const cancelSource = (reason?: unknown) => {
-      cleanup();
-      void reader.cancel(reason).catch(() => undefined);
-      reader.releaseLock();
-    };
     const inspectErrorBody = (text: string) => {
       if (errorBodyTooLarge) return;
       if (errorBody.length + text.length > MAX_OBSERVED_EVENT_CHARS) {
@@ -607,44 +533,99 @@ export class CompactionAttempt {
       }
       this.failure = httpFailure(response, retryAt, value);
     };
-    return new ReadableStream<Uint8Array>(
-      {
-        start(controller) {
-          abort = () => {
-            if (closed) return;
-            controller.error(signal.reason);
-            cancelSource(signal.reason);
-          };
-          signal.addEventListener("abort", abort, { once: true });
-          if (signal.aborted) abort();
-        },
-        pull: async (controller) => {
-          try {
+    return observeBody(source, signal, {
+      inspect(chunk) {
+        inspectErrorBody(decoder.decode(chunk, { stream: true }));
+        return chunk.length;
+      },
+      // A reset can still leave enough HTTP evidence to decide whether to retry.
+      finish: finishErrorBody,
+      failed: finishErrorBody,
+    });
+  }
+}
+
+interface BodyObserver {
+  completed?(): boolean;
+  /** Observe the next slice and return its exclusive end offset. */
+  inspect(chunk: Uint8Array, offset: number): number;
+  finish(): void;
+  failed(error: unknown): void;
+}
+
+function observeBody(
+  source: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  observer: BodyObserver,
+): ReadableStream<Uint8Array> {
+  const reader = source.getReader();
+  let chunk: Uint8Array | undefined;
+  let offset = 0;
+  let closed = false;
+  let abort: () => void;
+  const cleanup = () => {
+    closed = true;
+    chunk = undefined;
+    signal.removeEventListener("abort", abort);
+  };
+  const cancelSource = (reason?: unknown) => {
+    cleanup();
+    // A tee peer can keep cancellation pending after this consumer has stopped.
+    // The wrapper already delivered its outcome, so observe and ignore a later cancellation error.
+    void reader.cancel(reason).catch(() => undefined);
+    reader.releaseLock();
+  };
+  return new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        abort = () => {
+          if (closed) return;
+          controller.error(signal.reason);
+          cancelSource(signal.reason);
+        };
+        signal.addEventListener("abort", abort, { once: true });
+        if (signal.aborted) abort();
+      },
+      pull: async (controller) => {
+        try {
+          if (observer.completed?.()) {
+            controller.close();
+            cancelSource();
+            return;
+          }
+          if (!chunk) {
             const result = await reader.read();
             if (closed) return;
             if (result.done) {
-              finishErrorBody();
+              observer.finish();
               cleanup();
               reader.releaseLock();
               controller.close();
               return;
             }
-            inspectErrorBody(decoder.decode(result.value, { stream: true }));
-            controller.enqueue(result.value);
-          } catch (error) {
-            if (closed) return;
-            finishErrorBody();
-            cleanup();
-            reader.releaseLock();
-            controller.error(error);
+            chunk = result.value;
           }
-        },
-        cancel(reason) {
+          const end = observer.inspect(chunk, offset);
+          controller.enqueue(
+            offset === 0 && end === chunk.length ? chunk : chunk.subarray(offset, end),
+          );
+          if (end === chunk.length) {
+            chunk = undefined;
+            offset = 0;
+          } else offset = end;
+        } catch (error) {
           if (closed) return;
-          cancelSource(reason);
-        },
+          observer.failed(error);
+          cleanup();
+          reader.releaseLock();
+          controller.error(error);
+        }
       },
-      { highWaterMark: 0 },
-    );
-  }
+      cancel(reason) {
+        if (closed) return;
+        cancelSource(reason);
+      },
+    },
+    { highWaterMark: 0 },
+  );
 }
