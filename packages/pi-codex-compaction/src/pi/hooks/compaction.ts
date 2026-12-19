@@ -25,7 +25,7 @@ export function registerCompactionHooks(pi: ExtensionAPI, runtime: CompactionRun
   pi.registerEntryRenderer<CompletionEntryData>(COMPLETION_ENTRY_TYPE, (entry, _options, theme) => {
     const message = entry.data?.message;
     return typeof message === "string"
-      ? new Text(theme.fg("success", sanitizeInline(message)), 0, 0)
+      ? new Text(theme.fg("success", sanitizeInline(message)), 1, 0)
       : undefined;
   });
 
