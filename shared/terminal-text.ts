@@ -5,16 +5,15 @@
  */
 
 // C0 and C1 controls except tab and LF, Unicode line separators, and bidi controls.
-const CONTROL =
-  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\p{Bidi_Control}]/gu;
 // CSI, OSC/DCS/SOS/PM/APC with their payload, and two-byte ESC sequences, in one pass so a bare
 // ESC before a sequence cannot consume the next character.
 const ESCAPE_SEQUENCE =
   /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b[\]PX^_]|[\u0090\u0098\u009d-\u009f])[^\u0007\u009c\u001b]*(?:\u0007|\u009c|\u001b\\)?|\u001b[\u0020-\u007e]/g;
 const LINE_SEPARATOR = /[\u2028\u2029]/g;
 const ANY_CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
-// Bidi embedding, override and isolate controls, and the LRM/RLM marks.
-const BIDI = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+// Bidi embedding, override and isolate controls, and the LRM, RLM and ALM marks.
+const BIDI = /\p{Bidi_Control}/gu;
 
 /**
  * For multi-line content shown verbatim, such as source, command or subagent output: show each
