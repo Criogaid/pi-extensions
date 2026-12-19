@@ -570,6 +570,36 @@ test("invalid timeout options fail before connecting", async (t) => {
   assert.equal(g.requests.length, 0);
 });
 
+for (const field of ["websocketConnectTimeoutMs", "timeoutMs"])
+  for (const ms of [2_147_483_648, 4_294_967_296])
+    test(`${field}=${ms} fails before opening a connection`, async (t) => {
+      const { g, request } = await setup(t);
+      const result = await request({ [field]: ms });
+      assert.equal(result.stopReason, "error");
+      assert.ok(result.errorMessage);
+      assert.ok(result.errorMessage.includes(field), result.errorMessage);
+      assert.match(result.errorMessage, /\b2147483647\b/);
+      assert.equal(g.requests.length, 0);
+      assert.equal(g.posts.length, 0);
+      assert.equal(await g.openConnections(), 0);
+    });
+
+for (const ms of [0, 2_147_483_647])
+  test(`WS accepts handshake and idle timeouts of ${ms} ms`, async (t) => {
+    const { g, call } = await setup(t);
+    const result = await call({ websocketConnectTimeoutMs: ms, timeoutMs: ms });
+    assert.equal(result.responseId, "resp_1");
+    assert.equal(g.requests.length, 1);
+    assert.equal(g.posts.length, 0);
+  });
+
+test("direct SSE ignores an overflowing WS handshake timeout", async (t) => {
+  const { g, call } = await setup(t);
+  await call({ transport: "sse", websocketConnectTimeoutMs: 4_294_967_296 });
+  assert.equal(g.posts.length, 1);
+  assert.equal(g.requests.length, 0);
+});
+
 for (const directive of [undefined, "false", "true"])
   test(`fallback delegates 429 quota retries to Pi with x-should-retry=${directive}`, async (t) => {
     const { g, request } = await setup(t);

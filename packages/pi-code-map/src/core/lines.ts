@@ -3,11 +3,8 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CodeMapError, type ErrorCode } from "./errors.ts";
-import { DEFAULT_HASH_LEN } from "./hash.ts";
 
 const STRICT_UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-
-export { DEFAULT_HASH_LEN };
 
 /**
  * Split text into logical lines with the exact semantics of `@criogaid/pi-hashline-edit`:

@@ -19,7 +19,7 @@
 
 ## 安装
 
-本包尚未发布到 npm。运行环境要求为 Pi 1.5.1+ 和 Node.js 22.19+。用 Node.js 24 和 npm 11 从源码安装。
+本包尚未发布到 npm。运行环境要求为 Pi 1.5.1+ 和 Node.js 22.19+，Pi 版本过低时扩展会在加载时报错并停止。用 Node.js 24 和 npm 11 从源码安装。
 
 ```sh
 git clone https://github.com/Criogaid/pi-extensions.git

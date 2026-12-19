@@ -19,7 +19,7 @@
 
 ## Installation
 
-This package is not yet on npm. It requires Pi 1.5.1+ and Node.js 22.19+. To install from source, use Node.js 24 and npm 11.
+This package is not yet on npm. It requires Pi 1.5.1+ and Node.js 22.19+; an older Pi stops at load with an error stating this. To install from source, use Node.js 24 and npm 11.
 
 ```sh
 git clone https://github.com/Criogaid/pi-extensions.git

@@ -8,10 +8,9 @@ import { Check, Errors } from "typebox/value";
 import type { AgentDefinition } from "./agents.ts";
 import { SubagentError } from "./errors.ts";
 import { isMcpTool } from "./mcp.ts";
-import { readModelChoices } from "./models.ts";
+import { modelRef, readModelChoices, resolveModel } from "./models.ts";
 import { CONTROL_TOOL, OWN_TOOLS, THINKING_LEVELS } from "./names.ts";
-import { preview } from "./report.ts";
-import { modelRef, resolveModel } from "./runner.ts";
+import { preview } from "../core/text.ts";
 
 /** Pi's string enum (a plain `enum` schema, which every provider accepts), typed the same in every Pi version. */
 export function stringEnum<const T extends readonly string[]>(

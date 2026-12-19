@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Value } from "typebox/value";
-import { registerCodeMap } from "./register.ts";
+import registerCodeMap from "../index.ts";
 
 type RegisteredTool = Parameters<ExtensionAPI["registerTool"]>[0];
 
@@ -28,9 +28,9 @@ export function setup(t: TestContext) {
       return () => {};
     },
   };
-  // These are the only host methods and context field used by the adapter.
+  // These are the only host methods and context fields used by the adapter.
   registerCodeMap(pi as ExtensionAPI);
-  const ctx = { cwd } as ExtensionToolContext;
+  const ctx = { cwd, isProjectTrusted: () => false } as ExtensionToolContext;
   return {
     cwd,
     tools,

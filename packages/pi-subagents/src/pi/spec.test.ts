@@ -5,8 +5,10 @@ import { beforeEach, describe, it, mock } from "node:test";
 import type { AgentDefinition } from "./agents.ts";
 import { model, modelRegistry } from "../fixtures.testing.ts";
 
-const readModelChoices = mock.fn<typeof import("./models.ts").readModelChoices>(() => []);
-mock.module("./models.ts", { namedExports: { readModelChoices } });
+import * as models from "./models.ts";
+
+const readModelChoices = mock.fn<typeof models.readModelChoices>(() => []);
+mock.module("./models.ts", { namedExports: { ...models, readModelChoices } });
 const { resolveSpec } = await import("./spec.ts");
 
 type NewRun = Parameters<typeof resolveSpec>[0];

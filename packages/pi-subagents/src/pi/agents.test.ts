@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
@@ -25,7 +25,7 @@ mock.module("node:fs", {
   namedExports: { ...original, readFileSync: readAgent, readdirSync: readDirectory },
 });
 // Discovery must exercise the real environment-based directory resolver, bypassing the shared SDK mock.
-const { discoverAgents, findNearestConfig, userAgentsDir } = await import("./agents.ts");
+const { discoverAgents, userAgentsDir } = await import("./agents.ts");
 
 function markdown(name: string, description: string, fields = "", role = "Agent role"): string {
   return `---\nname: ${JSON.stringify(name)}\ndescription: ${JSON.stringify(description)}\n${fields}\n---\n\n${role}\n`;
@@ -303,69 +303,6 @@ describe("agent files", () => {
     }
   });
 
-  describe("findNearestConfig", () => {
-    for (const kind of ["file", "directory"] as const) {
-      it(`finds a ${kind} in cwd before ancestors`, () => {
-        const name = basename(root);
-        const cwd = join(root, "project");
-        const outer = join(root, CONFIG_DIR_NAME, name);
-        const local = join(cwd, CONFIG_DIR_NAME, name);
-        if (kind === "file") {
-          writeFixture(outer, "outer");
-          writeFixture(local, "local");
-        } else {
-          mkdirSync(outer, { recursive: true });
-          mkdirSync(local, { recursive: true });
-        }
-        assert.equal(findNearestConfig(cwd, name, kind), local);
-      });
-    }
-
-    for (const kind of ["file", "directory"] as const) {
-      it(`finds the closest ancestor ${kind} across missing levels`, () => {
-        const name = basename(root);
-        const project = join(root, "project");
-        const cwd = join(project, "missing", "nested");
-        const outer = join(root, CONFIG_DIR_NAME, name);
-        const nearest = join(project, CONFIG_DIR_NAME, name);
-        mkdirSync(cwd, { recursive: true });
-        if (kind === "file") {
-          writeFixture(outer, "outer");
-          writeFixture(nearest, "nearest");
-        } else {
-          mkdirSync(outer, { recursive: true });
-          mkdirSync(nearest, { recursive: true });
-        }
-        assert.equal(findNearestConfig(cwd, name, kind), nearest);
-      });
-    }
-
-    for (const kind of ["file", "directory"] as const) {
-      it(`skips a wrong-type candidate in cwd for a ${kind} ancestor`, () => {
-        const name = basename(root);
-        const cwd = join(root, "project");
-        const outer = join(root, CONFIG_DIR_NAME, name);
-        const local = join(cwd, CONFIG_DIR_NAME, name);
-        if (kind === "file") {
-          writeFixture(outer, "outer");
-          mkdirSync(local, { recursive: true });
-        } else {
-          mkdirSync(outer, { recursive: true });
-          writeFixture(local, "local");
-        }
-        assert.equal(findNearestConfig(cwd, name, kind), outer);
-      });
-    }
-
-    for (const kind of ["file", "directory"] as const) {
-      it(`returns undefined when no ${kind} matches`, () => {
-        const cwd = join(root, "project");
-        mkdirSync(cwd, { recursive: true });
-        assert.equal(findNearestConfig(cwd, basename(root), kind), undefined);
-      });
-    }
-  });
-
   describe("agent directories", () => {
     it("resolves the bundled directory independently of the working directory", () => {
       const originalCwd = process.cwd();
@@ -399,7 +336,16 @@ describe("agent files", () => {
       }
     });
 
-    it("skips a file named agents when searching ancestors", () => {
+    it("returns no project agents when no agents directory exists", () => {
+      const cwd = join(root, "project");
+      mkdirSync(cwd);
+      assert.deepEqual(
+        discoverAgents(cwd, true, []).filter(({ scope }) => scope === "project"),
+        [],
+      );
+    });
+
+    it("skips a file named agents in cwd or an ancestor", () => {
       const cwd = join(root, "project", "src");
       mkdirSync(cwd, { recursive: true });
       writeFixture(join(root, "project", CONFIG_DIR_NAME, "agents"), "Not a directory");
@@ -407,11 +353,13 @@ describe("agent files", () => {
         join(root, CONFIG_DIR_NAME, "agents", "outer.md"),
         markdown("outer", "Outer project"),
       );
-      const found = discoverAgents(cwd, true, []).filter(({ scope }) => scope === "project");
-      assert.deepEqual(
-        found.map(({ name }) => name),
-        ["outer"],
-      );
+      for (const from of [dirname(cwd), cwd]) {
+        const found = discoverAgents(from, true, []).filter(({ scope }) => scope === "project");
+        assert.deepEqual(
+          found.map(({ name }) => name),
+          ["outer"],
+        );
+      }
     });
   });
 

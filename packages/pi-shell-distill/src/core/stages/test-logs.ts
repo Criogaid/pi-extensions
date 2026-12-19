@@ -1,11 +1,12 @@
+import { isGoTestJsonEventRecord } from "../go-test-json.ts";
 import {
   CR_ERROR_SIGNAL_RE,
   hasStructuredErrorSignal,
   hasUnrecognizedOrSevereLogLevel,
-} from "../ansi.ts";
-import { isGoTestJsonEventRecord } from "../go-test-json.ts";
-import { TEST_FAIL_SIGNAL_RE, TIMESTAMP_LOG_RE } from "../line-signals.ts";
-import { isRecord } from "../text.ts";
+  TEST_FAIL_SIGNAL_RE,
+  TIMESTAMP_LOG_RE,
+} from "../line-signals.ts";
+import { parseJsonRecordLine } from "../text.ts";
 
 /**
  * Inside detected test-runner output, collapse repeating non-error structured JSON logs
@@ -18,33 +19,29 @@ export function collapseTestLogFloods(lines: readonly string[]): {
 } {
   // Pass 1: identify repeating structured JSON log schemas (non-error/non-warn, never test-protocol events).
   const jsonMeta: Array<{ sig: string; label: string } | null> = lines.map((line) => {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null;
-    if (TEST_FAIL_SIGNAL_RE.test(trimmed)) return null;
-    try {
-      const parsed: unknown = JSON.parse(trimmed);
-      if (!isRecord(parsed)) return null;
-      const rec = parsed;
-      if (isGoTestJsonEventRecord(rec) || rec.reason === "compiler-message") {
-        return null;
-      }
-      if (hasStructuredErrorSignal(rec) || hasUnrecognizedOrSevereLogLevel(rec)) {
-        return null;
-      }
-      const keys = Object.keys(rec).sort();
-      if (keys.length < 3) return null;
-      const ev =
-        typeof rec.event === "string"
-          ? rec.event
-          : typeof rec.component === "string"
-            ? rec.component
-            : "";
-      const sig = `${keys.join(",")}|${ev}`;
-      const label = ev ? `event=${ev}` : `keys=${keys.slice(0, 4).join(",")}`;
-      return { sig, label };
-    } catch {
+    if (TEST_FAIL_SIGNAL_RE.test(line.trim())) return null;
+    const rec = parseJsonRecordLine(line);
+    if (
+      !rec ||
+      isGoTestJsonEventRecord(rec) ||
+      rec.reason === "compiler-message" ||
+      hasStructuredErrorSignal(rec) ||
+      hasUnrecognizedOrSevereLogLevel(rec)
+    ) {
       return null;
     }
+    const keys = Object.keys(rec).sort();
+    if (keys.length < 3) return null;
+    const ev =
+      typeof rec.event === "string"
+        ? rec.event
+        : typeof rec.component === "string"
+          ? rec.component
+          : "";
+    return {
+      sig: `${keys.join(",")}|${ev}`,
+      label: ev ? `event=${ev}` : `keys=${keys.slice(0, 4).join(",")}`,
+    };
   });
 
   const jsonCounts = new Map<string, { count: number; chars: number }>();

@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import { locateSymbols } from "./locate.ts";
+import { locateForTest as locateSymbols } from "./code-map.testing.ts";
 
 it("reports the ripgrep match-event cap and returns the same path-ordered partial scan", async (t) => {
   const bundledRg = join(

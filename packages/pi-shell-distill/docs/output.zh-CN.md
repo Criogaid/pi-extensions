@@ -30,7 +30,7 @@
 
 设置 `unwrapCodemode` 为 `false` 可以关闭展开。
 
-- 仅将已知的 Pi、Hashline 和 `Promise.allSettled` 格式还原为原文，包括 `{status:"fulfilled", value}`、Hashline 的 `read` 和 `grep` 返回的 `{text, ...}`、Pi shell 的 `{output, exit_code, ...}`、简单带标签的包装、多行字符串及同类元素数组，减少 JSON 的 `\n`、`\"`、`\t` 转义。
+- 仅将已知的 Pi、Hashline 和 `Promise.allSettled` 格式还原为原文，包括 `{status:"fulfilled", value}`、Hashline 的 `read` 返回的文本页 `{text, ...}`、Pi shell 的 `{output, exit_code, ...}`、简单带标签的包装、多行字符串及同类元素数组，减少 JSON 的 `\n`、`\"`、`\t` 转义。
 - 自定义对象、混合数组、重复键对象、有歧义的简单包装以及解析再输出时数值会改变的 JSON 都保留原文。数值情况包括超过 53 位的不安全整数、丢失精度的小数、指数上溢或下溢、带符号的 `-0`。
 - 数组值中若有 `---` 后接 `[path=...]`、`[1]` 或 `[1 rejected]` 等条目标题，则保留原 JSON。单独的 `---` 行不影响拆解。
 - 确认嵌入的是 shell、构建、测试或差异输出后，先验证备份再精简，每次调用只用一个备份文件。

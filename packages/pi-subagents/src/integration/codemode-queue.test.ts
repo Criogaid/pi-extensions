@@ -29,6 +29,7 @@ const originalEnv = process.env;
 mock.module("@earendil-works/pi-coding-agent", {
   namedExports: {
     ...sdk,
+    VERSION: "1.10.0",
     createAgentSession: async (options: CreateAgentSessionOptions) => {
       if (!injected.modelRuntime || !injected.model)
         throw new Error("Offline model not initialized");

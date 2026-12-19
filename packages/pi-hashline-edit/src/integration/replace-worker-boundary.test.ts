@@ -5,7 +5,7 @@ import { HashlineError } from "../core/errors.ts";
 import { runRegexReplacements } from "../pi/replace-regex.ts";
 import { DEFAULT_OUTPUT_BUDGETS } from "../pi/tool-factories.testing.ts";
 import { causeOf } from "../pi/report-cause.ts";
-import type { Cause } from "../pi/report-schema.ts";
+import type { Cause } from "../core/report-facts.ts";
 
 const timeoutMs = 10_000;
 const validRules = [{ find: "safe", replace: "changed", literal: false }];

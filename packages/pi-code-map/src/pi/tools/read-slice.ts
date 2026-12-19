@@ -1,4 +1,4 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 import { throwIfAborted } from "../../core/abort.ts";
 import { failureOf, formatFailure } from "../../core/errors.ts";
@@ -8,6 +8,7 @@ import { joinFileBlocks, type OutputBlock } from "../../core/output-layout.ts";
 import { pagePlan, planSlices, renderPlan } from "../../core/slice.ts";
 import { clampText, utf8Bytes } from "../../core/text.ts";
 import { codeMapBudgets } from "../budgets.ts";
+import type { HashLenOf } from "../hash-len.ts";
 import { cardDetails, codeMapRenderers } from "../render/cards.ts";
 import {
   failedItem,
@@ -57,10 +58,7 @@ function readRequestOf(
   };
 }
 
-export function registerReadSliceTool(
-  pi: ExtensionAPI,
-  getSessionHashLen: (ctx: ExtensionContext) => number,
-): void {
+export function registerReadSliceTool(pi: ExtensionAPI, hashLenOf: HashLenOf): void {
   registerCodeMapTool(pi, {
     name: "read_slice",
     label: "Read Slice",
@@ -89,7 +87,7 @@ export function registerReadSliceTool(
     ...codeMapRenderers("read_slice"),
     async execute(_id, params, signal, _onUpdate, ctx) {
       const { cwd } = ctx;
-      const hashLen = getSessionHashLen(ctx);
+      const hashLen = hashLenOf(ctx);
       const { sliceBytes } = codeMapBudgets(ctx.model?.contextWindow);
 
       // Each file's targets and dependency options belong in its files[] entry.

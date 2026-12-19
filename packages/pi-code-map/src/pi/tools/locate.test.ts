@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
 import { CR_DISPLAY_NOTE, formatAnchor } from "../../core/hash.ts";
-import { LOCATE_MAX_BYTES, locateSymbols } from "../../core/locate.ts";
+import { LOCATE_BYTES, locateForTest as locateSymbols } from "../../core/code-map.testing.ts";
 import { checkError, record, setup } from "../tool-fixture.testing.ts";
 
 it("groups trimmed unique queries in first-seen order and preserves requested empty results", async (t) => {
@@ -392,11 +392,11 @@ it("preserves CRCRLF boundaries in plain locate bodies, budgets internal CR join
     },
   ]);
 
-  // Single-line body ending in CR with exact LOCATE_MAX_BYTES length must fit without false omission.
+  // Single-line body ending in CR with exact LOCATE_BYTES length must fit without false omission.
   const prefix = "export function exactFit() { return '";
   const suffix = "'; }\r";
-  const exactBody = prefix + "x".repeat(LOCATE_MAX_BYTES - prefix.length - suffix.length) + suffix;
-  assert.equal(exactBody.length, LOCATE_MAX_BYTES);
+  const exactBody = prefix + "x".repeat(LOCATE_BYTES - prefix.length - suffix.length) + suffix;
+  assert.equal(exactBody.length, LOCATE_BYTES);
   write("exact.ts", `${exactBody}\r\n`);
   const exactRes = await run("locate", {
     path: "exact.ts",
@@ -409,10 +409,10 @@ it("preserves CRCRLF boundaries in plain locate bodies, budgets internal CR join
   assert.deepEqual(exactRes.data.bodies, [{ path: "exact.ts", start: 1, text: exactBody }]);
   assert.ok(!("omittedBodies" in exactRes.data));
 
-  // Two-line body where L1 ends in CR and L1 + 1 + L2 === LOCATE_MAX_BYTES overflows by 1 byte due to internal CRLF join.
+  // Two-line body where L1 ends in CR and L1 + 1 + L2 === LOCATE_BYTES overflows by 1 byte due to internal CRLF join.
   const head = "export function splitCr() {\r";
-  const tail = `  return '${"y".repeat(LOCATE_MAX_BYTES - head.length - 1 - 14)}'; }`;
-  assert.equal(head.length + 1 + tail.length, LOCATE_MAX_BYTES);
+  const tail = `  return '${"y".repeat(LOCATE_BYTES - head.length - 1 - 14)}'; }`;
+  assert.equal(head.length + 1 + tail.length, LOCATE_BYTES);
   write("split-cr.ts", `${head}\r\n${tail}\r\n`);
   const splitRes = await run("locate", {
     path: "split-cr.ts",

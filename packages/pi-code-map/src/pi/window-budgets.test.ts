@@ -149,3 +149,29 @@ it("scales locate definition body pages independently of the serialized index", 
   assert.ok(utf8Bytes(body.text) <= SMALL_BUDGET);
   assert.ok(utf8Bytes(lines.slice(0, count + 1).join("\n")) > SMALL_BUDGET);
 });
+
+it("advises how to recover a long definition line using the active read_slice budget", async (t) => {
+  const { ctx, write, run } = setup(t);
+  const path = "long.ts";
+  const line = `function target() { return '${"x".repeat(6000)}'; }`;
+  write(path, line);
+  const params = { path, queries: ["target"], include: "defs", readDefs: true };
+
+  // Both windows give locate 4096 bytes; only the read_slice budget changes.
+  Object.assign(ctx, { model: { contextWindow: SMALL_WINDOW } });
+  const small = await run("locate", params);
+  assert.match(small.text, /single line L1 is \d+ bytes/);
+  assert.match(small.text, /use bash\/python to inspect the full line/);
+  assert.doesNotMatch(small.text, /read just this range in a separate call/);
+  assert.ok(utf8Bytes(small.text) <= SMALL_BUDGET);
+
+  Object.assign(ctx, { model: { contextWindow: 32_000 } });
+  const larger = await run("locate", params);
+  assert.match(larger.text, /single line L1 is \d+ bytes/);
+  assert.match(larger.text, /read just this range in a separate call/);
+  assert.doesNotMatch(larger.text, /use bash\/python/);
+  assert.ok(utf8Bytes(larger.text) <= SMALL_BUDGET);
+
+  const recovered = await run("read_slice", { path, ranges: [{ start: 1, end: 1 }] });
+  assert.ok(recovered.text.includes(line));
+});

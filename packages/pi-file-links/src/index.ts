@@ -1,22 +1,8 @@
-import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getCapabilities } from "@earendil-works/pi-tui";
-import { codeFileTarget, type FileContext, rewriteFileLinks, toFileUrl } from "./pi/links.ts";
+import { existingFileUrl, type FileContext, rewriteFileLinks, toFileUrl } from "./pi/links.ts";
 import { detectWslPaths } from "./pi/wsl.ts";
-
-function existingFileUrl(text: string, context: FileContext): string | undefined {
-  const target = codeFileTarget(text, context);
-  if (!target?.localPath) return undefined;
-  try {
-    return statSync(target.localPath, { throwIfNoEntry: false })?.isFile()
-      ? target.href
-      : undefined;
-  } catch {
-    // An inaccessible or invalid path should leave the code span and other links usable.
-    return undefined;
-  }
-}
 
 /**
  * Make local file links in assistant replies clickable.

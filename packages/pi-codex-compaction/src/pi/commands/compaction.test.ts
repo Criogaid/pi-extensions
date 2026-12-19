@@ -326,6 +326,44 @@ test("an atomic settings update does not replace a symbolic link", async (t) => 
 
 type CustomFactory = Parameters<ExtensionCommandContext["ui"]["custom"]>[0];
 
+const decoratedModel = {
+  ...model,
+  id: "cheap/\u001b[31mmo\u202edel\u0007",
+  name: "Cheap\u2028mo\u0085del",
+};
+
+test("RPC displays clean summary labels but saves the original model ID", async () => {
+  const current = await fixture([modelChoice, availableModelChoice, "high"], decoratedModel);
+  await current.run();
+  assert.equal(current.dialogs[1].options[1], "cheap/cheap/model (Cheap model)");
+  assert.equal(current.dialogs[2].title, "Thinking level for cheap/cheap/model");
+  assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")).summaryModel, {
+    provider: decoratedModel.provider,
+    model: decoratedModel.id,
+    thinkingLevel: "high",
+  });
+  assert.match(current.notices[0].message, /cheap\/cheap\/model \(high\)/);
+  await current.run();
+  assert.equal(current.dialogs[3].options[2], "Summary model: cheap/cheap/model (high)");
+  assert.match(current.dialogs[3].title, /cheap\/cheap\/model \(high\)/);
+});
+
+test("RPC reports ambiguous sanitized labels without changing the configuration", async () => {
+  await writeSettings();
+  const current = await fixture([modelChoice, availableModelChoice, "high"], model, true, [
+    decoratedModel,
+  ]);
+  await current.run();
+  assert.deepEqual(current.dialogs[1].options.slice(1), [
+    "cheap/cheap/model (Cheap model)",
+    "cheap/cheap/model (Cheap model)",
+  ]);
+  assert.equal(current.dialogs.length, 2);
+  assert.equal(current.notices[0].level, "error");
+  assert.match(current.notices[0].message, /Several models.*summaryModel.*config/);
+  assert.equal(await readFile(settingsPath, "utf8"), currentSettings);
+});
+
 function driveTui(
   current: Awaited<ReturnType<typeof fixture>>,
   screens: readonly (readonly string[])[],
@@ -333,6 +371,7 @@ function driveTui(
   initTheme("dark", false);
   current.ctx.mode = "tui";
   const remaining = [...screens];
+  const rendered: string[] = [];
   current.ctx.ui.custom = async <T>(
     factory: (
       tui: Parameters<CustomFactory>[0],
@@ -353,14 +392,34 @@ function driveTui(
     assert.ok(keys, "Unexpected extra screen");
     for (const key of keys) {
       component.render(80);
-      component.render(1_000);
+      rendered.push(...component.render(1_000));
       component.handleInput?.(key);
     }
     component.render(32);
     component.dispose?.();
     return result.promise;
   };
+  return rendered;
 }
+
+test("TUI selects the second of two identical sanitized labels by index", async () => {
+  const current = await fixture(["high"], model, true, [decoratedModel]);
+  const rendered = driveTui(current, [
+    ["\u001b[B", "\u001b[B", "\r"],
+    ["\u001b[B", "\u001b[B", "\r"],
+    ["\u001b"],
+  ]);
+  await current.run();
+  // Pi uses BEL in its input cursor markers, independently of the model rows.
+  const screen = rendered.filter((line) => line.includes("cheap")).join("\n");
+  assert.match(screen, /cheap\/model/);
+  assert.match(screen, /cheap · Cheap model/);
+  assert.doesNotMatch(screen, /\u001b\[31m|[\u202e\u0007\u2028\u0085]/);
+  assert.equal(
+    JSON.parse(await readFile(settingsPath, "utf8")).summaryModel.model,
+    decoratedModel.id,
+  );
+});
 
 test("TUI keeps the summary row selected after choosing a model and then the chat model", async () => {
   await writeSettings();

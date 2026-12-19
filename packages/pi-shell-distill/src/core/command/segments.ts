@@ -9,7 +9,27 @@ export interface CommandSegment {
   readonly unresolvedWrapper?: boolean;
 }
 
-const WRAPPER_EXES = new Set(["env", "command", "time", "sudo", "npx", "pnpx", "bunx"]);
+/** Commands that run the command after them, with their options that take a separate value. */
+const WRAPPER_VALUE_OPTS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  [
+    "env",
+    new Set([
+      "-C",
+      "--chdir",
+      "-u",
+      "--unset",
+      "--block-signal",
+      "--default-signal",
+      "--ignore-signal",
+    ]),
+  ],
+  ["command", new Set<string>()],
+  ["time", new Set(["-f", "-o", "--format", "--output"])],
+  ["sudo", new Set(["-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-T", "-U"])],
+  ["npx", new Set(["-p", "--package", "-c", "--call"])],
+  ["pnpx", new Set(["-p", "--package", "-c", "--call"])],
+  ["bunx", new Set(["-p", "--package", "-c", "--call"])],
+]);
 
 function normalizeExe(token: string): string {
   const unquoted = token.replace(/^['"]|['"]$/g, "").replace(/\\/g, "/");
@@ -322,11 +342,10 @@ function tokenizeEnvSplitString(str: string): { words: string[]; unresolved: boo
 }
 
 /**
- * Split a shell command into executable segments on `;`, `&&`, `&`, `||`, `|`, and `\n` (respecting quotes)
+ * Split a shell command on `;`, `&&`, `&`, `||`, `|`, and `\n` (respecting quotes)
  * so executable identity is checked at command position rather than against filename arguments.
  */
-export function parseCommandSegments(command: string, depth = 0): CommandSegment[] {
-  if (depth > 2) return [];
+function splitCommand(command: string): string[] {
   const rawSegs: string[] = [];
   let cur = "";
   let quote: "'" | '"' | null = null;
@@ -404,225 +423,206 @@ export function parseCommandSegments(command: string, depth = 0): CommandSegment
     }
   }
   if (cur.trim()) rawSegs.push(cur.trim());
+  return rawSegs;
+}
 
-  /** Strip unquoted shell subshell/group delimiters (`(cmd)`, `{ cmd; }`) without touching balanced `<(...)` process substitutions. */
-  function stripShellGroupDelimiters(raw: string): string {
-    let s = raw.trim();
-    while (s.startsWith("(") || s.startsWith("{")) {
-      s = s.slice(1).trimStart();
-    }
-    while (s.endsWith(")") || s.endsWith("}")) {
-      const closeCh = s[s.length - 1];
-      const openCh = closeCh === ")" ? "(" : "{";
-      let depth = 0;
-      let quote: "'" | '"' | null = null;
-      for (let i = 0; i < s.length; i++) {
-        const ch = s[i];
-        if (quote) {
-          if (ch === "\\" && quote === '"' && i + 1 < s.length) {
-            i++;
-          } else if (ch === quote) {
-            quote = null;
-          }
-          continue;
-        }
-        if (ch === "\\" && i + 1 < s.length) {
-          i++;
-          continue;
-        }
-        if (ch === "'" || ch === '"') quote = ch;
-        else if (ch === openCh) depth++;
-        else if (ch === closeCh) depth--;
-      }
-      // Strip trailing `)` / `}` only when unmatched (left over from an outer subshell/group).
-      if (depth < 0) {
-        s = s.slice(0, -1).trimEnd();
-      } else {
-        break;
-      }
-    }
-    return s;
+/** Strip unquoted shell subshell/group delimiters (`(cmd)`, `{ cmd; }`) without touching balanced `<(...)` process substitutions. */
+function stripShellGroupDelimiters(raw: string): string {
+  let s = raw.trim();
+  while (s.startsWith("(") || s.startsWith("{")) {
+    s = s.slice(1).trimStart();
   }
-
-  const segments: CommandSegment[] = [];
-  for (const rawSeg of rawSegs) {
-    const cleanedSeg = stripShellGroupDelimiters(rawSeg);
-    const { words, inputRedirectTargets } = tokenizeShellSegment(cleanedSeg);
-    let idx = 0;
-    let envSplitCount = 0;
-    let unresolvedWrapper = false;
-    // Skip leading env assignments (`FOO=1`) and thin command wrappers (`env`, `sudo`, `npx`, etc.).
-    while (idx < words.length) {
-      const w = words[idx];
-      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) {
-        idx++;
-        continue;
-      }
-      const exeNorm = normalizeExe(w);
-      if (WRAPPER_EXES.has(exeNorm)) {
-        const wrapperValOpts: ReadonlySet<string> =
-          exeNorm === "env"
-            ? new Set([
-                "-C",
-                "--chdir",
-                "-u",
-                "--unset",
-                "--block-signal",
-                "--default-signal",
-                "--ignore-signal",
-              ])
-            : exeNorm === "sudo"
-              ? new Set(["-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-T", "-U"])
-              : exeNorm === "time"
-                ? new Set(["-f", "-o", "--format", "--output"])
-                : exeNorm === "npx" || exeNorm === "pnpx" || exeNorm === "bunx"
-                  ? new Set(["-p", "--package", "-c", "--call"])
-                  : new Set();
-        idx++;
-        while (idx < words.length && words[idx].startsWith("-")) {
-          const opt = words[idx];
-          idx++;
-          if (opt === "--") break;
-          // GNU `env -S <str>` / `--split-string` supplies child options/executable/args inline; splice tokenized words ahead of remaining args.
-          if (exeNorm === "env" && envSplitCount < 4) {
-            let splitStr: string | undefined;
-            if (opt === "-S") {
-              if (idx < words.length) splitStr = words[idx++];
-            } else if (opt.startsWith("--") && isLongOptionPrefix(opt, "--split-string", 4)) {
-              const eq = opt.indexOf("=");
-              if (eq !== -1) splitStr = opt.slice(eq + 1);
-              else if (idx < words.length) splitStr = words[idx++];
-            } else if (opt.startsWith("-") && !opt.startsWith("--")) {
-              // Handle attached `-S...` or combined short flags like `-iS ...` / `-iC ...`.
-              let handledShortVal = false;
-              for (let j = 1; j < opt.length; j++) {
-                const c = opt[j];
-                if (c === "C" || c === "u") {
-                  if (j === opt.length - 1 && idx < words.length) idx++;
-                  handledShortVal = true;
-                  break;
-                }
-                if (c === "S") {
-                  if (j + 1 < opt.length) splitStr = opt.slice(j + 1);
-                  else if (idx < words.length) splitStr = words[idx++];
-                  break;
-                }
-              }
-              if (handledShortVal) continue;
-            }
-            if (splitStr !== undefined) {
-              envSplitCount++;
-              const parsedSplit = tokenizeEnvSplitString(splitStr);
-              if (parsedSplit.unresolved) {
-                unresolvedWrapper = true;
-              }
-              if (parsedSplit.words.length > 0) {
-                words.splice(idx, 0, ...parsedSplit.words);
-              }
-              continue;
-            }
-          }
-          if (!opt.includes("=") && wrapperValOpts.has(opt) && idx < words.length) {
-            idx++;
-          }
+  while (s.endsWith(")") || s.endsWith("}")) {
+    const closeCh = s[s.length - 1];
+    const openCh = closeCh === ")" ? "(" : "{";
+    let depth = 0;
+    let quote: "'" | '"' | null = null;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (quote) {
+        if (ch === "\\" && quote === '"' && i + 1 < s.length) {
+          i++;
+        } else if (ch === quote) {
+          quote = null;
         }
         continue;
       }
+      if (ch === "\\" && i + 1 < s.length) {
+        i++;
+        continue;
+      }
+      if (ch === "'" || ch === '"') quote = ch;
+      else if (ch === openCh) depth++;
+      else if (ch === closeCh) depth--;
+    }
+    // Strip trailing `)` / `}` only when unmatched (left over from an outer subshell/group).
+    if (depth < 0) {
+      s = s.slice(0, -1).trimEnd();
+    } else {
       break;
     }
-    if (idx >= words.length) {
-      if (unresolvedWrapper) {
-        segments.push({
-          exe: "env",
-          args: [],
-          inputRedirectTargets,
-          unresolvedWrapper: true,
-        });
-      }
+  }
+  return s;
+}
+
+/** The command behind leading assignments (`FOO=1`) and thin wrappers (`env`, `sudo`, `npx`, etc.). */
+function unwrapWrappers(allWords: readonly string[]): {
+  readonly words: readonly string[];
+  readonly unresolved: boolean;
+} {
+  const words = [...allWords];
+  let idx = 0;
+  let envSplitCount = 0;
+  let unresolved = false;
+  while (idx < words.length) {
+    const w = words[idx];
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) {
+      idx++;
       continue;
     }
-    const exe = normalizeExe(words[idx]);
-    const args = words.slice(idx + 1);
-
-    const inheritWrapperIO = (inner: CommandSegment[]): CommandSegment[] =>
-      inner.map((s) => ({
-        ...s,
-        inputRedirectTargets:
-          inputRedirectTargets.length > 0
-            ? [...inputRedirectTargets, ...s.inputRedirectTargets]
-            : s.inputRedirectTargets,
-        ...(unresolvedWrapper || s.unresolvedWrapper ? { unresolvedWrapper: true } : {}),
-      }));
-
-    // Unwrap `ssh host '<cmd>'` and `bash/sh/zsh -c/-lc/-ec/-eoc pipefail/... '<cmd>'` into their inner command segments
-    // while keeping the outer input redirections.
-    if ((exe === "bash" || exe === "sh" || exe === "zsh") && args.length >= 2) {
-      let sawC = false;
-      let idx = 0;
-      while (idx < args.length) {
-        const a = args[idx];
-        if (a === "--") {
-          idx++;
-          break;
-        }
-        if (
-          a === "-o" ||
-          a === "+o" ||
-          a === "-O" ||
-          a === "+O" ||
-          a === "--rcfile" ||
-          a === "--init-file"
-        ) {
-          idx += 2;
-          continue;
-        }
-        if (a.startsWith("--")) {
-          idx++;
-          continue;
-        }
-        if (
-          (a.startsWith("-") || a.startsWith("+")) &&
-          a.length >= 2 &&
-          /^[-+][A-Za-z]+$/.test(a)
-        ) {
-          let extraArgs = 0;
-          for (let k = 1; k < a.length; k++) {
-            const flag = a[k];
-            if (flag === "o" || flag === "O") {
-              extraArgs++;
-              continue;
+    const exeNorm = normalizeExe(w);
+    const wrapperValOpts = WRAPPER_VALUE_OPTS.get(exeNorm);
+    if (!wrapperValOpts) break;
+    idx++;
+    while (idx < words.length && words[idx].startsWith("-")) {
+      const opt = words[idx];
+      idx++;
+      if (opt === "--") break;
+      // GNU `env -S <str>` / `--split-string` supplies child options/executable/args inline; splice tokenized words ahead of remaining args.
+      if (exeNorm === "env" && envSplitCount < 4) {
+        let splitStr: string | undefined;
+        if (opt === "-S") {
+          if (idx < words.length) splitStr = words[idx++];
+        } else if (opt.startsWith("--") && isLongOptionPrefix(opt, "--split-string", 4)) {
+          const eq = opt.indexOf("=");
+          if (eq !== -1) splitStr = opt.slice(eq + 1);
+          else if (idx < words.length) splitStr = words[idx++];
+        } else if (opt.startsWith("-") && !opt.startsWith("--")) {
+          // Handle attached `-S...` or combined short flags like `-iS ...` / `-iC ...`.
+          let handledShortVal = false;
+          for (let j = 1; j < opt.length; j++) {
+            const c = opt[j];
+            if (c === "C" || c === "u") {
+              if (j === opt.length - 1 && idx < words.length) idx++;
+              handledShortVal = true;
+              break;
             }
-            if (a[0] === "-" && flag === "c") sawC = true;
+            if (c === "S") {
+              if (j + 1 < opt.length) splitStr = opt.slice(j + 1);
+              else if (idx < words.length) splitStr = words[idx++];
+              break;
+            }
           }
-          idx += 1 + extraArgs;
+          if (handledShortVal) continue;
+        }
+        if (splitStr !== undefined) {
+          envSplitCount++;
+          const parsedSplit = tokenizeEnvSplitString(splitStr);
+          if (parsedSplit.unresolved) {
+            unresolved = true;
+          }
+          if (parsedSplit.words.length > 0) {
+            words.splice(idx, 0, ...parsedSplit.words);
+          }
           continue;
         }
-        break;
       }
-      if (sawC && idx < args.length) {
-        const inner = parseCommandSegments(args[idx], depth + 1);
-        if (inner.length > 0) {
-          segments.push(...inheritWrapperIO(inner));
-          continue;
-        }
-      }
-    }
-    if (exe === "ssh" && args.length >= 2) {
-      const remoteCmd = args[args.length - 1];
-      if (remoteCmd && !remoteCmd.startsWith("-")) {
-        const inner = parseCommandSegments(remoteCmd, depth + 1);
-        if (inner.length > 0) {
-          segments.push(...inheritWrapperIO(inner));
-          continue;
-        }
+      if (!opt.includes("=") && wrapperValOpts.has(opt) && idx < words.length) {
+        idx++;
       }
     }
-    segments.push({
-      exe,
-      args,
-      inputRedirectTargets,
-      ...(unresolvedWrapper ? { unresolvedWrapper: true } : {}),
-    });
   }
-  return segments;
+  return { words: words.slice(idx), unresolved };
+}
+
+/** The script of `bash/sh/zsh -c/-lc/-ec/-eoc pipefail/... '<cmd>'`. */
+function shellScriptArg(args: readonly string[]): string | undefined {
+  let sawC = false;
+  let idx = 0;
+  while (idx < args.length) {
+    const a = args[idx];
+    if (a === "--") {
+      idx++;
+      break;
+    }
+    if (
+      a === "-o" ||
+      a === "+o" ||
+      a === "-O" ||
+      a === "+O" ||
+      a === "--rcfile" ||
+      a === "--init-file"
+    ) {
+      idx += 2;
+      continue;
+    }
+    if (a.startsWith("--")) {
+      idx++;
+      continue;
+    }
+    if ((a.startsWith("-") || a.startsWith("+")) && a.length >= 2 && /^[-+][A-Za-z]+$/.test(a)) {
+      let extraArgs = 0;
+      for (let k = 1; k < a.length; k++) {
+        const flag = a[k];
+        if (flag === "o" || flag === "O") {
+          extraArgs++;
+          continue;
+        }
+        if (a[0] === "-" && flag === "c") sawC = true;
+      }
+      idx += 1 + extraArgs;
+      continue;
+    }
+    break;
+  }
+  return sawC ? args[idx] : undefined;
+}
+
+/** An `ssh` option cluster whose last letter takes the next argument as its value, such as `-p` or `-tp`. */
+const SSH_OPTION_WITH_VALUE_RE = /^-[^BbcDEeFIiJLlmOoPpQRSWw]*[BbcDEeFIiJLlmOoPpQRSWw]$/;
+
+/** `ssh` accepts options before and after the host, then joins the remaining arguments with spaces. */
+function sshRemoteCommand(args: readonly string[]): string {
+  const skipOptions = (from: number): number => {
+    let i = from;
+    while (args[i]?.startsWith("-")) {
+      if (args[i] === "--") return i + 1;
+      i += SSH_OPTION_WITH_VALUE_RE.test(args[i]) ? 2 : 1;
+    }
+    return i;
+  };
+  const host = skipOptions(0);
+  return args.slice(skipOptions(host + 1)).join(" ");
+}
+
+/** The command that `ssh host <cmd>` or a shell's `-c` runs in turn. */
+function nestedCommand(exe: string, args: readonly string[]): string | undefined {
+  if (exe === "ssh") return sshRemoteCommand(args);
+  return exe === "bash" || exe === "sh" || exe === "zsh" ? shellScriptArg(args) : undefined;
+}
+
+/** The executable segments of a shell command, including those that wrappers, `ssh` and `sh -c` run. */
+export function parseCommandSegments(command: string, depth = 0): CommandSegment[] {
+  if (depth > 2) return [];
+  return splitCommand(command).flatMap((rawSegment): CommandSegment[] => {
+    const { words, inputRedirectTargets } = tokenizeShellSegment(
+      stripShellGroupDelimiters(rawSegment),
+    );
+    const { words: commandWords, unresolved } = unwrapWrappers(words);
+    const flag = unresolved ? { unresolvedWrapper: true } : {};
+    const [exeWord, ...args] = commandWords;
+    if (exeWord === undefined) {
+      return unresolved ? [{ exe: "env", args: [], inputRedirectTargets, ...flag }] : [];
+    }
+    const exe = normalizeExe(exeWord);
+    const nested = nestedCommand(exe, args);
+    const inner = nested ? parseCommandSegments(nested, depth + 1) : [];
+    if (inner.length === 0) return [{ exe, args, inputRedirectTargets, ...flag }];
+    // The outer input redirections feed every inner command.
+    return inner.map((segment) => ({
+      ...segment,
+      inputRedirectTargets: [...inputRedirectTargets, ...segment.inputRedirectTargets],
+      ...flag,
+    }));
+  });
 }

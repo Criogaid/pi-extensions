@@ -5,7 +5,10 @@ import { syncBuiltinESMExports } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import { locateSymbols, type LocateOptions } from "./locate.ts";
+import {
+  locateForTest as locateSymbols,
+  type TestLocateOptions as LocateOptions,
+} from "./code-map.testing.ts";
 import { buildScanPlan } from "./locate/scan-plan.ts";
 import { scanWithNode } from "./locate/scan-node.ts";
 import { scanCandidates } from "./locate/scan-rg.ts";
@@ -166,7 +169,7 @@ it("rejects a ripgrep error with a diagnostic", async (t) => {
 function locateWithoutRipgrep(options: LocateOptions): unknown {
   const { cwd } = options;
   const code = `
-    const { locateSymbols } = await import(${JSON.stringify(new URL("./locate.ts", import.meta.url).href)});
+    const { locateForTest: locateSymbols } = await import(${JSON.stringify(new URL("./code-map.testing.ts", import.meta.url).href)});
     const { CodeMapError } = await import(${JSON.stringify(new URL("./errors.ts", import.meta.url).href)});
     try {
       console.log(JSON.stringify(await locateSymbols(${JSON.stringify(options)})));
@@ -275,7 +278,7 @@ it("drops stale scan hits in SnapshotLoader.parse when a file turns binary or in
     const code = `
       import fs from "node:fs";
       import { syncBuiltinESMExports } from "node:module";
-      const { locateSymbols } = await import(${JSON.stringify(new URL("./locate.ts", import.meta.url).href)});
+      const { locateForTest: locateSymbols } = await import(${JSON.stringify(new URL("./code-map.testing.ts", import.meta.url).href)});
       const origRead = fs.readFileSync;
       let reads = 0;
       fs.readFileSync = function (...args) {

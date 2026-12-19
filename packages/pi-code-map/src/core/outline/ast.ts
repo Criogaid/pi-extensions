@@ -47,7 +47,7 @@ export function textWithoutComments(node: SyntaxNode, endIndex = node.endIndex):
   const comments: Array<{ start: number; end: number }> = [];
   const collectComments = (n: SyntaxNode) => {
     if (n.startIndex >= limit) return;
-    if (n.type === "comment" || n.type === "line_comment" || n.type === "block_comment") {
+    if (isCommentNode(n)) {
       comments.push({
         start: Math.max(0, n.startIndex - node.startIndex),
         end: Math.min(raw.length, n.endIndex - node.startIndex),
@@ -90,35 +90,26 @@ export function nodeNameSpan(node: SyntaxNode): {
   };
 }
 
-export function unwrapJsParens(n: SyntaxNode): SyntaxNode {
-  let cur = n;
+const JS_VALUE_WRAPPERS = new Set([
+  "parenthesized_expression",
+  "satisfies_expression",
+  "as_expression",
+  "non_null_expression",
+]);
+
+/** The value inside parentheses and TypeScript assertions. */
+export function unwrapJsParens(node: SyntaxNode): SyntaxNode {
+  let current = node;
   while (true) {
-    if (cur.type === "parenthesized_expression") {
-      const innerNode = namedChildrenOf(cur).find((c) => c.type !== "comment");
-      if (!innerNode) break;
-      cur = innerNode;
-      continue;
-    }
-    if (
-      cur.type === "satisfies_expression" ||
-      cur.type === "as_expression" ||
-      cur.type === "non_null_expression"
-    ) {
-      const innerNode = namedChildrenOf(cur).find((c) => c.type !== "comment");
-      if (!innerNode) break;
-      cur = innerNode;
-      continue;
-    }
-    if (cur.type === "type_assertion") {
-      const kids = namedChildrenOf(cur).filter((c) => c.type !== "comment");
-      const innerNode = kids.length > 0 ? kids[kids.length - 1] : undefined;
-      if (!innerNode) break;
-      cur = innerNode;
-      continue;
-    }
-    break;
+    // `<T>value` holds its value last; the other wrappers hold it first.
+    const inner = JS_VALUE_WRAPPERS.has(current.type)
+      ? firstNonComment(current)
+      : current.type === "type_assertion"
+        ? namedChildrenOf(current).findLast((c) => c.type !== "comment")
+        : undefined;
+    if (!inner) return current;
+    current = inner;
   }
-  return cur;
 }
 
 export function isCommentNode(node: SyntaxNode): boolean {

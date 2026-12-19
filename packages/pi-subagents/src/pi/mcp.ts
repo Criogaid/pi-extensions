@@ -11,7 +11,6 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { SubagentError } from "./errors.ts";
 import { SUBAGENT_TOOL } from "./names.ts";
-import type { SessionSpec } from "./spec.ts";
 import { emptyUsage } from "./usage.ts";
 
 export type ParentCall = Pick<ExtensionToolContext, "tools" | "executeTool">;
@@ -81,7 +80,7 @@ const PARENT_TOOLS_EXTENSION = "pi-subagent-parent-tools";
 const PARENT_TOOLS_PATH = `<inline:${PARENT_TOOLS_EXTENSION}>`;
 
 /**
- * The parent's MCP tools that a subagent's scope allows, given to it as `direct` tools that run in the
+ * The parent's MCP tools that a subagent's `scope` (its tool names and patterns) allows, given to it as `direct` tools that run in the
  * parent through `ctx.executeTool()`: on the parent's MCP connections, through its hooks and permission
  * checks, and recorded on the result of the `subagent` call that started the run. The subagent starts no
  * MCP server. Adapted from pi-subagent-manager (src/orch/inherited-tools.ts, MIT).
@@ -91,9 +90,9 @@ export class ParentTools {
   readonly extension: InlineExtension;
   readonly names: readonly string[];
 
-  constructor(parent: ParentCall, spec: SessionSpec, manager: SessionManager) {
+  constructor(parent: ParentCall, scope: readonly string[], manager: SessionManager) {
     this.execute = parent.executeTool;
-    const declarations = selectParentTools(parent, spec, manager).map(
+    const declarations = selectParentTools(parent, scope, manager).map(
       ({ name, label, description, parameters, outputSchema }): ToolDefinition => ({
         name,
         label,
@@ -124,8 +123,8 @@ export class ParentTools {
   }
 }
 
-function selectParentTools(parent: ParentCall, spec: SessionSpec, manager: SessionManager) {
-  const allows = nameMatcher(spec.tools);
+function selectParentTools(parent: ParentCall, scope: readonly string[], manager: SessionManager) {
+  const allows = nameMatcher(scope);
   const callable = parent.tools.filter(({ name }) => isMcpTool(name) && allows(name));
   const systemMessages = manager
     .getBranch()

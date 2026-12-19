@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it, type TestContext } from "node:test";
 import { distillCodemodeOutput, parseCallerMaxOutputTokens } from "./codemode-unwrap.ts";
-import { pruneSpillDir } from "./spill.ts";
+import { createSpillBatch, pruneSpillDir } from "./spill.ts";
 
 function createTempDir(test: TestContext, prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -129,6 +129,7 @@ describe("distillCodemodeOutput", () => {
     const res = distillCodemodeOutput(raw);
     assert.equal(res.changed, true);
     assert.ok(!res.text.includes('\\"hello_0\\"'));
+    assert.ok(res.stages.includes("codemode_raw_unwrap"));
     assert.ok(!res.text.includes("\\n2#AB"));
     assert.ok(res.text.includes('1#AB│const x0 = "hello_0";'));
     assert.ok(res.text.includes("src/foo.ts"));
@@ -152,7 +153,9 @@ describe("distillCodemodeOutput", () => {
       }),
     ].join("\n");
 
-    const res = distillCodemodeOutput(raw, { spillDir: suiteSpillDir });
+    const res = distillCodemodeOutput(raw, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(res.changed, true);
     assert.ok(res.text.includes("host=build-box"));
     assert.ok(res.text.includes("exit_code=1"));
@@ -177,10 +180,11 @@ describe("distillCodemodeOutput", () => {
   it("unwraps homogeneous Promise.allSettled arrays", () => {
     const sliceText =
       'src/foo.ts · 50 lines (1 slice)\n--- L1-L5 (bar) ---\nfunction bar() {\n  return "ok";\n}';
-    const grepObj = {
-      text: 'src/foo.ts · 1 match\n1#AB│function bar() {\n2#CD│  return "ok";',
-      matches: 1,
-      files: 1,
+    const shell = {
+      output: "first\nsecond\nthird\n",
+      truncated: false,
+      exit_code: 0,
+      wall_time_seconds: 0.1,
     };
     const homoRaw = [
       "Script completed",
@@ -189,7 +193,7 @@ describe("distillCodemodeOutput", () => {
       "",
       JSON.stringify([
         { status: "fulfilled", value: sliceText },
-        { status: "fulfilled", value: grepObj },
+        { status: "fulfilled", value: shell },
         { status: "rejected", reason: null },
         { status: "rejected", reason: "null" },
       ]),
@@ -199,7 +203,9 @@ describe("distillCodemodeOutput", () => {
     assert.equal(res.changed, true);
     assert.ok(!res.text.includes('return \\"ok\\"'));
     assert.ok(res.text.includes('return "ok";'));
-    assert.ok(res.text.includes("matches=1 files=1"));
+    assert.ok(
+      res.text.includes(`[truncated=false exit_code=0 wall_time_seconds=0.1]\n${shell.output}`),
+    );
     assert.ok(res.text.includes("[2 rejected]\nnull"));
     assert.ok(res.text.includes('[3 rejected]\n"null"'));
   });
@@ -257,7 +263,7 @@ describe("distillCodemodeOutput", () => {
 
       const matchingPreview = writeRecoveryFixture(ctrlPath, raw);
       const unrestricted = distillCodemodeOutput(matchingPreview, { fullOutputPath: ctrlPath });
-      assert.equal(unrestricted.recoveredTruncation, true);
+      assert.equal(unrestricted.stages.includes("codemode_spill_recover"), true);
       assert.ok(Buffer.byteLength(unrestricted.text, "utf8") > 800);
       const limited = distillCodemodeOutput(matchingPreview, {
         fullOutputPath: ctrlPath,
@@ -393,7 +399,7 @@ describe("distillCodemodeOutput", () => {
     const spillPath = join(suiteSpillDir, "spill.txt");
     const truncated = writeRecoveryFixture(spillPath, JSON.stringify({ i: 0, result: cjkBody }));
     const unrestricted = distillCodemodeOutput(truncated, { fullOutputPath: spillPath });
-    assert.equal(unrestricted.recoveredTruncation, true);
+    assert.equal(unrestricted.stages.includes("codemode_spill_recover"), true);
     assert.ok(Buffer.byteLength(unrestricted.text, "utf8") > 200);
 
     const rCjk = distillCodemodeOutput(truncated, {
@@ -408,7 +414,7 @@ describe("distillCodemodeOutput", () => {
     const rareBody = Array.from({ length: 4 }, () => "龘".repeat(14)).join("\n");
     const truncated = writeRecoveryFixture(rarePath, JSON.stringify({ i: 0, result: rareBody }));
     const unrestricted = distillCodemodeOutput(truncated, { fullOutputPath: rarePath });
-    assert.equal(unrestricted.recoveredTruncation, true);
+    assert.equal(unrestricted.stages.includes("codemode_spill_recover"), true);
     assert.ok(unrestricted.text.length <= 125);
     assert.ok(Buffer.byteLength(unrestricted.text, "utf8") > 125);
 
@@ -423,7 +429,7 @@ describe("distillCodemodeOutput", () => {
     const spillPath = join(suiteSpillDir, "zero-budget.txt");
     const truncated = writeRecoveryFixture(spillPath, JSON.stringify({ i: 0, result: cjkBody }));
     const unrestricted = distillCodemodeOutput(truncated, { fullOutputPath: spillPath });
-    assert.equal(unrestricted.recoveredTruncation, true);
+    assert.equal(unrestricted.stages.includes("codemode_spill_recover"), true);
 
     const rZero = distillCodemodeOutput(truncated, {
       fullOutputPath: spillPath,
@@ -452,7 +458,7 @@ describe("distillCodemodeOutput", () => {
     const result = distillCodemodeOutput(preview, {
       fullOutputPath,
       maxOutputChars: 4000,
-      spillDir,
+      spillBatch: createSpillBatch("codemode-shell", spillDir),
     });
     assert.equal(readdirSync(spillDir).length, 0);
     assert.ok(
@@ -463,9 +469,9 @@ describe("distillCodemodeOutput", () => {
     const fitting = distillCodemodeOutput(preview, {
       fullOutputPath,
       maxOutputChars: fullRaw.length,
-      spillDir,
+      spillBatch: createSpillBatch("codemode-shell", spillDir),
     });
-    assert.equal(fitting.recoveredTruncation, true);
+    assert.equal(fitting.stages.includes("codemode_spill_recover"), true);
     assert.ok(fitting.text.includes(largeCodeBody));
     const backups = readdirSync(spillDir);
     assert.equal(backups.length, 1);
@@ -493,7 +499,7 @@ describe("distillCodemodeOutput", () => {
       fullOutputPath: spillPath,
       maxOutputChars: fullRecovery.length,
     });
-    assert.equal(result.recoveredTruncation, true);
+    assert.equal(result.stages.includes("codemode_spill_recover"), true);
     assert.equal(result.text, fullRecovery);
   });
 
@@ -510,7 +516,7 @@ describe("distillCodemodeOutput", () => {
 
     const unrestricted = distillCodemodeOutput(raw, { fullOutputPath: spillPath });
     assert.equal(unrestricted.changed, true);
-    assert.equal(unrestricted.recoveredTruncation, true);
+    assert.equal(unrestricted.stages.includes("codemode_spill_recover"), true);
     assert.ok(unrestricted.text.includes('const entry_39 = "payload_39_data_value";'));
 
     const exactBudget = Buffer.byteLength(unrestricted.text, "utf8");
@@ -615,7 +621,9 @@ describe("distillCodemodeOutput", () => {
       },
       { unknown: true },
     ]);
-    const rRej = distillCodemodeOutput(rejectedMixed, { spillDir: orphanDir });
+    const rRej = distillCodemodeOutput(rejectedMixed, {
+      spillBatch: createSpillBatch("codemode-shell", orphanDir),
+    });
     assert.equal(rRej.changed, false);
     assert.equal(
       readdirSync(orphanDir).length,
@@ -626,7 +634,9 @@ describe("distillCodemodeOutput", () => {
 
   it("writes one shared spill file for three embedded shell outputs", (test) => {
     const spillDir = createTempDir(test, "cm-single-spill-");
-    const rBatch = distillCodemodeOutput(makeBatchShellOutput(), { spillDir });
+    const rBatch = distillCodemodeOutput(makeBatchShellOutput(), {
+      spillBatch: createSpillBatch("codemode-shell", spillDir),
+    });
     assert.equal(rBatch.changed, true);
     const files = readdirSync(spillDir);
     assert.equal(
@@ -640,7 +650,9 @@ describe("distillCodemodeOutput", () => {
 
   it("prunes expired plugin spills while retaining user logs and recent spills", (test) => {
     const spillDir = createTempDir(test, "cm-single-spill-");
-    distillCodemodeOutput(makeBatchShellOutput(), { spillDir });
+    distillCodemodeOutput(makeBatchShellOutput(), {
+      spillBatch: createSpillBatch("codemode-shell", spillDir),
+    });
 
     const userLog = join(spillDir, "customer-prod-0123456789ab.log");
     writeFileSync(userLog, "keep me", "utf8");
@@ -719,7 +731,9 @@ describe("distillCodemodeOutput", () => {
       },
     ]);
     const spillDirA = join(suiteSpillDir, "spills-a");
-    const rArray = distillCodemodeOutput(arrayWithPlaceholder, { spillDir: spillDirA });
+    const rArray = distillCodemodeOutput(arrayWithPlaceholder, {
+      spillBatch: createSpillBatch("codemode-shell", spillDirA),
+    });
     assert.equal(rArray.changed, true);
     const [firstElem, secondElem] = rArray.text.split("\n---\n");
     assert.ok(firstElem.includes(exactFormerToken));
@@ -743,16 +757,16 @@ describe("distillCodemodeOutput", () => {
     const truncatedNoisy = writeRecoveryFixture(noisySpillPath, noisyRaw);
     const unrestricted = distillCodemodeOutput(truncatedNoisy, {
       fullOutputPath: noisySpillPath,
-      spillDir: controlSpillDir,
+      spillBatch: createSpillBatch("codemode-shell", controlSpillDir),
     });
-    assert.equal(unrestricted.recoveredTruncation, true);
+    assert.equal(unrestricted.stages.includes("codemode_spill_recover"), true);
     assert.ok(Buffer.byteLength(unrestricted.text, "utf8") > 1);
     assert.equal(readdirSync(controlSpillDir).length, 1);
 
     const rCapRej = distillCodemodeOutput(truncatedNoisy, {
       fullOutputPath: noisySpillPath,
       callerMaxOutputTokens: 1,
-      spillDir: spillDirB,
+      spillBatch: createSpillBatch("codemode-shell", spillDirB),
     });
     assert.equal(rCapRej.changed, false);
     const bFiles = readdirSync(spillDirB);
@@ -768,7 +782,7 @@ describe("distillCodemodeOutput", () => {
     });
     const rWide = distillCodemodeOutput(wideShell, {
       maxLineChars: 512,
-      spillDir: join(suiteSpillDir, "spills-c"),
+      spillBatch: createSpillBatch("codemode-shell", join(suiteSpillDir, "spills-c")),
     });
     assert.equal(rWide.changed, true);
     assert.ok(rWide.stages.includes("codemode_shell_distill"));
@@ -973,7 +987,9 @@ describe("distillCodemodeOutput", () => {
       JSON.stringify({ text: "line\n".repeat(400), matches: 2 }),
       JSON.stringify({ text: "line\n".repeat(400), incomplete: true }),
     ]) {
-      const rBad = distillCodemodeOutput(badObj, { spillDir: suiteSpillDir });
+      const rBad = distillCodemodeOutput(badObj, {
+        spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+      });
       assert.equal(
         rBad.changed,
         false,
@@ -983,36 +999,37 @@ describe("distillCodemodeOutput", () => {
     }
   });
 
-  it("unwraps valid Hashline read and grep metadata envelopes", () => {
-    for (const validHashline of [
-      { text: "line 1\nline 2\nline 3\n", matches: 100, files: 3, matchLimit: 100 },
-      { text: "line 1\nline 2\nline 3\n", outputLimit: "32 KiB" },
-      { text: "line 1\nline 2\nline 3\n", next: "Narrow path, glob, or pattern." },
-      {
-        text: "line 1\nline 2\nline 3\n",
-        nextOffset: 10,
-        lineTooLong: "32 KiB",
-        outputLimit: "32 KiB",
-      },
-      {
-        text: "line 1\nline 2\nline 3\n",
-        matches: 2,
-        files: 1,
-        scanLimit: "50 MiB",
-        linePreviewLimit: 200,
-        invalidUtf8: ["bad.bin"],
-        literalPipe: true,
-        diagnostics: "rg warning",
-      },
+  it("unwraps Hashline read pages with current metadata", () => {
+    const text = "line 1\nline 2\nline 3\n";
+    for (const metadata of [
+      { nextOffset: 1 },
+      { truncated: true },
+      { lineTooLong: true },
+      { nativeRead: true },
     ]) {
-      const rValid = distillCodemodeOutput(JSON.stringify(validHashline), {
-        spillDir: suiteSpillDir,
-      });
-      assert.equal(
-        rValid.changed,
-        true,
-        `expected valid Hashline envelope to unwrap: ${JSON.stringify(validHashline)}`,
-      );
+      const raw = JSON.stringify({ text, ...metadata });
+      const result = distillCodemodeOutput(raw);
+      assert.equal(result.changed, true, raw);
+      const [key, value] = Object.entries(metadata)[0];
+      assert.ok(result.text.includes(`[${key}=${value}]\n${text}`), raw);
+    }
+  });
+
+  it("keeps legacy and invalid Hashline metadata verbatim", () => {
+    const text = "line 1\nline 2\nline 3\n";
+    for (const metadata of [
+      { matches: 2, files: 1 },
+      { lineTooLong: "32 KiB" },
+      { outputLimit: "32 KiB" },
+      { next: "Narrow path, glob, or pattern." },
+      { nextOffset: 0 },
+      { nextOffset: 1.5 },
+      { truncated: false },
+    ]) {
+      const raw = JSON.stringify({ text, ...metadata });
+      const result = distillCodemodeOutput(raw);
+      assert.equal(result.changed, false, raw);
+      assert.equal(result.text, raw);
     }
   });
 
@@ -1024,7 +1041,9 @@ describe("distillCodemodeOutput", () => {
       wall_time_seconds: 1,
       full_output_error: "disk full",
     });
-    const rFullErr = distillCodemodeOutput(withFullErr, { spillDir: suiteSpillDir });
+    const rFullErr = distillCodemodeOutput(withFullErr, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(rFullErr.changed, true);
     assert.ok(rFullErr.text.includes('full_output_error="disk full"'));
   });
@@ -1094,7 +1113,7 @@ describe("distillCodemodeOutput", () => {
         exit_code: 0,
         wall_time_seconds: 1,
       }),
-      { spillDir: suiteSpillDir },
+      { spillBatch: createSpillBatch("codemode-shell", suiteSpillDir) },
     );
     assert.ok(rEmbeddedRgJson.text.includes(`${"x".repeat(4096)}hit`));
   });
@@ -1116,7 +1135,9 @@ describe("distillCodemodeOutput", () => {
       exit_code: 0,
       wall_time_seconds: 1,
     });
-    const rLoneSurr = distillCodemodeOutput(loneSurrogateEnv, { spillDir: suiteSpillDir });
+    const rLoneSurr = distillCodemodeOutput(loneSurrogateEnv, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(rLoneSurr.changed, false);
     assert.equal(rLoneSurr.text, loneSurrogateEnv);
   });
@@ -1128,7 +1149,9 @@ describe("distillCodemodeOutput", () => {
       exit_code: 0,
       wall_time_seconds: 1,
     });
-    const rNulEnv = distillCodemodeOutput(nulGitGrepEnv, { spillDir: suiteSpillDir });
+    const rNulEnv = distillCodemodeOutput(nulGitGrepEnv, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.ok(rNulEnv.text.includes(`${"x".repeat(4096)}hit`));
   });
 
@@ -1148,7 +1171,7 @@ describe("distillCodemodeOutput", () => {
         exit_code: 0,
         wall_time_seconds: 1,
       }),
-      { spillDir: suiteSpillDir },
+      { spillBatch: createSpillBatch("codemode-shell", suiteSpillDir) },
     );
     assert.ok(rSortedRg.text.includes(`${"x".repeat(4096)}hit`));
   });
@@ -1161,7 +1184,9 @@ describe("distillCodemodeOutput", () => {
       wall_time_seconds: 1,
       full_output_error: "\uD800",
     });
-    const rBadMetaSurr = distillCodemodeOutput(badMetaSurr, { spillDir: suiteSpillDir });
+    const rBadMetaSurr = distillCodemodeOutput(badMetaSurr, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(rBadMetaSurr.changed, false);
     assert.equal(rBadMetaSurr.text.isWellFormed(), true);
   });
@@ -1171,7 +1196,9 @@ describe("distillCodemodeOutput", () => {
       { status: "fulfilled", value: sampleBody },
       { status: "rejected", reason: "bad\n\uD800\n" },
     ]);
-    const rBadRejSurr = distillCodemodeOutput(badRejSurr, { spillDir: suiteSpillDir });
+    const rBadRejSurr = distillCodemodeOutput(badRejSurr, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(rBadRejSurr.changed, false);
     assert.equal(rBadRejSurr.text.isWellFormed(), true);
   });
@@ -1185,7 +1212,7 @@ describe("distillCodemodeOutput", () => {
         exit_code: 0,
         wall_time_seconds: 1,
       }),
-      { spillDir: suiteSpillDir },
+      { spillBatch: createSpillBatch("codemode-shell", suiteSpillDir) },
     );
     assert.ok(rSpacedRg.text.includes(`${"x".repeat(4096)}hit`));
   });
@@ -1195,7 +1222,9 @@ describe("distillCodemodeOutput", () => {
       { length: 40 },
       (_, i) => `[${i + 1}/40] Building target${i}`,
     ).join("\n");
-    const rNinja = distillCodemodeOutput(ninjaTranscript, { spillDir: suiteSpillDir });
+    const rNinja = distillCodemodeOutput(ninjaTranscript, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(rNinja.changed, true);
     assert.ok(rNinja.stages.includes("codemode_shell_distill"));
     assert.ok(rNinja.text.includes("39 build progress lines collapsed"));
@@ -1203,7 +1232,9 @@ describe("distillCodemodeOutput", () => {
 
   it("keeps the trailing newline of the final plain-text chunk", () => {
     const twoChunks = `==> text 1/2 <==\n${jMulti}\n==> text 2/2 <==\nfoo\n`;
-    const rTwoChunks = distillCodemodeOutput(twoChunks, { spillDir: suiteSpillDir });
+    const rTwoChunks = distillCodemodeOutput(twoChunks, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(rTwoChunks.changed, true);
     assert.ok(
       rTwoChunks.text.endsWith("==> text 2/2 <==\nfoo\n"),
@@ -1216,7 +1247,9 @@ describe("distillCodemodeOutput", () => {
       { status: "rejected", reason: "line\n".repeat(40) },
       { status: "rejected", reason: "line\n".repeat(40) },
     ]);
-    const rAllRej = distillCodemodeOutput(allRejected, { spillDir: suiteSpillDir });
+    const rAllRej = distillCodemodeOutput(allRejected, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(rAllRej.changed, true);
     assert.ok(rAllRej.text.includes("[0 rejected]") && rAllRej.text.includes("[1 rejected]"));
   });
@@ -1225,7 +1258,7 @@ describe("distillCodemodeOutput", () => {
     const fakeMarkerJson = JSON.stringify({ custom: "foo\u2028==> text 3/3 <==\u2028bar" });
     const rFakeMarker = distillCodemodeOutput(
       `==> text 1/2 <==\n${jMulti}\n==> text 2/2 <==\n${fakeMarkerJson}`,
-      { spillDir: suiteSpillDir },
+      { spillBatch: createSpillBatch("codemode-shell", suiteSpillDir) },
     );
     assert.equal(rFakeMarker.changed, true);
     const secondChunk = rFakeMarker.text.split("==> text 2/2 <==\n")[1];
@@ -1234,7 +1267,9 @@ describe("distillCodemodeOutput", () => {
 
   it("keeps a literal chunk transcript after a prose preface verbatim", () => {
     const preText = `Example transcript follows\n==> text 1/2 <==\n${jMulti}\n==> text 2/2 <==\n${jMulti}`;
-    const rPre = distillCodemodeOutput(preText, { spillDir: suiteSpillDir });
+    const rPre = distillCodemodeOutput(preText, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(rPre.changed, false);
     assert.equal(rPre.text, preText);
   });
@@ -1248,12 +1283,22 @@ describe("distillCodemodeOutput", () => {
       "==> text 2/2 <==",
       "ordinary text",
     ].join("\n");
-    assert.equal(distillCodemodeOutput(inconsMarkers, { spillDir: suiteSpillDir }).changed, false);
+    assert.equal(
+      distillCodemodeOutput(inconsMarkers, {
+        spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+      }).changed,
+      false,
+    );
   });
 
   it("does not treat nonbreaking spaces as JSON whitespace", () => {
     const nbspWrapped = `\u00a0${jMulti}\u00a0`;
-    assert.equal(distillCodemodeOutput(nbspWrapped, { spillDir: suiteSpillDir }).changed, false);
+    assert.equal(
+      distillCodemodeOutput(nbspWrapped, {
+        spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+      }).changed,
+      false,
+    );
   });
 
   it("keeps a trailer-like heading inside a non-final chunk verbatim", () => {
@@ -1265,7 +1310,9 @@ describe("distillCodemodeOutput", () => {
       "ordinary text",
     ].join("\n");
     assert.equal(
-      distillCodemodeOutput(fakeTrailerChunk, { spillDir: suiteSpillDir }).changed,
+      distillCodemodeOutput(fakeTrailerChunk, {
+        spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+      }).changed,
       false,
     );
   });
@@ -1281,7 +1328,10 @@ describe("distillCodemodeOutput", () => {
       wall_time_seconds: 1,
       full_output_path: stalePath,
     });
-    const rStale = distillCodemodeOutput(staleEnv, { spillDir: suiteSpillDir, maxLineChars: 1200 });
+    const rStale = distillCodemodeOutput(staleEnv, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+      maxLineChars: 1200,
+    });
     assert.equal(rStale.changed, true);
     const spillMatch = /raw: ([^\]]+)\]/.exec(rStale.text);
     assert.ok(spillMatch, `expected new spill path:\n${rStale.text}`);
@@ -1297,7 +1347,9 @@ describe("distillCodemodeOutput", () => {
     const path = join(suiteSpillDir, "reports (draft)", "plot (west).png");
     const imgLabelTrailer = `\n[Image saved to ${path} (image/png, 68B)]`;
     const jsonWithImgLabel = `${JSON.stringify({ text: "hello world\n".repeat(100) })}${imgLabelTrailer}`;
-    const rImgLabel = distillCodemodeOutput(jsonWithImgLabel, { spillDir: suiteSpillDir });
+    const rImgLabel = distillCodemodeOutput(jsonWithImgLabel, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(rImgLabel.changed, true);
     assert.ok(rImgLabel.text.startsWith("hello world\nhello world\n"));
     assert.ok(rImgLabel.text.endsWith(imgLabelTrailer));
@@ -1306,7 +1358,9 @@ describe("distillCodemodeOutput", () => {
   it("trims JSON with long interior whitespace in linear time", () => {
     const spacePadded = JSON.stringify({ text: `row\n${" ".repeat(48_000)}X\nend` });
     const tTrim = performance.now();
-    const rTrim = distillCodemodeOutput(spacePadded, { spillDir: suiteSpillDir });
+    const rTrim = distillCodemodeOutput(spacePadded, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.ok(
       performance.now() - tTrim < 100,
       "unwrapJsonBlock regressed to quadratic time on interior spaces",
@@ -1324,10 +1378,10 @@ describe("distillCodemodeOutput", () => {
     const mismatchedPreview = `Warning: truncated output\nCURRENT visible row\n[Full output: ${unrelatedPath}]`;
     const rMismatch = distillCodemodeOutput(mismatchedPreview, {
       fullOutputPath: unrelatedPath,
-      spillDir: suiteSpillDir,
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
     });
     assert.equal(rMismatch.changed, false);
-    assert.equal(rMismatch.recoveredTruncation, false);
+    assert.equal(rMismatch.stages.includes("codemode_spill_recover"), false);
     assert.ok(rMismatch.text.includes("CURRENT visible row"));
     assert.ok(!rMismatch.text.includes("UNRELATED first line"));
   });
@@ -1338,9 +1392,9 @@ describe("distillCodemodeOutput", () => {
     writeFileSync(wrongPath, wrongSpill, "utf8");
     const rWrong = distillCodemodeOutput(makePiPreview(curBody, wrongPath), {
       fullOutputPath: wrongPath,
-      spillDir: suiteSpillDir,
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
     });
-    assert.equal(rWrong.recoveredTruncation, false);
+    assert.equal(rWrong.stages.includes("codemode_spill_recover"), false);
     assert.ok(!rWrong.text.includes("WRONG"));
   });
 
@@ -1350,9 +1404,9 @@ describe("distillCodemodeOutput", () => {
     writeFileSync(lfPath, lfBody, "utf8");
     const rLf = distillCodemodeOutput(makePiPreview(lfBody, lfPath), {
       fullOutputPath: lfPath,
-      spillDir: suiteSpillDir,
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
     });
-    assert.equal(rLf.recoveredTruncation, true);
+    assert.equal(rLf.stages.includes("codemode_spill_recover"), true);
   });
 
   it("recovers spills containing literal token truncation markers", () => {
@@ -1363,9 +1417,9 @@ describe("distillCodemodeOutput", () => {
     writeFileSync(litPath, litMarkerBody, "utf8");
     const rLit = distillCodemodeOutput(makePiPreview(litMarkerBody, litPath), {
       fullOutputPath: litPath,
-      spillDir: suiteSpillDir,
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
     });
-    assert.equal(rLit.recoveredTruncation, true);
+    assert.equal(rLit.stages.includes("codemode_spill_recover"), true);
   });
 
   it("matches long blank-line preview edges in linear time", () => {
@@ -1375,7 +1429,10 @@ describe("distillCodemodeOutput", () => {
     writeFileSync(blankPath, blankRaw, "utf8");
     const blankPreview = `Warning: truncated output (original token count: ${Math.ceil(blankRaw.length / 4)})\nTotal output lines: ${blankRaw.split("\n").length}\n\n${blankEdge}…2 tokens truncated…${blankEdge}\n\n[Full output: ${blankPath}]`;
     const tBlank = performance.now();
-    distillCodemodeOutput(blankPreview, { fullOutputPath: blankPath, spillDir: suiteSpillDir });
+    distillCodemodeOutput(blankPreview, {
+      fullOutputPath: blankPath,
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.ok(
       performance.now() - tBlank < 100,
       "previewMatchesFullRaw regressed to quadratic on blank lines",
@@ -1391,9 +1448,9 @@ describe("distillCodemodeOutput", () => {
     writeFileSync(unicodeWrongPath, unicodeWrong, "utf8");
     const rUniWrong = distillCodemodeOutput(makePiPreview(xBody, unicodeWrongPath), {
       fullOutputPath: unicodeWrongPath,
-      spillDir: suiteSpillDir,
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
     });
-    assert.equal(rUniWrong.recoveredTruncation, false);
+    assert.equal(rUniWrong.stages.includes("codemode_spill_recover"), false);
     assert.ok(!rUniWrong.text.includes("WRONG"));
   });
 
@@ -1405,9 +1462,9 @@ describe("distillCodemodeOutput", () => {
     writeFileSync(adjPath, adjRaw, "utf8");
     const rAdj = distillCodemodeOutput(makePiPreview(adjRaw, adjPath), {
       fullOutputPath: adjPath,
-      spillDir: suiteSpillDir,
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
     });
-    assert.equal(rAdj.recoveredTruncation, true);
+    assert.equal(rAdj.stages.includes("codemode_spill_recover"), true);
   });
 
   it("recovers spills whose payload ends with CR before the host notice", () => {
@@ -1416,9 +1473,9 @@ describe("distillCodemodeOutput", () => {
     writeFileSync(crPath, crRaw, "utf8");
     const rCr = distillCodemodeOutput(makePiPreview(crRaw, crPath), {
       fullOutputPath: crPath,
-      spillDir: suiteSpillDir,
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
     });
-    assert.equal(rCr.recoveredTruncation, true);
+    assert.equal(rCr.stages.includes("codemode_spill_recover"), true);
   });
 
   it("matches repeated literal truncation markers in linear time", () => {
@@ -1435,7 +1492,7 @@ describe("distillCodemodeOutput", () => {
     distillCodemodeOutput(repPreview, {
       fullOutputPath: repPath,
       callerMaxOutputTokens: 20_000,
-      spillDir: suiteSpillDir,
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
     });
     assert.ok(
       performance.now() - tRep < 150,
@@ -1451,9 +1508,9 @@ describe("distillCodemodeOutput", () => {
     writeFileSync(stale40061Path, stale40061, "utf8");
     const rExactCeil = distillCodemodeOutput(makePiPreview(exact40060, stale40061Path), {
       fullOutputPath: stale40061Path,
-      spillDir: suiteSpillDir,
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
     });
-    assert.equal(rExactCeil.recoveredTruncation, false);
+    assert.equal(rExactCeil.stages.includes("codemode_spill_recover"), false);
     assert.ok(!rExactCeil.text.includes("OBSOLETE"));
   });
 
@@ -1464,7 +1521,9 @@ describe("distillCodemodeOutput", () => {
       "==> text 2/2 <==",
       JSON.stringify({ text: "hello world long payload\nline two here\nline three here" }),
     ].join("\n");
-    const rCrChunk = distillCodemodeOutput(crChunkInput, { spillDir: suiteSpillDir });
+    const rCrChunk = distillCodemodeOutput(crChunkInput, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(rCrChunk.changed, true);
     assert.ok(
       rCrChunk.text.includes("literal\r\n==> text 2/2 <=="),
@@ -1489,10 +1548,10 @@ describe("distillCodemodeOutput", () => {
     const emojiBoundaryPreview = `Warning: truncated output (original token count: ${Math.ceil(emojiEdgeBody.length / 4)})\nTotal output lines: 1\n\n${safeHead}…${piOmitted} tokens truncated…${safeTail}\n\n[Full output: ${emojiEdgePath} (read with offset/limit)]`;
     const rEmojiEdge = distillCodemodeOutput(emojiBoundaryPreview, {
       fullOutputPath: emojiEdgePath,
-      spillDir: suiteSpillDir,
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
     });
     assert.equal(
-      rEmojiEdge.recoveredTruncation,
+      rEmojiEdge.stages.includes("codemode_spill_recover"),
       true,
       "valid emoji-boundary Pi preview must recover",
     );
@@ -1507,9 +1566,9 @@ describe("distillCodemodeOutput", () => {
     writeFileSync(stale3Path, stale3Lines, "utf8");
     const rLineMismatch = distillCodemodeOutput(makePiPreview(cur2Lines, stale3Path), {
       fullOutputPath: stale3Path,
-      spillDir: suiteSpillDir,
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
     });
-    assert.equal(rLineMismatch.recoveredTruncation, false);
+    assert.equal(rLineMismatch.stages.includes("codemode_spill_recover"), false);
     assert.ok(!rLineMismatch.text.includes("WRONG"));
   });
 
@@ -1520,7 +1579,9 @@ describe("distillCodemodeOutput", () => {
       "==> text 2/2 <==",
       "literal",
     ].join("\r\n");
-    const rCrlfChunk = distillCodemodeOutput(crlfChunks, { spillDir: suiteSpillDir });
+    const rCrlfChunk = distillCodemodeOutput(crlfChunks, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(rCrlfChunk.changed, true);
     assert.ok(
       rCrlfChunk.text.includes("third line\r\n==> text 2/2 <=="),
@@ -1541,10 +1602,10 @@ describe("distillCodemodeOutput", () => {
       makePiPreview(noticePayloadFull, noticePayloadPath),
       {
         fullOutputPath: noticePayloadPath,
-        spillDir: suiteSpillDir,
+        spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
       },
     );
-    assert.equal(rNoticePayload.recoveredTruncation, true);
+    assert.equal(rNoticePayload.stages.includes("codemode_spill_recover"), true);
     const payloadNoticeCount =
       rNoticePayload.text.split("[Full output: ./previous-run.log]").length - 1;
     assert.equal(
@@ -1577,13 +1638,15 @@ describe("distillCodemodeOutput", () => {
       "end",
       "</console_output>",
     ].join("\n");
-    const rConsoleFake = distillCodemodeOutput(consoleOnlyFakeMarkers, { spillDir: suiteSpillDir });
+    const rConsoleFake = distillCodemodeOutput(consoleOnlyFakeMarkers, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(rConsoleFake.changed, false);
     assert.equal(rConsoleFake.text, consoleOnlyFakeMarkers);
 
     const singleThenConsoleFake = `plain header\n${consoleOnlyFakeMarkers}`;
     const rSingleConsole = distillCodemodeOutput(singleThenConsoleFake, {
-      spillDir: suiteSpillDir,
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
     });
     assert.equal(rSingleConsole.changed, false);
     assert.equal(rSingleConsole.text, singleThenConsoleFake);
@@ -1597,7 +1660,9 @@ describe("distillCodemodeOutput", () => {
       "==> text 2/2 <==",
       '{"text":"first line long enough\\nsecond line\\nthird line"}',
     ].join("\n");
-    const rUnterm = distillCodemodeOutput(unterminatedConsole, { spillDir: suiteSpillDir });
+    const rUnterm = distillCodemodeOutput(unterminatedConsole, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(rUnterm.changed, false);
     assert.equal(rUnterm.text, unterminatedConsole);
   });
@@ -1605,7 +1670,9 @@ describe("distillCodemodeOutput", () => {
   it("keeps a literal 1/1 chunk marker verbatim", () => {
     const literalOneOfOne =
       '==> text 1/1 <==\n{"text":"first line long enough\\nsecond line\\nthird line"}';
-    const rOneOfOne = distillCodemodeOutput(literalOneOfOne, { spillDir: suiteSpillDir });
+    const rOneOfOne = distillCodemodeOutput(literalOneOfOne, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(rOneOfOne.changed, false);
     assert.equal(rOneOfOne.text, literalOneOfOne);
   });
@@ -1620,7 +1687,7 @@ describe("distillCodemodeOutput", () => {
     const tMany0 = performance.now();
     const rMany = distillCodemodeOutput(makePiPreview(manyChunks, manyPath), {
       fullOutputPath: manyPath,
-      spillDir: suiteSpillDir,
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
     });
     const elapsedMany = performance.now() - tMany0;
     assert.equal(rMany.changed, false);
@@ -1637,7 +1704,9 @@ describe("distillCodemodeOutput", () => {
       truncated: false,
       wall_time_seconds: 0.01,
     });
-    const rEscEnv = distillCodemodeOutput(escShellEnv, { spillDir: suiteSpillDir });
+    const rEscEnv = distillCodemodeOutput(escShellEnv, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.ok(
       rEscEnv.text.includes("literal \x1b[31mRED\x1b[0m message"),
       `unknown-command shell envelope silently stripped literal ESC:\n${JSON.stringify(rEscEnv.text)}`,
@@ -1653,7 +1722,9 @@ describe("distillCodemodeOutput", () => {
       "==> text 2/2 <==",
       '{"text":"first line long enough\\nsecond line\\nthird line"}',
     ].join("\n");
-    const rLone = distillCodemodeOutput(loneTwoOfTwo, { spillDir: suiteSpillDir });
+    const rLone = distillCodemodeOutput(loneTwoOfTwo, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(rLone.changed, false);
     assert.equal(rLone.text, loneTwoOfTwo);
   });
@@ -1673,7 +1744,9 @@ describe("distillCodemodeOutput", () => {
       "ok  \texample.com/pkg\t0.01s",
     ].join("\n");
     const raw = JSON.stringify({ output, exit_code: 7, truncated: false, wall_time_seconds: 0.1 });
-    const result = distillCodemodeOutput(raw, { spillDir: suiteSpillDir });
+    const result = distillCodemodeOutput(raw, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.ok(result.stages.includes("codemode_shell_distill"));
     assert.match(result.text, /exit_code=7\b/);
     assert.ok(result.text.split("\n").includes(subtestPass));
@@ -1681,7 +1754,9 @@ describe("distillCodemodeOutput", () => {
 
   it("keeps a marker sequence with inconsistent chunk totals verbatim", () => {
     const raw = `==> text 1/2 <==\n${jMulti}\n==> text 2/3 <==\n${jMulti}`;
-    const result = distillCodemodeOutput(raw, { spillDir: suiteSpillDir });
+    const result = distillCodemodeOutput(raw, {
+      spillBatch: createSpillBatch("codemode-shell", suiteSpillDir),
+    });
     assert.equal(result.changed, false);
     assert.equal(result.text, raw);
   });
@@ -1690,7 +1765,9 @@ describe("distillCodemodeOutput", () => {
     const spillDir = createTempDir(test, "pi-cm-spill-");
     const unsafe = noisyShell.replace("mod_0.o", "bad-\uD800.o");
     const raw = `==> text 1/2 <==\n${noisyShell}\n==> text 2/2 <==\n${unsafe}`;
-    const result = distillCodemodeOutput(raw, { spillDir });
+    const result = distillCodemodeOutput(raw, {
+      spillBatch: createSpillBatch("codemode-shell", spillDir),
+    });
     const backup = /raw: ([^\]]+)\]/.exec(result.text);
     assert.ok(backup);
     assert.equal(readFileSync(backup[1], "utf8"), `=== embedded shell #1 ===\n${noisyShell}\n`);

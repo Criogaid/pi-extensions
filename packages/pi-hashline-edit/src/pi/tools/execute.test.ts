@@ -29,7 +29,7 @@ import type { diffCardRenderers } from "../render/cards.ts";
 import type { Report } from "../report-schema.ts";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { PATH_ERROR_MESSAGES } from "../../core/errors.ts";
-import { ERROR_DEFINITIONS } from "../report-schema.ts";
+import { ERROR_DEFINITIONS } from "../../core/report-facts.ts";
 
 async function withDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), "hl-"));

@@ -10,8 +10,11 @@ import { Type } from "typebox";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import { SubagentError } from "./errors.ts";
 import { WORKFLOW_SKILL } from "./names.ts";
-import type { ActiveRun, Host, RunRecord, SubagentRegistry as Registry } from "./runner.ts";
-const { resolveModel, SubagentRegistry } = await import("./runner.ts");
+import type { ActiveRun, RunRecord } from "./run.ts";
+import type { Host } from "./session.ts";
+import type { SubagentRegistry as Registry } from "./runner.ts";
+const { resolveModel } = await import("./models.ts");
+const { SubagentRegistry } = await import("./runner.ts");
 import type { SessionSpec } from "./spec.ts";
 import {
   assistant,

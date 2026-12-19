@@ -10,11 +10,6 @@ import type { DeliveredSlice, SlicePage, SourceRange, SymbolSpan } from "../core
 import type { SlicePlan } from "../core/slice.ts";
 import { splitBudget, utf8Bytes } from "../core/text.ts";
 
-/** Default UTF-8 bytes of the serialized symbols or files returned for one requested path. */
-const OUTLINE_PATH_BYTES = 24_000;
-/** Default UTF-8 bytes of the serialized definitions and references of one `locate` call, without its bodies. */
-const LOCATE_INDEX_BYTES = 24_000;
-
 const EXACT = { additionalProperties: false } as const;
 const COUNT = Type.Integer({ minimum: 0 });
 const LINE = Type.Integer({ minimum: 1 });
@@ -364,7 +359,7 @@ function outlineSymbol({
 
 export function fileOutlineOutput(
   { path, language, entries }: FileOutline,
-  maxBytes = OUTLINE_PATH_BYTES,
+  maxBytes: number,
 ): Static<typeof FILE_OUTLINE_SCHEMA> {
   const symbols = takeRecords(entries.map(outlineSymbol), maxBytes);
   const omitted = entries.length - symbols.length;
@@ -392,7 +387,7 @@ function directoryFile(file: DirectoryFile): Static<typeof DIRECTORY_FILE_SCHEMA
 
 export function directoryOutput(
   directory: DirectoryOutline,
-  maxBytes = OUTLINE_PATH_BYTES,
+  maxBytes: number,
 ): Static<typeof DIRECTORY_OUTLINE_SCHEMA> {
   const files = takeRecords(directory.files.map(directoryFile), maxBytes);
   const omitted = directory.files.length - files.length;
@@ -478,7 +473,8 @@ function queryOutputs(
 export function locateOutput(
   report: LocateReport,
   format: RowFormat,
-  indexBytes = LOCATE_INDEX_BYTES,
+  /** UTF-8 bytes of the serialized definitions and references, without the bodies. */
+  indexBytes: number,
 ): ScriptOutput<"locate"> {
   const { results, truncated } = queryOutputs(report.queries, indexBytes);
   // Index and body budgets are independent. If a definition was cut, keep its body only when

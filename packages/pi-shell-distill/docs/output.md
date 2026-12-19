@@ -34,7 +34,7 @@ At any nesting depth, `bash` and `powershell` inside `codemode` deliver the orig
 
 Set `unwrapCodemode` to `false` to disable unwrapping.
 
-- The extension removes JSON escapes such as `\n`, `\"` and `\t` only for recognized shapes. These include `Promise.allSettled` entries like `{status:"fulfilled", value}`, Hashline `read` and `grep` results with `{text, ...}`, Pi shell results with `{output, exit_code, ...}`, simple labeled wrappers, multiline strings and homogeneous arrays of these values.
+- The extension removes JSON escapes such as `\n`, `\"` and `\t` only for recognized shapes. These include `Promise.allSettled` entries like `{status:"fulfilled", value}`, Hashline `read` text pages with `{text, ...}`, Pi shell results with `{output, exit_code, ...}`, simple labeled wrappers, multiline strings and homogeneous arrays of these values.
 - Custom objects, mixed arrays, duplicate keys and ambiguous wrappers stay intact. So do numbers that would change during parsing or rendering, including unsafe integers beyond 53 bits, lossy decimals, overflowing or underflowing exponents and signed `-0`.
 - An array stays in JSON if a value contains `---` followed by a rendered header such as `[path=...]`, `[1]` or `[1 rejected]`. A plain `---` line is safe.
 - Recognized shell, build, test and diff output can be condensed after backup verification. All items in one call share a backup.

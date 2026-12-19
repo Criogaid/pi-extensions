@@ -1,8 +1,8 @@
 import type { ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import { isRecord } from "../core/text.ts";
 
-export type ToolContentBlock = ToolResultEvent["content"][number];
-export type TextContentBlock = Extract<ToolContentBlock, { type: "text" }>;
+type ToolContentBlock = ToolResultEvent["content"][number];
+type TextContentBlock = Extract<ToolContentBlock, { type: "text" }>;
 
 export function isTextBlock(block: ToolContentBlock): block is TextContentBlock {
   return block.type === "text" && typeof block.text === "string";
@@ -14,6 +14,36 @@ export function extractFullOutputPath(details: unknown): string | undefined {
     return details.fullOutputPath;
   }
   return undefined;
+}
+
+/** Adjacent text blocks with their joined text, or one other block such as an image, without `text`. */
+interface ContentRun {
+  readonly blocks: readonly ToolContentBlock[];
+  readonly text?: string;
+}
+
+function contentRuns(content: readonly ToolContentBlock[]): ContentRun[] {
+  const runs: ContentRun[] = [];
+  let texts: TextContentBlock[] = [];
+  const closeText = () => {
+    if (texts.length > 0) runs.push({ blocks: texts, text: texts.map((b) => b.text).join("") });
+    texts = [];
+  };
+  for (const block of content) {
+    if (isTextBlock(block)) {
+      texts.push(block);
+    } else {
+      closeText();
+      runs.push({ blocks: [block] });
+    }
+  }
+  closeText();
+  return runs;
+}
+
+/** The joined text of each contiguous run of text blocks. */
+export function textRunsOf(content: readonly ToolContentBlock[]): string[] {
+  return contentRuns(content).flatMap(({ text }) => (text === undefined ? [] : [text]));
 }
 
 /**
@@ -29,35 +59,20 @@ export function transformContiguousTextRuns(
   let originalChars = 0;
   let finalChars = 0;
   let runIndex = 0;
-  let i = 0;
-
-  while (i < content.length) {
-    const block = content[i];
-    if (!isTextBlock(block)) {
-      out.push(block);
-      i++;
+  for (const { blocks, text } of contentRuns(content)) {
+    if (text === undefined) {
+      out.push(...blocks);
       continue;
     }
-    const runStart = i;
-    const parts: string[] = [];
-    while (i < content.length) {
-      const cur = content[i];
-      if (!isTextBlock(cur)) break;
-      parts.push(cur.text);
-      i++;
-    }
-    const joined = parts.join("");
-    originalChars += joined.length;
-    const res = transformRun(joined, runIndex++);
+    const res = transformRun(text, runIndex++);
+    originalChars += text.length;
+    finalChars += res.changed ? res.text.length : text.length;
     if (res.changed) {
       changed = true;
-      finalChars += res.text.length;
       out.push({ type: "text", text: res.text });
     } else {
-      finalChars += joined.length;
-      for (let k = runStart; k < i; k++) out.push(content[k]);
+      out.push(...blocks);
     }
   }
-
   return { content: out, changed, originalChars, finalChars };
 }

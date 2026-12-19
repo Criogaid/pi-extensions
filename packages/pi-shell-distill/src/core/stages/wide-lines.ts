@@ -1,60 +1,26 @@
-import { CR_ERROR_SIGNAL_RE, hasStructuredErrorSignal } from "../ansi.ts";
 import { isGoTestJsonEventLine } from "../go-test-json.ts";
-import { COMPILER_DIAG_LINE_RE, TEST_FAIL_SIGNAL_RE } from "../line-signals.ts";
-import { isRecord, sliceHeadSafe, sliceTailSafe } from "../text.ts";
+import { COMPILER_DIAG_LINE_RE, isDiagnosticLine, TEST_FAIL_SIGNAL_RE } from "../line-signals.ts";
+import { isRecord, parseJsonRecordLine, sliceHeadSafe, sliceTailSafe } from "../text.ts";
 
 function isProtectedDiagnosticLine(line: string): boolean {
-  if (
-    TEST_FAIL_SIGNAL_RE.test(line) ||
-    COMPILER_DIAG_LINE_RE.test(line) ||
-    CR_ERROR_SIGNAL_RE.test(line)
-  ) {
-    return true;
-  }
-  const trimmed = line.trim();
-  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-    try {
-      const parsed: unknown = JSON.parse(trimmed);
-      if (isRecord(parsed)) {
-        return hasStructuredErrorSignal(parsed);
-      }
-    } catch {
-      // Not valid JSON
-    }
-  }
-  return false;
+  return (
+    TEST_FAIL_SIGNAL_RE.test(line) || COMPILER_DIAG_LINE_RE.test(line) || isDiagnosticLine(line)
+  );
 }
 
 /** Recognize ripgrep `--json` protocol records independently of JSON key ordering so match byte offsets stay valid. */
 function isRipgrepJsonEventLine(line: string): boolean {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return false;
-  try {
-    const parsed: unknown = JSON.parse(trimmed);
-    if (!isRecord(parsed)) return false;
-    const rec = parsed;
-    if (
-      rec.type !== "begin" &&
-      rec.type !== "end" &&
-      rec.type !== "match" &&
-      rec.type !== "context" &&
-      rec.type !== "summary"
-    ) {
-      return false;
-    }
-    const data = rec.data;
-    if (!isRecord(data)) return false;
-    if (rec.type === "match" || rec.type === "context") {
-      return (
-        typeof data.path === "object" &&
-        typeof data.lines === "object" &&
-        Array.isArray(data.submatches)
-      );
-    }
-    return true;
-  } catch {
-    return false;
+  const record = parseJsonRecordLine(line);
+  if (!record || !isRecord(record.data)) return false;
+  const { type, data } = record;
+  if (type === "match" || type === "context") {
+    return (
+      typeof data.path === "object" &&
+      typeof data.lines === "object" &&
+      Array.isArray(data.submatches)
+    );
   }
+  return type === "begin" || type === "end" || type === "summary";
 }
 
 export function capWideLines(

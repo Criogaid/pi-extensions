@@ -2,7 +2,8 @@ import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { throwIfAborted } from "./abort.ts";
 import { CodeMapError, type Failure, failureOf, formatFailure } from "./errors.ts";
-import { DEFAULT_HASH_LEN, resolveToolPath } from "./lines.ts";
+import { DEFAULT_HASH_LEN } from "./hash.ts";
+import { resolveToolPath } from "./lines.ts";
 import { groupByFile, MAX_PARSED_FILES, selectFilesToParse } from "./locate/candidates.ts";
 import {
   collectDefs,
@@ -49,8 +50,10 @@ export interface LocateOptions {
   readonly anchors?: boolean;
   readonly hashLen?: number;
   readonly maxRefsPerQuery?: number;
-  /** In UTF-8 bytes. */
-  readonly maxBytes?: number;
+  /** What the call may return as text, and separately as bodies in its records, in UTF-8 bytes. */
+  readonly maxBytes: number;
+  /** What `read_slice` may return for one file, to advise how to read a line too long for a body. */
+  readonly readSliceBytes: number;
   readonly signal?: AbortSignal;
 }
 
@@ -61,6 +64,8 @@ export interface LocateResult {
   readonly omittedBodies: number;
   readonly candidateFiles: number;
   readonly truncated: boolean;
+  readonly files: readonly FilePlacement[];
+  readonly report: LocateReport;
 }
 
 export interface ReportedDef {
@@ -98,9 +103,6 @@ export interface LocateReport {
 }
 
 const DEFAULT_MAX_REFS_PER_QUERY = 20;
-/** UTF-16 code units of one call's text, and separately of its bodies as records. */
-/** What one locate call returns at most, in UTF-8 bytes, unless the caller passes `maxBytes`. */
-export const LOCATE_MAX_BYTES = 24_000;
 /** Share of the text that notes about failed files and partial scans may take from the index. */
 const MAX_NOTES_SHARE = 0.25;
 
@@ -118,8 +120,8 @@ interface LocateRequest {
   readonly anchors: boolean;
   readonly hashLen: number;
   readonly maxRefsPerQuery: number;
-  /** In UTF-8 bytes. */
   readonly maxBytes: number;
+  readonly readSliceBytes: number;
   readonly signal: AbortSignal | undefined;
 }
 
@@ -159,7 +161,8 @@ function resolveRequest(options: LocateOptions): LocateRequest {
     anchors: options.anchors ?? false,
     hashLen: options.hashLen ?? DEFAULT_HASH_LEN,
     maxRefsPerQuery: options.maxRefsPerQuery ?? DEFAULT_MAX_REFS_PER_QUERY,
-    maxBytes: options.maxBytes ?? LOCATE_MAX_BYTES,
+    maxBytes: options.maxBytes,
+    readSliceBytes: options.readSliceBytes,
     signal: options.signal,
   };
 }
@@ -375,15 +378,6 @@ function renderQuery(
  * grouped by enclosing symbol, and optionally inlines definition bodies in the same call.
  */
 export async function locateSymbols(options: LocateOptions): Promise<LocateResult> {
-  const { files: _files, report: _report, ...result } = await locateSymbolsWithLayout(options);
-  return result;
-}
-
-export async function locateSymbolsWithLayout(
-  options: LocateOptions,
-): Promise<
-  LocateResult & { readonly files: readonly FilePlacement[]; readonly report: LocateReport }
-> {
   throwIfAborted(options.signal);
   const request = resolveRequest(options);
   const { cwd, targetPath, maxBytes } = request;
@@ -458,7 +452,12 @@ export async function locateSymbolsWithLayout(
   // Keep every definition that fits. Body text and its omission notice share only the space left by the index.
   const index = renderIndex(lines, Math.max(0, maxBytes - utf8Bytes(notes)));
   const indexText = clampText(`${index.text}${notes}`, maxBytes);
-  const bodies = await renderBodies(inlineFiles, format, maxBytes - utf8Bytes(indexText));
+  const bodies = await renderBodies(
+    inlineFiles,
+    format,
+    maxBytes - utf8Bytes(indexText),
+    request.readSliceBytes,
+  );
   return {
     text: `${indexText}${bodies.text}`,
     ...counts,

@@ -1,7 +1,7 @@
 import type { Api, AssistantMessage, Model, Usage } from "@earendil-works/pi-ai";
 import type { ExtensionToolContext, ModelRegistry } from "@earendil-works/pi-coding-agent";
 import { mock } from "node:test";
-import type { Host } from "./pi/runner.ts";
+import type { Host } from "./pi/session.ts";
 import type { SessionSpec } from "./pi/spec.ts";
 
 export function stub<T extends object>(members: Partial<T>): T {

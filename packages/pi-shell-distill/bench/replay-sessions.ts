@@ -1,11 +1,8 @@
+import { hasCompleteMarkerSequenceAcrossRuns } from "../src/core/codemode/markers.ts";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import {
-  distillCodemodeOutput,
-  hasCompleteMarkerSequenceAcrossRuns,
-  parseCallerMaxOutputTokens,
-} from "../src/core/codemode-unwrap.ts";
+import { distillCodemodeOutput, parseCallerMaxOutputTokens } from "../src/core/codemode-unwrap.ts";
 import { distillShellOutput } from "../src/core/shell-distill.ts";
 import { stripShellFooter } from "../src/core/shell-footer.ts";
 import {
@@ -38,10 +35,7 @@ function createReplaySpillBatch(replaySpillDir: string): SpillBatch {
   return {
     path: prodPath,
     peekNextRef: () => remapRef(inner.peekNextRef()),
-    stage: (content: string) => {
-      const staged = inner.stage(content);
-      return { path: prodPath, sectionIndex: staged.sectionIndex, rawRef: remapRef(staged.rawRef) };
-    },
+    stage: (content: string) => inner.stage(content),
     commit: () => inner.commit(),
     rollback: () => inner.rollback(),
   };
@@ -471,7 +465,6 @@ try {
                   const res = distillCodemodeOutput(run, {
                     fullOutputPath: runIdx === 0 && !hasNonText ? fullOutputPath : undefined,
                     callerMaxOutputTokens,
-                    spillDir: replaySpillDir,
                     spillBatch: replayBatch,
                     allowPartialMarkerSequence,
                   });

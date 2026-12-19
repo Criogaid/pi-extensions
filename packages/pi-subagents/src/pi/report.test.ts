@@ -8,12 +8,13 @@ import {
   listSessions,
   PEEK_ACTIVITY_COUNT,
   peekSections,
-  preview,
   projectWaitRun,
   renderAttributedBodies,
   report,
 } from "./report.ts";
-import { type ActiveRun, MAX_CONCURRENT_RUNS, type SubagentRegistry } from "./runner.ts";
+import { preview } from "../core/text.ts";
+import type { ActiveRun } from "./run.ts";
+import { MAX_CONCURRENT_RUNS, type SubagentRegistry } from "./runner.ts";
 import { emptyUsage } from "./usage.ts";
 import { spec, stub } from "../fixtures.testing.ts";
 import "../setup.testing.ts";

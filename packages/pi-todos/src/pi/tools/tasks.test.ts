@@ -12,9 +12,8 @@ import {
   makeTheme,
 } from "../../fixtures.testing.ts";
 import { formatTaskDetails } from "../render/format.ts";
-import { isRecord } from "../model.ts";
 import { decodeSnapshot, TASKS_SNAPSHOT_VERSION } from "../persistence.ts";
-import { LIMITS, parseRead, parseWrite, TaskError } from "../schema.ts";
+import { isRecord, LIMITS, parseRead, parseWrite, TaskError } from "../schema.ts";
 import { failSession, getTaskState, setForeground, setTaskState } from "../store.ts";
 import { registerTasksCommand } from "../commands/tasks.ts";
 import { registerTaskTools } from "./tasks.ts";

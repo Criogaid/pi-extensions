@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Token, Tokens } from "@earendil-works/pi-tui";
@@ -71,6 +72,20 @@ export function toFileUrl(href: string, context: FileContext): string | undefine
 export function codeFileTarget(text: string, context: FileContext): FileTarget | undefined {
   if (!/[.\\/]/.test(text) || text.trim() !== text) return undefined;
   return resolveFile(text.replace(LINE_SUFFIX, ""), context);
+}
+
+/** The URL of the file a code span names, or undefined when there is none. */
+export function existingFileUrl(text: string, context: FileContext): string | undefined {
+  const target = codeFileTarget(text, context);
+  if (!target?.localPath) return undefined;
+  try {
+    return statSync(target.localPath, { throwIfNoEntry: false })?.isFile()
+      ? target.href
+      : undefined;
+  } catch {
+    // An inaccessible or invalid path should leave the code span and other links usable.
+    return undefined;
+  }
 }
 
 function resolveFile(target: string, { cwd, home, wsl }: FileContext): FileTarget | undefined {

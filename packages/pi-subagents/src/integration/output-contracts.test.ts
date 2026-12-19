@@ -35,6 +35,7 @@ import * as sdk from "@earendil-works/pi-coding-agent";
 mock.module("@earendil-works/pi-coding-agent", {
   namedExports: {
     ...sdk,
+    VERSION: "1.10.0",
     DefaultResourceLoader: class extends sdk.DefaultResourceLoader {
       constructor(options: ConstructorParameters<typeof sdk.DefaultResourceLoader>[0]) {
         super({

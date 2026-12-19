@@ -6,6 +6,7 @@ import { EMPTY_STATE } from "./model.ts";
 import {
   decodeSnapshot,
   replayFromBranch,
+  snapshotEntries,
   snapshotOf,
   TASKS_SNAPSHOT_TYPE,
 } from "./persistence.ts";
@@ -62,6 +63,24 @@ describe("strict branch snapshots", () => {
     }
     const later = makeState([makeTask("10")]);
     assert.deepEqual(replayFromBranch([first, ...ignored, makeSnapshotEntry(later)]), later);
+  });
+  it("yields raw task snapshot data and timestamps in branch order", () => {
+    const first = makeSnapshotEntry(state);
+    const later = {
+      ...makeSnapshotEntry(makeState([makeTask("10")])),
+      timestamp: "2026-01-02T00:00:00.000Z",
+    };
+    const malformed = { type: "custom", customType: TASKS_SNAPSHOT_TYPE, data: { version: 1 } };
+    const branch = [null, first, { ...later, customType: "unrelated" }, [], later, malformed];
+    assert.deepEqual(
+      [...snapshotEntries(branch)],
+      [
+        { data: first.data, timestamp: first.timestamp },
+        { data: later.data, timestamp: later.timestamp },
+        { data: malformed.data, timestamp: undefined },
+      ],
+    );
+    assert.deepEqual([...snapshotEntries([])], []);
   });
   it("restores the last snapshot on the selected branch and never falls back past invalid data", () => {
     const later = makeState([makeTask("10")]);

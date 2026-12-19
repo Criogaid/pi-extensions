@@ -19,7 +19,7 @@
 
 ## Installation
 
-Requires Pi 1.5.0 or later.
+Requires Pi 1.5.0 or later; an older Pi stops at load with an error stating this.
 
 This plugin is not yet on npm. Install from source with Node.js 24 and npm 11.
 
@@ -88,7 +88,7 @@ If set, `PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Settings are cached by wor
 | `maxDiffChars` | number | `8192` | Character budget for Git diffs. |
 | `maxGrepChars` | number | `10240` | Character budget for search previews. |
 | `maxLineChars` | number | `2000` | Maximum length of an ordinary line. |
-| `maxCodemodeChars` | number | `38000` | Character budget for unwrapped `codemode` output. |
+| `maxCodemodeChars` | number | `38000` | Character budget for `codemode` output recovered after Pi truncated it. |
 
 The minimum is 512 characters, or 2,000 for `maxCodemodeChars`. Smaller values fall back to defaults. Fractional values round down.
 

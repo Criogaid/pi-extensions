@@ -187,6 +187,7 @@ const manager = (file?: string) =>
   });
 
 export const sdk = {
+  VERSION: "1.10.0",
   AgentSession: MockAgentSession,
   createAgentSession: mock.fn(async (options: CreateAgentSessionOptions = {}) => {
     const loader = options.resourceLoader;

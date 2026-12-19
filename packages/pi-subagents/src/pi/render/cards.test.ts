@@ -5,14 +5,9 @@ import { stripVTControlCharacters } from "node:util";
 import { initTheme, type KeybindingHints, type Theme } from "@earendil-works/pi-coding-agent";
 import { Box, type Component, MouseRegion, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { before, beforeEach, describe, it, mock } from "node:test";
-import {
-  formatRunGlance,
-  formatTokens,
-  formatToolCall,
-  renderResultCard,
-  renderRuns,
-} from "./cards.ts";
-import type { RunRecord } from "../runner.ts";
+import { formatRunGlance, formatToolCall, renderResultCard, renderRuns } from "./cards.ts";
+import { formatTokens } from "../../core/text.ts";
+import type { RunRecord } from "../run.ts";
 import { emptyUsage } from "../usage.ts";
 import { stub, usage } from "../../fixtures.testing.ts";
 import "../../setup.testing.ts";

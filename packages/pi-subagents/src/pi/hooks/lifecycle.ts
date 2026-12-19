@@ -1,8 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { modelsPrompt, readModelChoices } from "../models.ts";
+import { modelRef, modelsPrompt, readModelChoices } from "../models.ts";
 import { MODELS_SECTION, SESSION_ENTRY_TYPE, SUBAGENT_TOOL } from "../names.ts";
-import { modelRef } from "../runner.ts";
 import { parseSessionSpec, type SessionSpec } from "../spec.ts";
 
 import type { SubagentRuntime } from "../runtime.ts";

@@ -8,20 +8,19 @@
 
 import { Type } from "typebox";
 import { THINKING_LEVELS } from "./names.ts";
+import { stringEnum } from "./spec.ts";
 
-import { stringEnum as literalEnum } from "./spec.ts";
-
-const ThinkingLevelSchema = literalEnum(THINKING_LEVELS);
-const AgentScopeSchema = literalEnum(["bundled", "user", "project"] as const);
-const TerminalRunStatusSchema = literalEnum(["done", "failed", "aborted"] as const);
-const ActiveRunStatusSchema = literalEnum(["queued", "running"] as const);
-const RunStatusSchema = literalEnum(["queued", "running", "done", "failed", "aborted"] as const);
-const SessionStatusSchema = literalEnum(["queued", "running", "idle"] as const);
-const WaitReasonSchema = literalEnum(["any", "timeout", "interrupted"] as const, {
+const ThinkingLevelSchema = stringEnum(THINKING_LEVELS);
+const AgentScopeSchema = stringEnum(["bundled", "user", "project"] as const);
+const TerminalRunStatusSchema = stringEnum(["done", "failed", "aborted"] as const);
+const ActiveRunStatusSchema = stringEnum(["queued", "running"] as const);
+const RunStatusSchema = stringEnum(["queued", "running", "done", "failed", "aborted"] as const);
+const SessionStatusSchema = stringEnum(["queued", "running", "idle"] as const);
+const WaitReasonSchema = stringEnum(["any", "timeout", "interrupted"] as const, {
   description:
     'Present only when wait or stop ended before every target finished; omitted when "complete".',
 });
-const PeekToolStatusSchema = literalEnum(["not_started", "running", "done", "failed"] as const);
+const PeekToolStatusSchema = stringEnum(["not_started", "running", "done", "failed"] as const);
 
 export const SubagentOutputSchema = Type.Union([
   Type.Object(
@@ -51,7 +50,7 @@ export const SubagentOutputSchema = Type.Union([
 const ItemErrorSchema = Type.Object(
   {
     session: Type.String(),
-    error: literalEnum(["UNKNOWN_SESSION", "NO_RUN"] as const),
+    error: stringEnum(["UNKNOWN_SESSION", "NO_RUN"] as const),
     message: Type.String(),
   },
   { title: "SubagentItemError", additionalProperties: false },

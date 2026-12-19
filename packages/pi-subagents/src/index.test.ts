@@ -47,7 +47,7 @@ import {
   THINKING_LEVELS,
   UI_KEY,
 } from "./pi/names.ts";
-import type { RunRecord } from "./pi/runner.ts";
+import type { RunRecord } from "./pi/run.ts";
 import type { NewRun, SessionSpec } from "./pi/spec.ts";
 import { assistant, model, modelRegistry, spec, stub, usage } from "./fixtures.testing.ts";
 import { loaders, sdk, sessions, trustGet } from "./sdk-mock.testing.ts";

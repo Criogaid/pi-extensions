@@ -1,24 +1,15 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { registerShellDistill } from "./pi/register.ts";
-
-export { cleanTerminalText } from "./core/ansi.ts";
-export {
-  distillCodemodeOutput,
-  type CodemodeDistillOptions,
-  type CodemodeDistillResult,
-} from "./core/codemode-unwrap.ts";
-export {
-  DEFAULT_MAX_DIFF_CHARS,
-  distillShellOutput,
-  type ShellDistillOptions,
-  type ShellDistillResult,
-} from "./core/shell-distill.ts";
-export {
-  registerShellDistill,
-  type DistillSessionStats,
-  type ShellDistillConfig,
-} from "./pi/register.ts";
+import { requirePiVersion } from "./generated/host-version.ts";
+import { registerDistillStatsCommand } from "./pi/commands/distill-stats.ts";
+import { createConfigReader } from "./pi/config.ts";
+import { registerCodemodeTracking } from "./pi/hooks/codemode-tracking.ts";
+import { registerToolResultDistill } from "./pi/hooks/tool-result.ts";
+import { createDistillState } from "./pi/session-state.ts";
 
 export default function (pi: ExtensionAPI): void {
-  registerShellDistill(pi);
+  requirePiVersion("pi-shell-distill", "1.5.0");
+  const state = createDistillState();
+  registerCodemodeTracking(pi, state);
+  registerToolResultDistill(pi, state, createConfigReader(pi));
+  registerDistillStatsCommand(pi, state.stats);
 }

@@ -61,25 +61,13 @@ export function* projectConfigDirs(cwd: string): Generator<string> {
   }
 }
 
-/** The nearest `.pi/<name>` at or above `cwd` that is a file or a directory, as asked. */
-export function findNearestConfig(
-  cwd: string,
-  name: string,
-  kind: "file" | "directory",
-): string | undefined {
-  for (const dir of projectConfigDirs(cwd)) {
-    const candidate = join(dir, name);
-    if (existsSync(candidate)) {
-      const stat = statSync(candidate);
-      if (kind === "file" ? stat.isFile() : stat.isDirectory()) return candidate;
-    }
-  }
-  return undefined;
-}
-
 /** The nearest `.pi/agents` directory at or above `cwd`. */
 function findProjectAgentsDir(cwd: string): string | undefined {
-  return findNearestConfig(cwd, "agents", "directory");
+  for (const dir of projectConfigDirs(cwd)) {
+    const candidate = join(dir, "agents");
+    if (existsSync(candidate) && statSync(candidate).isDirectory()) return candidate;
+  }
+  return undefined;
 }
 
 function parseAgent(content: string, scope: AgentScope): AgentDefinition | undefined {
@@ -149,23 +137,17 @@ function loadDir(
     });
 }
 
-/** Agents by name; of two with the same name, the later one wins. */
-function byName(
-  agents: AgentDefinition[],
-  into = new Map<string, AgentDefinition>(),
-): Map<string, AgentDefinition> {
-  for (const agent of agents) into.set(agent.name, agent);
-  return into;
-}
-
 /** Every agent available from `cwd`, by name; a user agent replaces a bundled one, a project agent both. */
 export function discoverAgents(
   cwd: string,
   projectTrusted: boolean,
   problems: string[],
 ): AgentDefinition[] {
-  const agents = byName(loadDir(bundledAgentsDir(), "bundled", problems));
-  byName(loadDir(userAgentsDir(), "user", problems), agents);
-  if (projectTrusted) byName(loadDir(findProjectAgentsDir(cwd), "project", problems), agents);
+  const found = [
+    ...loadDir(bundledAgentsDir(), "bundled", problems),
+    ...loadDir(userAgentsDir(), "user", problems),
+    ...(projectTrusted ? loadDir(findProjectAgentsDir(cwd), "project", problems) : []),
+  ];
+  const agents = new Map(found.map((agent) => [agent.name, agent]));
   return [...agents.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

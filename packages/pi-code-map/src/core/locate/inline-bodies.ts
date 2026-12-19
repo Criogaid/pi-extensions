@@ -2,7 +2,7 @@ import { formatAnchoredLine } from "../hash.ts";
 import { logicalSeparator, splitLines } from "../lines.ts";
 import { FILE_BLOCK_SEPARATOR, type FilePlacement, joinFileBlocks } from "../output-layout.ts";
 import { fitLines, type SourceRange } from "../slice-page.ts";
-import { readSliceWithLayout } from "../slice.ts";
+import { planSlices, type RenderedPlan, renderPlan } from "../slice.ts";
 import { splitBudget, utf8Bytes } from "../text.ts";
 import type { LocatedDef } from "./definitions.ts";
 
@@ -79,6 +79,8 @@ export async function renderBodies(
   files: readonly FileBodies[],
   format: BodyFormat,
   maxBytes: number,
+  /** What `read_slice` may return for one file. */
+  readSliceBytes: number,
 ): Promise<{
   readonly text: string;
   readonly files: readonly FilePlacement[];
@@ -89,18 +91,23 @@ export async function renderBodies(
   if (count === 0) return { text: "", files: [], omitted: 0, truncated: false };
   const available = maxBytes - BODY_HEADER.length;
 
-  const slice = ({ absPath, ...bodies }: FileBodies, budget: number) =>
-    readSliceWithLayout(absPath, { ...bodies, ...format, maxBytes: budget });
   // Measure every file first, so small ones leave their unused share to the larger ones.
-  const full: Awaited<ReturnType<typeof slice>>[] = [];
-  if (available > 0) for (const file of files) full.push(await slice(file, available));
+  const plans =
+    available > 0
+      ? await Promise.all(
+          files.map(({ absPath, ...bodies }) => planSlices(absPath, { ...bodies, ...format })),
+        )
+      : [];
+  const full = plans.map((plan) => renderPlan(plan, available, readSliceBytes));
   const lengths = full.map((block) => (block.truncated ? Infinity : utf8Bytes(block.text)));
   const fullLength = lengths.reduce((total, length) => total + length, 0);
   const refit = (i: number, budget: number) =>
-    budget === available || lengths[i] <= budget ? full[i] : slice(files[i], budget);
+    budget === available || lengths[i] <= budget
+      ? full[i]
+      : renderPlan(plans[i], budget, readSliceBytes);
 
   const separators = (files.length - 1) * FILE_BLOCK_SEPARATOR.length;
-  const blocks: typeof full = [];
+  const blocks: RenderedPlan[] = [];
   if (fullLength <= available - separators) {
     blocks.push(...full);
   } else {
@@ -108,10 +115,10 @@ export async function renderBodies(
     const sharedBudget = remaining - separators;
     if (sharedBudget >= files.length * MIN_FILE_BYTES) {
       for (const [i, share] of splitBudget(lengths, sharedBudget).entries())
-        blocks.push(await refit(i, share));
+        blocks.push(refit(i, share));
     } else {
       for (let i = 0; i < files.length && remaining >= MIN_FILE_BYTES; i++) {
-        const block = await refit(
+        const block = refit(
           i,
           Math.max(MIN_FILE_BYTES, Math.floor(remaining / (files.length - i))),
         );

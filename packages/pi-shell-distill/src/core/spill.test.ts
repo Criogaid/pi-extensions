@@ -11,7 +11,7 @@ function setup(t: TestContext) {
   const now = new Date("2026-01-02T00:00:00Z");
   const save = (name: string, content: string, ageSeconds: number) => {
     const path = planSpillPath(name, dir);
-    assert.equal(writePlannedSpill(path, content, dir), true);
+    assert.equal(writePlannedSpill(path, content), true);
     const modified = new Date(now.getTime() - ageSeconds * 1000);
     utimesSync(path, modified, modified);
     return basename(path);
@@ -45,6 +45,6 @@ it("keeps the previous raw output when a planned spill path already exists", (t)
   const path = planSpillPath("bash", dir);
   writeFileSync(path, "previous command output");
 
-  assert.equal(writePlannedSpill(path, "new command output", dir), false);
+  assert.equal(writePlannedSpill(path, "new command output"), false);
   assert.equal(readFileSync(path, "utf8"), "previous command output");
 });

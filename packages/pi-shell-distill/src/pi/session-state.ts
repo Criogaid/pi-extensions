@@ -17,7 +17,7 @@ export interface DistillState {
   readonly codemodeRootByCallId: Map<string, string>;
   readonly codemodeFileInspectionRoots: Set<string>;
   // Track every raw backup path advertised in a distillation notice (including reused host `fullOutputPath`
-  // files outside `spillDir`) so retrieving or grepping them never re-distills or creates a second spill.
+  // files) so retrieving or grepping them never re-distills or creates a second spill.
   readonly advertisedBackupPaths: Set<string>;
   readonly stats: DistillSessionStats;
 }
@@ -34,10 +34,12 @@ export function createDistillState(): DistillState {
 export function recordToolStat(
   stats: DistillSessionStats,
   toolName: string,
-  originalChars: number,
-  finalChars: number,
-  changed: boolean,
-) {
+  result: {
+    readonly originalChars: number;
+    readonly finalChars: number;
+    readonly changed: boolean;
+  },
+): void {
   const entry = stats.byTool[toolName] ?? {
     calls: 0,
     changedCalls: 0,
@@ -45,8 +47,8 @@ export function recordToolStat(
     distilledChars: 0,
   };
   entry.calls += 1;
-  if (changed) entry.changedCalls += 1;
-  entry.originalChars += originalChars;
-  entry.distilledChars += finalChars;
+  if (result.changed) entry.changedCalls += 1;
+  entry.originalChars += result.originalChars;
+  entry.distilledChars += result.finalChars;
   stats.byTool[toolName] = entry;
 }

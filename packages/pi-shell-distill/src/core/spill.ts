@@ -159,15 +159,11 @@ export function planSpillPath(prefix: string, spillDir = DEFAULT_SPILL_DIR): str
 }
 
 /** Write `content` to a previously planned spill path (0700 dir / 0600 wx file on POSIX). Returns true on success. */
-export function writePlannedSpill(
-  plannedPath: string,
-  content: string,
-  spillDir?: string,
-): boolean {
+export function writePlannedSpill(plannedPath: string, content: string): boolean {
   // Refuse UTF-8 disk spill for strings with lone UTF-16 surrogates, which cannot round-trip through UTF-8 without U+FFFD loss.
   if (!content.isWellFormed()) return false;
   try {
-    const dir = spillDir ?? dirname(plannedPath);
+    const dir = dirname(plannedPath);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     maybePruneSpillDir(dir);
     writeFileSync(plannedPath, content, { encoding: "utf8", mode: 0o600, flag: "wx" });
@@ -210,19 +206,13 @@ export function readBoundedSpillFile(filePath: string, maxBytes: number): string
   }
 }
 
-export interface StagedSpillRef {
-  readonly path: string;
-  readonly sectionIndex: number;
-  readonly rawRef: string;
-}
-
 export interface SpillBatch {
   /** Planned forward-slash path of the shared spill file for this call. */
   readonly path: string;
   /** Preview the exact raw reference string for the next staged section without staging yet. */
   peekNextRef(): string;
   /** Reserve the shared path and next section index without writing to disk yet. */
-  stage(content: string): StagedSpillRef;
+  stage(content: string): void;
   /** Flush all currently staged sections to the single per-call spill file. Returns true if persisted. */
   commit(): boolean;
   /** Discard any uncommitted staged sections (used when an outer budget/contract gate aborts delivery). */
@@ -246,10 +236,8 @@ export function createSpillBatch(prefix: string, spillDir = DEFAULT_SPILL_DIR): 
     peekNextRef(): string {
       return formatRef(committedCount + staged.length + 1);
     },
-    stage(content: string): StagedSpillRef {
-      const sectionIndex = committedCount + staged.length + 1;
-      staged.push({ sectionIndex, content });
-      return { path: sharedPath, sectionIndex, rawRef: formatRef(sectionIndex) };
+    stage(content: string): void {
+      staged.push({ sectionIndex: committedCount + staged.length + 1, content });
     },
     commit(): boolean {
       if (staged.length === 0) return true;
@@ -262,7 +250,7 @@ export function createSpillBatch(prefix: string, spillDir = DEFAULT_SPILL_DIR): 
         return false;
       }
       if (committedCount === 0) {
-        if (!writePlannedSpill(sharedPath, chunk, spillDir)) {
+        if (!writePlannedSpill(sharedPath, chunk)) {
           staged = [];
           return false;
         }

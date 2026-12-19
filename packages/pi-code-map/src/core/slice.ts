@@ -1,6 +1,6 @@
 import { CodeMapError } from "./errors.ts";
-import { formatAnchoredLine, formatLineContent } from "./hash.ts";
-import { DEFAULT_HASH_LEN, logicalSeparator, splitLines } from "./lines.ts";
+import { DEFAULT_HASH_LEN, formatAnchoredLine, formatLineContent } from "./hash.ts";
+import { logicalSeparator, splitLines } from "./lines.ts";
 import {
   findLocalDependencies,
   type LOCAL_BUNDLE,
@@ -18,12 +18,8 @@ import {
   symbolKey,
   type SymbolSpan,
 } from "./slice-page.ts";
-import { renderSlices, type SliceText } from "./slice-text.ts";
+import { renderSlices } from "./slice-text.ts";
 import { utf8Bytes } from "./text.ts";
-
-/** UTF-16 code units one `read_slice` call returns: for the whole call as text, for each file as script data. */
-/** What one read_slice call returns at most, in UTF-8 bytes, when the context window is unknown. */
-export const SLICE_PAGE_BYTES = 32_000;
 
 export interface LineRange {
   readonly start: number;
@@ -31,7 +27,7 @@ export interface LineRange {
   readonly label?: string;
 }
 
-export interface ReadSliceOptions {
+export interface SliceRequest {
   readonly displayPath?: string;
   readonly ranges?: readonly LineRange[];
   readonly symbols?: readonly string[];
@@ -42,21 +38,19 @@ export interface ReadSliceOptions {
   readonly anchors?: boolean;
   readonly hashLen?: number;
   readonly contextLines?: number;
-  readonly maxBytes?: number;
   readonly source?: string;
   /** Verified pre/post disk fingerprint paired with `source` so callers can reuse the AST cache safely. */
   readonly fingerprint?: FileFingerprint | null;
 }
 
-export interface ReadSliceResult {
-  readonly path: string;
-  readonly totalLines: number;
+export interface RenderedPlan {
   readonly resolvedRanges: readonly LineRange[];
   /** Source lines shown completely in `text`. A preview of a long line counts as unread. */
   readonly shownRanges: readonly LineRange[];
   readonly missingSymbols: readonly string[];
   readonly truncated: boolean;
   readonly text: string;
+  readonly file: FileLayout;
 }
 
 /** The slices of one file snapshot. Text and script data are both built from it, each within its own budget. */
@@ -192,10 +186,7 @@ function findSymbol(
 }
 
 /** Read one snapshot of a file and resolve the requested symbols, ranges and local dependencies against it. */
-export async function planSlices(
-  filePath: string,
-  options: Omit<ReadSliceOptions, "maxBytes">,
-): Promise<SlicePlan> {
+export async function planSlices(filePath: string, options: SliceRequest): Promise<SlicePlan> {
   const displayPath = options.displayPath ?? filePath;
   const symbols = options.symbols ?? [];
   const ranges = options.ranges ?? [];
@@ -283,28 +274,19 @@ function formatLine(plan: SlicePlan, line: number): string {
     : displayLine(plan, line);
 }
 
-/** The model-facing text of a plan within `maxBytes`. */
-export function renderPlan(
-  plan: SlicePlan,
-  maxBytes?: number,
-  /** What a call for this file alone may return. */
-  pageBytes = SLICE_PAGE_BYTES,
-): ReadSliceResult & { readonly file: FileLayout } {
-  const { text, shownRanges, spans, truncated }: SliceText = renderSlices(
+/** The model-facing text of a plan within `maxBytes`. `pageBytes` is what `read_slice` may return for this file alone. */
+export function renderPlan(plan: SlicePlan, maxBytes: number, pageBytes: number): RenderedPlan {
+  const { text, shownRanges, spans, truncated } = renderSlices(
     {
       ...plan,
       totalLines: plan.lines.length,
       formatLine: (line) => formatLine(plan, line),
       rawLine: (line) => plan.lines[line - 1],
     },
-    { maxBytes: maxBytes ?? Infinity, pageBytes },
+    { maxBytes, pageBytes },
   );
   return {
-    path: plan.path,
-    totalLines: plan.lines.length,
-    resolvedRanges: [...plan.primary, ...plan.dependencies].map(
-      ({ symbols: _symbols, ...range }) => range,
-    ),
+    resolvedRanges: [...plan.primary, ...plan.dependencies],
     shownRanges,
     missingSymbols: plan.missingSymbols,
     truncated,
@@ -314,7 +296,7 @@ export function renderPlan(
 }
 
 /** The script-facing rows of a plan: complete lines only, up to `maxBytes` counted as the rows would be delivered. */
-export function pagePlan(plan: SlicePlan, maxBytes = SLICE_PAGE_BYTES): SlicePage {
+export function pagePlan(plan: SlicePlan, maxBytes: number): SlicePage {
   // Separators are ASCII, so their length is their size.
   const joinBytes = (prevLine: number) =>
     plan.anchors ? 1 : logicalSeparator(plan.lines[prevLine - 1]).length;
@@ -325,24 +307,4 @@ export function pagePlan(plan: SlicePlan, maxBytes = SLICE_PAGE_BYTES): SlicePag
     maxBytes,
     joinBytes,
   );
-}
-
-/**
- * Read multiple disjoint symbols and/or line ranges from one file in a single call,
- * with optional `@criogaid/pi-hashline-edit`-compatible `LINE#HASH§` anchors.
- */
-export async function readSlice(
-  filePath: string,
-  options: ReadSliceOptions,
-): Promise<ReadSliceResult> {
-  const { file: _file, ...result } = await readSliceWithLayout(filePath, options);
-  return result;
-}
-
-export async function readSliceWithLayout(
-  filePath: string,
-  options: ReadSliceOptions,
-): Promise<ReadSliceResult & { readonly file: FileLayout }> {
-  const { maxBytes, ...request } = options;
-  return renderPlan(await planSlices(filePath, request), maxBytes);
 }

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import { readSlice } from "./slice.ts";
+import { sliceForTest as readSlice } from "./code-map.testing.ts";
 
 const sharedDeclarationCases = [
   {

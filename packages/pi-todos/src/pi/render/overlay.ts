@@ -23,7 +23,8 @@ import {
   truncateToWidth,
 } from "@earendil-works/pi-tui";
 import { formatThemedLine } from "./format.ts";
-import { countTasks, openBlockers, panelTasks, type Task } from "../model.ts";
+import { countTasks, openBlockers, panelTasks } from "../model.ts";
+import type { Task } from "../schema.ts";
 import { getForegroundState } from "../store.ts";
 
 const WIDGET_KEY = "pi-todos";

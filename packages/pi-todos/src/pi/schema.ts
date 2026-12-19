@@ -143,9 +143,7 @@ export class TaskError extends Error {
     code: Static<typeof ErrorCodeSchema>,
     field: string,
     rule: string,
-    index?: number,
-    id?: string,
-    options?: ErrorOptions,
+    options: ErrorOptions & { index?: number; id?: string } = {},
   ) {
     const recovery =
       code === "STORAGE_ERROR"
@@ -154,9 +152,13 @@ export class TaskError extends Error {
     super(`${field}: ${rule}. ${recovery}`, options);
     this.code = code;
     this.field = field;
-    this.index = index;
-    this.id = id;
+    this.index = options.index;
+    this.id = options.id;
   }
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function checkSchema<S extends TSchema>(schema: S, value: unknown, field: string): Static<S> {
@@ -210,16 +212,9 @@ function toPlainJson(value: unknown, field: string): unknown {
   } catch (error) {
     if (error instanceof TaskError) throw error;
     // Inspecting hostile values (throwing getters or proxy traps) must fail closed, not escape as a raw error.
-    throw new TaskError(
-      "INVALID_ARGUMENTS",
-      field,
-      "must contain readable JSON values",
-      undefined,
-      undefined,
-      {
-        cause: error,
-      },
-    );
+    throw new TaskError("INVALID_ARGUMENTS", field, "must contain readable JSON values", {
+      cause: error,
+    });
   }
 }
 function cloneJsonValue(value: unknown, field: string, ancestors: Set<object>): unknown {
@@ -279,10 +274,10 @@ export function validateTaskFields(patch: TaskPatch, field: string): void {
  * against the branch its `action` names so the error points at the real problem.
  */
 function checkOperations(value: unknown): void {
-  const operations = isPlainObject(value) ? value.operations : undefined;
+  const operations = isRecord(value) ? value.operations : undefined;
   if (!Array.isArray(operations)) return;
   for (const [index, operation] of operations.entries()) {
-    if (!isPlainObject(operation)) continue;
+    if (!isRecord(operation)) continue;
     const field = `write/operations/${index}`;
     const branch =
       typeof operation.action === "string" && Object.hasOwn(OPERATION_SCHEMAS, operation.action)
@@ -297,9 +292,6 @@ function checkOperations(value: unknown): void {
       );
     checkSchema(branch, operation, field);
   }
-}
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function parseWrite(value: unknown): WriteInput {

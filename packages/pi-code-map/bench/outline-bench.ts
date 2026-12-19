@@ -2,10 +2,10 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { formatAnchoredLine } from "../src/core/hash.ts";
-import { DEFAULT_HASH_LEN, readUtf8TextFile, splitLines } from "../src/core/lines.ts";
+import { DEFAULT_HASH_LEN, formatAnchoredLine } from "../src/core/hash.ts";
+import { readUtf8TextFile, splitLines } from "../src/core/lines.ts";
 import { formatOutline, outlineFile } from "../src/core/outline.ts";
-import { readSlice } from "../src/core/slice.ts";
+import { planSlices, renderPlan } from "../src/core/slice.ts";
 
 interface TokenCounter {
   readonly label: string;
@@ -116,7 +116,11 @@ for (const file of targets) {
     .map((e) => e.qualifiedName);
   const sliceRes =
     sampleSyms.length > 0
-      ? await readSlice(file, { source: raw, symbols: sampleSyms, anchors: true, hashLen })
+      ? renderPlan(
+          await planSlices(file, { source: raw, symbols: sampleSyms, anchors: true, hashLen }),
+          Infinity,
+          Infinity,
+        )
       : { text: "" };
 
   const tokAnchored = tok.count(anchoredText);
