@@ -20,8 +20,6 @@ export interface CodemodeDistillOptions {
   readonly maxGrepChars?: number;
   /** Maximum characters for an embedded wide single line. */
   readonly maxLineChars?: number;
-  /** Optional directory for raw backups when embedded shell outputs are lossily distilled. */
-  readonly spillDir?: string;
   /** Optional shared per-tool-result spill batch so multiple text runs around images share one spill file. */
   readonly spillBatch?: SpillBatch;
   /**
@@ -193,7 +191,6 @@ interface EmbeddedShellConfig {
   readonly maxDiffChars?: number;
   readonly maxGrepChars?: number;
   readonly maxLineChars?: number;
-  readonly spillDir?: string;
   readonly skipShellDistill?: boolean;
 }
 
@@ -417,7 +414,6 @@ function maybeDistillShell(
     maxDiffChars: shellCfg.maxDiffChars,
     maxGrepChars: shellCfg.maxGrepChars,
     maxLineChars: shellCfg.maxLineChars,
-    spillDir: shellCfg.spillDir,
   });
   if (!d.changed) return { fragments: [body], distilledReady: false, hasPendingSpill: false };
   // Without knowing the executed command (Pi's shell envelope omits `command`), ESC bytes in stdout
@@ -1327,12 +1323,11 @@ export function distillCodemodeOutput(
   const headerMatch = HEADER_RE.exec(rawText);
   const header = headerMatch ? headerMatch[1] : "";
   const body = headerMatch ? rawText.slice(header.length) : rawText;
-  const spillBatch = options.spillBatch ?? createSpillBatch("codemode-shell", options.spillDir);
+  const spillBatch = options.spillBatch ?? createSpillBatch("codemode-shell");
   const shellCfg: EmbeddedShellConfig = {
     maxDiffChars: options.maxDiffChars,
     maxGrepChars: options.maxGrepChars,
     maxLineChars: options.maxLineChars,
-    spillDir: options.spillDir,
     skipShellDistill: options.skipShellDistill,
   };
 

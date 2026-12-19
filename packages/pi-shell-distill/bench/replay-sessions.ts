@@ -38,10 +38,7 @@ function createReplaySpillBatch(replaySpillDir: string): SpillBatch {
   return {
     path: prodPath,
     peekNextRef: () => remapRef(inner.peekNextRef()),
-    stage: (content: string) => {
-      const staged = inner.stage(content);
-      return { path: prodPath, sectionIndex: staged.sectionIndex, rawRef: remapRef(staged.rawRef) };
-    },
+    stage: (content: string) => inner.stage(content),
     commit: () => inner.commit(),
     rollback: () => inner.rollback(),
   };
@@ -471,7 +468,6 @@ try {
                   const res = distillCodemodeOutput(run, {
                     fullOutputPath: runIdx === 0 && !hasNonText ? fullOutputPath : undefined,
                     callerMaxOutputTokens,
-                    spillDir: replaySpillDir,
                     spillBatch: replayBatch,
                     allowPartialMarkerSequence,
                   });

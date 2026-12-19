@@ -1,5 +1,9 @@
 import { resolve } from "node:path";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import {
+  type ExtensionAPI,
+  type ExtensionContext,
+  getAgentDir,
+} from "@earendil-works/pi-coding-agent";
 import { readPluginConfig } from "../generated/config.ts";
 import {
   DEFAULT_MAX_DIFF_CHARS,
@@ -15,10 +19,9 @@ export interface ShellDistillConfig {
   readonly maxGrepChars: number;
   readonly maxLineChars: number;
   readonly maxCodemodeChars: number;
-  readonly spillDir?: string;
 }
 
-export const DEFAULT_CONFIG: ShellDistillConfig = {
+const DEFAULT_CONFIG: ShellDistillConfig = {
   enabled: true,
   unwrapCodemode: true,
   maxDiffChars: DEFAULT_MAX_DIFF_CHARS,
@@ -76,7 +79,23 @@ function readConfig(baseDir: string): Partial<ShellDistillConfig> | undefined {
   });
 }
 
-export function loadSettingsConfig(trustedCwd?: string): Partial<ShellDistillConfig> {
-  const project = trustedCwd ? readConfig(resolve(trustedCwd, ".pi")) : undefined;
-  return project ?? readConfig(getAgentDir()) ?? {};
+function loadConfig(trustedCwd: string | undefined): ShellDistillConfig {
+  const project = trustedCwd === undefined ? undefined : readConfig(resolve(trustedCwd, ".pi"));
+  return { ...DEFAULT_CONFIG, ...(project ?? readConfig(getAgentDir())) };
+}
+
+/** Reads the settings that apply to a context, once per session and trusted project. */
+export function createConfigReader(
+  pi: ExtensionAPI,
+): (ctx: ExtensionContext) => ShellDistillConfig {
+  const configByCwd = new Map<string | undefined, ShellDistillConfig>();
+  pi.on("session_start", () => configByCwd.clear());
+  return (ctx) => {
+    const key = ctx.isProjectTrusted() ? resolve(ctx.cwd) : undefined;
+    const cached = configByCwd.get(key);
+    if (cached !== undefined) return cached;
+    const config = loadConfig(key);
+    configByCwd.set(key, config);
+    return config;
+  };
 }

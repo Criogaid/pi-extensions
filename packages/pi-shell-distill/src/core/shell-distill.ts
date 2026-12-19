@@ -29,11 +29,6 @@ export interface ShellDistillOptions {
   readonly maxDiffChars?: number;
   readonly maxGrepChars?: number;
   readonly maxLineChars?: number;
-  readonly minInputChars?: number;
-  readonly minSaveChars?: number;
-  readonly minSaveRatio?: number;
-  /** Optional configured spill directory; commands reading files inside it bypass lossy distillation. */
-  readonly spillDir?: string;
   /** Optional normalized paths of host-reused backup files previously advertised in notices. */
   readonly extraSpillPaths?: ReadonlySet<string>;
 }
@@ -51,9 +46,9 @@ export interface ShellDistillResult {
 export const DEFAULT_MAX_DIFF_CHARS = 8_192;
 export const DEFAULT_MAX_GREP_CHARS = 10_240;
 export const DEFAULT_MAX_LINE_CHARS = 2_000;
-const DEFAULT_MIN_INPUT_CHARS = 400;
-const DEFAULT_MIN_SAVE_CHARS = 120;
-const DEFAULT_MIN_SAVE_RATIO = 0.12;
+const MIN_INPUT_CHARS = 400;
+const MIN_SAVE_CHARS = 120;
+const MIN_SAVE_RATIO = 0.12;
 
 function verbatim(text: string): ShellDistillResult {
   return {
@@ -75,9 +70,6 @@ export function distillShellOutput(
   options: ShellDistillOptions = {},
 ): ShellDistillResult {
   const originalChars = rawText.length;
-  const minInputChars = options.minInputChars ?? DEFAULT_MIN_INPUT_CHARS;
-  const minSaveChars = options.minSaveChars ?? DEFAULT_MIN_SAVE_CHARS;
-  const minSaveRatio = options.minSaveRatio ?? DEFAULT_MIN_SAVE_RATIO;
   const maxDiffChars = options.maxDiffChars ?? DEFAULT_MAX_DIFF_CHARS;
   const maxGrepChars = options.maxGrepChars ?? DEFAULT_MAX_GREP_CHARS;
   const maxLineChars = options.maxLineChars ?? DEFAULT_MAX_LINE_CHARS;
@@ -85,7 +77,7 @@ export function distillShellOutput(
   const segments = options.command ? parseCommandSegments(options.command) : [];
 
   // Never re-distill file-inspection commands reading back a spilled raw log (breaks circular raw-path loops).
-  if (isReadingSpillFile(segments, options.spillDir, options.extraSpillPaths)) {
+  if (isReadingSpillFile(segments, options.extraSpillPaths)) {
     return verbatim(rawText);
   }
 
@@ -145,7 +137,7 @@ export function distillShellOutput(
     }
   }
 
-  if (body.length + footer.length < minInputChars && stages.length === 0) {
+  if (body.length + footer.length < MIN_INPUT_CHARS && stages.length === 0) {
     return verbatim(rawText);
   }
 
@@ -223,7 +215,7 @@ export function distillShellOutput(
 
   // Only pure ANSI/CRLF cleanup without bare-CR overwrites is lossless.
   const onlyLosslessAnsi = stages.length === 1 && stages[0] === "ansi_cr";
-  if (!onlyLosslessAnsi && (saved < minSaveChars || ratio < minSaveRatio)) {
+  if (!onlyLosslessAnsi && (saved < MIN_SAVE_CHARS || ratio < MIN_SAVE_RATIO)) {
     return verbatim(rawText);
   }
 
