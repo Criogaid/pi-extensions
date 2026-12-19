@@ -13,6 +13,11 @@ export function isCommentOnlyLine(line: string): boolean {
   return false;
 }
 
+/** Spaces in place of every UTF-16 unit except line breaks. */
+function blank(text: string): string {
+  return text.replace(/[^\r\n]/g, " ");
+}
+
 /**
  * Mask lexical `/* ... *\/` block comments (and optionally `// ...` line comments) with spaces preserving
  * exact UTF-16 character offsets, while ignoring delimiters inside string/char/C++ raw-string literals.
@@ -97,10 +102,7 @@ export function maskLexicalComments(text: string, maskLineComments: boolean): st
         break;
       }
       if (maskLineComments) {
-        for (let k = i; k < end; k++) {
-          const c = text[k];
-          out += c === "\r" || c === "\n" ? c : " ";
-        }
+        out += blank(text.slice(i, end));
       } else {
         out += text.slice(i, end);
       }
@@ -111,10 +113,7 @@ export function maskLexicalComments(text: string, maskLineComments: boolean): st
     if (ch === "/" && text[i + 1] === "*") {
       const closeIdx = text.indexOf("*/", i + 2);
       const end = closeIdx === -1 ? n : closeIdx + 2;
-      for (let k = i; k < end; k++) {
-        const c = text[k];
-        out += c === "\r" || c === "\n" ? c : " ";
-      }
+      out += blank(text.slice(i, end));
       i = end;
       continue;
     }
