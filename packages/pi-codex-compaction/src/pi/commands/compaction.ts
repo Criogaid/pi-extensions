@@ -15,6 +15,7 @@ import {
   SettingsList,
   Text,
 } from "@earendil-works/pi-tui";
+import { sanitizeInline } from "../../generated/terminal-text.ts";
 import {
   type CompactionConfiguration,
   type CompactionSwitches,
@@ -71,14 +72,18 @@ function readSummaryModel(read: () => SummaryModel | undefined): SummaryState {
   try {
     return { value: read() };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) };
+    return { error: sanitizeInline(error instanceof Error ? error.message : String(error)) };
   }
+}
+
+function summaryLabel(summary: SummaryModel): string {
+  return sanitizeInline(`${summary.provider}/${summary.model} (${summary.thinkingLevel})`);
 }
 
 function describeSummaryModel(summary: SummaryModel | undefined): string {
   return summary === undefined
     ? "Text summaries use the chat model."
-    : `Text summaries use ${summary.provider}/${summary.model} (${summary.thinkingLevel}). The chat model is unchanged.`;
+    : `Text summaries use ${summaryLabel(summary)}. The chat model is unchanged.`;
 }
 
 async function chooseAction(
@@ -96,7 +101,7 @@ async function chooseAction(
       ? "Invalid"
       : summary.value === undefined
         ? CHAT_MODEL_LABEL
-        : `${summary.value.provider}/${summary.value.model} (${summary.value.thinkingLevel})`;
+        : summaryLabel(summary.value);
   const items: (SettingItem & { readonly id: SettingsAction })[] = [
     {
       id: "remote",
@@ -151,7 +156,7 @@ async function chooseAction(
 }
 
 function modelLabel(model: Model<Api>): string {
-  return `${model.provider}/${model.id} (${model.name})`;
+  return sanitizeInline(`${model.provider}/${model.id} (${model.name})`);
 }
 
 async function chooseModel(
@@ -165,15 +170,19 @@ async function chooseModel(
     );
     if (query === undefined) return undefined;
     const matches = fuzzyFilter([...models], query, modelLabel);
+    const labels = matches.map(modelLabel);
     const chosen = await ctx.ui.select("Choose the model for text summaries", [
       USE_CHAT_MODEL,
-      ...matches.map(modelLabel),
+      ...labels,
     ]);
     if (chosen === undefined) return undefined;
     if (chosen === USE_CHAT_MODEL) return USE_CHAT_MODEL;
-    const model = matches.find((candidate) => modelLabel(candidate) === chosen);
-    if (!model) throw new Error("Select a listed summary model");
-    return model;
+    // RPC returns the displayed label, not the model index. Never save an ambiguous match.
+    const index = labels.indexOf(chosen);
+    if (index < 0) throw new Error("Select a listed summary model");
+    if (index !== labels.lastIndexOf(chosen))
+      throw new Error("Several models share this label. Set summaryModel in the config file.");
+    return matches[index];
   }
   return ctx.ui.custom<ModelChoice | undefined>((tui, _theme, keys, done) => {
     const input = new Input();
@@ -190,8 +199,8 @@ async function chooseModel(
           },
           ...matches.map((model, index) => ({
             value: String(index),
-            label: model.id,
-            description: `${model.provider} · ${model.name}`,
+            label: sanitizeInline(model.id),
+            description: sanitizeInline(`${model.provider} · ${model.name}`),
           })),
         ],
         MAX_VISIBLE_MODELS,
@@ -242,9 +251,10 @@ async function chooseSummaryModel(
   if (model === undefined) return undefined;
   if (model === USE_CHAT_MODEL) return { value: undefined };
   const levels = getSupportedThinkingLevels(model);
-  const chosenLevel = await ctx.ui.select(`Thinking level for ${model.provider}/${model.id}`, [
-    ...levels,
-  ]);
+  const chosenLevel = await ctx.ui.select(
+    sanitizeInline(`Thinking level for ${model.provider}/${model.id}`),
+    [...levels],
+  );
   if (chosenLevel === undefined) return undefined;
   const thinkingLevel = levels.find((level) => level === chosenLevel);
   if (thinkingLevel === undefined) throw new Error("Select a supported summary thinking level");
@@ -258,7 +268,7 @@ async function configureCompaction(
 ): Promise<void> {
   if (!ctx.hasUI) {
     ctx.ui.notify(
-      `/${COMMAND_NAME} requires interactive or RPC mode; edit ${path} directly.`,
+      `/${COMMAND_NAME} requires interactive or RPC mode; edit ${sanitizeInline(path)} directly.`,
       "warning",
     );
     return;
@@ -301,7 +311,9 @@ export function registerCompactionCommand(
         await configureCompaction(path, ctx, onSaved);
       } catch (error) {
         ctx.ui.notify(
-          error instanceof Error ? error.message : "Could not configure compaction settings",
+          error instanceof Error
+            ? sanitizeInline(error.message)
+            : "Could not configure compaction settings",
           "error",
         );
       }

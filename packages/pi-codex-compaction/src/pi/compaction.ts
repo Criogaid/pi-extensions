@@ -11,6 +11,7 @@ import {
   type SessionProjection,
   type ToolInfo,
 } from "@earendil-works/pi-coding-agent";
+import { escapeControls, sanitizeInline } from "../generated/terminal-text.ts";
 import { prepareRetention, userItemOrigins } from "./retention-input.ts";
 import { buildReplacementHistory } from "./retention.ts";
 import {
@@ -187,7 +188,7 @@ export async function replayCheckpoint(
 }
 
 export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return escapeControls(error instanceof Error ? error.message : String(error));
 }
 
 class ConfiguredSummaryModelError extends Error {
@@ -281,7 +282,9 @@ export function createCompactionRun(
               );
             }
             ctx.ui.notify(
-              `Using Pi text compaction with ${model.provider}/${model.id} (${thinkingLevel}).`,
+              sanitizeInline(
+                `Using Pi text compaction with ${model.provider}/${model.id} (${thinkingLevel}).`,
+              ),
               "info",
             );
           },
@@ -501,7 +504,9 @@ export async function compactRemotely(
         announced = true;
         if (ctx.hasUI)
           ctx.ui.notify(
-            `Starting Codex Remote Compaction V2 for ${supported.identity.provider}/${supported.identity.modelId}.`,
+            sanitizeInline(
+              `Starting Codex Remote Compaction V2 for ${supported.identity.provider}/${supported.identity.modelId}.`,
+            ),
             "info",
           );
       },

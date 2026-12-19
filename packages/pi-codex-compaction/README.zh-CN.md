@@ -64,6 +64,8 @@ pi install ./packages/pi-codex-compaction
 
 ## 配置
 
+菜单和压缩完成提示会去掉终端控制符，将模型名称显示在一行内。请求和保存的设置仍使用原始模型 ID。如果两个模型的显示名称完全相同，RPC 无法区分它们，请在配置文件中直接设置 `summaryModel`。
+
 配置可选。`/codex-compaction` 菜单会立即保存修改。手动编辑时，使用 Pi 已配置的服务商和模型 ID，保存后执行 `/reload` 刷新对话设置。
 
 | 作用域 | 路径 |

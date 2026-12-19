@@ -64,6 +64,8 @@ The [protocol guide](docs/protocols.md) explains the clocks, time budgets and pr
 
 ## Configuration
 
+The menu and completion notices keep model names on one line and remove terminal controls. Requests and saved settings still use the original model IDs. If two models share a display label, set `summaryModel` in the configuration file instead of selecting that label over RPC.
+
 Configuration is optional. The `/codex-compaction` menu saves changes immediately. For manual edits, use provider and model IDs already configured in Pi, then run `/reload` to refresh chat settings.
 
 | Scope | Path |

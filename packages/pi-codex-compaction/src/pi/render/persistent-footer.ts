@@ -1,11 +1,6 @@
 import { FooterComponent, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import {
-  Container,
-  stripTerminalSequences,
-  truncateToWidth,
-  visibleWidth,
-  type TUI,
-} from "@earendil-works/pi-tui";
+import { Container, truncateToWidth, visibleWidth, type TUI } from "@earendil-works/pi-tui";
+import { sanitizeInline } from "../../generated/terminal-text.ts";
 
 const STATUS_KEY = "codex-persistent";
 const PROBE_KEY = `${STATUS_KEY}-footer-probe`;
@@ -39,8 +34,10 @@ export function createPersistentFooter(ctx: ExtensionContext): {
 
     if (native) {
       const footer = native;
-      const modelPrefix = `${model.id} • `;
-      const providerPrefix = `(${model.provider}) `;
+      const rawModelPrefix = `${model.id} • `;
+      const modelPrefix = sanitizeInline(rawModelPrefix);
+      const rawProviderPrefix = `(${model.provider}) `;
+      const providerPrefix = sanitizeInline(rawProviderPrefix);
       ui.setFooter((tui) => {
         nativeTui = tui;
         return {
@@ -52,13 +49,13 @@ export function createPersistentFooter(ctx: ExtensionContext): {
             // The native footer pads the model on the left and dims the entire
             // right side together. Keep both the stats and the terminal styling.
             const line = lines[1];
-            const modelStart = line.indexOf(modelPrefix);
+            const modelStart = line.indexOf(rawModelPrefix);
             if (modelStart < 0) return lines;
-            const hasProvider = line.slice(0, modelStart).endsWith(providerPrefix);
-            const start = hasProvider ? modelStart - providerPrefix.length : modelStart;
+            const hasProvider = line.slice(0, modelStart).endsWith(rawProviderPrefix);
+            const start = hasProvider ? modelStart - rawProviderPrefix.length : modelStart;
             const left = line.slice(0, start).trimEnd();
             const available = width - visibleWidth(left) - MIN_MODEL_PADDING;
-            const label = stripTerminalSequences(line.slice(modelStart));
+            const label = sanitizeInline(line.slice(modelStart));
             const route = label.indexOf(" →", modelPrefix.length);
             const suffix = route < 0 ? "" : label.slice(route);
             let replacement = modelPrefix + text + suffix;
@@ -69,7 +66,8 @@ export function createPersistentFooter(ctx: ExtensionContext): {
               replacement = providerPrefix + replacement;
             }
             const padding = " ".repeat(available + MIN_MODEL_PADDING - visibleWidth(replacement));
-            lines[1] = left + padding + replacement + line.slice(modelStart + label.length);
+            // Sanitizing changes the label length. Copying the raw tail could restore controls.
+            lines[1] = left + padding + replacement + "\x1b[0m";
             return lines;
           },
           dispose() {
