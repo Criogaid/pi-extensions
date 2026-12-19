@@ -15,8 +15,8 @@ import { causeOf, describeThrown } from "./report-cause.ts";
 import { reportOf, reportResult, describeFailure, renderReport, runTool } from "./report.ts";
 import { formatByteSize, MAX_UNNARROWED_SCAN_BYTES } from "./budgets.ts";
 import { DEFAULT_OUTPUT_BUDGETS } from "./tool-factories.testing.ts";
+import { ERROR_DEFINITIONS } from "../core/report-facts.ts";
 import {
-  ERROR_DEFINITIONS,
   OUTCOME_NEXT,
   SCRIPT_OUTPUT_SCHEMAS,
   type Report,

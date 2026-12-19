@@ -63,8 +63,8 @@ test("model capacity changes → read and grep grow and shrink without re-regist
     configure: (pi) => hashlineEdit(pi),
   });
   const path = join(cwd, "large-row.txt");
-  const smallBudget = outputBudgetsFor(65_536);
-  const largeBudget = outputBudgetsFor(1_048_576);
+  const smallBudget = outputBudgetsFor(4_096);
+  const largeBudget = outputBudgetsFor(131_072);
   const text = "中文🙂".repeat(
     Math.floor((smallBudget.readBytes + largeBudget.readBytes) / (2 * Buffer.byteLength("中文🙂"))),
   );
@@ -72,28 +72,30 @@ test("model capacity changes → read and grep grow and shrink without re-regist
   const tool = session.getToolDefinition("read");
   assert.ok(tool);
   const ctx = session.extensionRunner.createToolContext("read-budget", undefined);
-  await session.setModel({ ...model, id: "small", contextWindow: 65_536 });
+  await session.setModel({ ...model, id: "small", contextWindow: 4_096 });
   const small = await callTool(tool, { path, anchors: true }, { ctx });
   const smallReport = reportOf(small, "read");
   assert.ok(smallReport?.lineTooLong);
-  await session.setModel({ ...model, id: "large", contextWindow: 1_048_576 });
+  await session.setModel({ ...model, id: "large", contextWindow: 131_072 });
   const large = await callTool(tool, { path, anchors: true }, { ctx });
   const largeReport = reportOf(large, "read");
   assert.ok(largeReport);
   assert.equal(largeReport.lineTooLong, undefined);
   assert.equal(large.content[0].type, "text");
   assert.ok(large.content[0].text.includes(text));
-  await session.setModel({ ...model, id: "small", contextWindow: 65_536 });
+  await session.setModel({ ...model, id: "small", contextWindow: 4_096 });
   const smallAgain = await callTool(tool, { path, anchors: true }, { ctx });
-  assert.equal(reportOf(smallAgain, "read")?.lineTooLong, smallReport?.lineTooLong);
+  assert.deepEqual(reportOf(smallAgain, "read"), smallReport);
+  assert.deepEqual(smallAgain.content, small.content);
   const grep = session.getToolDefinition("grep");
   assert.ok(grep);
+  await session.setModel({ ...model, id: "grep-small", contextWindow: 65_536 });
   const smallSearch = await callTool(
     grep,
     { path, pattern: "中文", literal: true, anchors: true },
     { ctx },
   );
-  await session.setModel({ ...model, id: "large", contextWindow: 1_048_576 });
+  await session.setModel({ ...model, id: "grep-large", contextWindow: 1_048_576 });
   const largeSearch = await callTool(
     grep,
     { path, pattern: "中文", literal: true, anchors: true },

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import type { ArgumentIssue, Report } from "./report-schema.ts";
+import type { ArgumentIssue } from "../core/report-facts.ts";
+import type { Report } from "./report-schema.ts";
 
 type ArgumentRejection = Omit<Report, "tool" | "path"> & {
   error: "INVALID_ARGUMENTS";

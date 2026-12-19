@@ -2,8 +2,7 @@ import { Worker } from "node:worker_threads";
 import { runRegexReplacements } from "./replace-regex.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import { applyEdits } from "../core/apply.ts";
@@ -14,9 +13,8 @@ import { createAnchorFormatter } from "./anchor-format.ts";
 import { formatArgumentError } from "./argument-error.ts";
 import { formatByteSize, leadingEntriesWithin, outputBudgetsFor } from "./budgets.ts";
 import { DEFAULT_CONFIG } from "./tool-factories.testing.ts";
-import { makeEditOverride } from "./tool-factories.testing.ts";
+import hashlineEdit from "../index.ts";
 import { describeEditFailure } from "./failure-context.ts";
-import { modelBudgets } from "./model-budgets.ts";
 import { describeMutationFailure } from "./mutation-result.ts";
 import { reportOf } from "./report.ts";
 import { workerFailure } from "./report-cause.ts";
@@ -146,13 +144,16 @@ test("worker error reaches the tool → text is bounded once using the selected 
 });
 
 test("model switches while a mutation waits → failure uses its starting budget snapshot", async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), "hashline-budget-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const path = join(dir, "queued.txt");
+  const { session, cwd, model } = await openTestSession(t, {
+    tools: ["edit"],
+    configure: hashlineEdit,
+  });
+  const path = join(cwd, "queued.txt");
   const text = "中文🙂".repeat(800);
   await writeFile(path, text);
-  const { session, model } = await openTestSession(t, { cwd: dir, tools: [] });
-  const budgets = modelBudgets(session.extensionRunner.createContext());
+  const edit = session.getToolDefinition("edit");
+  assert.ok(edit);
+  const ctx = session.extensionRunner.createToolContext("edit-budget", undefined);
   await session.setModel({ ...model, id: "small", contextWindow: 65_536 });
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -162,25 +163,16 @@ test("model switches while a mutation waits → failure uses its starting budget
   });
   await entered.promise;
   try {
-    const running = callTool(makeEditOverride(dir, DEFAULT_CONFIG, undefined, budgets), {
-      path,
-      steps: [{ action: "delete", anchor: `1#${wrongHash(text)}` }],
-    });
+    const args = { path, steps: [{ action: "delete", anchor: `1#${wrongHash(text)}` }] };
+    const running = callTool(edit, args, { ctx });
     await session.setModel({ ...model, id: "large", contextWindow: 1_048_576 });
-    assert.equal(budgets().readBytes, large.readBytes);
     release.resolve();
     const report = reportOf(await running, "edit");
     const omitted = report?.failures?.[0];
     assert.ok(omitted && "notShown" in omitted);
     assert.ok(omitted.notShown);
     assert.equal("observed" in omitted, false);
-    const next = reportOf(
-      await callTool(makeEditOverride(dir, DEFAULT_CONFIG, undefined, budgets), {
-        path,
-        steps: [{ action: "delete", anchor: `1#${wrongHash(text)}` }],
-      }),
-      "edit",
-    );
+    const next = reportOf(await callTool(edit, args, { ctx }), "edit");
     const shown = next?.failures?.[0];
     assert.ok(shown && "observed" in shown);
     assert.equal(shown.observed, createAnchorFormatter(DEFAULT_CONFIG.hashLen).row(1, text));

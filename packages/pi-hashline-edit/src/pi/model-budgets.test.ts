@@ -2,28 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MAX_CONTENT_KIB, outputBudgetsFor } from "./budgets.ts";
 import { DEFAULT_OUTPUT_BUDGETS } from "./tool-factories.testing.ts";
-import { openTestSession } from "../testing/session.testing.ts";
-import { modelBudgets } from "./model-budgets.ts";
-
-test("session start and model selection → budgets follow the live model", async (t) => {
-  const { session, model } = await openTestSession(t, { tools: [] });
-  const get = modelBudgets(session.extensionRunner.createContext());
-  assert.deepEqual(get(), outputBudgetsFor(model.contextWindow));
-  const selected = { ...model, id: "small", contextWindow: 65_536 };
-  await session.setModel(selected);
-  const small = get();
-  assert.ok(Object.isFrozen(small));
-  assert.deepEqual(small, outputBudgetsFor(selected.contextWindow));
-  selected.contextWindow = 1_048_576;
-  const large = get();
-  assert.deepEqual(large, outputBudgetsFor(selected.contextWindow));
-  assert.ok(large.readBytes > small.readBytes);
-  assert.ok(large.blockBytes > small.blockBytes);
-  assert.ok(large.fieldBytes > small.fieldBytes);
-  assert.ok(large.grepPreviewUnits > small.grepPreviewUnits);
-  await session.setModel({ ...model, id: "small-again", contextWindow: 65_536 });
-  assert.deepEqual(get(), small);
-});
 
 test("unknown or invalid model capacity → bounded defaults are used", () => {
   assert.deepEqual(DEFAULT_OUTPUT_BUDGETS, {
