@@ -4,7 +4,6 @@ import { COLLAPSE_KEY_OFF, type TaskSettings } from "../config.ts";
 import { formatError, type SessionCtx, sessionIdOf, unlessStale } from "../host.ts";
 import { panelTasks } from "../model.ts";
 import { TASK_WRITE } from "../names.ts";
-import { replayFromBranch } from "../persistence.ts";
 import type { TodoOverlay } from "../render/overlay.ts";
 import {
   isStaleOverlayModuleError,
@@ -14,11 +13,10 @@ import {
 import {
   clearForeground,
   evictSession,
-  failSession,
   getForeground,
   getForegroundState,
   setForeground,
-  setTaskState,
+  restoreTaskState,
 } from "../store.ts";
 
 /** Delay before pre-warming the overlay module, so Pi's startup work settles first. */
@@ -69,10 +67,8 @@ export function registerTaskPanel(
   function restore(ctx: SessionCtx): string | undefined {
     return unlessStale(() => {
       const id = sessionIdOf(ctx);
-      try {
-        setTaskState(id, replayFromBranch(ctx.sessionManager.getBranch()));
-      } catch (error) {
-        failSession(id, error instanceof Error ? error : new Error(String(error)));
+      const error = restoreTaskState(id, ctx.sessionManager);
+      if (error) {
         if (id === getForeground()) {
           uiGeneration++;
           overlay?.dispose();

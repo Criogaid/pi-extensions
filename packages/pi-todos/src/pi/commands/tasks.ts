@@ -1,10 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { sanitizeInline } from "../../generated/terminal-text.ts";
-import { sessionIdOf } from "../host.ts";
 import { openBlockers, type TaskState } from "../model.ts";
 import { formatCommandLine, formatCountsHeader, formatTaskDetails } from "../render/format.ts";
 import { LIMITS, TaskError } from "../schema.ts";
-import { getForegroundState, getTaskState } from "../store.ts";
+import { getForegroundState, openTaskSession } from "../store.ts";
 
 const COMMAND_NAME = "tasks";
 
@@ -32,7 +31,7 @@ export function registerTasksCommand(pi: ExtensionAPI): void {
       }
       let state: TaskState;
       try {
-        state = getTaskState(sessionIdOf(ctx));
+        state = openTaskSession(ctx).state;
       } catch (error) {
         // A failed restoration blocks task access; report it as the tools do instead of throwing from the command.
         if (!(error instanceof TaskError)) throw error;

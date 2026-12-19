@@ -157,7 +157,7 @@ On upgrade, settings migrate from `~/.config/pi-todos/config.json` or `$XDG_CONF
 
 ## How it works
 
-Each change saves one snapshot on the current branch before updating the live plan. Reads and batches with no net change save nothing. Child and headless sessions have their own state. Only the foreground terminal session controls the panel.
+Each change saves one snapshot on the current branch before updating the live plan. Reads and batches with no net change save nothing. Child and headless sessions have their own state. In SDK sessions, the first task call restores the branch even if the host hasn’t called `bindExtensions()`. Only the foreground terminal session controls the panel.
 
 With `taskContext` enabled, Pi finds the first write whose result is still visible and uses the last snapshot before it. Nested call IDs identify the enclosing tool even if its diagnostic call list is incomplete. Pi places this view after the last compaction summary, or first if there is none. Appending messages leaves this shared prefix intact.
 

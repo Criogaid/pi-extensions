@@ -4,7 +4,6 @@ import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import type { Guidance, GuidanceFields } from "../config.ts";
-import { sessionIdOf } from "../host.ts";
 import {
   applyOperations,
   type ReadResult,
@@ -30,7 +29,7 @@ import {
   WriteResultSchema,
   WriteSchema,
 } from "../schema.ts";
-import { getTaskState, setTaskState } from "../store.ts";
+import { openTaskSession, setTaskState } from "../store.ts";
 
 const DEFAULT_GUIDANCE: Record<TaskToolName, Required<GuidanceFields>> = {
   [TASK_READ]: {
@@ -95,8 +94,8 @@ export function registerTaskTools(pi: ExtensionAPI, guidance: Guidance = {}): vo
     async execute(toolCallId, params, signal, _onUpdate, ctx) {
       let state: TaskState | undefined;
       try {
-        const sessionId = sessionIdOf(ctx);
-        state = getTaskState(sessionId);
+        const session = openTaskSession(ctx);
+        state = session.state;
         if (signal?.aborted)
           throw new TaskError("ABORTED", "request", "was aborted before committing");
         // No await between evaluation, persistence, and publication: nested calls cannot interleave.
@@ -109,7 +108,7 @@ export function registerTaskTools(pi: ExtensionAPI, guidance: Guidance = {}): vo
               cause: error,
             });
           }
-          setTaskState(sessionId, candidate.state);
+          setTaskState(session.id, candidate.state);
         }
         return resultOf(candidate.result);
       } catch (error) {
@@ -132,7 +131,7 @@ export function registerTaskTools(pi: ExtensionAPI, guidance: Guidance = {}): vo
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       let state: TaskState | undefined;
       try {
-        state = getTaskState(sessionIdOf(ctx));
+        state = openTaskSession(ctx).state;
         return resultOf(readTasks(state, params));
       } catch (error) {
         return failure(error, state);
