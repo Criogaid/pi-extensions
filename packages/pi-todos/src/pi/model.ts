@@ -17,16 +17,11 @@ import {
   type WriteResultSchema,
 } from "./schema.ts";
 
-export type { Task, TaskStatus } from "./schema.ts";
-
 export interface TaskState {
   readonly tasks: readonly Task[];
   readonly highWaterMark: number;
 }
 export const EMPTY_STATE: TaskState = { tasks: [], highWaterMark: 0 };
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function findTask(state: TaskState, id: string): Task | undefined {
   return state.tasks.find((task) => task.id === id);
 }
@@ -57,13 +52,9 @@ export function readTasks(state: TaskState, input: ReadInput): ReadResult {
     const selected = input.ids.map((id) => {
       const task = findTask(state, id);
       if (!task)
-        throw new TaskError(
-          "NOT_FOUND",
-          "ids",
-          `task does not exist; use ${TASK_READ} summary`,
-          undefined,
+        throw new TaskError("NOT_FOUND", "ids", `task does not exist; use ${TASK_READ} summary`, {
           id,
-        );
+        });
       return { ...structuredClone(task), blockedBy: openBlockers(state, task) };
     });
     const tasks: DetailPage["tasks"][number][] = [];
@@ -133,8 +124,7 @@ export function validateTaskSize(task: Task, operationIndex?: number): void {
       "INVALID_ARGUMENTS",
       "task",
       `serialized task must fit ${LIMITS.taskJsonChars} characters`,
-      operationIndex,
-      task.id,
+      { index: operationIndex, id: task.id },
     );
 }
 
@@ -153,8 +143,7 @@ export function validateGraph(state: TaskState): void {
           "INVALID_GRAPH",
           "dependsOn",
           "prerequisites must exist and differ from the task",
-          undefined,
-          task.id,
+          { id: task.id },
         );
       const rows = dependents.get(id) ?? [];
       rows.push(task.id);
@@ -205,7 +194,7 @@ function resolveTask(
       "NOT_FOUND",
       field,
       `ref "${entry}" must be created earlier in this request`,
-      operationIndex,
+      { index: operationIndex },
     );
   const current = tasks.find((task) => task.id === targetId);
   // A ref names a task created in this request; a numeric ID must predate it.
@@ -216,8 +205,7 @@ function resolveTask(
       byRef
         ? `ref "${entry}" names a task already deleted in this request`
         : `ID must exist before this request and not have been deleted${REF_HINT}`,
-      operationIndex,
-      byRef ? undefined : entry,
+      { index: operationIndex, ...(!byRef && { id: entry }) },
     );
   return current;
 }
@@ -251,14 +239,13 @@ export function applyOperations(
       : requested;
     if (operation.action === "create") {
       if (operation.ref !== undefined && refs.has(operation.ref))
-        throw new TaskError(
-          "INVALID_ARGUMENTS",
-          "ref",
-          "must be unique within the request",
-          operationIndex,
-        );
+        throw new TaskError("INVALID_ARGUMENTS", "ref", "must be unique within the request", {
+          index: operationIndex,
+        });
       if (!Number.isSafeInteger(++highWaterMark))
-        throw new TaskError("INVALID_ARGUMENTS", "id", "task ID space exhausted", operationIndex);
+        throw new TaskError("INVALID_ARGUMENTS", "id", "task ID space exhausted", {
+          index: operationIndex,
+        });
       const task = patchTask(
         {
           id: String(highWaterMark),

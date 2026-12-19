@@ -1,12 +1,15 @@
 /**
- * Read model choices on every use. The nearest trusted project config replaces whole user entries
+ * The models subagents can run on: references to Pi's models, and the choices the user set up.
+ *
+ * Choices are read on every use. The nearest trusted project config replaces whole user entries
  * for matching models, so edits apply to the next turn.
  */
 
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import type { Api, Model } from "@earendil-works/pi-ai";
+import { getAgentDir, type ModelRegistry } from "@earendil-works/pi-coding-agent";
 import { projectConfigDirs } from "./agents.ts";
 import { SubagentError } from "./errors.ts";
 import { pluginConfigPath, readPluginConfig } from "../generated/config.ts";
@@ -122,4 +125,27 @@ export function modelsPrompt(
     `Models the user set up for ${SUBAGENT_TOOL} runs, with what each is good for. For each new run, choose the one that fits what its task needs (how much it reads, how costly a wrong answer is, whether you wait for it) and give it as model. A model listed with a thinking level runs at that level unless the run or its agent gives one.`,
     ...lines,
   ].join("\n");
+}
+
+/** Accepts `provider/id` or a bare id (which may contain `/`) that names exactly one available model. */
+export function resolveModel(registry: ModelRegistry, ref: string): Model<Api> {
+  const available = registry.getAvailable();
+  const exact = available.find((m) => modelRef(m) === ref);
+  if (exact) return exact;
+  const matches = available.filter((m) => m.id === ref);
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1) {
+    throw new SubagentError(
+      "AMBIGUOUS_MODEL",
+      `Model "${ref}" is ambiguous: ${matches.map(modelRef).join(", ")}. Use provider/id.`,
+      { model: ref },
+    );
+  }
+  throw new SubagentError("UNKNOWN_MODEL", `Unknown or unavailable model "${ref}".`, {
+    model: ref,
+  });
+}
+
+export function modelRef(model: Model<Api>): string {
+  return `${model.provider}/${model.id}`;
 }

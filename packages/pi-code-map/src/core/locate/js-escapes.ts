@@ -1,4 +1,4 @@
-import { ensureCaseFoldTables, foldCase } from "./case-fold.ts";
+import { caseFoldTables, foldCase } from "./case-fold.ts";
 import { escapeRegex } from "./query.ts";
 
 export function buildJsUnicodeEscapeScanRegex(ident: string): string | null {
@@ -7,7 +7,7 @@ export function buildJsUnicodeEscapeScanRegex(ident: string): string | null {
   if (!/^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u.test(body)) {
     return null;
   }
-  const { equivByFold: caseEquiv } = ensureCaseFoldTables();
+  const { equivByFold: caseEquiv } = caseFoldTables();
   const allChars = [...body];
   const chars = allChars.length > 128 ? allChars.slice(0, 64) : allChars;
   const parts: string[] = hasPrivateHash ? ["#"] : [];

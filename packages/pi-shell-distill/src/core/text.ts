@@ -3,6 +3,18 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** The JSON object a line holds, or null when it holds anything else. */
+export function parseJsonRecordLine(line: string): Record<string, unknown> | null {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function sliceHeadSafe(s: string, maxUnits: number): string {
   if (maxUnits <= 0) return "";
   if (maxUnits >= s.length) return s;

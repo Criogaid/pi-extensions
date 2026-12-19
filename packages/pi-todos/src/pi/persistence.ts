@@ -1,7 +1,7 @@
 /** Full branch snapshots are the only durable task state. Unsupported data fails closed. */
 import { Type } from "typebox";
-import { EMPTY_STATE, isRecord, type TaskState, validateGraph, validateTaskSize } from "./model.ts";
-import { TaskError, TaskSchema, validate, validateTaskFields } from "./schema.ts";
+import { EMPTY_STATE, type TaskState, validateGraph, validateTaskSize } from "./model.ts";
+import { isRecord, TaskError, TaskSchema, validate, validateTaskFields } from "./schema.ts";
 
 export const TASKS_SNAPSHOT_TYPE = "pi-todos-tasks";
 export const TASKS_SNAPSHOT_VERSION = 2;
@@ -41,12 +41,17 @@ export function decodeSnapshot(data: unknown): TaskState {
   validateGraph(snapshot);
   return { tasks: snapshot.tasks, highWaterMark: snapshot.highWaterMark };
 }
+/** The task snapshots of a branch, oldest first. */
+export function* snapshotEntries(
+  branch: Iterable<unknown>,
+): Generator<{ readonly data: unknown; readonly timestamp: unknown }> {
+  for (const entry of branch) {
+    if (isRecord(entry) && entry.type === "custom" && entry.customType === TASKS_SNAPSHOT_TYPE)
+      yield { data: entry.data, timestamp: entry.timestamp };
+  }
+}
 export function replayFromBranch(branch: Iterable<unknown>): TaskState {
   let result = EMPTY_STATE;
-  for (const entry of branch) {
-    if (!isRecord(entry) || entry.type !== "custom" || entry.customType !== TASKS_SNAPSHOT_TYPE)
-      continue;
-    result = decodeSnapshot(entry.data);
-  }
+  for (const { data } of snapshotEntries(branch)) result = decodeSnapshot(data);
   return result;
 }

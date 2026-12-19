@@ -19,7 +19,7 @@
 
 ## Installation
 
-Requires Pi 1.5.0 or later.
+Requires Pi 1.5.0 or later; an older Pi stops at load with an error stating this.
 
 This plugin is not yet on npm. Install from source with Node.js 24 and npm 11.
 

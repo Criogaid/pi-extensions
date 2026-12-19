@@ -34,9 +34,12 @@ export function buildDottedIRegex(s: string): string | null {
   return rx;
 }
 
-let cachedBmpCaseEquivMap: Map<string, number[]> | null = null;
+interface CaseFoldTables {
+  readonly equivByFold: ReadonlyMap<string, readonly number[]>;
+  readonly foldByCp: ReadonlyMap<number, string>;
+}
 
-let cachedSimpleFoldTable: Map<number, string> | null = null;
+let cachedTables: CaseFoldTables | undefined;
 
 /**
  * Build complete BMP 1-to-1 Unicode simple case-folding equivalence classes verified directly against
@@ -44,13 +47,12 @@ let cachedSimpleFoldTable: Map<number, string> | null = null;
  * `µ` <-> `μ`, `ǅ` <-> `ǆ`/`Ǆ`, `ﬅ` <-> `ﬆ`, while keeping `İ`, `ı`, and `ß` distinct).
  * Shared by candidate discovery and definition ranking so they never disagree (~8ms once per process).
  */
-export function ensureCaseFoldTables(): {
-  equivByFold: Map<string, number[]>;
-  foldByCp: Map<number, string>;
-} {
-  if (cachedBmpCaseEquivMap && cachedSimpleFoldTable) {
-    return { equivByFold: cachedBmpCaseEquivMap, foldByCp: cachedSimpleFoldTable };
-  }
+export function caseFoldTables(): CaseFoldTables {
+  cachedTables ??= buildCaseFoldTables();
+  return cachedTables;
+}
+
+function buildCaseFoldTables(): CaseFoldTables {
   const byKey = new Map<string, number[]>();
   for (let cp = 0x41; cp <= 0xffff; cp++) {
     if (cp >= 0xd800 && cp <= 0xdfff) continue;
@@ -93,15 +95,13 @@ export function ensureCaseFoldTables(): {
       equivByFold.set(canon, cls);
     }
   }
-  cachedBmpCaseEquivMap = equivByFold;
-  cachedSimpleFoldTable = foldByCp;
   return { equivByFold, foldByCp };
 }
 
 /** Case-fold `s` consistently with JS `/iu` 1-to-1 simple case-folding (never expanding U+0130 `İ` to 2 chars). */
 export function foldCase(s: string): string {
   if (/^[\x00-\x7f]*$/.test(s)) return s.toLowerCase();
-  const { foldByCp } = ensureCaseFoldTables();
+  const { foldByCp } = caseFoldTables();
   let out = "";
   for (const ch of s) {
     // biome-ignore lint/style/noNonNullAssertion: a character produced by string iteration is never empty.

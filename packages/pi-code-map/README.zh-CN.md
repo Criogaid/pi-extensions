@@ -19,7 +19,7 @@
 
 ## 安装
 
-需要 Pi 1.5.0 或更高版本。Code Map 尚未发布到 npm，请用 Node.js 24 和 npm 11 从源码安装。
+需要 Pi 1.5.0 或更高版本，版本过低时扩展会在加载时报错并停止。Code Map 尚未发布到 npm，请用 Node.js 24 和 npm 11 从源码安装。
 
 ```sh
 git clone https://github.com/Criogaid/pi-extensions.git

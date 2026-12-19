@@ -4,7 +4,7 @@ import type { ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent"
 import { type TUI, truncateToWidth } from "@earendil-works/pi-tui";
 import { UI_KEY } from "../names.ts";
 import { formatRunGlance, formatToolCall, inlineText, statusIcon } from "./cards.ts";
-import { preview } from "../report.ts";
+import { preview } from "../../core/text.ts";
 import type { SubagentRegistry } from "../runner.ts";
 
 /**

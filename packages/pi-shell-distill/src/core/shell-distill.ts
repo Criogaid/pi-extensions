@@ -1,4 +1,4 @@
-import { cleanTerminalTextDetailed, stripAnsiOnly } from "./ansi.ts";
+import { cleanTerminalText, stripAnsiOnly } from "./ansi.ts";
 import {
   classifyFileInspection,
   isCompilerSegment,
@@ -117,7 +117,7 @@ export function distillShellOutput(
       stages.push("ansi_diff");
     }
   } else {
-    const cleanRes = cleanTerminalTextDetailed(rawBody);
+    const cleanRes = cleanTerminalText(rawBody);
     body = cleanRes.text;
     if (cleanRes.changed) {
       // `git log` / `git show` with `--color=always` can mix Git color codes with literal ESC bytes in commit

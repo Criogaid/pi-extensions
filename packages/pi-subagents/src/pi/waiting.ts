@@ -12,18 +12,15 @@ import {
   type DirectBodyBlock,
   formatActiveManifestLine,
   formatFinishedDirectRun,
-  oneLine,
   projectWaitRun,
   renderAttributedBodies,
   type SubagentDetails,
   snapshot,
 } from "./report.ts";
-import {
-  type ActiveRun,
-  lostMemoryHistoryMessage,
-  type RunRecord,
-  type SubagentRegistry,
-} from "./runner.ts";
+import { oneLine } from "../core/text.ts";
+import type { ActiveRun, RunRecord } from "./run.ts";
+import type { SubagentRegistry } from "./runner.ts";
+import { lostMemoryHistoryMessage } from "./session.ts";
 import type { SessionSpec } from "./spec.ts";
 
 type RequestedSlot =

@@ -7,7 +7,7 @@
  */
 
 import type { Usage } from "@earendil-works/pi-ai";
-import type { ActiveRun, RunRecord } from "./runner.ts";
+import type { ActiveRun, RunRecord } from "./run.ts";
 import { addUsage, emptyUsage } from "./usage.ts";
 
 export type WaitMode = "all" | "any";

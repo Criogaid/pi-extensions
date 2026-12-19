@@ -11,7 +11,8 @@ import { mcpReach } from "../mcp.ts";
 import { CONTROL_TOOL, SUBAGENT_TOOL } from "../names.ts";
 import { SubagentOutputSchema } from "../output.ts";
 import { inlineText, renderRuns } from "../render/cards.ts";
-import { oneLine, preview, type SubagentDetails, snapshot } from "../report.ts";
+import { oneLine, preview } from "../../core/text.ts";
+import { type SubagentDetails, snapshot } from "../report.ts";
 import { MAX_CONCURRENT_RUNS, type SubagentRegistry } from "../runner.ts";
 import { type NewRun, RunSchema, resolveSpec, resolveTools, runTarget } from "../spec.ts";
 

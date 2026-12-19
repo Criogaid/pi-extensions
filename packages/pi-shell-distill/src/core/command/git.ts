@@ -20,6 +20,97 @@ function parseGitColorMode(raw: string): GitColorMode | null {
   return null;
 }
 
+// Git subcommand options that consume a required detached next argv: diff options follow Git's
+// parse-options unambiguous prefix rules (empirically verified against Git 2.52), while revision
+// options (`git log`/`show`) require exact spelling; optional-attached flags (`--abbrev`, `--unified`,
+// `--pretty`, `--notes`, `--branches`, `--tags`, `--remotes`, `--word-diff`, `--format`, `-X`) are excluded.
+const GIT_SHORT_VALUE_OPTS = new Set(["-I", "-S", "-G", "-O", "-L", "-n"]);
+const GIT_LONG_VALUE_OPTS: ReadonlyArray<readonly [string, number]> = [
+  ["--ignore-matching-lines", 10], // --ignore-m...
+  ["--output", 8], // exact (--output-indicator-* shares --output-)
+  ["--find-object", 8], // --find-o...
+  ["--src-prefix", 4], // --sr...
+  ["--dst-prefix", 4], // --ds...
+  ["--line-prefix", 3], // --l...
+  ["--diff-filter", 8], // --diff-f...
+  ["--diff-algorithm", 8], // --diff-a...
+  ["--word-diff-regex", 12], // --word-diff-... (not --word-diff)
+  ["--ws-error-highlight", 4], // --ws...
+  ["--inter-hunk-context", 5], // --int...
+  ["--anchored", 4], // --an...
+  ["--rotate-to", 4], // --ro...
+  ["--skip-to", 4], // --sk...
+  ["--output-indicator-new", 20], // --output-indicator-n...
+  ["--output-indicator-old", 20], // --output-indicator-o...
+  ["--output-indicator-context", 20], // --output-indicator-c...
+  ["--author", 8],
+  ["--committer", 11],
+  ["--grep", 6],
+  ["--grep-reflog", 13],
+  ["--since", 7],
+  ["--since-as-filter", 17],
+  ["--after", 7],
+  ["--until", 7],
+  ["--before", 8],
+  ["--max-count", 11],
+  ["--skip", 6],
+  ["--date", 6],
+  ["--encoding", 10],
+  ["--glob", 6],
+  ["--exclude", 9],
+  ["--exclude-hidden", 16],
+  ["--decorate-refs", 15],
+  ["--decorate-refs-exclude", 23],
+  ["--diff-merges", 13],
+  ["--color-moved-ws", 14], // --color-moved-...
+];
+const BUILTIN_LOG_FORMATS = new Set([
+  "oneline",
+  "short",
+  "medium",
+  "full",
+  "fuller",
+  "reference",
+  "raw",
+]);
+
+function consumesNextArg(arg: string): boolean {
+  if (GIT_SHORT_VALUE_OPTS.has(arg)) return true;
+  if (!arg.startsWith("--") || arg.includes("=")) return false;
+  for (const [full, minLen] of GIT_LONG_VALUE_OPTS) {
+    if (arg.length >= minLen && full.startsWith(arg)) return true;
+  }
+  return false;
+}
+
+const GIT_GLOBAL_VALUE_OPTS = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--super-prefix",
+  "--config-env",
+]);
+
+/** The `-c key=value` settings before the subcommand, in order, with lower-cased keys. A bare key means `true`. */
+function configOverrides(globalArgs: readonly string[]): Array<[key: string, value: string]> {
+  const settings: string[] = [];
+  for (let i = 0; i < globalArgs.length; i++) {
+    const arg = globalArgs[i];
+    if (GIT_GLOBAL_VALUE_OPTS.has(arg)) {
+      i++;
+      if (arg === "-c" && i < globalArgs.length) settings.push(globalArgs[i]);
+    } else if (arg.startsWith("-c")) {
+      settings.push(arg.slice(2));
+    }
+  }
+  return settings.map((setting) => {
+    const [key, ...value] = setting.split("=");
+    return [key.trim().toLowerCase(), value.length > 0 ? value.join("=") : "true"];
+  });
+}
+
 /**
  * Detect `git diff` / `git show` / `git log` commands whose effective color setting will NOT emit
  * Git ANSI codes (either explicitly disabled via `--no-color`/`--color=never`/`-c color.diff=never|off`,
@@ -30,110 +121,27 @@ export function gitCommandDisablesColor(
   segments: readonly CommandSegment[],
   isColoredGitDiff = false,
 ): boolean {
-  for (let segIdx = 0; segIdx < segments.length; segIdx++) {
-    const seg = segments[segIdx];
+  for (const seg of segments) {
     if (seg.exe !== "git") continue;
     const sub = gitSubcommandArgs(seg.args);
     const subCmd = sub[0]?.toLowerCase();
     if (subCmd !== "diff" && subCmd !== "show" && subCmd !== "log") continue;
     let cfgColorDiff: GitColorMode | null = null;
     let cfgColorUi: GitColorMode | null = null;
-    const globalEnd = seg.args.length - sub.length;
-    for (let gi = 0; gi < globalEnd; gi++) {
-      const ga = seg.args[gi];
-      let cfg: string | null = null;
-      if (ga === "-c" && gi + 1 < globalEnd) cfg = seg.args[++gi];
-      else if (ga.startsWith("-c") && ga.length > 2) cfg = ga.slice(2);
-      else if (
-        ga === "-C" ||
-        ga === "--git-dir" ||
-        ga === "--work-tree" ||
-        ga === "--namespace" ||
-        ga === "--super-prefix" ||
-        ga === "--config-env"
-      ) {
-        gi++;
-      }
-      if (cfg !== null) {
-        const eqIdx = cfg.indexOf("=");
-        const key = (eqIdx === -1 ? cfg : cfg.slice(0, eqIdx)).trim().toLowerCase();
-        const val = eqIdx === -1 ? "true" : cfg.slice(eqIdx + 1);
-        const parsed = parseGitColorMode(val);
-        if (parsed !== null) {
-          if (key === "color.diff") cfgColorDiff = parsed;
-          else if (key === "color.ui") cfgColorUi = parsed;
-        }
-      }
+    for (const [key, value] of configOverrides(seg.args.slice(0, seg.args.length - sub.length))) {
+      const parsed = parseGitColorMode(value);
+      if (parsed === null) continue;
+      if (key === "color.diff") cfgColorDiff = parsed;
+      else if (key === "color.ui") cfgColorUi = parsed;
     }
     // Git precedence: specific `color.diff` overrides generic `color.ui` regardless of `-c` order.
     let mode: GitColorMode = cfgColorDiff ?? cfgColorUi ?? "auto";
-    // Git subcommand options that consume a required detached next argv: diff options follow Git's
-    // parse-options unambiguous prefix rules (empirically verified against Git 2.52), while revision
-    // options (`git log`/`show`) require exact spelling; optional-attached flags (`--abbrev`, `--unified`,
-    // `--pretty`, `--notes`, `--branches`, `--tags`, `--remotes`, `--word-diff`, `--format`, `-X`) are excluded.
-    const GIT_SHORT_VALUE_OPTS = new Set(["-I", "-S", "-G", "-O", "-L", "-n"]);
-    const GIT_LONG_VALUE_OPTS: ReadonlyArray<readonly [string, number]> = [
-      ["--ignore-matching-lines", 10], // --ignore-m...
-      ["--output", 8], // exact (--output-indicator-* shares --output-)
-      ["--find-object", 8], // --find-o...
-      ["--src-prefix", 4], // --sr...
-      ["--dst-prefix", 4], // --ds...
-      ["--line-prefix", 3], // --l...
-      ["--diff-filter", 8], // --diff-f...
-      ["--diff-algorithm", 8], // --diff-a...
-      ["--word-diff-regex", 12], // --word-diff-... (not --word-diff)
-      ["--ws-error-highlight", 4], // --ws...
-      ["--inter-hunk-context", 5], // --int...
-      ["--anchored", 4], // --an...
-      ["--rotate-to", 4], // --ro...
-      ["--skip-to", 4], // --sk...
-      ["--output-indicator-new", 20], // --output-indicator-n...
-      ["--output-indicator-old", 20], // --output-indicator-o...
-      ["--output-indicator-context", 20], // --output-indicator-c...
-      ["--author", 8],
-      ["--committer", 11],
-      ["--grep", 6],
-      ["--grep-reflog", 13],
-      ["--since", 7],
-      ["--since-as-filter", 17],
-      ["--after", 7],
-      ["--until", 7],
-      ["--before", 8],
-      ["--max-count", 11],
-      ["--skip", 6],
-      ["--date", 6],
-      ["--encoding", 10],
-      ["--glob", 6],
-      ["--exclude", 9],
-      ["--exclude-hidden", 16],
-      ["--decorate-refs", 15],
-      ["--decorate-refs-exclude", 23],
-      ["--diff-merges", 13],
-      ["--color-moved-ws", 14], // --color-moved-...
-    ];
-    const gitSubcmdConsumesNextArg = (arg: string): boolean => {
-      if (GIT_SHORT_VALUE_OPTS.has(arg)) return true;
-      if (!arg.startsWith("--") || arg.includes("=")) return false;
-      for (const [full, minLen] of GIT_LONG_VALUE_OPTS) {
-        if (arg.length >= minLen && full.startsWith(arg)) return true;
-      }
-      return false;
-    };
     let hasBlobRevArg = false;
     let hasUncoloredCustomFormat = false;
-    const BUILTIN_LOG_FORMATS = new Set([
-      "oneline",
-      "short",
-      "medium",
-      "full",
-      "fuller",
-      "reference",
-      "raw",
-    ]);
     for (let ai = 1; ai < sub.length; ai++) {
       const arg = sub[ai];
       if (arg === "--") break;
-      if (gitSubcmdConsumesNextArg(arg)) {
+      if (consumesNextArg(arg)) {
         ai++;
         continue;
       }
@@ -215,47 +223,14 @@ export function extractGitDiffPrefixes(segments: readonly CommandSegment[]): {
     const sub = gitSubcommandArgs(seg.args);
     const subCmd = sub[0]?.toLowerCase();
     if (subCmd !== "diff" && subCmd !== "show" && subCmd !== "log") continue;
-    const globalEnd = seg.args.length - sub.length;
     let cfgNoPrefix = false;
-    for (let gi = 0; gi < globalEnd; gi++) {
-      const ga = seg.args[gi];
-      let cfg: string | null = null;
-      if (ga === "-c" && gi + 1 < globalEnd) {
-        cfg = seg.args[++gi];
-      } else if (ga.startsWith("-c") && ga.length > 2) {
-        cfg = ga.slice(2);
-      } else if (
-        ga === "-C" ||
-        ga === "--git-dir" ||
-        ga === "--work-tree" ||
-        ga === "--namespace" ||
-        ga === "--super-prefix" ||
-        ga === "--config-env"
-      ) {
-        gi++;
-      }
-      if (cfg !== null) {
-        const eqIdx = cfg.indexOf("=");
-        const key = (eqIdx === -1 ? cfg : cfg.slice(0, eqIdx)).trim().toLowerCase();
-        const val = eqIdx === -1 ? "true" : cfg.slice(eqIdx + 1);
-        if (key === "diff.srcprefix") {
-          srcPrefix = val;
-        } else if (key === "diff.dstprefix") {
-          dstPrefix = val;
-        } else if (key === "diff.noprefix") {
-          const vLow = val.trim().toLowerCase();
-          if (vLow === "true" || vLow === "yes" || vLow === "on" || vLow === "1") {
-            cfgNoPrefix = true;
-          } else if (
-            vLow === "false" ||
-            vLow === "no" ||
-            vLow === "off" ||
-            vLow === "0" ||
-            vLow === ""
-          ) {
-            cfgNoPrefix = false;
-          }
-        }
+    for (const [key, value] of configOverrides(seg.args.slice(0, seg.args.length - sub.length))) {
+      if (key === "diff.srcprefix") srcPrefix = value;
+      else if (key === "diff.dstprefix") dstPrefix = value;
+      else if (key === "diff.noprefix") {
+        const flag = value.trim().toLowerCase();
+        if (["true", "yes", "on", "1"].includes(flag)) cfgNoPrefix = true;
+        else if (["false", "no", "off", "0", ""].includes(flag)) cfgNoPrefix = false;
       }
     }
     if (cfgNoPrefix) {
@@ -324,23 +299,9 @@ export function gitSubcommandArgs(args: readonly string[]): readonly string[] {
   let i = 0;
   while (i < args.length) {
     const a = args[i];
-    if (
-      a === "-C" ||
-      a === "-c" ||
-      a === "--git-dir" ||
-      a === "--work-tree" ||
-      a === "--namespace" ||
-      a === "--super-prefix" ||
-      a === "--config-env"
-    ) {
-      i += 2;
-      continue;
-    }
-    if (a.startsWith("-")) {
-      i++;
-      continue;
-    }
-    break;
+    if (GIT_GLOBAL_VALUE_OPTS.has(a)) i += 2;
+    else if (a.startsWith("-")) i++;
+    else break;
   }
   return args.slice(i);
 }

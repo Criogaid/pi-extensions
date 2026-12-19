@@ -1,6 +1,7 @@
 import { extractGitLinePrefixes } from "../command/git.ts";
 import type { CommandSegment } from "../command/segments.ts";
 import { sliceHeadSafe } from "../text.ts";
+import { type DiffPrefixes, resolveDiffPath } from "./git-diff-path.ts";
 
 const GIT_DIFF_HEADER_RE = /(?:^|\n)diff --(?:git|cc|combined) /;
 const COLORED_GIT_DIFF_HEADER_RE = /(?:^|\n)\x1b\[[0-9;]*mdiff --(?:git|cc|combined) /;
@@ -60,44 +61,6 @@ export function detectGitDiff(
   return hasPrefixedGitDiff(body, segments) ? "prefixed" : null;
 }
 
-/** Encode a string using Git's `quote.c` C-quoting rules for both `core.quotePath=true` (octal high bytes) and `core.quotePath=false` (literal UTF-8). */
-function gitCQuote(s: string, quoteHighBytes = true): string {
-  if (!quoteHighBytes) {
-    let out = "";
-    for (let i = 0; i < s.length; i++) {
-      const code = s.charCodeAt(i);
-      if (code === 0x07) out += "\\a";
-      else if (code === 0x08) out += "\\b";
-      else if (code === 0x09) out += "\\t";
-      else if (code === 0x0a) out += "\\n";
-      else if (code === 0x0b) out += "\\v";
-      else if (code === 0x0c) out += "\\f";
-      else if (code === 0x0d) out += "\\r";
-      else if (code === 0x22) out += '\\"';
-      else if (code === 0x5c) out += "\\\\";
-      else if (code < 0x20 || code === 0x7f) out += `\\${code.toString(8).padStart(3, "0")}`;
-      else out += s[i];
-    }
-    return out;
-  }
-  const bytes = Buffer.from(s, "utf8");
-  let out = "";
-  for (const b of bytes) {
-    if (b === 0x07) out += "\\a";
-    else if (b === 0x08) out += "\\b";
-    else if (b === 0x09) out += "\\t";
-    else if (b === 0x0a) out += "\\n";
-    else if (b === 0x0b) out += "\\v";
-    else if (b === 0x0c) out += "\\f";
-    else if (b === 0x0d) out += "\\r";
-    else if (b === 0x22) out += '\\"';
-    else if (b === 0x5c) out += "\\\\";
-    else if (b < 0x20 || b >= 0x7f) out += `\\${b.toString(8).padStart(3, "0")}`;
-    else out += String.fromCharCode(b);
-  }
-  return out;
-}
-
 interface DiffSection {
   readonly path: string;
   readonly fileHeader: string;
@@ -107,6 +70,8 @@ interface DiffSection {
   readonly removed: number;
   readonly noisy: boolean;
 }
+
+const stripCr = (line: string) => (line.endsWith("\r") ? line.slice(0, -1) : line);
 
 function trimTrailingLf(text: string): string {
   let end = text.length;
@@ -122,11 +87,7 @@ function trimTrailingLf(text: string): string {
 export function foldLargeGitDiff(
   text: string,
   maxDiffChars: number,
-  customPrefixes?: {
-    readonly srcPrefix?: string;
-    readonly dstPrefix?: string;
-    readonly reversed?: boolean;
-  },
+  prefixes: DiffPrefixes = {},
 ): { text: string; folded: boolean } {
   if (text.length <= maxDiffChars || !GIT_DIFF_HEADER_RE.test(text)) {
     return { text, folded: false };
@@ -146,10 +107,6 @@ export function foldLargeGitDiff(
     // or trailing spaces (valid blank diff context lines " ").
     const rawText = trimTrailingLf(part);
     const lines = rawText.split("\n");
-    const stripCr = (s: string) => (s.endsWith("\r") ? s.slice(0, -1) : s);
-    const firstLine = stripCr(lines[0] ?? "");
-    const gitMatch = /^diff --git a\/(.+?) b\/(.+)$/.exec(firstLine);
-    const combinedMatch = /^diff --(?:cc|combined) (.+)$/.exec(firstLine);
 
     let added = 0;
     let removed = 0;
@@ -189,160 +146,7 @@ export function foldLargeGitDiff(
     }
     if (curHunk) hunks.push(curHunk.join("\n"));
 
-    // Resolve path unambiguously:
-    // 1) `rename to` / `copy to` headers are always exact unprefixed repository-relative paths.
-    // 2) For non-rename `diff --git <L> <R>`, symmetric midpoint matching resolves `--no-prefix`
-    //    (`<P> <P>`, including `b/test`, `a/test`, `A b/test`), default `a/<P> b/<P>`, and
-    //    `--mnemonic-prefix` (`i/<P> w/<P>`) without blindly stripping a real leading `b/` directory.
-    // 3) Only fall back to `+++ `/`--- ` headers when the above did not resolve, stripping `a/`/`b/`
-    //    only when the diff header uses the `a/`+`b/` prefix convention.
-    let filePath = "";
-    let plusPath = "";
-    let minusPath = "";
-    let renamePath = "";
-    for (const rawHdr of headerLines) {
-      const hdr = stripCr(rawHdr);
-      if (hdr.startsWith("rename to ") || hdr.startsWith("copy to ")) {
-        renamePath = hdr.slice(hdr.indexOf(" to ") + 4);
-      } else if (hdr.startsWith("+++ ")) {
-        const p = hdr.slice(4).replace(/\t.*$/, "");
-        if (p !== "/dev/null") plusPath = p;
-      } else if (hdr.startsWith("--- ")) {
-        const p = hdr.slice(4).replace(/\t.*$/, "");
-        if (p !== "/dev/null") minusPath = p;
-      }
-    }
-    if (renamePath) {
-      filePath = renamePath;
-    }
-    const hasCustomPrefix =
-      customPrefixes !== undefined &&
-      (customPrefixes.srcPrefix !== undefined ||
-        customPrefixes.dstPrefix !== undefined ||
-        customPrefixes.reversed === true);
-    const rawSrcPrefix = hasCustomPrefix ? (customPrefixes.srcPrefix ?? "a/") : undefined;
-    const rawDstPrefix = hasCustomPrefix ? (customPrefixes.dstPrefix ?? "b/") : undefined;
-    // Under `git diff -R`, Git swaps the old and new patch sides (`diff --git <dst><p> <src><p>`, `--- <dst><p>`).
-    const effSrcPrefix = customPrefixes?.reversed ? rawDstPrefix : rawSrcPrefix;
-    const effDstPrefix = customPrefixes?.reversed ? rawSrcPrefix : rawDstPrefix;
-    const formatStrippedQuotedPath = (inner: string): string =>
-      inner.includes("\\") || inner.includes('"') ? `"${inner}"` : inner;
-
-    if (!filePath && firstLine.startsWith("diff --git ")) {
-      const rest = firstLine.slice("diff --git ".length);
-      if (effSrcPrefix !== undefined && effDstPrefix !== undefined) {
-        const overhead = effSrcPrefix.length + 1 + effDstPrefix.length;
-        if ((rest.length - overhead) % 2 === 0 && rest.length >= overhead + 2) {
-          const half = (rest.length - overhead) / 2;
-          if (
-            rest.startsWith(effSrcPrefix) &&
-            rest.slice(
-              effSrcPrefix.length + half,
-              effSrcPrefix.length + half + 1 + effDstPrefix.length,
-            ) === ` ${effDstPrefix}` &&
-            rest.slice(effSrcPrefix.length, effSrcPrefix.length + half) ===
-              rest.slice(effSrcPrefix.length + half + 1 + effDstPrefix.length)
-          ) {
-            filePath = rest.slice(effSrcPrefix.length, effSrcPrefix.length + half);
-          }
-        }
-        for (const quoteHigh of [true, false]) {
-          if (filePath) break;
-          const qSrcPrefix = gitCQuote(effSrcPrefix, quoteHigh);
-          const qDstPrefix = gitCQuote(effDstPrefix, quoteHigh);
-          const qOverhead = qSrcPrefix.length + 1 + qDstPrefix.length + 4;
-          if (
-            rest.startsWith('"') &&
-            rest.endsWith('"') &&
-            (rest.length - qOverhead) % 2 === 0 &&
-            rest.length >= qOverhead + 2
-          ) {
-            const half = (rest.length - qOverhead) / 2;
-            const midStart = 1 + qSrcPrefix.length + half;
-            if (
-              rest.startsWith(`"${qSrcPrefix}`) &&
-              rest.slice(midStart, midStart + 3 + qDstPrefix.length) === `" "${qDstPrefix}` &&
-              rest.slice(1 + qSrcPrefix.length, midStart) ===
-                rest.slice(midStart + 3 + qDstPrefix.length, -1)
-            ) {
-              filePath = formatStrippedQuotedPath(rest.slice(1 + qSrcPrefix.length, midStart));
-            }
-          }
-        }
-      }
-      if (!filePath && (rest.length - 1) % 2 === 0 && rest.length >= 3) {
-        const half = (rest.length - 1) / 2;
-        if (rest[half] === " " && rest.slice(0, half) === rest.slice(half + 1)) {
-          filePath = rest.slice(0, half);
-        }
-      }
-      if (!filePath && (rest.length - 5) % 2 === 0 && rest.length >= 5) {
-        const half = (rest.length - 5) / 2;
-        const leftPre = rest.slice(0, 2);
-        const rightPre = rest.slice(3 + half, 5 + half);
-        if (
-          /^[a-z]\/$/.test(leftPre) &&
-          rest[2 + half] === " " &&
-          /^[a-z]\/$/.test(rightPre) &&
-          leftPre !== rightPre &&
-          rest.slice(2, 2 + half) === rest.slice(5 + half)
-        ) {
-          filePath = rest.slice(2, 2 + half);
-        }
-      }
-      if (
-        !filePath &&
-        rest.startsWith('"') &&
-        rest.endsWith('"') &&
-        (rest.length - 9) % 2 === 0 &&
-        rest.length >= 11
-      ) {
-        const half = (rest.length - 9) / 2;
-        const leftPre = rest.slice(1, 3);
-        const rightPre = rest.slice(6 + half, 8 + half);
-        if (
-          /^[a-z]\/$/.test(leftPre) &&
-          rest.slice(3 + half, 6 + half) === '" "' &&
-          /^[a-z]\/$/.test(rightPre) &&
-          leftPre !== rightPre &&
-          rest.slice(3, 3 + half) === rest.slice(8 + half, -1)
-        ) {
-          filePath = formatStrippedQuotedPath(rest.slice(3, 3 + half));
-        }
-      }
-    }
-    if (!filePath) {
-      const stripConfiguredPrefix = (p: string, pfx: string): string => {
-        if (!pfx) return p;
-        if (p.startsWith(pfx)) return p.slice(pfx.length);
-        for (const quoteHigh of [true, false]) {
-          const qPfx = gitCQuote(pfx, quoteHigh);
-          if (p.startsWith(`"${qPfx}`) && p.endsWith('"')) {
-            return formatStrippedQuotedPath(p.slice(1 + qPfx.length, -1));
-          }
-        }
-        return p;
-      };
-      if (effSrcPrefix !== undefined && effDstPrefix !== undefined) {
-        if (plusPath) filePath = stripConfiguredPrefix(plusPath, effDstPrefix);
-        else if (minusPath) filePath = stripConfiguredPrefix(minusPath, effSrcPrefix);
-      } else {
-        const hasAbPrefix =
-          ((firstLine.startsWith("diff --git a/") || firstLine.startsWith('diff --git "a/')) &&
-            (firstLine.includes(" b/") || firstLine.includes(' "b/'))) ||
-          ((minusPath.startsWith("a/") || minusPath.startsWith('"a/')) &&
-            (plusPath.startsWith("b/") || plusPath.startsWith('"b/')));
-        if (plusPath) {
-          filePath = hasAbPrefix ? stripConfiguredPrefix(plusPath, "b/") : plusPath;
-        } else if (minusPath) {
-          filePath = hasAbPrefix ? stripConfiguredPrefix(minusPath, "a/") : minusPath;
-        }
-      }
-    }
-    if (!filePath) {
-      filePath = gitMatch ? gitMatch[2] : combinedMatch ? combinedMatch[1] : firstLine;
-    }
-
+    const filePath = resolveDiffPath(headerLines.map(stripCr), prefixes);
     sections.push({
       path: filePath,
       fileHeader: headerLines.join("\n"),
