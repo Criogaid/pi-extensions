@@ -1,4 +1,4 @@
-import { formatAnchoredLine } from "../hash.ts";
+import { formatAnchoredLine } from "../anchor-format.ts";
 import { logicalSeparator, splitLines } from "../lines.ts";
 import { FILE_BLOCK_SEPARATOR, type FilePlacement, joinFileBlocks } from "../output-layout.ts";
 import { fitLines, type SourceRange } from "../slice-page.ts";

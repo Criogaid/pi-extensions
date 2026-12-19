@@ -8,7 +8,7 @@ import {
   type ToolRenderResultOptions,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { CR_DISPLAY_NOTE, ROW_SEPARATOR } from "../../core/hash.ts";
+import { CR_DISPLAY_NOTE, ROW_SEPARATOR } from "../../core/anchor-format.ts";
 import type { FilePlacement } from "../../core/output-layout.ts";
 import { SLICE_ANCHORED_NOTE } from "../../core/slice-text.ts";
 import { escapeControls, sanitizeInline } from "../../generated/terminal-text.ts";

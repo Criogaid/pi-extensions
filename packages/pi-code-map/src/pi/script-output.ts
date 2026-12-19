@@ -1,7 +1,7 @@
 import { type Static, Type } from "typebox";
 import type { DirectoryFile, DirectoryOutline } from "../core/directory.ts";
 import type { Failure } from "../core/errors.ts";
-import { formatAnchor } from "../core/hash.ts";
+import { formatAnchor } from "../core/anchor-format.ts";
 import { joinLogicalLines } from "../core/lines.ts";
 import type { LocateReport, QueryReport, ReportedDef } from "../core/locate.ts";
 import type { RefGroup } from "../core/locate/render.ts";

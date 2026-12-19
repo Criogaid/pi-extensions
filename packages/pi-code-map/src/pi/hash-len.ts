@@ -4,8 +4,17 @@ import {
   type ExtensionContext,
   getAgentDir,
 } from "@earendil-works/pi-coding-agent";
-import { DEFAULT_HASH_LEN, isHashLen } from "../core/hash.ts";
 import { readPluginConfig } from "../generated/config.ts";
+import { DEFAULT_HASH_LEN, HASH_LEN_MAX, HASH_LEN_MIN } from "../generated/line-hash.ts";
+
+function isHashLen(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= HASH_LEN_MIN &&
+    value <= HASH_LEN_MAX
+  );
+}
 
 function readHashLen(baseDir: string): number | undefined {
   return readPluginConfig({

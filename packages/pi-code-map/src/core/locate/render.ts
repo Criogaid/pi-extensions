@@ -1,4 +1,4 @@
-import { CR_DISPLAY_NOTE, formatLineContent } from "../hash.ts";
+import { CR_DISPLAY_NOTE, formatLineContent } from "../anchor-format.ts";
 import type { OutlineEntry } from "../outline/types.ts";
 import { clampAround, clampText, sliceHeadBytes, utf8Bytes } from "../text.ts";
 import type { QueryDefs } from "./definitions.ts";

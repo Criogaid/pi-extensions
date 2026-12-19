@@ -1,4 +1,4 @@
-import { CR_DISPLAY_NOTE, formatLineContent } from "./hash.ts";
+import { CR_DISPLAY_NOTE, formatLineContent } from "./anchor-format.ts";
 import type { SourceSpan } from "./output-layout.ts";
 import type { PlannedSlice, SourceRange } from "./slice-page.ts";
 import { clampText, utf8Bytes } from "./text.ts";

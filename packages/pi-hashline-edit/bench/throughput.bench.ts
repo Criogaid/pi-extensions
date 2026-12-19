@@ -5,7 +5,7 @@
 
 import { performance } from "node:perf_hooks";
 import { splitLines, createLfTextView } from "../src/core/lines.ts";
-import { computeLineHash } from "../src/core/hash.ts";
+import { computeLineHash } from "../src/generated/line-hash.ts";
 import { applyEdits } from "../src/core/apply.ts";
 import type { Edit } from "../src/core/types.ts";
 import { loadConfig } from "../src/pi/config.ts";

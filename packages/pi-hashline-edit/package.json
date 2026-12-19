@@ -14,7 +14,6 @@
   "main": "src/index.ts",
   "files": [
     "src/index.ts",
-    "src/core/hash.ts",
     "src/pi/budgets.ts",
     "src/pi/config.ts",
     "src/pi/schema.ts",
@@ -32,6 +31,7 @@
     "src/generated/budgets.ts",
     "src/generated/config.ts",
     "src/generated/host-version.ts",
+    "src/generated/line-hash.ts",
     "CHANGELOG.md"
   ],
   "scripts": {
