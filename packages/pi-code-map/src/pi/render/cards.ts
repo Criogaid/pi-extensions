@@ -11,9 +11,9 @@ import { Text } from "@earendil-works/pi-tui";
 import { CR_DISPLAY_NOTE, ROW_SEPARATOR } from "../../core/hash.ts";
 import type { FilePlacement } from "../../core/output-layout.ts";
 import { SLICE_ANCHORED_NOTE } from "../../core/slice-text.ts";
+import { escapeControls, sanitizeInline } from "../../generated/terminal-text.ts";
 
 const COLLAPSED_OUTPUT_LINES = 15;
-const TERMINAL_CONTROL_RE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 const NON_SPACE_RE = /[^ ]/;
 
 type CodeMapTool = "locate" | "outline" | "read_slice";
@@ -50,13 +50,6 @@ export function cardDetails(
   files: readonly FilePlacement[],
 ): Pick<CardDetails, "card"> {
   return files.length > 0 ? { card: { textHash: hashText(text), files } } : {};
-}
-
-function escapeControls(text: string): string {
-  return text.replace(
-    TERMINAL_CONTROL_RE,
-    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  );
 }
 
 function styleText(text: string, color: ThemeColor, theme: Theme): string {
@@ -169,9 +162,9 @@ export function codeMapRenderers(tool: CodeMapTool) {
       const target =
         targets.join(tool === "locate" ? " | " : " ") || (tool === "read_slice" ? path : "");
       const title = theme.fg("toolTitle", theme.bold(tool));
-      const display = target ? ` ${theme.fg("accent", escapeControls(target))}` : "";
+      const display = target ? ` ${theme.fg("accent", sanitizeInline(target))}` : "";
       const scope =
-        tool === "locate" && path ? theme.fg("toolOutput", ` in ${escapeControls(path)}`) : "";
+        tool === "locate" && path ? theme.fg("toolOutput", ` in ${sanitizeInline(path)}`) : "";
       return setText(title + display + scope, context);
     },
 
