@@ -7,7 +7,6 @@ import type { Guidance, GuidanceFields } from "../config.ts";
 import { sessionIdOf } from "../host.ts";
 import {
   applyOperations,
-  isRecord,
   type ReadResult,
   readTasks,
   summarizeTasks,
@@ -22,6 +21,7 @@ import {
   DetailPageSchema,
   type Failure,
   FailureSchema,
+  isRecord,
   parseRead,
   parseWrite,
   ReadSchema,
@@ -105,16 +105,9 @@ export function registerTaskTools(pi: ExtensionAPI, guidance: Guidance = {}): vo
           try {
             pi.appendEntry(TASKS_SNAPSHOT_TYPE, snapshotOf(candidate.state, toolCallId));
           } catch (error) {
-            throw new TaskError(
-              "STORAGE_ERROR",
-              "snapshot",
-              "persistence failed",
-              undefined,
-              undefined,
-              {
-                cause: error,
-              },
-            );
+            throw new TaskError("STORAGE_ERROR", "snapshot", "persistence failed", {
+              cause: error,
+            });
           }
           setTaskState(sessionId, candidate.state);
         }
