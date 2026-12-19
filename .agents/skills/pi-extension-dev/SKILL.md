@@ -85,7 +85,7 @@ Report a failure with `isError: true` and `structuredContent` shaped `{ error, m
 
 ## Rendering
 
-- Prefer Pi's exported pieces: `truncateToVisualLines` for collapsed previews, `renderDiff` for diffs, and `context.keyHint()` or `context.keyText()` for key hints, because an imported `keyHint` can resolve another copy of Pi and print empty keys. Reuse `context.lastComponent` and use `Text` with zero padding.
+- Prefer Pi's exported pieces: `truncateToVisualLines` for collapsed previews, `renderDiff` for diffs, and `context.keyHint()` or `context.keyText()` for key hints, because an imported `keyHint` can resolve another copy of Pi and print empty keys. In tool renderers, reuse `context.lastComponent` and use `Text` with zero padding, because the tool box already indents it. Pi does not indent widgets or custom entries, so give their `Text` one column: `new Text(text, 1, 0)`.
 - Pi's `Text` keeps control characters, so pass every string from the model, files or other processes through the sanitizers in `shared/terminal-text.ts` before display: `escapeControls` for multi-line text, `sanitizeInline` for single-line fields.
 - Before slicing `content` with offsets or segments stored in `details`, compare the text hash recorded in `details`. On a mismatch, show `content` as is, because another extension's `tool_result` hook may have rewritten it.
 - Pi's HTML export draws `bash`, `read`, `write`, `edit` and `ls` from its own template and every other tool with its renderer.
