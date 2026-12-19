@@ -71,13 +71,14 @@ describe("distillShellOutput", () => {
       { length: 4 },
       (_, i) => `[${i + 1}/5] Building CXX object module_${i}.cpp.o`,
     );
+    const prefix = "[... 3 build progress lines collapsed; last: ";
+    progress[3] = progress[3].padEnd(400 - 120 - prefix.length - 1, "x");
+    progress[0] += "x".repeat(400 - progress.join("\n").length);
     const raw = progress.join("\n");
-    const expected = `[... 3 build progress lines collapsed; last: ${progress.at(-1)}]`;
-    const result = distillShellOutput(raw, {
-      command: "ninja",
-      minInputChars: raw.length,
-      minSaveChars: raw.length - expected.length,
-    });
+    const expected = `${prefix}${progress.at(-1)}]`;
+    assert.equal(raw.length, 400);
+    assert.equal(raw.length - expected.length, 120);
+    const result = distillShellOutput(raw, { command: "ninja" });
     assert.equal(result.text, expected);
     assert.equal(result.lossy, true);
   });
