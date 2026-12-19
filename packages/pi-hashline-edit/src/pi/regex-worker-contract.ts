@@ -2,7 +2,12 @@
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { HashlineError, type HashlineErrorArguments } from "../core/errors.ts";
-import { ERROR_CODES, ERROR_DEFINITIONS, CAUSE_SCHEMA, type ErrorCode } from "./report-schema.ts";
+import {
+  ERROR_CODES,
+  ERROR_DEFINITIONS,
+  CAUSE_SCHEMA,
+  type ErrorCode,
+} from "../core/report-facts.ts";
 import { restoreCause, type WorkerError } from "./report-cause.ts";
 
 const ERROR_SCHEMAS = ERROR_CODES.map((code) => {

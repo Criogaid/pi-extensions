@@ -11,7 +11,7 @@ import {
   NO_STRING_FORM,
 } from "../core/errors.ts";
 import { DiagnosticBuffer } from "./diagnostic-buffer.ts";
-import type { Cause, ErrorCode } from "./report-schema.ts";
+import type { Cause, ErrorCode } from "../core/report-facts.ts";
 
 class RestoredCause extends Error {
   readonly data: Cause;

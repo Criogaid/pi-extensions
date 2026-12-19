@@ -31,6 +31,7 @@
     "THIRD_PARTY_NOTICES.md",
     "src/generated/budgets.ts",
     "src/generated/config.ts",
+    "src/generated/host-version.ts",
     "CHANGELOG.md"
   ],
   "scripts": {

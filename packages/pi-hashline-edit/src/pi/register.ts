@@ -7,7 +7,7 @@ import {
 import type { Static, TSchema } from "typebox";
 import { createRenderArguments } from "./argument-validation.ts";
 import type { HashlineEditConfig } from "./config.ts";
-import { modelBudgets } from "./model-budgets.ts";
+import { outputBudgetsFor } from "./budgets.ts";
 import { makeEditOverride } from "./tools/edit.ts";
 import { makeReadOverride } from "./tools/read.ts";
 import { makeGrepOverride } from "./tools/grep.ts";
@@ -20,7 +20,8 @@ import type { ToolGuidelines } from "./schema.ts";
 import { NEXT_GUIDELINE } from "./report-schema.ts";
 
 export function registerTools(pi: ExtensionAPI, ctx: ExtensionContext, config: HashlineEditConfig) {
-  const budgets = modelBudgets(ctx);
+  // Pi exposes the active model through a live getter, including after a model switch.
+  const budgets = () => outputBudgetsFor(ctx.model?.contextWindow);
   // Saved then_run cards render even when Action Fusion is off.
   const cards = registerFusionCards(pi);
   cards.start(ctx);
