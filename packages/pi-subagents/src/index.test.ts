@@ -410,6 +410,7 @@ describe("extension tools", () => {
     assert.equal(sdk.createAgentSession.mock.callCount(), opened);
     assert.equal(h.appendEntry.mock.callCount(), persisted);
     assert.deepEqual(await h.execute(CONTROL_TOOL, { action: "list" }), before);
+    return result;
   }
 
   function waitForRuns(launch: AgentToolResult<Details>) {
@@ -822,6 +823,29 @@ describe("extension tools", () => {
         message,
       );
     });
+  }
+
+  const slashModels = [model("group/name", "demo"), model("name", "demo/group")];
+  for (const ordered of [slashModels, [...slashModels].reverse()]) {
+    for (const request of [
+      { label: "qualified reference", model: "demo/group/name" },
+      { label: "bare id", model: "name" },
+      { label: "inherited first identity", inherited: slashModels[0] },
+      { label: "inherited second identity", inherited: slashModels[1] },
+    ]) {
+      it(`rejects a colliding ${request.label} before dispatching the batch with ${ordered[0].provider} first`, async () => {
+        h.ctx.modelRegistry = modelRegistry([model(), ...ordered]);
+        h.ctx.model = request.inherited ?? model();
+        const result = await expectRejectedBatch(
+          [
+            { task: "valid", model: "openai/unique" },
+            { task: "ambiguous", model: request.model },
+          ],
+          'Model "demo/group/name" is ambiguous:',
+        );
+        assertShape(result.structuredContent, { error: "AMBIGUOUS_MODEL" });
+      });
+    }
   }
 
   for (const row of [
@@ -3924,7 +3948,11 @@ describe("extension tools", () => {
       const branch = [
         entry("history", SESSION_ENTRY_TYPE, historical),
         entry("update", SESSION_ENTRY_TYPE, latest),
-        entry("invalid-entry", SESSION_ENTRY_TYPE, { ...latest, thinking: "bogus" }),
+        entry("invalid-\u001b[31mentry\u001b[0m\u202e\nnext", SESSION_ENTRY_TYPE, {
+          ...latest,
+          thinking: "bogus",
+        }),
+        entry("second-invalid", SESSION_ENTRY_TYPE, { ...latest, name: 42 }),
         entry("second-valid", SESSION_ENTRY_TYPE, second),
         entry("unrelated-entry", "unrelated", { thinking: "bogus" }),
       ];
@@ -3937,10 +3965,10 @@ describe("extension tools", () => {
       try {
         await h.emit({ type: "session_start", reason: "startup" });
         const warning =
-          /^Skipped invalid subagent session records:\ninvalid-entry: data\/thinking [^\n]+$/;
+          /^Skipped invalid subagent session records:\ninvalid-entry next: data\/thinking [^\n]+\nsecond-invalid: data\/name [^\n]+$/;
         if (mode === "tui") {
           const visible = h
-            .renderUI(120)
+            .renderUI(200)
             .split("\n")
             .map((line) => line.trim())
             .join("\n");

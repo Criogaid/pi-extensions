@@ -938,19 +938,19 @@ describe("SubagentRegistry", () => {
       role: "Inspect only",
       tools: ["read", "bash"],
     };
-    const id = registry.create(spec({ ...scope, model: "unique", thinking: "high" }));
+    const id = registry.create(spec({ ...scope, model: "openai/unique", thinking: "high" }));
     const active = registry.start(host(), id, "track model");
     assert.partialDeepStrictEqual(active.run, {
       ...scope,
       status: "queued",
-      model: "unique",
+      model: "openai/unique",
       thinking: "high",
     });
     await waitFor(() => assert.ok(sessions[0]?.prompt.mock.callCount()));
     assert.partialDeepStrictEqual(active.run, {
       ...scope,
       status: "running",
-      model: "unique",
+      model: "openai/unique",
       thinking: "high",
     });
 
@@ -1085,6 +1085,23 @@ describe("SubagentRegistry", () => {
     assert.equal(persist.mock.callCount(), 1);
     sessions[1].finish();
     await awaitFinished(next);
+  });
+
+  it("does not reinterpret a restored model reference as another provider's bare id", async () => {
+    const saved = spec({ file: "/sessions/saved-id.jsonl", model: "other/model" });
+    const available = model("other/model", "alt");
+    const models = modelRegistry([available]);
+    assert.equal(resolveModel(models, "other/model"), available);
+
+    await registry.replaceBranch([saved]);
+    const resumed = registry.start(host({ modelRegistry: models }), saved.id, "resume");
+    assert.partialDeepStrictEqual(await awaitFinished(resumed), {
+      status: "failed",
+      model: saved.model,
+      errorCode: "UNKNOWN_MODEL",
+    });
+    assert.equal(sdk.createAgentSession.mock.callCount(), 0);
+    assert.equal(sessions.length, 0);
   });
 
   it("rejects a second start while the same session is active", async () => {
