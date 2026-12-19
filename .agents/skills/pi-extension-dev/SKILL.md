@@ -13,7 +13,7 @@ Apply these conventions to every package in this repository. Pi's guides in `nod
 - Use only erasable TypeScript syntax (no parameter properties, enums or namespaces) and set `erasableSyntaxOnly`, so Node runs tests and scripts without a loader.
 - Write relative imports with explicit `.ts` extensions, `node:` built-ins and `import type` for types. Explicit extensions spare jiti its file probing; pi-codex-compaction measured module import falling from 284 ms to 48 ms.
 - Declare every host package the runtime imports (`@earendil-works/pi-ai`, `pi-agent-core`, `pi-coding-agent`, `pi-tui`, `typebox`) in `peerDependencies` with `"*"`, and keep host packages out of `dependencies`. Set `engines.node` to `>=22.19.0`, Pi's own requirement.
-- State the minimum Pi version in both READMEs. At load, check the host APIs the package needs and report the required version when one is missing, so an old host fails with a clear message instead of mid-call.
+- State the minimum Pi version in both READMEs. At load, check the host APIs the package needs and report the required version when one is missing, so an old host fails with a clear message instead of mid-call. When what it needs cannot be observed at load, such as event fields or host behavior, call `requirePiVersion` from `shared/host-version.ts` first in the entry point.
 - Ship sources, both READMEs, `docs/`, `CHANGELOG.md` and `LICENSE` through `files`, and exclude `*.test.ts` and `*.testing.ts`.
 - Write commands, status text, errors and changelogs in English.
 

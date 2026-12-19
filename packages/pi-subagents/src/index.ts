@@ -13,6 +13,7 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { requirePiVersion } from "./generated/host-version.ts";
 import { registerLifecycleHooks } from "./pi/hooks/lifecycle.ts";
 import { renderResultCard } from "./pi/render/cards.ts";
 import { RESULT_MESSAGE_TYPE } from "./pi/names.ts";
@@ -22,6 +23,7 @@ import { registerSubagentControlTool } from "./pi/tools/subagent-control.ts";
 import { registerSubagentTool } from "./pi/tools/subagent.ts";
 
 export default function (pi: ExtensionAPI) {
+  requirePiVersion("pi-subagents", "1.5.2");
   const runtime = createSubagentRuntime(pi);
   registerLifecycleHooks(pi, runtime);
   pi.registerMessageRenderer<SubagentDetails>(RESULT_MESSAGE_TYPE, (message, options, theme) =>
