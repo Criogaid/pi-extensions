@@ -4,11 +4,8 @@ import type {
   ToolResultEvent,
   ToolResultEventResult,
 } from "@earendil-works/pi-coding-agent";
-import {
-  distillCodemodeOutput,
-  hasCompleteMarkerSequenceAcrossRuns,
-  parseCallerMaxOutputTokens,
-} from "../../core/codemode-unwrap.ts";
+import { hasCompleteMarkerSequenceAcrossRuns } from "../../core/codemode/markers.ts";
+import { distillCodemodeOutput, parseCallerMaxOutputTokens } from "../../core/codemode-unwrap.ts";
 import { classifyFileInspection } from "../../core/command/classify.ts";
 import { parseCommandSegments } from "../../core/command/segments.ts";
 import { isReadingSpillFile, normalizeSpillPathKey } from "../../core/command/spill-read.ts";

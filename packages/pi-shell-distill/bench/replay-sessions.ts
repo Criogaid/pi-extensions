@@ -1,11 +1,8 @@
+import { hasCompleteMarkerSequenceAcrossRuns } from "../src/core/codemode/markers.ts";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import {
-  distillCodemodeOutput,
-  hasCompleteMarkerSequenceAcrossRuns,
-  parseCallerMaxOutputTokens,
-} from "../src/core/codemode-unwrap.ts";
+import { distillCodemodeOutput, parseCallerMaxOutputTokens } from "../src/core/codemode-unwrap.ts";
 import { distillShellOutput } from "../src/core/shell-distill.ts";
 import { stripShellFooter } from "../src/core/shell-footer.ts";
 import {
