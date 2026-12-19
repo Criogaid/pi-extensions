@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, mock, test } from "node:test";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import {
   createAgentSession,
   DefaultResourceLoader,
@@ -103,6 +104,7 @@ async function loadSession(
   runtime: ModelRuntime,
   withExtension = true,
   extraExtensions: string[] = [],
+  mode: ExtensionContext["mode"] = "print",
 ) {
   const settingsManager = SettingsManager.inMemory({
     packages: [],
@@ -138,6 +140,7 @@ async function loadSession(
   cleanups.push(async () => session.dispose());
   const errors: string[] = [];
   await session.bindExtensions({
+    mode,
     onError: (error) => errors.push(error.error),
   });
   return { session, errors };
@@ -147,21 +150,34 @@ async function captureStartup(
     ui: Pick<ExtensionContext["ui"], "notify">;
   },
 ) {
-  let start: ((event: { type: "session_start" }, ctx: ExtensionContext) => unknown) | undefined;
+  type Event = "session_start" | "session_shutdown";
+  type Handler = (event: { type: Event }, ctx: ExtensionContext) => unknown;
+  const handlers = new Map<Event, Set<Handler>>();
   const registerProvider = mock.fn<ExtensionAPI["registerProvider"]>();
   const extension = {
-    on(event: string, handler: typeof start) {
-      assert.equal(event, "session_start");
-      start = handler;
+    on(event: Event, handler: Handler) {
+      assert.ok(event === "session_start" || event === "session_shutdown");
+      const listeners = handlers.get(event) ?? new Set<Handler>();
+      handlers.set(event, listeners);
+      listeners.add(handler);
+      return () => {
+        listeners.delete(handler);
+      };
     },
     registerProvider,
   };
   // Call the startup callback directly. The fake implements only the host APIs it uses.
   await modelCatalog(extension as unknown as ExtensionAPI);
-  const run = start;
-  assert.ok(run);
+  assert.equal(handlers.get("session_start")?.size, 1);
+  async function emit(type: Event) {
+    // The fake context supplies the fields consumed by these handlers.
+    for (const handler of handlers.get(type) ?? [])
+      await handler({ type }, ctx as ExtensionContext);
+  }
   return {
-    start: async () => run({ type: "session_start" }, ctx as ExtensionContext),
+    start: () => emit("session_start"),
+    shutdown: () => emit("session_shutdown"),
+    shutdownListeners: () => handlers.get("session_shutdown")?.size ?? 0,
     registerProvider,
   };
 }
@@ -919,35 +935,93 @@ test("RPC reports a sole preparation failure without starting a refresh", async 
   assert.equal(refresh.mock.callCount(), 0);
 });
 
-test("RPC background refresh errors name the affected provider", { timeout: 5000 }, async (t) => {
-  const { registry } = await fixture("http://127.0.0.1:1");
+for (const shutdown of [false, true]) {
+  for (const rejected of [false, true]) {
+    test(`RPC background refresh ${rejected ? "rejection" : "provider error"} ${shutdown ? "after shutdown" : "while live"}`, async (t) => {
+      const { registry } = await fixture("http://127.0.0.1:1");
+      await writeFile(
+        join(directory, "model-catalog.json"),
+        JSON.stringify({ providers: { target: {} } }),
+      );
+      const error = new Error("catalog unavailable");
+      const refresh = registry.refresh.bind(registry);
+      const background = Promise.withResolvers<Awaited<ReturnType<ModelRegistry["refresh"]>>>();
+      const observed = t.mock.method(
+        registry,
+        "refresh",
+        async (options: Parameters<ModelRegistry["refresh"]>[0]) => {
+          if (options?.allowNetwork === false) return refresh(options);
+          return background.promise;
+        },
+      );
+      const notify = t.mock.fn<ExtensionContext["ui"]["notify"]>();
+      const startup = await captureStartup({
+        mode: "rpc",
+        modelRegistry: registry,
+        signal: new AbortController().signal,
+        ui: { notify },
+      });
+      await startup.start();
+      assert.equal(startup.shutdownListeners(), 1);
+      const signal = observed.mock.calls.find(
+        ({ arguments: [options] }) => options?.allowNetwork !== false,
+      )?.arguments[0]?.signal;
+      assert.ok(signal && !signal.aborted);
+      if (shutdown) {
+        await startup.shutdown();
+        assert.equal(signal.aborted, true);
+      }
+      if (rejected) background.reject(error);
+      else {
+        const result = await refresh({ providers: ["target"], allowNetwork: false });
+        background.resolve({ ...result, errors: new Map([["target", error]]) });
+      }
+      // Drain the detached promise chain, including finally/catch; node:test also fails on unhandled rejections.
+      await nextTurn();
+      assert.equal(startup.shutdownListeners(), 0);
+      if (shutdown) assert.equal(notify.mock.callCount(), 0);
+      else {
+        assert.equal(notify.mock.callCount(), 1);
+        const [message, level] = notify.mock.calls[0].arguments;
+        if (!rejected) assert.match(message, /providers\.target\b/);
+        assert.ok(message.includes(error.message));
+        assert.equal(level, "error");
+      }
+    });
+  }
+}
+
+test("disposing an RPC SDK session without shutdown does not leave an unhandled refresh rejection", async (t) => {
+  const { runtime } = await fixture("http://127.0.0.1:1");
   await writeFile(
     join(directory, "model-catalog.json"),
     JSON.stringify({ providers: { target: {} } }),
   );
-  const error = new Error("catalog unavailable");
-  const refresh = registry.refresh.bind(registry);
-  t.mock.method(registry, "refresh", async (options: Parameters<ModelRegistry["refresh"]>[0]) => {
-    const result = await refresh({ ...options, allowNetwork: false });
-    if (options?.allowNetwork === false) return result;
-    return { ...result, errors: new Map([["target", error]]) };
-  });
-  type Notification = Parameters<ExtensionContext["ui"]["notify"]>;
-  let notify: ExtensionContext["ui"]["notify"] = () => assert.fail("Missing notification handler");
-  const notification = new Promise<Notification>((resolve) => {
-    notify = (...args) => resolve(args);
-  });
-  const { start } = await captureStartup({
-    mode: "rpc",
-    modelRegistry: registry,
-    signal: new AbortController().signal,
-    ui: { notify },
-  });
-  await start();
-  const [message, level] = await notification;
-  assert.match(message, /providers\.target\b/);
-  assert.ok(message.includes(error.message));
-  assert.equal(level, "error");
+  const background = Promise.withResolvers<Awaited<ReturnType<ModelRegistry["refresh"]>>>();
+  const refresh = ModelRegistry.prototype.refresh;
+  const observed = t.mock.method(
+    ModelRegistry.prototype,
+    "refresh",
+    function (this: ModelRegistry, options: Parameters<ModelRegistry["refresh"]>[0]) {
+      if (options?.providers?.includes("target") && options.allowNetwork !== false)
+        return background.promise;
+      return refresh.call(this, options);
+    },
+  );
+  const { session, errors } = await loadSession(runtime, true, [], "rpc");
+  assert.deepEqual(errors, []);
+  const signal = observed.mock.calls.find(
+    ({ arguments: [options] }) =>
+      options?.providers?.includes("target") && options.allowNetwork !== false,
+  )?.arguments[0]?.signal;
+  assert.ok(signal && !signal.aborted);
+  session.dispose();
+  assert.equal(signal.aborted, false);
+  const warn = t.mock.method(console, "warn", () => {});
+  background.reject(new Error("catalog unavailable after disposal"));
+  await nextTurn();
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(String(warn.mock.calls[0].arguments[1]), /stale after session replacement/);
 });
 
 test("inheritance reads providers registered by another extension from the real host registry", async () => {
