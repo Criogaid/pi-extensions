@@ -578,12 +578,27 @@ function shellScriptArg(args: readonly string[]): string | undefined {
   return sawC ? args[idx] : undefined;
 }
 
-/** The command that `ssh host '<cmd>'` or a shell's `-c` runs in turn. */
+/** An `ssh` option cluster whose last letter takes the next argument as its value, such as `-p` or `-tp`. */
+const SSH_OPTION_WITH_VALUE_RE = /^-[^BbcDEeFIiJLlmOoPpQRSWw]*[BbcDEeFIiJLlmOoPpQRSWw]$/;
+
+/** `ssh` accepts options before and after the host, then joins the remaining arguments with spaces. */
+function sshRemoteCommand(args: readonly string[]): string {
+  const skipOptions = (from: number): number => {
+    let i = from;
+    while (args[i]?.startsWith("-")) {
+      if (args[i] === "--") return i + 1;
+      i += SSH_OPTION_WITH_VALUE_RE.test(args[i]) ? 2 : 1;
+    }
+    return i;
+  };
+  const host = skipOptions(0);
+  return args.slice(skipOptions(host + 1)).join(" ");
+}
+
+/** The command that `ssh host <cmd>` or a shell's `-c` runs in turn. */
 function nestedCommand(exe: string, args: readonly string[]): string | undefined {
-  if (args.length < 2) return undefined;
-  if (exe === "bash" || exe === "sh" || exe === "zsh") return shellScriptArg(args);
-  const remote = exe === "ssh" ? args.at(-1) : undefined;
-  return remote?.startsWith("-") ? undefined : remote;
+  if (exe === "ssh") return sshRemoteCommand(args);
+  return exe === "bash" || exe === "sh" || exe === "zsh" ? shellScriptArg(args) : undefined;
 }
 
 /** The executable segments of a shell command, including those that wrappers, `ssh` and `sh -c` run. */

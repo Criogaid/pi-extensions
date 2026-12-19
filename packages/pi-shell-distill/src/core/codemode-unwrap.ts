@@ -223,7 +223,7 @@ function keepsVisibleErrors(preview: string, candidate: string): boolean {
 
 /**
  * Unwrap known-contract JSON-stringified multiline tool envelopes (`Promise.allSettled`,
- * Hashline `read`/`grep`, Pi `bash`/`powershell`, plain multiline strings) inside Pi `codemode`
+ * Hashline `read`, Pi `bash`/`powershell`, plain multiline strings) inside Pi `codemode`
  * text outputs into clean raw-text blocks, leaving arbitrary custom JSON objects verbatim.
  * For spill recovery, deliver the complete candidate if it fits both budgets or keep Pi's preview.
  */

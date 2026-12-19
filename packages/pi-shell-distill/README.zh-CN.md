@@ -88,7 +88,7 @@ Done
 | `maxDiffChars` | number | `8192` | Git 差异的字符预算。 |
 | `maxGrepChars` | number | `10240` | 搜索预览的字符预算。 |
 | `maxLineChars` | number | `2000` | 普通单行的字符上限。 |
-| `maxCodemodeChars` | number | `38000` | 展开后的 `codemode` 字符预算。 |
+| `maxCodemodeChars` | number | `38000` | 恢复被 Pi 截断的 `codemode` 输出时的字符预算。 |
 
 字符预算最小值为 512，`maxCodemodeChars` 最小值为 2,000。小于下限时使用默认值，小数向下取整。
 

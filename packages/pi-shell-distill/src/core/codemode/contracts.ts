@@ -5,22 +5,13 @@ import { hasLossyNumberOrDuplicateKey } from "./json-fidelity.ts";
 
 const MAX_SCALAR_META_CHARS = 320;
 
-/** Strict allowlists separated by contract (`read` vs `grep`) matching `@criogaid/pi-hashline-edit` `SCRIPT_OUTPUT_SCHEMAS` verbatim. */
-const HASHLINE_READ_KEYS = new Set(["text", "nextOffset", "lineTooLong", "outputLimit", "next"]);
-const HASHLINE_GREP_KEYS = new Set([
+/** Keys of the text pages that `read` of `@criogaid/pi-hashline-edit` returns to scripts. Its other results are structured. */
+const HASHLINE_READ_KEYS = new Set([
   "text",
-  "matches",
-  "files",
-  "missing",
-  "omittedMissing",
-  "matchLimit",
-  "scanLimit",
-  "outputLimit",
-  "linePreviewLimit",
-  "invalidUtf8",
-  "diagnostics",
-  "literalPipe",
-  "next",
+  "nextOffset",
+  "truncated",
+  "lineTooLong",
+  "nativeRead",
 ]);
 /** Exact Pi `bash`/`powershell` structured output schema (`output`, `truncated`, `exit_code`, `wall_time_seconds`, optional `full_output_path`/`full_output_error`). */
 const SHELL_OUTPUT_KEYS = new Set([
@@ -33,29 +24,9 @@ const SHELL_OUTPUT_KEYS = new Set([
 ]);
 
 function isValidHashlineMetaValue(key: string, val: unknown): boolean {
-  switch (key) {
-    case "nextOffset":
-    case "matchLimit":
-      return typeof val === "number" && Number.isInteger(val) && val >= 1;
-    case "matches":
-    case "files":
-    case "omittedMissing":
-    case "linePreviewLimit":
-      return typeof val === "number" && Number.isInteger(val) && val >= 0;
-    case "next":
-    case "lineTooLong":
-    case "outputLimit":
-    case "scanLimit":
-    case "diagnostics":
-      return typeof val === "string";
-    case "missing":
-    case "invalidUtf8":
-      return Array.isArray(val) && val.every((x) => typeof x === "string");
-    case "literalPipe":
-      return val === true;
-    default:
-      return false;
-  }
+  return key === "nextOffset"
+    ? typeof val === "number" && Number.isInteger(val) && val >= 1
+    : val === true;
 }
 
 function isValidShellMetaValue(key: string, val: unknown): boolean {
@@ -87,12 +58,7 @@ const LABEL_WRAPPER_META_KEYS = new Set([
 const ARRAY_ITEM_SEPARATOR_LINE = "---";
 const ARRAY_ITEM_INDEX_RE = String.raw`(?:0|[1-9]\d*)`;
 const LABELED_ITEM_META_KEYS = [
-  ...new Set([
-    ...LABEL_WRAPPER_META_KEYS,
-    ...HASHLINE_READ_KEYS,
-    ...HASHLINE_GREP_KEYS,
-    ...SHELL_OUTPUT_KEYS,
-  ]),
+  ...new Set([...LABEL_WRAPPER_META_KEYS, ...HASHLINE_READ_KEYS, ...SHELL_OUTPUT_KEYS]),
 ].filter((key) => key !== "text" && key !== "output");
 const LABELED_ITEM_BOUNDARY_RE = new RegExp(
   String.raw`(?:^|\n)${ARRAY_ITEM_SEPARATOR_LINE}\r?\n\[(?:${arrayItemLabel(ARRAY_ITEM_INDEX_RE, false)}|${arrayItemLabel(ARRAY_ITEM_INDEX_RE, true)}|(?:${LABELED_ITEM_META_KEYS.join("|")})=[^\r\n]*)\](?=\r?\n|$)`,
@@ -389,21 +355,15 @@ function renderKnownContract(
     return inner && { ...inner, kind: `settled<${inner.kind}>` };
   }
 
-  // Exact Hashline `read` OR `grep` contract (`grep` requires both `matches` and `files`).
-  const isHashlineRead = keys.every((k) => HASHLINE_READ_KEYS.has(k));
-  const isHashlineGrep =
-    typeof value.matches === "number" &&
-    typeof value.files === "number" &&
-    keys.every((k) => HASHLINE_GREP_KEYS.has(k));
+  // Exact Hashline `read` text page.
   if (
     typeof value.text === "string" &&
     value.text.isWellFormed() &&
     isMultilinePayload(value.text) &&
-    (isHashlineRead || isHashlineGrep)
+    keys.every((k) => HASHLINE_READ_KEYS.has(k))
   ) {
     const header = renderMetaHeader(value, "text", isValidHashlineMetaValue);
-    if (header === null) return null;
-    return withHeader(isHashlineGrep ? "grep_obj" : "read_obj", header, [value.text]);
+    return header === null ? null : withHeader("read_obj", header, [value.text]);
   }
 
   // Exact Pi bash/powershell contract: requires `output`, `truncated`, `exit_code`, and `wall_time_seconds`.
