@@ -59,7 +59,7 @@ export async function outlineFile(
   filePath: string,
   options: {
     readonly source?: string;
-    /** Pre/post-verified disk fingerprint paired with `source` so callers like `readSlice` can safely reuse/populate the AST cache. */
+    /** Pre/post-verified disk fingerprint paired with `source` so callers like `planSlices` can safely reuse/populate the AST cache. */
     readonly fingerprint?: FileFingerprint | null;
     /** When true and `outlineFile` reads disk on a cache miss, attach the read `source` to the result (never stored in the cache). */
     readonly includeSource?: boolean;

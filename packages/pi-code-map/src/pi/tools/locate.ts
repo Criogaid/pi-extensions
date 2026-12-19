@@ -1,17 +1,15 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { throwIfAborted } from "../../core/abort.ts";
 import { failureOf } from "../../core/errors.ts";
-import { locateSymbolsWithLayout } from "../../core/locate.ts";
+import { locateSymbols } from "../../core/locate.ts";
 import { codeMapBudgets } from "../budgets.ts";
+import type { HashLenOf } from "../hash-len.ts";
 import { cardDetails, codeMapRenderers } from "../render/cards.ts";
 import { locateOutput, SCRIPT_OUTPUT_SCHEMAS, textContent } from "../script-output.ts";
 import { registerCodeMapTool, requestFailure, STRICT_SAMPLING } from "../tool-support.ts";
 
-export function registerLocateTool(
-  pi: ExtensionAPI,
-  getSessionHashLen: (ctx: ExtensionContext) => number,
-): void {
+export function registerLocateTool(pi: ExtensionAPI, hashLenOf: HashLenOf): void {
   registerCodeMapTool(pi, {
     name: "locate",
     label: "Locate Symbols",
@@ -42,11 +40,12 @@ export function registerLocateTool(
     ...codeMapRenderers("locate"),
     async execute(_id, params, signal, _onUpdate, ctx) {
       const { cwd } = ctx;
-      const { locateBytes } = codeMapBudgets(ctx.model?.contextWindow);
+      const { locateBytes, sliceBytes } = codeMapBudgets(ctx.model?.contextWindow);
       try {
-        const hashLen = getSessionHashLen(ctx);
-        const res = await locateSymbolsWithLayout({
+        const hashLen = hashLenOf(ctx);
+        const res = await locateSymbols({
           maxBytes: locateBytes,
+          readSliceBytes: sliceBytes,
           cwd,
           queries: params.queries,
           path: params.path,
