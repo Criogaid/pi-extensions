@@ -19,8 +19,9 @@ import { configPath } from "./pi/config.ts";
 import { buildTaskContext, TASK_CONTEXT_TYPE } from "./pi/context.ts";
 import registerExtension from "./index.ts";
 import { PREWARM_DELAY_MS } from "./pi/hooks/task-panel.ts";
-import { isRecord, type TaskState } from "./pi/model.ts";
+import type { TaskState } from "./pi/model.ts";
 import * as overlayModule from "./pi/render/overlay.ts";
+import { isRecord } from "./pi/schema.ts";
 import { getForeground, getForegroundState, getTaskState, setTaskState } from "./pi/store.ts";
 
 const pending = () =>

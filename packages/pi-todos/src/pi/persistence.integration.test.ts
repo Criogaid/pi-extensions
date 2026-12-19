@@ -67,7 +67,7 @@ import {
 } from "../fixtures.testing.ts";
 import { buildTaskContext } from "./context.ts";
 import registerExtension from "../index.ts";
-import { isRecord } from "./model.ts";
+import { isRecord } from "./schema.ts";
 import { replayFromBranch, TASKS_SNAPSHOT_TYPE } from "./persistence.ts";
 import { getTaskState } from "./store.ts";
 

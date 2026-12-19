@@ -10,7 +10,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { describe, it, mock } from "node:test";
 import { createMockUI, makeState, makeTask, makeTheme } from "../../fixtures.testing.ts";
-import type { Task } from "../model.ts";
+import type { Task } from "../schema.ts";
 import { TodoOverlay, windowTasks } from "./overlay.ts";
 import { setForeground, setTaskState } from "../store.ts";
 
