@@ -7,7 +7,11 @@ import { stripShellFooter } from "./shell-footer.ts";
 describe("cleanTerminalText", () => {
   it("strips ANSI color/CSI/OSC sequences and collapses CR progress overwrites", () => {
     const raw = "\x1b[32mDownloading\x1b[0m\r\n10%\r50%\r100% done\r\n\x1b]0;title\x07ok";
-    assert.equal(cleanTerminalText(raw), "Downloading\n100% done\nok");
+    assert.deepEqual(cleanTerminalText(raw), {
+      text: "Downloading\n100% done\nok",
+      changed: true,
+      hadCrOverwrite: true,
+    });
   });
 });
 
@@ -1154,12 +1158,12 @@ describe("distillShellOutput", () => {
 
     // 2. Bare-CR overwrites after Error:, TypeError:, or severe JSON ERROR must keep the cause visible.
     assert.equal(
-      cleanTerminalText("Error: database connection refused\rOK"),
+      cleanTerminalText("Error: database connection refused\rOK").text,
       "Error: database connection refused\nOK",
     );
-    assert.equal(cleanTerminalText("TypeError: broken\rOK"), "TypeError: broken\nOK");
+    assert.equal(cleanTerminalText("TypeError: broken\rOK").text, "TypeError: broken\nOK");
     assert.equal(
-      cleanTerminalText('{"level":"ERROR","msg":"UNIQUE_CAUSE"}\rOK'),
+      cleanTerminalText('{"level":"ERROR","msg":"UNIQUE_CAUSE"}\rOK').text,
       '{"level":"ERROR","msg":"UNIQUE_CAUSE"}\nOK',
     );
 
@@ -1236,7 +1240,7 @@ describe("distillShellOutput", () => {
     assert.equal(rWinSpill.text, buildLines);
 
     // 5. Bare-CR warning overwrite preserves warning alongside final segment.
-    assert.equal(cleanTerminalText("warning: UNIQUE_CAUSE\rOK"), "warning: UNIQUE_CAUSE\nOK");
+    assert.equal(cleanTerminalText("warning: UNIQUE_CAUSE\rOK").text, "warning: UNIQUE_CAUSE\nOK");
 
     // 6. Grep output with 120 distinct long filenames under tight `maxGrepChars: 512` stays strictly <= 512 chars.
     const manyFilesGrep = Array.from(
@@ -1399,8 +1403,8 @@ describe("distillShellOutput", () => {
     assert.ok(r3p.text.includes("f (+1/-3, 1 hunk)"), `expected 3-parent counts:\n${r3p.text}`);
 
     // 8. CR overwrites with tab (`warning\tCAUSE\rOK`) or standalone `WARNING\rOK` preserve warnings.
-    assert.equal(cleanTerminalText("warning\tCAUSE\rOK"), "warning\tCAUSE\nOK");
-    assert.equal(cleanTerminalText("WARNING\rOK"), "WARNING\nOK");
+    assert.equal(cleanTerminalText("warning\tCAUSE\rOK").text, "warning\tCAUSE\nOK");
+    assert.equal(cleanTerminalText("WARNING\rOK").text, "WARNING\nOK");
 
     // 9. Wide-line capping on multi-unit emoji never produces lone UTF-16 surrogates.
     for (const cap of [512, 513, 32, 33]) {
@@ -1482,9 +1486,12 @@ describe("distillShellOutput", () => {
 
   it("CR overwrites preserve `[WARN]`, `[WARNING]`, and `ERR:`", () => {
     // 6. CR overwrites preserve `[WARN]`, `[WARNING]`, and `ERR:`.
-    assert.equal(cleanTerminalText("[WARN] UNIQUE_CAUSE\rOK"), "[WARN] UNIQUE_CAUSE\nOK");
-    assert.equal(cleanTerminalText("[WARNING] UNIQUE_CAUSE\rOK"), "[WARNING] UNIQUE_CAUSE\nOK");
-    assert.equal(cleanTerminalText("ERR: UNIQUE_CAUSE\rOK"), "ERR: UNIQUE_CAUSE\nOK");
+    assert.equal(cleanTerminalText("[WARN] UNIQUE_CAUSE\rOK").text, "[WARN] UNIQUE_CAUSE\nOK");
+    assert.equal(
+      cleanTerminalText("[WARNING] UNIQUE_CAUSE\rOK").text,
+      "[WARNING] UNIQUE_CAUSE\nOK",
+    );
+    assert.equal(cleanTerminalText("ERR: UNIQUE_CAUSE\rOK").text, "ERR: UNIQUE_CAUSE\nOK");
   });
 
   it("Build progress line carrying an inline diagnostic (`- warning: UNIQUE_CAUSE`) is preserved", () => {
@@ -2520,7 +2527,7 @@ describe("distillShellOutput", () => {
 
   it("Standard terminal reset `tput -T xterm sgr0` (`\\x1b(B\\x1b[m`) strips completely with no stray `\\x1b(B`", () => {
     // - Standard terminal reset `tput -T xterm sgr0` (`\x1b(B\x1b[m`) strips completely with no stray `\x1b(B`.
-    assert.equal(cleanTerminalText("\x1b(B\x1b[mOK"), "OK");
+    assert.equal(cleanTerminalText("\x1b(B\x1b[mOK").text, "OK");
   });
 
   it("Color-only `git diff --word-diff=color` preserves ANSI edit boundaries verbatim (no `ansi_diff` stripping)", () => {
@@ -2589,7 +2596,7 @@ describe("distillShellOutput", () => {
 
   it("Standard xterm save/restore cursor escapes (`\\x1b7` / `\\x1b8`, `tput sc`/`rc`) strip cleanly", () => {
     // - Standard xterm save/restore cursor escapes (`\x1b7` / `\x1b8`, `tput sc`/`rc`) strip cleanly.
-    assert.equal(cleanTerminalText("\x1b7ok\x1b8"), "ok");
+    assert.equal(cleanTerminalText("\x1b7ok\x1b8").text, "ok");
   });
 
   it("keeps distinct matches with a repeated path and line number verbatim", () => {
