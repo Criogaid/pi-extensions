@@ -78,6 +78,8 @@ Code Map 读取 Hashline 的行锚点长度。Codex Compaction 已使用统一�
 
 Changesets 通过 PR 提议版本号，合并只更新仓库。维护者在 `main` 的 **Publish** 工作流中手动选择一个包，工作流会验证压缩包、发布到 npm，再创建包标签和 GitHub Release。首次使用前需要配置 npm 发布令牌，允许 Actions 创建版本更新 PR。
 
+如果 npm 已经接收了包，而后续步骤失败，不要重新发布该版本，工作流会拒绝 npm 上已有的版本号。先确认 npm 上的版本与该次运行的压缩包一致，再在该次运行的提交上手动补建标签和 Release：`gh release create <plugin>@<version> --target <sha> --title <plugin>@<version> --notes-file <notes>`。说明内容取自 CHANGELOG 中该版本的章节。npm 标签不是 `latest` 时加上 `--latest=false`，预发布版本加上 `--prerelease`。
+
 ## 许可证
 
 [MIT 许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)

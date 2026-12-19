@@ -78,6 +78,8 @@ Run these commands from the repository root.
 
 Changesets proposes versions in a PR. Merging it updates the repository only. Maintainers publish one selected package from the **Publish** action on `main`. The workflow verifies the archive, publishes it to npm, then creates a package tag and a GitHub release. Configure the npm publishing token and allow Actions to create version PRs before using this flow.
 
+If a run fails after npm accepted the package, do not publish the version again. The workflow refuses a version that already exists on npm. Check that the npm version matches the archive from that run, then create the missing tag and release by hand at the run's commit: `gh release create <plugin>@<version> --target <sha> --title <plugin>@<version> --notes-file <notes>`. Use that version's CHANGELOG section as the notes. Add `--latest=false` for a dist-tag other than `latest` and `--prerelease` for a prerelease version.
+
 ## License
 
 [MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
