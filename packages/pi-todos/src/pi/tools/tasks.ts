@@ -98,8 +98,10 @@ export function registerTaskTools(pi: ExtensionAPI, guidance: Guidance = {}): vo
         state = session.state;
         if (signal?.aborted)
           throw new TaskError("ABORTED", "request", "was aborted before committing");
+        // Pi hands the validated object to mutable tool_call hooks before execute.
+        const { operations } = parseWrite(params);
         // No await between evaluation, persistence, and publication: nested calls cannot interleave.
-        const candidate = applyOperations(state, params.operations);
+        const candidate = applyOperations(state, operations);
         if (candidate.result.changed) {
           try {
             pi.appendEntry(TASKS_SNAPSHOT_TYPE, snapshotOf(candidate.state, toolCallId));
@@ -132,7 +134,7 @@ export function registerTaskTools(pi: ExtensionAPI, guidance: Guidance = {}): vo
       let state: TaskState | undefined;
       try {
         state = openTaskSession(ctx).state;
-        return resultOf(readTasks(state, params));
+        return resultOf(readTasks(state, parseRead(params)));
       } catch (error) {
         return failure(error, state);
       }

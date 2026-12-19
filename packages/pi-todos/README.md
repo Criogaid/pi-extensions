@@ -109,7 +109,7 @@ To link tasks before you know their IDs, give the first one a `ref`. Later `depe
 }
 ```
 
-Each outcome reports its ID and echoes any `ref`. A `delete` removes the task and references to it. Its `released` list names former dependents. If several deletions affect the same dependent, only the first lists it. A missing ID or an invalid final dependency graph rejects the entire batch.
+Each outcome reports its ID and echoes any `ref`. A `delete` removes the task and references to it. Its `released` list names former dependents. If several deletions affect the same dependent, only the first lists it. A missing ID or an invalid final dependency graph rejects the entire batch. Both task tools reject invalid arguments even if another extension introduced them in a `tool_call` hook.
 
 A successful write reports the net `changed` flag, ordered `outcomes` and a bounded `active` summary. When available, `nextReady` suggests the first unowned pending task with no open blockers.
 
