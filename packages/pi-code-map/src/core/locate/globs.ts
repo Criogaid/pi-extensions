@@ -145,15 +145,12 @@ export function compileGlobs(globs: readonly string[] = []): GlobFilter {
     .map((raw) => {
       const negated = raw.startsWith("!");
       const pattern = negated ? raw.slice(1) : raw;
-      // Strip a trailing `/` only for explicit directory patterns like `sub/` or `!sub/`,
-      // leaving `sub/**` intact (`^sub/.*$`) so `!sub/**` excludes children without pruning `sub`.
-      const dirPattern =
-        pattern.endsWith("/") && !pattern.endsWith("/**") ? pattern.slice(0, -1) : pattern;
-      return {
-        negated,
-        file: globToRegExp(toUtf8ByteString(pattern)),
-        dir: globToRegExp(toUtf8ByteString(dirPattern)),
-      };
+      const file = globToRegExp(toUtf8ByteString(pattern));
+      // `sub/` names the directory itself. `sub/**` names only its children, so `!sub/**` does not prune `sub`.
+      const dir = pattern.endsWith("/")
+        ? globToRegExp(toUtf8ByteString(pattern.slice(0, -1)))
+        : file;
+      return { negated, file, dir };
     });
   const hasPositive = rules.some((rule) => !rule.negated);
 
