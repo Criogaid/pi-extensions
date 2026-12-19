@@ -13,7 +13,7 @@ import {
   INCOMPATIBLE_BACKEND_WARNING,
   type CompletionEntryData,
   compatibleIdentity,
-  errorMessage,
+  displayError,
   createCompactionRun,
   compactFallback,
   compactRemotely,
@@ -52,7 +52,7 @@ export function registerCompactionHooks(pi: ExtensionAPI, runtime: CompactionRun
       } catch (error) {
         if (owned() && ctx.hasUI) {
           ctx.ui.notify(
-            `Could not read compaction settings; compaction stopped. ${errorMessage(error)}`,
+            `Could not read compaction settings; compaction stopped. ${displayError(error)}`,
             "error",
           );
         }

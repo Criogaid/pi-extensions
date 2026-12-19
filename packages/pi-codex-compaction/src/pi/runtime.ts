@@ -15,7 +15,7 @@ import { registerCompactionCommand } from "./commands/compaction.ts";
 import { RequestSnapshotTracker } from "./request-snapshot.ts";
 import { TurnStateTracker } from "./turn-state.ts";
 
-import { errorMessage } from "./compaction.ts";
+import { displayError } from "./compaction.ts";
 
 /**
  * State the compaction, session and request hooks share. Creating it registers /compaction and
@@ -30,7 +30,7 @@ export function createCompactionRuntime(pi: ExtensionAPI) {
     } catch (error) {
       if (ctx.hasUI)
         ctx.ui.notify(
-          `Could not read compaction settings; Codex reasoning effort updates are Off. ${errorMessage(error)}`,
+          `Could not read compaction settings; Codex reasoning effort updates are Off. ${displayError(error)}`,
           "warning",
         );
       return {

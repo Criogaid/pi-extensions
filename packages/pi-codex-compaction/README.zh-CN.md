@@ -52,6 +52,8 @@ pi install ./packages/pi-codex-compaction
 
 执行 `/codex-compaction`，在 `Summary model` 中搜索模型并选择思考等级。例如，选中 `gpt-6.1-sol` 和 `high` 后，只有生成文字摘要时才用这组设置。V2 仍由对话模型处理。选择 `Use the chat model` 可恢复默认设置。
 
+如果两个模型的显示名称完全相同，RPC 无法区分它们，请在配置文件中直接设置 `summaryModel`。
+
 如果希望每次都生成文字摘要，关闭 `Remote Compaction V2`。在 `/compact` 后附加的要求（如 `/compact 保留尚未完成的任务`）只对文字摘要生效，V2 会忽略这些要求。
 
 ### 开启持续推理（仅源码版）
@@ -63,8 +65,6 @@ pi install ./packages/pi-codex-compaction
 [协议指南](docs/protocols.zh-CN.md)介绍了持续推理的时钟和时间预算，以及如何为其他模型或网关指定协议。
 
 ## 配置
-
-菜单和压缩完成提示会去掉终端控制符，将模型名称显示在一行内。请求和保存的设置仍使用原始模型 ID。如果两个模型的显示名称完全相同，RPC 无法区分它们，请在配置文件中直接设置 `summaryModel`。
 
 配置可选。`/codex-compaction` 菜单会立即保存修改。手动编辑时，使用 Pi 已配置的服务商和模型 ID，保存后执行 `/reload` 刷新对话设置。
 

@@ -52,6 +52,8 @@ After a few turns with a V2-capable model, run `/compact`. On success, Pi shows 
 
 Run `/codex-compaction`, open `Summary model`, search for a model and choose its thinking level. For example, selecting `gpt-6.1-sol` and `high` applies those settings only to text summaries. Your chat model still handles V2. Select `Use the chat model` to restore the default.
 
+If two models share a display label, set `summaryModel` in the configuration file instead of selecting that label over RPC.
+
 To always use text summaries, turn off `Remote Compaction V2`. Instructions such as `/compact Keep unfinished tasks` apply only to text summaries. V2 ignores them.
 
 ### Enable persistent reasoning (source only)
@@ -63,8 +65,6 @@ With the Codex protocol, only the model can call the local clock tools. Pi execu
 The [protocol guide](docs/protocols.md) explains the clocks, time budgets and protocol overrides for other models and gateways.
 
 ## Configuration
-
-The menu and completion notices keep model names on one line and remove terminal controls. Requests and saved settings still use the original model IDs. If two models share a display label, set `summaryModel` in the configuration file instead of selecting that label over RPC.
 
 Configuration is optional. The `/codex-compaction` menu saves changes immediately. For manual edits, use provider and model IDs already configured in Pi, then run `/reload` to refresh chat settings.
 

@@ -187,8 +187,12 @@ export async function replayCheckpoint(
   );
 }
 
-export function errorMessage(error: unknown): string {
-  return escapeControls(error instanceof Error ? error.message : String(error));
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function displayError(error: unknown): string {
+  return escapeControls(errorMessage(error));
 }
 
 class ConfiguredSummaryModelError extends Error {
@@ -221,7 +225,7 @@ function notifyStopped(
       error instanceof ConfiguredSummaryModelError
         ? "Configured summary model failed; compaction stopped."
         : fallbackHeadline;
-    ctx.ui.notify(`${headline} ${errorMessage(error)}`, "error");
+    ctx.ui.notify(`${headline} ${displayError(error)}`, "error");
   }
   // Returning undefined would make Pi send the same context to the active chat model.
   return { cancel: true };
@@ -277,7 +281,7 @@ export function createCompactionRun(
             if (remoteError !== undefined) {
               const target = summaryModel ? "the configured summary model" : "Pi compaction";
               ctx.ui.notify(
-                `Codex remote compaction failed; using ${target}. ${errorMessage(remoteError)}`,
+                `Codex remote compaction failed; using ${target}. ${displayError(remoteError)}`,
                 "warning",
               );
             }
@@ -318,7 +322,7 @@ export async function compactFallback(
     if (!run.owned()) return { cancel: true };
     if (!result && remoteError !== undefined && ctx.hasUI) {
       ctx.ui.notify(
-        `Codex remote compaction failed; using Pi compaction. ${errorMessage(remoteError)}`,
+        `Codex remote compaction failed; using Pi compaction. ${displayError(remoteError)}`,
         "warning",
       );
     }
