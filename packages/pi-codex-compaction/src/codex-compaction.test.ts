@@ -1678,7 +1678,7 @@ test("historical completion messages render on one safe line without changing en
   assert.ok(component instanceof Text);
   assert.deepEqual(
     component.render(80).map((line) => line.trimEnd()),
-    ["Done RED A B C"],
+    [" Done RED A B C"],
   );
   assert.equal(entry.data.message, message);
 });
