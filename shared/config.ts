@@ -69,30 +69,30 @@ export function readPluginConfig<T>(source: ConfigSource<T>): T | undefined {
   const selected = raw === undefined ? undefined : parse(raw, file);
   if (raw !== undefined && canMigrate && !canMigrate(raw)) return selected;
 
-  // XDG_CONFIG_HOME can point directly at Pi's extensions directory. Never unlink
-  // the active config via an equivalent legacy path or a directory junction.
-  if (current !== undefined) {
-    const legacy = statSync(legacyFile, { throwIfNoEntry: false, bigint: true });
-    if (!legacy) return selected;
-    const target = statSync(file, { bigint: true });
-    if (legacy.dev === target.dev && legacy.ino === target.ino) return selected;
-  }
-  const old = read(legacyFile);
-  if (old === undefined) return selected;
-  // A validated replacement supersedes even a damaged standalone legacy file.
-  // A shared settings file still needs parsing to preserve every unrelated key.
+  let old: string | undefined;
   let document: unknown;
-  if (current === undefined || legacyKey !== undefined) {
-    try {
-      document = decode(old, legacyFile);
-    } catch (error) {
-      if (current === undefined) throw error;
-      console.warn(
-        `${plugin} could not remove the old settings from ${legacyFile}. The file was left unchanged.`,
-        error,
-      );
-      return selected;
+  try {
+    // XDG_CONFIG_HOME can point directly at Pi's extensions directory. Never unlink
+    // the active config via an equivalent legacy path or a directory junction.
+    if (current !== undefined) {
+      const legacy = statSync(legacyFile, { throwIfNoEntry: false, bigint: true });
+      if (!legacy) return selected;
+      const target = statSync(file, { bigint: true });
+      if (legacy.dev === target.dev && legacy.ino === target.ino) return selected;
     }
+    old = read(legacyFile);
+    if (old === undefined) return selected;
+    // A validated replacement supersedes even a damaged standalone legacy file.
+    // A shared settings file still needs parsing to preserve every unrelated key.
+    if (current === undefined || legacyKey !== undefined) document = decode(old, legacyFile);
+  } catch (error) {
+    // Without a replacement, the unreadable file is the user's configuration.
+    if (current === undefined) throw error;
+    console.warn(
+      `${plugin} could not remove the old settings from ${legacyFile}. The file was left unchanged.`,
+      error,
+    );
+    return selected;
   }
   let previous = document;
   if (legacyKey !== undefined) {
