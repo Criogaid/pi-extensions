@@ -28,7 +28,7 @@ import {
 } from "../../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { makeEditOverride } from "../tool-factories.testing.ts";
 import { makeReplaceTool } from "../tool-factories.testing.ts";
-import { MUTATION_CARD_SHOWN, diffCardRenderers, reportLines } from "./cards.ts";
+import { MUTATION_CARD_SHOWN, diffCardRenderers, renderCardBody, reportLines } from "./cards.ts";
 import { withMutationStatus } from "./fusion-card.ts";
 import { makeWriteOverride } from "../tool-factories.testing.ts";
 import { generateMutationDetails } from "../mutation-result.ts";
@@ -125,7 +125,7 @@ test("empty logical diff → render according to confirmed publication state", (
   }
 });
 
-test("unchanged write → shows No net change above any report facts", () => {
+test("write cards show publication status and hang long report facts", () => {
   initTheme("dark");
   const cwd = process.cwd();
   const tool = makeWriteOverride(cwd);
@@ -148,18 +148,21 @@ test("unchanged write → shows No net change above any report facts", () => {
     keyText: () => "",
     ...hints,
   };
-  for (const [publication, freshness, expected] of [
-    ["PUBLISHED", undefined, ""],
-    ["PUBLISHED", "missing", "freshness: missing"],
-    ["NOT_PUBLISHED", undefined, "No net change"],
-    ["NOT_PUBLISHED", "missing", "No net change\nfreshness: missing"],
+  for (const [facts, expected] of [
+    [{ publication: "PUBLISHED" }, ""],
+    [{ publication: "PUBLISHED", freshness: "missing" }, "freshness: missing"],
+    [{ publication: "NOT_PUBLISHED" }, "No net change"],
+    [{ publication: "NOT_PUBLISHED", freshness: "missing" }, "No net change\nfreshness: missing"],
+    [
+      {
+        publication: "PUBLISHED",
+        freshness: "unknown",
+        freshnessError: { message: "Could not inspect the target file after publication." },
+      },
+      "freshness: unknown\nfreshnessError:\n  message: Could not inspect the\n    target file after publication.",
+    ],
   ] as const) {
-    const report: SuccessReport = {
-      tool: "write",
-      path: args.path,
-      publication,
-      ...(freshness ? { freshness } : {}),
-    };
+    const report: SuccessReport = { tool: "write", path: args.path, ...facts };
     const card = tool.renderResult(
       {
         content: [{ type: "text", text: renderReport(report) }],
@@ -169,7 +172,7 @@ test("unchanged write → shows No net change above any report facts", () => {
       theme,
       context,
     );
-    const output = card.render(100).map((line) => stripVTControlCharacters(line).trimEnd());
+    const output = card.render(40).map((line) => stripVTControlCharacters(line).trimEnd());
     assert.equal(output.join("\n"), expected);
   }
 });
@@ -1248,6 +1251,35 @@ test("long nested failure fact → wraps with hanging indentation and full-width
     card.render(narrowWidth),
     new Text(reportLines(report, theme).join("\n"), 0, 0).render(narrowWidth),
   );
+});
+
+test("long report rows preserve unbroken paths and Chinese text at width 40", async (t) => {
+  initTheme("dark");
+  const width = 40;
+  const indent = "  ";
+  const continuationIndent = `${indent}  `;
+  const segmentWidth = width - continuationIndent.length;
+  for (const [name, text] of [
+    ["path", "integration/some/really/long/nested/directory/with/a/long_unbroken_filename.test.ts"],
+    ["Chinese", "终端折行应保留原文并让续行对齐".repeat(3)],
+  ]) {
+    await t.test(name, () => {
+      const lines = renderCardBody([], theme, hints, [`${indent}${text}`]).render(width);
+      assert.ok(lines.length >= 3);
+      assert.ok(lines.every((line) => visibleWidth(line) <= width));
+      const displayed = lines.map((line) => stripVTControlCharacters(line).trimEnd());
+      const segments = displayed.map((line) => line.trimStart());
+      assert.equal(segments.join(""), text);
+      for (const [index, line] of displayed.entries()) {
+        const expectedIndent = index === 0 ? indent : continuationIndent;
+        assert.equal(line.match(/^ */)?.[0], expectedIndent);
+      }
+      for (const segment of segments.slice(0, -1)) {
+        assert.equal(visibleWidth(segment), segmentWidth);
+      }
+      assert.ok(visibleWidth(segments.at(-1) ?? "") < segmentWidth);
+    });
+  }
 });
 
 test("unresolved anchors → collapsed cards hide observed anchors and expanded cards show them", () => {
