@@ -134,7 +134,7 @@ Use `await api("edit")` in CodeMode to see the tool's return type, including its
 
 Hashline overrides `read`, `grep`, `edit` and `write` and adds `replace`. Paths can be relative, absolute, home-relative (`~`), prefixed with `@` or expressed as `file://` URLs. Windows also accepts `/c/...`. Pass JSON booleans for `anchors` and `literal`.
 
-On direct calls, the model sees text or images in `content`. Failures carry `isError: true`. Instructions in `next` are for the model only. CodeMode scripts get structured values without a second copy of the display text. Only what a script sends back with `return` or `text()` reaches the model.
+On direct calls, the model sees text or images in `content`. Every result has the same shape: the payload, such as file lines or matches, then a one-line JSON report when the report states something the payload does not. A write puts its report first, and a failure is the report alone. Failures carry `isError: true`. Instructions in `next` are for the model only; terminal cards show them dimmed as `model next:`. CodeMode scripts get structured values without a second copy of the display text. Only what a script sends back with `return` or `text()` reaches the model.
 
 ### `read`
 

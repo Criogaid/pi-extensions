@@ -159,7 +159,7 @@ test("raw arguments Pi coerces → registered cards display the values used for 
       {
         name: "grep",
         args: { pattern: 42, literal: true, path: [1] },
-        header: "grep /42/ in 1",
+        header: 'grep "42" in 1',
       },
       {
         name: "edit",

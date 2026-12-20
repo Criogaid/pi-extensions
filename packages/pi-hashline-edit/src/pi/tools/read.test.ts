@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { initTheme } from "@earendil-works/pi-coding-agent";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
@@ -1001,9 +1002,12 @@ test("expanded read → folds indentation shared by all non-blank rows", async (
               showImages: false,
               isError: false,
             })
-            .render(120)
-            .map((line) => line.trimEnd());
-          assert.deepEqual(rendered.slice(1), rows);
+            .render(120);
+          assert.ok(rendered.every((line) => visibleWidth(line) === 120));
+          assert.deepEqual(
+            rendered.slice(1).map((line) => line.trimEnd()),
+            rows,
+          );
         });
       }
     }
@@ -1067,7 +1071,7 @@ test("terminal controls in read output → display as literal escapes in the exp
                 String.raw`   1: start\u001b]0;demo\u0007\u009bend`,
                 "   2: left   right",
                 "   3: before␍after",
-                `next: ${CR_HINT}`,
+                `model next: ${CR_HINT}`,
               ],
         );
       });
@@ -1214,7 +1218,7 @@ test("unanchored read with no rows or a real empty row → expanded rendering pr
               line.includes(`lineTooLong: ${formatByteSize(budget.readBytes)}`),
             ),
           );
-          assert.ok(rendered.some((line) => line.includes("next: ")));
+          assert.ok(rendered.some((line) => line.includes("model next: ")));
         }
       });
     }

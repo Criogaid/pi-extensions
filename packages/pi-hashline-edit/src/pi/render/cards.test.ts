@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { stripVTControlCharacters } from "node:util";
 import { readFile, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import {
@@ -1146,7 +1146,7 @@ test("success renderers receive replayed or hooked reports → display only sche
     const report: SuccessReport = { tool: name, next: "CHECKED_REPORT_RECOVERY" };
     const checked = show(report, renderReport(report));
     assert.doesNotMatch(checked, /"next"/);
-    if (!nativeRead) assert.match(checked, /next: CHECKED_REPORT_RECOVERY/);
+    if (!nativeRead) assert.match(checked, /^model next: CHECKED_REPORT_RECOVERY/m);
     else assert.doesNotMatch(checked, /CHECKED_REPORT_RECOVERY/);
     for (const invalid of [
       undefined,
@@ -1198,6 +1198,149 @@ test("terminal controls in report facts → display as literal escapes", () => {
   assert.ok(output.includes(String.raw`exam\u007fple.txt`));
   assert.ok(output.includes(String.raw`target\u0007value`));
   assert.ok(output.includes(String.raw`neighbor\u0007value`));
+});
+
+test("failure report next → card identifies the instruction as model-facing", () => {
+  initTheme("dark");
+  const report: Report = {
+    tool: "read",
+    error: "PATH_NOT_FOUND",
+    message: "Path not found.",
+    next: "Check the path.",
+  };
+  const result = {
+    content: [{ type: "text" as const, text: renderReport(report) }],
+    details: { report },
+  };
+  const card = renderToolError(result, "read", theme, false, hints);
+  const lines = card.render(80);
+  const displayed = lines.map((line) => stripVTControlCharacters(line).trimEnd());
+  assert.ok(displayed.includes("model next: Check the path."));
+  assert.ok(!displayed.some((line) => line.startsWith("next:")));
+  assert.ok(lines.some((line) => line.startsWith(theme.fg("dim", "model next: Check the path."))));
+});
+
+test("long nested failure fact → wraps with hanging indentation and full-width padding", () => {
+  initTheme("dark");
+  const missing = `/missing/${"long directory name ".repeat(12)}file.ts`;
+  const report: Report = {
+    tool: "read",
+    error: "PATH_NOT_FOUND",
+    message: "Path not found.",
+    missing: [missing],
+  };
+  const card = renderToolError({ content: [], details: { report } }, "read", theme, true, hints);
+  const width = 60;
+  const lines = card.render(width);
+  assert.ok(lines.every((line) => visibleWidth(line) === width));
+  const displayed = lines.map(stripVTControlCharacters);
+  const first = displayed.findIndex((line) => line.startsWith("  - /missing/"));
+  assert.ok(first >= 0);
+  const fact = displayed.slice(first);
+  assert.ok(fact.length > 2);
+  for (const continuation of fact.slice(1)) {
+    assert.match(continuation, /^ {4}\S/);
+  }
+  assert.equal(fact.map((line) => line.trim()).join(" "), `- ${missing}`);
+  // At this width even an unindented row has fewer than eight continuation columns.
+  const narrowWidth = 9;
+  assert.deepEqual(
+    card.render(narrowWidth),
+    new Text(reportLines(report, theme).join("\n"), 0, 0).render(narrowWidth),
+  );
+});
+
+test("unresolved anchors → collapsed cards hide observed anchors and expanded cards show them", () => {
+  initTheme("dark");
+  const report: Report = {
+    tool: "edit",
+    error: "ANCHOR_MISMATCH",
+    message: "Anchors did not match the current file.",
+    publication: "NOT_PUBLISHED",
+    failures: [
+      {
+        field: "steps[0].anchor",
+        action: "replace",
+        cited: "2#AB",
+        result: "unresolved",
+        observed: "2#2Z§  return x;",
+      },
+      {
+        field: "steps[1].anchor",
+        action: "replace",
+        cited: "3#CD",
+        result: "unresolved",
+        observed: "Line no longer exists.",
+      },
+    ],
+  };
+  const result = { content: [], details: { report } };
+  for (const expanded of [false, true]) {
+    const output = stripVTControlCharacters(
+      renderToolError(result, "edit", theme, expanded, hints).render(160).join("\n"),
+    );
+    assert.ok(
+      output.includes(expanded ? "line 2 now (2#2Z):   return x;" : "line 2 now:   return x;"),
+    );
+    assert.equal(output.includes("2#2Z"), expanded);
+    assert.ok(!output.includes("observed: 2#2Z"));
+    assert.ok(output.includes("observed: Line no longer exists."));
+  }
+});
+
+test("missing paths in replayed reports → relative to cwd, home-shortened, or absolute", () => {
+  initTheme("dark");
+  const root = parse(homedir()).root;
+  const cwd = join(root, "hashline-card-workspace");
+  const local = join(cwd, "src", "nope.ts").replaceAll("\\", "/");
+  const outside = join(root, "hashline-card-external", "nope.ts").replaceAll("\\", "/");
+  const home = join(homedir(), "hashline-card-home", "nope.ts").replaceAll("\\", "/");
+  const missing = [local, outside, home];
+  const report: Report = {
+    tool: "grep",
+    error: "PATH_NOT_FOUND",
+    message: "Path not found.",
+    missing,
+  };
+  const expected = ["src/nope.ts", outside, join("~", "hashline-card-home", "nope.ts")];
+  const result = {
+    content: [{ type: "text" as const, text: renderReport(report) }],
+    details: { report },
+  };
+  const show = (context: { cwd?: string }) =>
+    renderToolError(result, "grep", theme, true, { ...hints, ...context })
+      .render(160)
+      .map((line) => stripVTControlCharacters(line).trimEnd());
+  for (const [context, paths] of [
+    [{ cwd }, expected],
+    [{}, missing],
+  ] as const) {
+    const rows = show(context);
+    const index = rows.indexOf("missing:");
+    assert.ok(index >= 0);
+    assert.deepEqual(
+      rows.slice(index + 1),
+      paths.map((path) => `  - ${path}`),
+    );
+  }
+  assert.deepEqual(JSON.parse(result.content[0].text).missing, [local, outside, home]);
+});
+
+test("read of missing relative path → card shortens the path while the model receives it absolutely", async (t) => {
+  initTheme("dark");
+  const { cwd } = await openTestSession(t, { tools: [] });
+  const tool = makeReadOverride(cwd, DEFAULT_CONFIG);
+  const result = await callTool(tool, { path: "src/nope.ts", anchors: true });
+  assert.equal(result.isError, true);
+  const absolute = join(cwd, "src", "nope.ts").replaceAll("\\", "/");
+  const payload = result.content[0];
+  assert.equal(payload.type, "text");
+  assert.deepEqual(JSON.parse(payload.text).missing, [absolute]);
+  const output = renderToolError(result, "read", theme, true, { cwd, ...hints })
+    .render(160)
+    .map((line) => stripVTControlCharacters(line).trimEnd());
+  assert.ok(output.includes("  - src/nope.ts"));
+  assert.ok(!output.some((line) => line.includes(absolute)));
 });
 
 test("report text has many short lines within the byte budget → renders every diagnostic line", async (t) => {
