@@ -88,16 +88,15 @@ export function makeWriteOverride(env: MutationToolEnvironment) {
       const { report, content } = splitReport(result, "write");
       if (content.length && content === result.content)
         return renderUnverifiedOutput(content, report, options.expanded, theme, context);
-      const lines = [
-        ...(report?.publication === "NOT_PUBLISHED" ? [theme.fg("success", NO_NET_CHANGE)] : []),
-        ...(report
-          ? reportLines(report, theme, MUTATION_CARD_SHOWN, {
-              expanded: options.expanded,
-              cwd: context.cwd,
-            })
-          : []),
-      ];
-      if (lines.length) return renderCardBody(lines, theme, context);
+      const status =
+        report?.publication === "NOT_PUBLISHED" ? [theme.fg("success", NO_NET_CHANGE)] : [];
+      const facts = report
+        ? reportLines(report, theme, MUTATION_CARD_SHOWN, {
+            expanded: options.expanded,
+            cwd: context.cwd,
+          })
+        : [];
+      if (status.length || facts.length) return renderCardBody(status, theme, context, facts);
       // biome-ignore lint/style/noNonNullAssertion: Pi's built-in write tool always defines renderResult.
       return builtin.renderResult!({ ...result, details: undefined }, options, theme, context);
     },

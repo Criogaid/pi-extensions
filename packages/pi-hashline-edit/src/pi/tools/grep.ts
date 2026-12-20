@@ -108,7 +108,6 @@ function checkGrepArguments(args: unknown, report: ReportArgumentIssue) {
   return noArgumentProduct;
 }
 
-/** Build the grep override (a ToolDefinition fragment for registerTool). */
 /**
  * The card title's patterns: quoted when literal, between slashes when a regex, and bare while
  * `literal` is still streaming, so the title does not switch delimiters mid-stream.
@@ -123,6 +122,7 @@ function patternTitle(patterns: readonly string[], literal: unknown): string {
     : escaped.join(", ");
 }
 
+/** Build the grep override (a ToolDefinition fragment for registerTool). */
 export function makeGrepOverride({ cwd, config, budgets }: ToolEnvironment) {
   const { hashLen } = config;
   const grepSchema = createGrepSchema(config.grep);

@@ -92,18 +92,15 @@ class HangingText extends Text {
 
 /** Wrap one row; continuation segments start two columns past the row's own indentation. */
 function hangingWrap(line: string, width: number): string[] {
-  const [first, ...rest] = wrapTextWithAnsi(line, width);
-  if (!rest.length) return [first ?? ""];
-  const hang = (/^ */.exec(stripVTControlCharacters(line))?.[0].length ?? 0) + 2;
+  if (visibleWidth(line) <= width) return [line];
+  const indent = /^ */.exec(stripVTControlCharacters(line))?.[0] ?? "";
+  const bodyWidth = width - indent.length - 2;
   // Too narrow to indent: keep Pi's Text wrapping.
-  if (width - hang < 8) return [first, ...rest];
-  const pad = " ".repeat(hang);
-  return [
-    first,
-    ...wrapTextWithAnsi(rest.map((segment) => segment.trimStart()).join(" "), width - hang).map(
-      (segment) => pad + segment,
-    ),
-  ];
+  if (bodyWidth < 8) return wrapTextWithAnsi(line, width);
+  // Wrap once at the continuation width: rejoining segments would add spaces inside broken words.
+  return wrapTextWithAnsi(line.replace(indent, ""), bodyWidth).map(
+    (segment, index) => `${indent}${index ? "  " : ""}${segment}`,
+  );
 }
 
 /** The last row of a collapsed preview that hides rows, in the form Pi's built-in cards use. */
