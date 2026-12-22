@@ -76,7 +76,7 @@ Run these commands from the repository root.
 
 ### Releases
 
-Changesets proposes versions in a PR. Merging it updates the repository only. Maintainers publish one selected package from the **Publish** action on `main`. The workflow verifies the archive, publishes it to npm, then creates a package tag and a GitHub release. Configure the npm publishing token and allow Actions to create version PRs before using this flow.
+Changesets proposes versions in a PR. Merging it updates the repository only. Maintainers publish one selected package from the **Publish** action on `main`. The workflow verifies the archive, publishes it to npm, then creates a package tag and a GitHub release. Publishing uses [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) instead of a token. Before using this flow, add a trusted publisher to each package on npmjs.com for this repository and `publish.yml` with `npm publish` allowed, and allow Actions to create version PRs. A trusted publisher can only be added to an existing package, so publish a new package once by hand first.
 
 If a run fails after npm accepted the package, do not publish the version again. The workflow refuses a version that already exists on npm. Check that the npm version matches the archive from that run, then create the missing tag and release by hand at the run's commit: `gh release create <plugin>@<version> --target <sha> --title <plugin>@<version> --notes-file <notes>`. Use that version's CHANGELOG section as the notes. Add `--latest=false` for a dist-tag other than `latest` and `--prerelease` for a prerelease version.
 

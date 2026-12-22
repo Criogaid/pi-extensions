@@ -61,10 +61,8 @@ jobs:
           node scripts/automation/pack.ts
       - name: Publish the verified tarball
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           TARBALL: ${{ steps.release.outputs.tarball }}
         run: |
-          : "${NODE_AUTH_TOKEN:?NPM_TOKEN is required}"
           npm publish "./$TARBALL" --ignore-scripts --access public --provenance --tag "$DIST_TAG"
       - name: Create the package tag and GitHub release
         env:
