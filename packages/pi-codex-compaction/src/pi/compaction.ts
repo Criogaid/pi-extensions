@@ -410,9 +410,10 @@ async function recoverAfterRemoteFailure(
     return notifyStopped(
       ctx,
       run,
-      new Error("The failed remote request is not eligible for safe layered recovery", {
-        cause: error,
-      }),
+      new Error(
+        `The failed remote request is not eligible for safe layered recovery (${errorMessage(error)})`,
+        { cause: error },
+      ),
     );
   }
   try {
