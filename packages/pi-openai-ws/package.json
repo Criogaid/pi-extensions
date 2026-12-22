@@ -1,6 +1,6 @@
 {
   "name": "@criogaid/pi-openai-ws",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Incremental WebSocket transport for OpenAI Responses gateways in Pi",
   "license": "MIT",
   "type": "module",
