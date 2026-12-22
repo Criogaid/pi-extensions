@@ -274,7 +274,25 @@ describe("carried-over task context", () => {
     ]);
     assert.deepEqual(await h.context(ctx, messages), [view(pending())]);
   });
-  for (const state of [makeState(), makeState([makeTask("1", { status: "completed" })])]) {
+  it("carries over unfinished work without skipped tasks or their reasons", async () => {
+    const h = setup();
+    const unfinished = pending();
+    const state = makeState([
+      ...unfinished.tasks,
+      makeTask("2", { status: "skipped", skipReason: "Covered elsewhere" }),
+    ]);
+    const ctx = createMockCtx({ branch: [makeSnapshotEntry(state, "hidden")] });
+    await h.emit("session_start", {}, ctx);
+    const user = makeUserMessage("Continue");
+    assert.deepEqual(await h.emit("context", { messages: [summary, user] }, ctx), [
+      { messages: [summary, view(unfinished), user] },
+    ]);
+  });
+  for (const state of [
+    makeState(),
+    makeState([makeTask("1", { status: "completed" })]),
+    makeState([makeTask("1", { status: "skipped", skipReason: "Covered elsewhere" })]),
+  ]) {
     it(`returns undefined when the hidden snapshot has no unfinished tasks: ${JSON.stringify(state)}`, async () => {
       const h = setup();
       const ctx = createMockCtx({ branch: [makeSnapshotEntry(state, "hidden")] });
@@ -339,6 +357,100 @@ describe("carried-over task context", () => {
     ]);
   });
 });
+describe("TaskWrite skip notices", () => {
+  it("warns once for two skips and sanitizes subjects and reasons", async () => {
+    const h = setup();
+    const ctx = createMockCtx({
+      hasUI: true,
+      branch: branch(makeState([makeTask("1"), makeTask("2")])),
+    });
+    await h.emit("session_start", {}, ctx);
+    const result = await h.write(ctx, {
+      operations: [
+        {
+          action: "update",
+          id: "1",
+          set: {
+            subject: "Run\u001b[31m tests\nnow",
+            status: "skipped",
+            skipReason: "Suite\u0007 is slow",
+          },
+        },
+        {
+          action: "update",
+          id: "2",
+          set: { status: "skipped", skipReason: "Covered elsewhere" },
+        },
+      ],
+    });
+    assert.equal(result.isError, false);
+    assert.deepEqual(
+      ctx.ui.notify.mock.calls.map((call) => call.arguments),
+      [
+        [
+          "#1 Run tests now › skipped: Suite is slow\n#2 Task 2 › skipped: Covered elsewhere",
+          "warning",
+        ],
+      ],
+    );
+  });
+
+  const skip = {
+    action: "update",
+    id: "1",
+    set: { status: "skipped", skipReason: "Covered elsewhere" },
+  };
+
+  it("does not notify when a headless write skips a task", async () => {
+    const h = setup();
+    const ctx = createMockCtx({ branch: branch(pending()) });
+    await h.emit("session_start", {}, ctx);
+    const result = await h.write(ctx, { operations: [skip] });
+    assert.equal(result.isError, false);
+    assert.equal(ctx.ui.notify.mock.callCount(), 0);
+  });
+
+  it("does not notify when saving the skip fails", async () => {
+    const h = setup();
+    const ctx = createMockCtx({ hasUI: true, branch: branch(pending()) });
+    await h.emit("session_start", {}, ctx);
+    h.pi.appendEntry.mock.mockImplementation(() => {
+      throw new Error("Disk full");
+    });
+    const result = await h.write(ctx, { operations: [skip] });
+    assert.equal(result.isError, true);
+    assert.equal(ctx.ui.notify.mock.callCount(), 0);
+  });
+
+  it("does not notify when only the reason of a skipped task changes", async () => {
+    const h = setup();
+    const ctx = createMockCtx({
+      hasUI: true,
+      branch: branch(
+        makeState([makeTask("1", { status: "skipped", skipReason: "Original reason" })]),
+      ),
+    });
+    await h.emit("session_start", {}, ctx);
+    const result = await h.write(ctx, {
+      operations: [{ action: "update", id: "1", set: { skipReason: "Covered elsewhere" } }],
+    });
+    assert.equal(result.isError, false);
+    assert.equal(ctx.ui.notify.mock.callCount(), 0);
+  });
+
+  it("does not notify when a task is skipped and reopened in the same write", async () => {
+    const h = setup();
+    const ctx = createMockCtx({ hasUI: true, branch: branch(pending()) });
+    await h.emit("session_start", {}, ctx);
+    const result = await h.write(ctx, {
+      // Save a changed final state so this exercises notice selection after persistence.
+      operations: [skip, { action: "update", id: "1", set: { status: "pending" } }],
+    });
+    assert.equal(result.isError, false);
+    assert.equal(ctx.ui.notify.mock.callCount(), 0);
+  });
+});
+
 describe("overlay lifecycle", () => {
   it("does not start resources at factory time or for headless sessions", async () => {
     const h = setup();
@@ -351,6 +463,32 @@ describe("overlay lifecycle", () => {
     mock.timers.tick(PREWARM_DELAY_MS);
     assert.equal(h.importer.mock.callCount(), 1);
     assert.equal(ctx.ui.setWidget.mock.callCount(), 0);
+  });
+  it("warns about the last skipped task and removes the visible panel", async () => {
+    const h = setup();
+    const ctx = createMockCtx({ hasUI: true, branch: branch(pending()) });
+    await h.emit("session_start", {}, ctx);
+    const [widgetKey, widget] = ctx.ui.setWidget.mock.calls.at(-1)?.arguments ?? [];
+    assert.equal(widgetKey, "pi-todos");
+    assert.equal(typeof widget, "function");
+    ctx.ui.setWidget.mock.resetCalls();
+
+    const result = await h.write(ctx, {
+      operations: [
+        { action: "update", id: "1", set: { status: "skipped", skipReason: "Suite is slow" } },
+      ],
+    });
+    assert.equal(result.isError, false);
+    assert.partialDeepStrictEqual(result.structuredContent, { active: { tasks: [], total: 0 } });
+    assert.ok(isRecord(result.structuredContent) && !("nextReady" in result.structuredContent));
+    assert.deepEqual(
+      ctx.ui.notify.mock.calls.map((call) => call.arguments),
+      [["#1 Task 1 › skipped: Suite is slow", "warning"]],
+    );
+    assert.deepEqual(
+      ctx.ui.setWidget.mock.calls.map((call) => call.arguments),
+      [["pi-todos", undefined]],
+    );
   });
   it("refreshes successful writes only", async (t) => {
     const h = setup();

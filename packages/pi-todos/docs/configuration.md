@@ -69,6 +69,12 @@ built-in description. The schema still accepts them. In a spot check on 2026-11-
 guidance; this does not cover other models or an overridden description. Keep an
 equivalent line in custom guidance if one-call dependent plans matter to you.
 
+Overriding `TaskWrite` `promptGuidelines` also drops the bullets that ask the model
+to take tasks in ID order and to skip explicitly. Nothing else asks for this, so
+keep equivalent lines. Pi also omits every tool's guidelines when a custom system
+prompt replaces its default one. The built-in `description` still states that
+`skipped` requires `skipReason`.
+
 ## Task context
 
 The `context` hook derives the view from the last branch snapshot before the
@@ -79,7 +85,7 @@ historical baseline. After compaction hides the wrapper, its latest task snapsho
 can become the new baseline.
 
 In-progress tasks appear first with requirements and progress, followed by
-pending summaries. Metadata and completed tasks are excluded. Quoted text is
+pending summaries. Metadata, completed tasks and skipped tasks are excluded. Quoted text is
 explicitly task data; the user's current instructions take precedence.
 Codemode only sends script output to the model: return or print TaskWrite results
 to retain their summary, or use TaskRead when that information was omitted.

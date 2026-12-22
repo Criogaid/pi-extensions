@@ -75,6 +75,13 @@ describe("task tool boundaries", () => {
       }
     });
   }
+  it("guides TaskWrite callers to record why they skipped planned work", () => {
+    const guidelines = setup().tool("TaskWrite").promptGuidelines ?? [];
+    const skipGuidelines = guidelines.filter((line) => /\bskipped\b/.test(line));
+    assert.equal(skipGuidelines.length, 1);
+    assert.match(skipGuidelines[0], /\bTaskWrite\b.*\bskipped\b.*\bskipReason\b/);
+    assert.match(skipGuidelines[0], /\bunblocks its dependents\b/);
+  });
   it("declares permission hints on both registered tools", () => {
     const { tool } = setup();
     assert.deepEqual(tool("TaskRead").annotations, {
@@ -117,6 +124,127 @@ describe("task tool boundaries", () => {
       active: { tasks: [], total: 0 },
     });
     assert.equal(pi.appendEntry.mock.callCount(), 0);
+  });
+  it("unblocks a dependent on skip and restores the block on reopen while preserving task details", async () => {
+    const { execute, pi } = setup();
+    const skipReason = "Covered elsewhere";
+    const progress = "Prototype built";
+    const created = await execute("TaskWrite", {
+      operations: [
+        {
+          action: "create",
+          ref: "prerequisite",
+          task: { ...create.operations[0].task, progress },
+        },
+        { action: "create", task: { ...create.operations[0].task, dependsOn: ["prerequisite"] } },
+      ],
+    });
+    assert.partialDeepStrictEqual(created.structuredContent, {
+      active: { tasks: [{ id: "1" }, { id: "2", blockedBy: ["1"] }], total: 2 },
+      nextReady: { id: "1" },
+    });
+    const skipped = await execute("TaskWrite", {
+      operations: [{ action: "update", id: "1", set: { status: "skipped", skipReason } }],
+    });
+    assert.equal(skipped.isError, false);
+    assert.partialDeepStrictEqual(skipped.structuredContent, {
+      active: { tasks: [{ id: "2", blockedBy: [] }], total: 1 },
+      nextReady: { id: "2" },
+    });
+    assert.equal(pi.appendEntry.mock.callCount(), 2);
+    assert.partialDeepStrictEqual(pi.appendEntry.mock.calls[1].arguments[1], {
+      version: 2,
+      tasks: [
+        { id: "1", status: "skipped", skipReason, progress },
+        { id: "2", dependsOn: ["1"] },
+      ],
+    });
+    const all = await execute("TaskRead", { scope: "all" });
+    assert.equal(all.isError, false);
+    assert.partialDeepStrictEqual(all.structuredContent, {
+      tasks: [
+        { id: "1", status: "skipped" },
+        { id: "2", status: "pending" },
+      ],
+      total: 2,
+    });
+    assert.ok(isRecord(all.structuredContent) && Array.isArray(all.structuredContent.tasks));
+    assert.ok(!Object.hasOwn(all.structuredContent.tasks[0], "skipReason"));
+    const details = await execute("TaskRead", { view: "details", ids: ["1"] });
+    assert.equal(details.isError, false);
+    assert.partialDeepStrictEqual(details.structuredContent, {
+      tasks: [{ id: "1", status: "skipped", skipReason, progress }],
+    });
+    const reopened = await execute("TaskWrite", {
+      operations: [{ action: "update", id: "1", set: { status: "in_progress" } }],
+    });
+    assert.equal(reopened.isError, false);
+    assert.partialDeepStrictEqual(reopened.structuredContent, {
+      active: {
+        tasks: [
+          { id: "1", status: "in_progress" },
+          { id: "2", blockedBy: ["1"] },
+        ],
+        total: 2,
+      },
+    });
+    assert.ok(isRecord(reopened.structuredContent));
+    assert.ok(!("nextReady" in reopened.structuredContent));
+    const saved = decodeSnapshot(pi.appendEntry.mock.calls[2].arguments[1]);
+    assert.equal(saved.tasks[0].progress, progress);
+    assert.ok(!Object.hasOwn(saved.tasks[0], "skipReason"));
+  });
+  it("saves a start with a pending prerequisite and returns that prerequisite as next ready", async () => {
+    const { execute, pi } = setup();
+    const started = await execute("TaskWrite", {
+      operations: [
+        { ...create.operations[0], ref: "prerequisite" },
+        {
+          action: "create",
+          task: {
+            ...create.operations[0].task,
+            status: "in_progress",
+            dependsOn: ["prerequisite"],
+          },
+        },
+      ],
+    });
+    assert.equal(started.isError, false);
+    assert.partialDeepStrictEqual(started.structuredContent, {
+      active: {
+        tasks: [
+          { id: "1", status: "pending" },
+          { id: "2", status: "in_progress", blockedBy: ["1"] },
+        ],
+      },
+      nextReady: { id: "1" },
+    });
+    const saved = decodeSnapshot(pi.appendEntry.mock.calls[0].arguments[1]);
+    assert.deepEqual(
+      saved.tasks.map(({ status }) => status),
+      ["pending", "in_progress"],
+    );
+  });
+  it("returns the allocated ID and leaves storage untouched when a skip reason is missing", async () => {
+    const { execute, pi } = setup();
+    const failure = await execute("TaskWrite", {
+      operations: [
+        create.operations[0],
+        {
+          action: "create",
+          task: { ...create.operations[0].task, status: "skipped", progress: "Working" },
+        },
+      ],
+    });
+    assert.equal(failure.isError, true);
+    assert.partialDeepStrictEqual(failure.structuredContent, {
+      error: "INVALID_ARGUMENTS",
+      field: "skipReason",
+      id: "2",
+      index: 1,
+    });
+    assert.equal(pi.appendEntry.mock.callCount(), 0);
+    assert.deepEqual(getTaskState("test-session").tasks, []);
   });
   it("identifies a duplicate ref in the second operation", async () => {
     const { execute, pi } = setup();
@@ -747,6 +875,29 @@ describe("human command failures", () => {
 });
 
 describe("human command arguments", () => {
+  it("shows a skipped task's reason for /tasks <id>", async () => {
+    const { pi, captured } = createMockPi();
+    registerTasksCommand(pi);
+    setTaskState(
+      "test-session",
+      makeState([makeTask("3", { status: "skipped", skipReason: "Covered elsewhere" })]),
+    );
+    const command = captured.commands.get("tasks");
+    if (!command) throw new Error("missing command");
+    const ctx = createMockCtx({ hasUI: true });
+    // The command only uses the fields shared by command and tool contexts.
+    await command.handler("3", ctx as unknown as Parameters<typeof command.handler>[1]);
+    assert.deepEqual(
+      ctx.ui.notify.mock.calls.map((call) => call.arguments),
+      [
+        [
+          "» #3 Task 3 [skipped]\n  description: Details 3\n  skipReason: Covered elsewhere",
+          "info",
+        ],
+      ],
+    );
+  });
+
   for (const args of ["3", "#3", " \t3\n ", " \t#3\n "]) {
     it(`shows the selected task and only open blockers for ${JSON.stringify(args)}`, async () => {
       const { pi, captured } = createMockPi();
@@ -907,10 +1058,12 @@ describe("write JSON and code-point boundaries", () => {
     { action: "create", field: "subject", limit: 240 },
     { action: "update", field: "subject", limit: 240 },
     { action: "create", field: "description", limit: 8000 },
+    { action: "create", field: "skipReason", limit: 500 },
+    { action: "update", field: "skipReason", limit: 500 },
   ] as const) {
     it(`enforces ${action} ${field} code-point boundaries at operation 1`, () => {
       const text = "😀".repeat(limit);
-      // Each emoji takes two UTF-16 code units, so 240 code points have a JS length of 480.
+      // Each emoji takes two UTF-16 code units.
       assert.equal(text.length, limit * 2);
       const request = (value: string) => ({
         operations: [
@@ -948,6 +1101,8 @@ for (const { action, field, limit } of [
   { action: "create", field: "subject", limit: 240 },
   { action: "update", field: "subject", limit: 240 },
   { action: "create", field: "description", limit: 8000 },
+  { action: "create", field: "skipReason", limit: 500 },
+  { action: "update", field: "skipReason", limit: 500 },
 ] as const) {
   it(`checks ${action} ${field} code points independently of graphemes`, () => {
     // The combining sequence forms one grapheme. We still need a code point check after TypeBox validation.
@@ -970,6 +1125,23 @@ for (const { action, field, limit } of [
         field: `operations/1/${field}`,
       },
     );
+  });
+}
+
+for (const action of ["create", "update"] as const) {
+  it(`rejects a blank skip reason on ${action}`, () => {
+    for (const skipReason of ["", " \t\n"]) {
+      const patch = { status: "skipped", skipReason };
+      const operation =
+        action === "create"
+          ? { action, task: { ...create.operations[0].task, ...patch } }
+          : { action, id: "1", set: patch };
+      assert.throws(() => parseWrite({ operations: [operation] }), {
+        constructor: TaskError,
+        code: "INVALID_ARGUMENTS",
+        field: /\/0\/.+skipReason\b/,
+      });
+    }
   });
 }
 
@@ -1083,8 +1255,11 @@ describe("result rendering branches", () => {
   });
 });
 
-for (const pending of [true, false]) {
-  it(`groups the no-argument task list with pending present=${JSON.stringify(pending)}`, async () => {
+for (const [pending, skipped] of [
+  [true, true],
+  [false, false],
+]) {
+  it(`groups the no-argument task list with pending=${pending} and skipped=${skipped}`, async () => {
     const { pi, captured } = createMockPi();
     registerTasksCommand(pi);
     setTaskState(
@@ -1093,6 +1268,7 @@ for (const pending of [true, false]) {
         makeTask("1", { status: "completed" }),
         ...(pending ? [makeTask("2")] : []),
         makeTask("3", { status: "in_progress" }),
+        ...(skipped ? [makeTask("4", { status: "skipped", skipReason: "Covered elsewhere" })] : []),
       ]),
     );
     const command = captured.commands.get("tasks");
@@ -1104,12 +1280,15 @@ for (const pending of [true, false]) {
       [
         [
           [
-            pending ? "1/3 completed · 1 in progress · 1 pending" : "1/2 completed · 1 in progress",
+            pending
+              ? "1/4 completed · 1 in progress · 1 pending · 1 skipped"
+              : "1/2 completed · 1 in progress",
             "── in_progress ──",
             "  ◐ #3 Task 3",
             ...(pending ? ["── pending ──", "  ○ #2 Task 2"] : []),
             "── completed ──",
             "  ✓ #1 Task 1",
+            ...(skipped ? ["── skipped ──", "  » #4 Task 4"] : []),
           ].join("\n"),
           "info",
         ],

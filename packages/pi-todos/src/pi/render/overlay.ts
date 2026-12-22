@@ -4,14 +4,16 @@
  * pay for it.
  *
  * Display rules:
- * - every task is inspectable; the panel hides when all tasks are completed;
+ * - every task is inspectable; the panel hides when all tasks are completed or skipped;
  * - past the row budget the list becomes a window over the full list: the
  *   mouse wheel moves it (Pi's fullscreen renderer captures the mouse; Pi 0.85+)
  *   and the footer counts the rows hidden above and below. Pi's tool-output
  *   expansion still shows every task;
+ * - a left click collapses or expands the panel in fullscreen mode, as the
+ *   shortcut does in every mode;
  * - a changed list opens the window at the first task in progress, else the
  *   first unfinished task; a write that changes nothing keeps the window;
- * - completed tasks remain in state and can be reopened through TaskWrite.
+ * - completed and skipped tasks remain in state and can be reopened through TaskWrite.
  */
 
 import type { ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
@@ -23,7 +25,8 @@ import {
   truncateToWidth,
 } from "@earendil-works/pi-tui";
 import { formatThemedLine } from "./format.ts";
-import { countTasks, openBlockers, panelTasks } from "../model.ts";
+import { COLLAPSE_KEY_OFF } from "../config.ts";
+import { countTasks, isUnfinished, openBlockers, panelTasks } from "../model.ts";
 import type { Task } from "../schema.ts";
 import { getForegroundState } from "../store.ts";
 
@@ -32,7 +35,7 @@ const WIDGET_KEY = "pi-todos";
 export interface OverlayOptions {
   /** Content-row budget, heading included. */
   maxWidgetLines: number;
-  /** The key actually bound to `toggleCollapse`, shown in the collapsed hint. */
+  /** The key bound to `toggleCollapse`, or `COLLAPSE_KEY_OFF`; shown in the collapsed hint. */
   collapseKey: string;
 }
 
@@ -62,7 +65,7 @@ function listKey(tasks: readonly Task[]): string {
 function focusIndex(tasks: readonly Task[]): number {
   const active = tasks.findIndex((task) => task.status === "in_progress");
   if (active !== -1) return active;
-  const unfinished = tasks.findIndex((task) => task.status !== "completed");
+  const unfinished = tasks.findIndex(isUnfinished);
   return unfinished === -1 ? 0 : unfinished;
 }
 
@@ -166,13 +169,42 @@ export class TodoOverlay {
     return tasks.length > budget ? Math.max(budget - 1, 1) : budget;
   }
 
+  /** The ways to expand a collapsed panel that work now; Pi delivers clicks only in fullscreen mode. */
+  private expandActions(): string[] {
+    const actions: string[] = [];
+    if (this.options.collapseKey !== COLLAPSE_KEY_OFF) actions.push(this.options.collapseKey);
+    if (this.tui?.mode === "fullscreen") actions.push("click");
+    return actions;
+  }
+
   /**
-   * The wheel is the only event this widget consumes, and only while the list
-   * overflows. At the window's edges the event stays unhandled so the host
-   * keeps its default wheel behavior.
+   * A panel collapsed by a click shows expanded while nothing could expand it:
+   * the shortcut is off and Pi has switched to regular mode.
    */
+  private isCollapsed(): boolean {
+    return this.collapsed && this.expandActions().length > 0;
+  }
+
   private onMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
-    if (event.type !== "wheel" || this.collapsed) return undefined;
+    if (event.type === "click") return this.onClick(event);
+    if (event.type === "wheel") return this.onWheel(event);
+    return undefined;
+  }
+
+  /** Pi sends no click after a drag, so selecting task text does not toggle the panel. */
+  private onClick(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+    // The last row is the blank spacer below the panel.
+    if (event.button !== "left" || event.y >= event.height - 1) return undefined;
+    this.collapsed = !this.collapsed;
+    return { handled: true };
+  }
+
+  /**
+   * The wheel is consumed only while the list overflows. At the window's edges
+   * the event stays unhandled so the host keeps its default wheel behavior.
+   */
+  private onWheel(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+    if (this.isCollapsed()) return undefined;
     const lines = Math.trunc(event.wheelDelta ?? 0);
     if (lines === 0) return undefined;
     const tasks = this.tasks();
@@ -197,8 +229,8 @@ export class TodoOverlay {
       `${theme.fg("accent", "●")} ${theme.fg("accent", `Tasks (${counts.completed}/${counts.total})`)}`,
     );
 
-    if (this.collapsed) {
-      const hint = `${this.options.collapseKey} to expand`;
+    if (this.isCollapsed()) {
+      const hint = `${this.expandActions().join(" or ")} to expand`;
       return [heading, clip(`${theme.fg("dim", "└─")} ${theme.fg("dim", hint)}`), ""];
     }
 

@@ -18,6 +18,7 @@ export const LIMITS = {
   subjectChars: 240,
   descriptionChars: 8_000,
   progressChars: 2_000,
+  skipReasonChars: 500,
   labelChars: 160,
   refChars: 40,
   taskJsonChars: 16_000,
@@ -25,7 +26,7 @@ export const LIMITS = {
   contextBytes: 6_000,
   contextFieldChars: 800,
 } as const;
-export const TASK_STATUSES = ["pending", "in_progress", "completed"] as const;
+export const TASK_STATUSES = ["pending", "in_progress", "completed", "skipped"] as const;
 export const DEFAULT_TASK_STATUS = TASK_STATUSES[0];
 const StatusSchema = stringEnum(TASK_STATUSES);
 const IdSchema = Type.String({
@@ -51,6 +52,7 @@ const requiredFields = {
 };
 const optionalFields = {
   progress: text(LIMITS.progressChars),
+  skipReason: text(LIMITS.skipReasonChars),
   owner: text(LIMITS.labelChars),
   activeForm: text(LIMITS.labelChars),
   metadata: MetadataSchema,
@@ -62,6 +64,7 @@ export const TaskSchema = Type.Object(
     status: StatusSchema,
     dependsOn: DependenciesSchema,
     progress: Type.Optional(optionalFields.progress),
+    skipReason: Type.Optional(optionalFields.skipReason),
     owner: Type.Optional(optionalFields.owner),
     activeForm: Type.Optional(optionalFields.activeForm),
     metadata: Type.Optional(optionalFields.metadata),
@@ -74,6 +77,7 @@ const CreateSchema = Type.Object(
     status: Type.Optional({ ...StatusSchema, default: DEFAULT_TASK_STATUS }),
     dependsOn: Type.Optional(RequestDependenciesSchema),
     progress: Type.Optional(Type.Union([optionalFields.progress, Type.Null()])),
+    skipReason: Type.Optional(Type.Union([optionalFields.skipReason, Type.Null()])),
     owner: Type.Optional(Type.Union([optionalFields.owner, Type.Null()])),
     activeForm: Type.Optional(Type.Union([optionalFields.activeForm, Type.Null()])),
     metadata: Type.Optional(Type.Union([optionalFields.metadata, Type.Null()])),
@@ -256,7 +260,14 @@ function cloneJsonValue(value: unknown, field: string, ancestors: Set<object>): 
 
 export function validateTaskFields(patch: TaskPatch, field: string): void {
   // TypeBox counts graphemes; JSON Schema consumers count code points. Enforce the portable bound here.
-  for (const key of ["subject", "description", "progress", "owner", "activeForm"] as const) {
+  for (const key of [
+    "subject",
+    "description",
+    "progress",
+    "skipReason",
+    "owner",
+    "activeForm",
+  ] as const) {
     const value = patch[key];
     const limit = TaskSchema.properties[key].maxLength;
     if (typeof value === "string" && Array.from(value).length > limit)

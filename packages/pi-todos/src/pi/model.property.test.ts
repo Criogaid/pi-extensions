@@ -47,13 +47,16 @@ describe("seeded task transition properties", () => {
         const batch = Array.from({ length: 1 + integer(8) }, (_, index) => {
           const action = ids.length === 0 && safe ? 0 : integer(3);
           if (action === 0) {
+            const ref = !safe && random() < 0.7 ? pick(refs) : undefined;
+            const status = pick(TASK_STATUSES);
             return {
               action: "create",
-              ...(!safe && random() < 0.7 && { ref: pick(refs) }),
+              ...(ref !== undefined && { ref }),
               task: {
                 subject: `Task ${iteration}/${index}`,
                 description: "Generated task",
-                status: pick(TASK_STATUSES),
+                status,
+                ...(status === "skipped" && { skipReason: "Generated reason" }),
                 dependsOn: safe ? [] : dependencies(),
               },
             };
@@ -62,6 +65,8 @@ describe("seeded task transition properties", () => {
           const set: TaskPatch = {};
           if (random() < 0.5) set.status = pick(TASK_STATUSES);
           if (random() < 0.5) set.progress = pick([null, "Working", "Verified"]);
+          if (iteration % 3 === 0) set.skipReason = "Generated reason";
+          if (iteration % 5 === 0) set.skipReason = null;
           if (random() < 0.5) set.dependsOn = safe ? [] : dependencies();
           return { action: "update", id: target(), set };
         });
@@ -100,6 +105,7 @@ describe("seeded task transition properties", () => {
         for (const [index, task] of next.tasks.entries()) {
           assert.match(task.id, /^[1-9][0-9]*$/, message);
           assert.ok(Number(task.id) > (index === 0 ? 0 : Number(nextIds[index - 1])), message);
+          assert.equal(Object.hasOwn(task, "skipReason"), task.status === "skipped", message);
           for (const dependency of task.dependsOn) {
             assert.match(dependency, /^[1-9][0-9]*$/, message);
             assert.ok(nextIds.includes(dependency), message);
@@ -136,6 +142,9 @@ describe("seeded task transition properties", () => {
         id: string;
         subject: string;
         status: (typeof TASK_STATUSES)[number];
+        progress: string | undefined;
+        skipReason: string | undefined;
+        owner: string | undefined;
         dependsOn: string[];
       };
       let expected: Row[] = [];
@@ -157,6 +166,9 @@ describe("seeded task transition properties", () => {
               id,
               subject: task.subject,
               status: task.status ?? "pending",
+              progress: task.progress ?? undefined,
+              skipReason: task.skipReason ?? undefined,
+              owner: task.owner ?? undefined,
               dependsOn: (task.dependsOn ?? []).map(resolve),
             });
             if (operation.ref !== undefined) refs.set(operation.ref, id);
@@ -182,6 +194,11 @@ describe("seeded task transition properties", () => {
               if (task.id !== id) continue;
               if (operation.set.subject !== undefined) task.subject = operation.set.subject;
               if (operation.set.status !== undefined) task.status = operation.set.status;
+              if (operation.set.progress !== undefined)
+                task.progress = operation.set.progress ?? undefined;
+              if (operation.set.skipReason !== undefined)
+                task.skipReason = operation.set.skipReason ?? undefined;
+              if (task.status !== "skipped") task.skipReason = undefined;
               if (operation.set.dependsOn !== undefined)
                 task.dependsOn = operation.set.dependsOn.map(resolve);
             }
@@ -207,31 +224,43 @@ describe("seeded task transition properties", () => {
           const targets = addresses();
           const action = targets.length ? integer(3) : 0;
           if (action === 0) {
+            const ref = random() < 0.7 ? `r${index}` : undefined;
+            const status = pick(TASK_STATUSES);
             append({
               action: "create",
-              ...(random() < 0.7 && { ref: `r${index}` }),
+              ...(ref !== undefined && { ref }),
               task: {
                 subject: `Task ${iteration}/${index}`,
                 description: "Generated task",
-                status: pick(TASK_STATUSES),
+                status,
+                ...(status === "skipped" && { skipReason: `Skip create ${iteration}/${index}` }),
+                ...(index % 3 === 0 && { owner: "agent" }),
                 dependsOn: dependencies(highWaterMark + 1),
               },
             });
           } else {
             const id = pick(targets);
-            append(
-              action === 1
-                ? {
-                    action: "update",
-                    id,
-                    set: {
-                      subject: `Updated ${iteration}/${index}`,
-                      status: pick(TASK_STATUSES),
-                      dependsOn: dependencies(Number(resolve(id))),
-                    },
-                  }
-                : { action: "delete", id },
-            );
+            if (action === 1) {
+              const status = pick(TASK_STATUSES);
+              const current = expected.find((task) => task.id === resolve(id));
+              assert.ok(current);
+              append({
+                action: "update",
+                id,
+                set: {
+                  subject: `Updated ${iteration}/${index}`,
+                  status,
+                  ...(status === "skipped" &&
+                    current.status !== "skipped" && {
+                      skipReason: `Skip update ${iteration}/${index}`,
+                    }),
+                  ...(index % 2 === 0 && { progress: index % 4 === 0 ? "Working" : null }),
+                  dependsOn: dependencies(Number(current.id)),
+                },
+              });
+            } else {
+              append({ action: "delete", id });
+            }
           }
         }
         // Each batch keeps a ref dependency and deletes a different task with multiple dependents.
@@ -246,10 +275,15 @@ describe("seeded task transition properties", () => {
           ref: "leaf",
           task: { subject: "Leaf", description: "Leaf", dependsOn: ["middle", "root"] },
         });
+        const leafStatus = pick(TASK_STATUSES);
         append({
           action: "update",
           id: "leaf",
-          set: { status: pick(TASK_STATUSES), dependsOn: ["root", "middle"] },
+          set: {
+            status: leafStatus,
+            ...(leafStatus === "skipped" && { skipReason: "Leaf no longer needed" }),
+            dependsOn: ["root", "middle"],
+          },
         });
         append({ action: "delete", id: "root" });
         const message = `seed=${seed} iteration=${iteration} batch=${JSON.stringify(operations)}`;
@@ -257,12 +291,17 @@ describe("seeded task transition properties", () => {
         assert.doesNotThrow(() => applyOperations(state, batch), message);
         const actual = applyOperations(state, batch);
         assert.deepEqual(
-          actual.state.tasks.map(({ id, subject, status, dependsOn }) => ({
-            id,
-            subject,
-            status,
-            dependsOn,
-          })),
+          actual.state.tasks.map(
+            ({ id, subject, status, progress, skipReason, owner, dependsOn }) => ({
+              id,
+              subject,
+              status,
+              progress,
+              skipReason,
+              owner,
+              dependsOn,
+            }),
+          ),
           expected,
           message,
         );

@@ -6,6 +6,7 @@ import {
   activeTasks,
   applyOperations,
   EMPTY_STATE,
+  isUnfinished,
   openBlockers,
   panelTasks,
   readTasks,
@@ -233,22 +234,151 @@ describe("atomic task transitions", () => {
     assert.equal(released.length, dependentCount);
     assert.deepEqual(new Set(released), new Set(dependents.map((task) => task.id)));
   });
+  for (const { name, task, operation, id } of [
+    {
+      name: "creating skipped without a reason",
+      task: makeTask(),
+      operation: { action: "create", task: { ...create("Skipped").task, status: "skipped" } },
+      id: "3",
+    },
+    {
+      name: "creating with a reason and default status",
+      task: makeTask(),
+      operation: {
+        action: "create",
+        task: { ...create("Pending").task, skipReason: "Out of scope" },
+      },
+      id: "3",
+    },
+    {
+      name: "skipping with only an earlier checkpoint",
+      task: makeTask("1", { progress: "Working" }),
+      operation: { action: "update", id: "1", set: { status: "skipped" } },
+      id: "1",
+    },
+    {
+      name: "skipping with a null reason",
+      task: makeTask(),
+      operation: { action: "update", id: "1", set: { status: "skipped", skipReason: null } },
+      id: "1",
+    },
+    {
+      name: "clearing the reason while skipped",
+      task: makeTask("1", { status: "skipped", skipReason: "No longer needed" }),
+      operation: { action: "update", id: "1", set: { skipReason: null } },
+      id: "1",
+    },
+    {
+      name: "reopening with a new reason",
+      task: makeTask("1", { status: "skipped", skipReason: "No longer needed" }),
+      operation: {
+        action: "update",
+        id: "1",
+        set: { status: "pending", skipReason: "Still not needed" },
+      },
+      id: "1",
+    },
+  ] satisfies {
+    name: string;
+    task: ReturnType<typeof makeTask>;
+    operation: TaskOperation;
+    id: string;
+  }[]) {
+    it(`rejects ${name} and rolls back the batch`, () => {
+      const state = makeState([task]);
+      const before = structuredClone(state);
+      assert.throws(
+        () => applyOperations(state, [create("First"), operation, create("Later")]),
+        (error: unknown) => {
+          assert.ok(error instanceof TaskError);
+          assert.equal(error.code, "INVALID_ARGUMENTS");
+          assert.equal(error.field, "skipReason");
+          assert.equal(error.index, 1);
+          assert.equal(error.id, id);
+          return true;
+        },
+      );
+      assert.deepEqual(state, before);
+      assert.equal(applyOperations(state, [create("Retry")]).result.outcomes[0].id, "2");
+    });
+  }
+  it("keeps the reason when repeating skipped and lets progress and reason change independently", () => {
+    const state = makeState([
+      makeTask("1", { status: "skipped", skipReason: "No longer needed", progress: "Started" }),
+    ]);
+    const replaced = applyOperations(state, [
+      { action: "update", id: "1", set: { skipReason: "Covered elsewhere" } },
+    ]).state;
+    assert.deepEqual(replaced.tasks, [
+      makeTask("1", { status: "skipped", skipReason: "Covered elsewhere", progress: "Started" }),
+    ]);
+
+    const edited = applyOperations(replaced, [
+      { action: "update", id: "1", set: { status: "skipped", progress: null } },
+    ]).state;
+    assert.deepEqual(edited.tasks, [
+      makeTask("1", { status: "skipped", skipReason: "Covered elsewhere" }),
+    ]);
+  });
+  it("accepts a null reason outside skipped on create and update", () => {
+    const { state, result } = applyOperations(makeState(), [
+      { action: "create", task: { ...create("Pending").task, skipReason: null } },
+    ]);
+    assert.ok(!Object.hasOwn(state.tasks[0], "skipReason"));
+    assert.equal(result.changed, true);
+    const cleared = applyOperations(state, [
+      { action: "update", id: "1", set: { skipReason: null } },
+    ]);
+    assert.deepEqual(cleared.state, state);
+    assert.equal(cleared.result.changed, false);
+  });
   for (const { from, to } of TASK_STATUSES.flatMap((from) =>
     TASK_STATUSES.map((to) => ({ from, to })),
   )) {
     it(`allows ${from} to ${to}`, () => {
+      const skipReason = from === "skipped" ? "Original reason" : undefined;
+      const newReason = from !== "skipped" && to === "skipped" ? "New reason" : undefined;
       const state = makeState([
-        makeTask("1", { status: from }),
+        makeTask("1", {
+          status: from,
+          progress: "Checkpoint",
+          ...(skipReason !== undefined && { skipReason }),
+        }),
         makeTask("2", { dependsOn: ["1"], status: "completed" }),
       ]);
       const final = applyOperations(state, [
-        { action: "update", id: "1", set: { status: to } },
+        {
+          action: "update",
+          id: "1",
+          set: { status: to, ...(newReason !== undefined && { skipReason: newReason }) },
+        },
       ]).state;
+      const unfinished = to === "pending" || to === "in_progress";
       assert.equal(final.tasks[0].status, to);
+      assert.equal(final.tasks[0].progress, "Checkpoint");
+      if (to === "skipped") assert.equal(final.tasks[0].skipReason, newReason ?? skipReason);
+      else assert.ok(!Object.hasOwn(final.tasks[0], "skipReason"));
+      assert.equal(isUnfinished(final.tasks[0]), unfinished);
       assert.equal(final.tasks[1].status, "completed");
-      assert.deepEqual(openBlockers(final, final.tasks[1]), to === "completed" ? [] : ["1"]);
+      assert.deepEqual(openBlockers(final, final.tasks[1]), unfinished ? ["1"] : []);
     });
   }
+  it("starts a blocked later task while earlier work remains pending and in progress", () => {
+    const state = makeState([
+      makeTask("1"),
+      makeTask("2", { status: "in_progress" }),
+      makeTask("3", { dependsOn: ["1"] }),
+    ]);
+    const { state: final, result } = applyOperations(state, [
+      { action: "update", id: "3", set: { status: "in_progress" } },
+    ]);
+    assert.equal(result.changed, true);
+    assert.deepEqual(
+      final.tasks.map(({ status }) => status),
+      ["pending", "in_progress", "in_progress"],
+    );
+    assert.equal(result.nextReady?.id, "1");
+  });
 });
 describe("graph validation", () => {
   for (const id of ["99", "1"]) {

@@ -25,14 +25,27 @@ export const EMPTY_STATE: TaskState = { tasks: [], highWaterMark: 0 };
 function findTask(state: TaskState, id: string): Task | undefined {
   return state.tasks.find((task) => task.id === id);
 }
+/** Completed and skipped tasks are settled: they leave active views and block nothing. */
+export function isUnfinished(task: Task): boolean {
+  return task.status === "pending" || task.status === "in_progress";
+}
 export function activeTasks(state: TaskState): Task[] {
-  return state.tasks.filter((task) => task.status !== "completed");
+  return state.tasks.filter(isUnfinished);
+}
+/** Tasks that are skipped in `after` but were not in `before`. */
+export function newlySkippedTasks(before: TaskState, after: TaskState): Task[] {
+  return after.tasks.filter(
+    (task) => task.status === "skipped" && findTask(before, task.id)?.status !== "skipped",
+  );
 }
 export function panelTasks(state: TaskState): readonly Task[] {
   return activeTasks(state).length ? state.tasks : [];
 }
 export function openBlockers(state: TaskState, task: Task): string[] {
-  return task.dependsOn.filter((id) => findTask(state, id)?.status !== "completed");
+  return task.dependsOn.filter((id) => {
+    const prerequisite = findTask(state, id);
+    return prerequisite === undefined || isUnfinished(prerequisite);
+  });
 }
 export type TaskSummary = Readonly<Static<typeof SummarySchema>>;
 function summarizeTask(state: TaskState, task: Task): TaskSummary {
@@ -106,6 +119,8 @@ export type WriteResult = Readonly<Static<typeof WriteResultSchema>>;
 type OperationOutcome = WriteResult["outcomes"][number];
 function patchTask(task: Task, patch: TaskPatch): Task {
   const result = { ...task, ...structuredClone(patch) };
+  // Leaving `skipped` drops the stored reason; one supplied for another status is kept for validateSkipReason to reject.
+  const skipReason = result.status === "skipped" ? result.skipReason : patch.skipReason;
   return {
     id: result.id,
     subject: result.subject,
@@ -113,6 +128,7 @@ function patchTask(task: Task, patch: TaskPatch): Task {
     status: result.status,
     dependsOn: result.dependsOn,
     ...(result.progress != null && { progress: result.progress }),
+    ...(skipReason != null && { skipReason }),
     ...(result.activeForm != null && { activeForm: result.activeForm }),
     ...(result.owner != null && { owner: result.owner }),
     ...(result.metadata != null && { metadata: result.metadata }),
@@ -126,6 +142,19 @@ export function validateTaskSize(task: Task, operationIndex?: number): void {
       `serialized task must fit ${LIMITS.taskJsonChars} characters`,
       { index: operationIndex, id: task.id },
     );
+}
+
+/** A task has a skip reason exactly while it is skipped. */
+export function validateSkipReason(task: Task, operationIndex?: number): void {
+  if ((task.status === "skipped") === (task.skipReason !== undefined)) return;
+  throw new TaskError(
+    "INVALID_ARGUMENTS",
+    "skipReason",
+    task.status === "skipped"
+      ? "is required while status is skipped; state why the task will not be done"
+      : "is only allowed with status skipped",
+    { index: operationIndex, id: task.id },
+  );
 }
 
 const LIST_CAP = 10;
@@ -257,6 +286,7 @@ export function applyOperations(
         patch ?? operation.task,
       );
       validateTaskSize(task, operationIndex);
+      validateSkipReason(task, operationIndex);
       tasks.push(task);
       if (operation.ref !== undefined) refs.set(operation.ref, task.id);
       outcomes.push({
@@ -285,6 +315,7 @@ export function applyOperations(
     } else {
       const task = patchTask(current, patch ?? operation.set);
       validateTaskSize(task, operationIndex);
+      validateSkipReason(task, operationIndex);
       tasks = tasks.map((other) => (other.id === task.id ? task : other));
       outcomes.push({
         action: operation.action,
@@ -315,13 +346,15 @@ export interface TaskCounts {
   pending: number;
   inProgress: number;
   completed: number;
+  skipped: number;
 }
 export function countTasks(tasks: readonly Task[]): TaskCounts {
-  const counts = { total: tasks.length, pending: 0, inProgress: 0, completed: 0 };
+  const counts = { total: tasks.length, pending: 0, inProgress: 0, completed: 0, skipped: 0 };
   for (const task of tasks) {
     if (task.status === "pending") counts.pending++;
     else if (task.status === "in_progress") counts.inProgress++;
-    else counts.completed++;
+    else if (task.status === "completed") counts.completed++;
+    else counts.skipped++;
   }
   return counts;
 }

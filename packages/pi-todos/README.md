@@ -43,15 +43,17 @@ The panel above the editor shows the first task in progress and the second block
 
 ### Check what is left
 
-Run `/tasks` to see every task grouped by status. Use `/tasks 2` or `/tasks #2` to inspect a single record. The panel hides when everything is complete. You can still read the plan or ask Pi to reopen a task. Starting another turn keeps the plan.
+Run `/tasks` to see every task grouped by status. Use `/tasks 2` or `/tasks #2` to inspect a single record. The panel hides when everything is complete or skipped. You can still read the plan or ask Pi to reopen a task. Starting another turn keeps the plan.
 
-Press `ctrl+shift+t` to collapse or expand the panel. Long lists scroll in a window that follows the current work. In fullscreen mode you can scroll with the mouse wheel. Expand Pi's tool output to inspect the full list with the keyboard. See [Panel and /tasks](docs/overlay.md).
+Press `ctrl+shift+t` to collapse or expand the panel, or click it in fullscreen mode. Long lists scroll in a window that follows the current work. In fullscreen mode you can scroll with the mouse wheel. Expand Pi's tool output to inspect the full list with the keyboard. See [Panel and /tasks](docs/overlay.md).
 
 ### Hand off the next step
 
 > The test now reproduces the missing row. Record the failing case on the first task, mark it complete and start the parser fix. Keep the requirement to handle files without a trailing newline.
 
 Keep the acceptance criteria in `description` and replace `progress` with the latest checkpoint. Completing a prerequisite clears its blocker. Reopening it restores the blocker without changing the dependent task's status. Multiple tasks can run at once. Dependencies guide the work without enforcing a schedule.
+
+When Pi decides not to do a planned step, it marks the task `skipped` and records the reason in `skipReason`. Pi shows you a notice with the reason, and tasks that depend on the skipped one are no longer blocked. You can ask Pi to reopen it. A postponed task stays `pending`.
 
 ### Resume after compaction
 
@@ -74,7 +76,7 @@ Both tools return compact JSON directly and the same object in CodeMode. In scri
 | `id` | string | On update or delete | A pre-existing decimal ID such as `"1"` or an earlier `ref` in this batch. |
 | `set` | object | On update | Replace only the supplied task fields. |
 
-The last four parameters belong to individual operations. A task can also have `progress`, `owner`, `activeForm` and `metadata`. Use `null` to clear one of these optional fields. Arrays and metadata are replaced in full. Use `dependsOn: []` to clear prerequisites. Metadata cannot hide tasks.
+The last four parameters belong to individual operations. A task can also have `progress`, `owner`, `activeForm` and `metadata`. Use `null` to clear one of these optional fields. Arrays and metadata are replaced in full. Use `dependsOn: []` to clear prerequisites. Metadata cannot hide tasks. Setting `status` to `skipped` requires `skipReason` in the same operation.
 
 Create two tasks together.
 
@@ -118,7 +120,7 @@ A successful write reports the net `changed` flag, ordered `outcomes` and a boun
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `view` | string | No | `summary` (default) or `details`. |
-| `scope` | string | No | Summary only. `active` (default) shows unfinished tasks. `all` includes completed tasks. |
+| `scope` | string | No | Summary only. `active` (default) shows unfinished tasks. `all` includes completed and skipped tasks. |
 | `afterId` | string | No | Summary only. Continue after this ID using the same scope. |
 | `ids` | string[] | For details | 1–5 distinct IDs in the order to return. Omit `scope` and `afterId`. |
 

@@ -58,7 +58,7 @@ export function registerTasksCommand(pi: ExtensionAPI): void {
         return;
       }
       const lines = [formatCountsHeader(state.tasks)];
-      for (const status of ["in_progress", "pending", "completed"] as const) {
+      for (const status of ["in_progress", "pending", "completed", "skipped"] as const) {
         const group = state.tasks.filter((task) => task.status === status);
         if (group.length)
           lines.push(

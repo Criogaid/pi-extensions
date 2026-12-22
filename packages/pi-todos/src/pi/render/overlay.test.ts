@@ -5,11 +5,13 @@ import {
   type Component,
   MouseRegion,
   type TUI,
+  type TuiMode,
   type TuiMouseEvent,
   visibleWidth,
 } from "@earendil-works/pi-tui";
 import { describe, it, mock } from "node:test";
 import { createMockUI, makeState, makeTask, makeTheme } from "../../fixtures.testing.ts";
+import { COLLAPSE_KEY_OFF } from "../config.ts";
 import type { Task } from "../schema.ts";
 import { TodoOverlay, windowTasks } from "./overlay.ts";
 import { setForeground, setTaskState } from "../store.ts";
@@ -24,15 +26,39 @@ function numberedTasks(completed = 0, active?: number): Task[] {
 }
 // The panel reads only these two fields of a host mouse event.
 const wheel = (wheelDelta: number) => ({ type: "wheel", wheelDelta }) as TuiMouseEvent;
-function setup(tasks: Task[], maxWidgetLines = 12, collapseKey = "alt+o") {
+function mouse(
+  type: TuiMouseEvent["type"],
+  button: TuiMouseEvent["button"],
+  y: number,
+  height: number,
+): TuiMouseEvent {
+  return {
+    type,
+    button,
+    x: 0,
+    y,
+    screenX: 0,
+    screenY: y,
+    width: 100,
+    height,
+    shift: false,
+    alt: false,
+    ctrl: false,
+  };
+}
+function setup(
+  tasks: Task[],
+  maxWidgetLines = 12,
+  collapseKey = "alt+o",
+  mode: TuiMode = "regular",
+) {
   setForeground("main");
   setTaskState("main", makeState(tasks));
   const theme = makeTheme() as Theme;
   const ui = createMockUI({ theme });
   const requestRender = mock.fn();
   const overlay = new TodoOverlay({ maxWidgetLines, collapseKey });
-  // Widget factories only use requestRender on the host TUI in these tests.
-  const tui = { requestRender } as unknown as TUI;
+  const tui = { mode, requestRender };
   overlay.setUICtx(ui as unknown as ExtensionUIContext);
   overlay.update();
   const call = ui.setWidget.mock.calls.find(
@@ -40,9 +66,10 @@ function setup(tasks: Task[], maxWidgetLines = 12, collapseKey = "alt+o") {
   );
   const factory = call?.arguments[1];
   assert.ok(factory, "widget not registered");
-  const widget = factory(tui, theme);
+  // The panel reads the host mode and requests redraws through this live TUI reference.
+  const widget = factory(tui as unknown as TUI, theme);
   assert.ok(widget instanceof MouseRegion);
-  return { overlay, ui, widget, requestRender };
+  return { overlay, ui, widget, requestRender, tui };
 }
 function expectWindow(widget: Component, first: number, footer: string) {
   const lines = widget.render(100);
@@ -125,9 +152,14 @@ describe("task overlay", () => {
     expectWindow(widget, 4, "↑ 3 above · ↓ 2 below");
   });
 
-  for (const { completed, first, footer } of [{ completed: 13, first: 6, footer: "↑ 5 above" }]) {
-    it(`focuses unfinished work or the top when ${completed} tasks are completed`, () => {
-      expectWindow(setup(numberedTasks(completed)).widget, first, footer);
+  for (const status of ["completed", "skipped"] as const) {
+    it(`focuses the first unfinished task after ${status} rows`, () => {
+      const tasks = numberedTasks(13).map((task) =>
+        status === "skipped" && task.status === "completed"
+          ? { ...task, status, skipReason: "Covered elsewhere" }
+          : task,
+      );
+      expectWindow(setup(tasks).widget, 6, "↑ 5 above");
     });
   }
 
@@ -179,6 +211,94 @@ describe("task overlay", () => {
     assert.ok(widget.render(100).includes("└─ ○ #1 Task 1"));
   });
 
+  it("toggles from every non-spacer row and shows both fullscreen expand actions", () => {
+    const { widget } = setup(numberedTasks(), 12, "ctrl+]", "fullscreen");
+    const expanded = widget.render(100);
+    for (let row = 0; row < expanded.length - 1; row++) {
+      assert.deepEqual(widget.handleMouse(mouse("click", "left", row, expanded.length)), {
+        handled: true,
+      });
+      const collapsed = widget.render(100);
+      assert.deepEqual(collapsed, ["● Tasks (0/15)", "└─ ctrl+] or click to expand", ""]);
+      assert.deepEqual(widget.handleMouse(mouse("click", "left", 1, collapsed.length)), {
+        handled: true,
+      });
+      assert.deepEqual(widget.render(100), expanded);
+    }
+  });
+
+  it("ignores spacer clicks, non-left clicks, and other pointer events", () => {
+    const { overlay, widget } = setup([makeTask("1"), makeTask("2")], 12, "alt+o", "fullscreen");
+    const ignored: Pick<TuiMouseEvent, "type" | "button">[] = [
+      { type: "click", button: "middle" },
+      { type: "click", button: "right" },
+      { type: "press", button: "left" },
+      { type: "release", button: "left" },
+      { type: "move", button: "none" },
+      { type: "drag", button: "left" },
+    ];
+    const expanded = widget.render(100);
+    for (const { type, button } of ignored) {
+      const event = `${button} ${type}`;
+      assert.equal(widget.handleMouse(mouse(type, button, 0, expanded.length)), undefined, event);
+      assert.deepEqual(widget.render(100), expanded, event);
+    }
+    assert.equal(
+      widget.handleMouse(mouse("click", "left", expanded.length - 1, expanded.length)),
+      undefined,
+    );
+    assert.deepEqual(widget.render(100), expanded);
+
+    overlay.toggleCollapse();
+    const collapsed = widget.render(100);
+    assert.equal(
+      widget.handleMouse(mouse("click", "left", collapsed.length - 1, collapsed.length)),
+      undefined,
+    );
+    assert.deepEqual(widget.render(100), collapsed);
+  });
+
+  it("shares collapse state between clicks and the shortcut in both directions", () => {
+    const { overlay, widget } = setup([makeTask("1"), makeTask("2")], 12, "alt+o", "fullscreen");
+    const expanded = widget.render(100);
+    assert.deepEqual(widget.handleMouse(mouse("click", "left", 0, expanded.length)), {
+      handled: true,
+    });
+    const collapsed = widget.render(100);
+
+    overlay.toggleCollapse();
+    assert.deepEqual(widget.render(100), expanded);
+    overlay.toggleCollapse();
+    assert.deepEqual(widget.render(100), collapsed);
+    assert.deepEqual(widget.handleMouse(mouse("click", "left", 0, collapsed.length)), {
+      handled: true,
+    });
+    assert.deepEqual(widget.render(100), expanded);
+  });
+
+  it("uses the live TUI mode for click-only collapse and scrolling", () => {
+    const { widget, tui } = setup(numberedTasks(), 12, COLLAPSE_KEY_OFF, "fullscreen");
+    const expanded = widget.render(100);
+    assert.deepEqual(widget.handleMouse(mouse("click", "left", 0, expanded.length)), {
+      handled: true,
+    });
+    const collapsed = ["● Tasks (0/15)", "└─ click to expand", ""];
+    assert.deepEqual(widget.render(100), collapsed);
+    assert.equal(widget.handleMouse(wheel(2)), undefined);
+
+    tui.mode = "regular";
+    assert.deepEqual(widget.render(100), expanded);
+    assert.deepEqual(widget.handleMouse(wheel(2)), { handled: true });
+    expectWindow(widget, 3, "↑ 2 above · ↓ 3 below");
+
+    tui.mode = "fullscreen";
+    assert.deepEqual(widget.render(100), collapsed);
+    assert.deepEqual(widget.handleMouse(mouse("click", "left", 1, collapsed.length)), {
+      handled: true,
+    });
+    expectWindow(widget, 3, "↑ 2 above · ↓ 3 below");
+  });
+
   it("shows every task while expanded and restores the clamped focused window", () => {
     const { widget, ui } = setup(numberedTasks(14, 15));
     expectWindow(widget, 6, "↑ 5 above");
@@ -210,7 +330,6 @@ describe("task overlay", () => {
     assert.equal(widget.handleMouse(wheel(1)), undefined);
     assert.deepEqual(widget.handleMouse(wheel(-1)), { handled: true });
     expectWindow(widget, 5, "↑ 4 above · ↓ 1 below");
-    assert.equal(widget.handleMouse({ type: "click" } as TuiMouseEvent), undefined);
     assert.equal(widget.handleMouse(wheel(0)), undefined);
   });
 
@@ -268,13 +387,14 @@ function themeFallback(): Theme {
 }
 
 describe("overlay boundary behavior", () => {
-  it("hides all-completed state and shows unfinished state", () => {
-    const { overlay, ui, widget } = setup([makeTask("1"), makeTask("2", { status: "completed" })]);
-    assert.equal(widget.render(100)[0], "● Tasks (1/2)");
-    setTaskState(
-      "main",
-      makeState([makeTask("1", { status: "completed" }), makeTask("2", { status: "completed" })]),
-    );
+  it("shows skipped work while unfinished work remains and hides the panel when all work is settled", () => {
+    const skipped = makeTask("1", { status: "skipped", skipReason: "Covered elsewhere" });
+    const completed = makeTask("2", { status: "completed" });
+    const { overlay, ui, widget } = setup([skipped, completed, makeTask("3")]);
+    const lines = widget.render(100);
+    assert.equal(lines[0], "● Tasks (1/3)");
+    assert.equal(lines[1], "├─ » #1 Task 1 › skipped: Covered elsewhere");
+    setTaskState("main", makeState([skipped, completed]));
     assert.deepEqual(widget.render(100), []);
     overlay.update();
     assert.deepEqual(ui.setWidget.mock.calls.at(-1)?.arguments, ["pi-todos", undefined]);

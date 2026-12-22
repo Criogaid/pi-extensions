@@ -82,7 +82,8 @@ assembly, and rendering never mutate it.
 ## One task model
 
 Retain numeric-string IDs and the statuses `pending`, `in_progress`, and
-`completed`. Completion is reversible. Multiple tasks may be in progress; a
+`completed`. A later change added `skipped`; see [Task tools](tool-schema.md#task-model).
+Completion is reversible. Multiple tasks may be in progress; a
 single meaningful task is valid. Dependency information does not automatically
 start, complete, or reject starting a task.
 
@@ -112,8 +113,8 @@ candidate graph. Reopening a prerequisite makes it a current blocker again but
 does not silently reopen completed dependent tasks.
 
 Deletion is an explicit command, not a status. It removes a task and references
-to it; it does not assert that the deleted work was completed. No cancellation
-status or tombstone ledger is added in this scope.
+to it; it does not assert that the deleted work was completed. The original scope added no
+cancellation status or tombstone ledger; `skipped` now records work deliberately not done.
 
 There are no hidden live tasks in the target model. Metadata keys, including
 `_internal`, are ordinary caller data with no visibility semantics. No metadata

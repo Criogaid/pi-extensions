@@ -14,7 +14,8 @@ transitions and shared selectors live in [`model.ts`](../src/pi/model.ts).
 | `subject` | Required outcome title. |
 | `description` | Required requirements, constraints, and completion criteria. |
 | `progress` | Optional replaceable checkpoint with findings and next action. |
-| `status` | `pending`, `in_progress`, or `completed`. Creation defaults to pending. |
+| `skipReason` | Why a skipped task will not be done. Present exactly while the task is skipped. |
+| `status` | `pending`, `in_progress`, `completed`, or `skipped`. Creation defaults to pending. |
 | `dependsOn` | Prerequisite IDs, stored only on the dependent task. Defaults to an empty array on creation. |
 | `owner` | Optional assignment label, with no locking or subagent authority. |
 | `activeForm` | Optional display label while in progress. |
@@ -25,10 +26,21 @@ cleared with `null`; omitted fields remain unchanged. Arrays and metadata are
 replaced as a whole. A `null` value inside metadata is ordinary data.
 
 All status transitions are allowed. Dependencies do not enforce starting order.
-A prerequisite becoming completed stops blocking its dependents; reopening it
+A prerequisite becoming completed or skipped stops blocking its dependents; reopening it
 restores the blocker without reopening those dependents. Every view derives
 `blockedBy` from unfinished prerequisites. The complete relation remains
 available as `dependsOn` in task details.
+
+`skipped` records a decision not to do a planned task. The operation that sets it
+must also set `skipReason`; otherwise the batch fails with `INVALID_ARGUMENTS` on
+`skipReason`. `progress` keeps its last checkpoint. The reason can be replaced
+later, but not cleared while the task stays skipped, and it is rejected with any
+other status. A skipped task can be reopened like a completed one, which removes
+the reason. Leave a task `pending` when it is only postponed.
+
+The default guidance asks the model to take ready tasks in ID order and to skip
+explicitly instead of passing over a task. Nothing enforces this, and results
+carry no reminders about it.
 
 ## TaskWrite
 
@@ -113,7 +125,7 @@ TaskRead({ view: "details", ids: ["1", "2"] })
 ```
 
 Summary is the default. `scope` defaults to `active` (unfinished tasks); `all`
-includes completed tasks. Tasks are ordered by numeric creation ID. `afterId`
+includes completed and skipped tasks. Tasks are ordered by numeric creation ID. `afterId`
 is an exclusive cursor, so a deleted task can still be used as a cursor. A page
 reports total matching tasks and the number remaining after that page. Follow
 `nextAfterId` with the same scope while tasks remain omitted.
@@ -219,7 +231,7 @@ session files remain untouched. There are no legacy tools, argument repairs,
 snapshot converters or downgrade handlers.
 No tasks are inferred from tool-result text or nested-call diagnostics.
 
-Completed work remains stored and reopenable. No run-start clearing, hidden-task
+Completed and skipped work remains stored and reopenable. No run-start clearing, hidden-task
 policy, reminder timer, or resume acknowledgement exists. The
 [current context policy](configuration.md#task-context) and the panel are
 projections of the same state.

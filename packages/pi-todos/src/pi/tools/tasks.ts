@@ -6,6 +6,7 @@ import { Type } from "typebox";
 import type { Guidance, GuidanceFields } from "../config.ts";
 import {
   applyOperations,
+  newlySkippedTasks,
   type ReadResult,
   readTasks,
   summarizeTasks,
@@ -14,6 +15,7 @@ import {
 } from "../model.ts";
 import { TASK_READ, TASK_WRITE, type TaskToolName } from "../names.ts";
 import { snapshotOf, TASKS_SNAPSHOT_TYPE } from "../persistence.ts";
+import { formatSkipNotice } from "../render/format.ts";
 import { errorPayload } from "../../generated/errors.ts";
 import { sanitizeInline } from "../../generated/terminal-text.ts";
 import {
@@ -42,14 +44,17 @@ const DEFAULT_GUIDANCE: Record<TaskToolName, Required<GuidanceFields>> = {
   },
   [TASK_WRITE]: {
     description:
-      "Apply an ordered batch of task creates, updates, and deletions atomically. Any invalid operation or final dependency graph rejects the entire batch. Referenced IDs must predate the request, or be a ref from an earlier create.",
+      "Apply an ordered batch of task creates, updates, and deletions atomically. Any invalid operation or final dependency graph rejects the entire batch. Referenced IDs must predate the request, or be a ref from an earlier create. Setting status to skipped requires skipReason in the same operation.",
     promptSnippet: "Create or revise the session plan in one atomic batch",
     promptGuidelines: [
       "Track commitments when their requirements or progress would otherwise be lost; skip bookkeeping for trivial work.",
       "Submit ready plan changes together in one TaskWrite operations array, including completing work and starting the next task.",
-      "Keep requirements in description and replace progress with the latest useful checkpoint. Complete only verified work; delete work that is no longer required.",
+      "Keep requirements in description and replace progress with the latest useful checkpoint. Complete only verified work.",
+      "Work through ready TaskWrite tasks in ID order and finish the current one before starting the next, unless tasks run in parallel or a newly added task must come first.",
+      "Never pass over a task silently: in the TaskWrite that starts later work, set a task you will not do to skipped with skipReason, which also unblocks its dependents. Leave it pending only if you will return to it.",
+      "Use TaskWrite delete only for tasks added by mistake or withdrawn by the user.",
       "Give a create a ref to depend on it from later operations in the same batch (dependsOn, update, delete) instead of waiting for its ID.",
-      "Supplied fields replace their values; null clears optional fields. Use dependsOn: [] to remove dependencies. Status changes do not enforce scheduling.",
+      "Supplied fields replace their values; null clears optional fields. Use dependsOn: [] to remove dependencies.",
     ],
   },
 };
@@ -111,6 +116,9 @@ export function registerTaskTools(pi: ExtensionAPI, guidance: Guidance = {}): vo
             });
           }
           setTaskState(session.id, candidate.state);
+          // For the user only. The panel cannot be relied on: it hides once no task is unfinished.
+          const skipped = newlySkippedTasks(state, candidate.state);
+          if (ctx.hasUI && skipped.length) ctx.ui.notify(formatSkipNotice(skipped), "warning");
         }
         return resultOf(candidate.result);
       } catch (error) {

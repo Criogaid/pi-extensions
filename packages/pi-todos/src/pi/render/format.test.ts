@@ -15,6 +15,7 @@ describe("terminal task formatting", () => {
     ["pending", "○"],
     ["in_progress", "◐"],
     ["completed", "✓"],
+    ["skipped", "»"],
   ] as const) {
     it(`renders ${status} rows with owner and blockers`, () => {
       const task = makeTask("3", {
@@ -22,6 +23,7 @@ describe("terminal task formatting", () => {
         activeForm: "Running tests",
         owner: "agent",
         status,
+        ...(status === "skipped" && { skipReason: "Covered elsewhere" }),
       });
       assert.equal(
         formatCommandLine(task, ["1", "2"]),
@@ -44,7 +46,7 @@ describe("terminal task formatting", () => {
     );
   });
 
-  it("emphasizes active work, mutes blocked work and strikes completed subjects", () => {
+  it("styles active, blocked, completed, and skipped subjects and sanitizes the skip reason", () => {
     const theme = makeTheme({
       fg: (color, text) => `<${color}>${text}</${color}>`,
       strikethrough: (text) => `<strike>${text}</strike>`,
@@ -61,6 +63,15 @@ describe("terminal task formatting", () => {
       ),
     );
     assert.ok(formatThemedLine(makeTask(), [], theme).includes("<text>Task 1</text>"));
+    const skipped = makeTask("1", {
+      status: "skipped",
+      skipReason: "Covered\u001b[31m\nelsewhere",
+      progress: "Build started",
+    });
+    assert.equal(
+      formatThemedLine(skipped, [], theme),
+      "<dim>»</dim> <dim>#1</dim> <muted>Task 1</muted><muted> › skipped: Covered elsewhere</muted>",
+    );
   });
 
   for (const [status, glyph] of [
@@ -80,18 +91,20 @@ describe("terminal task formatting", () => {
     const task = makeTask("3", {
       subject: "Run\u001b[31m tests\nnow",
       description: "Keep\u001b]0;title\u0007 requirements\nintact",
+      skipReason: "Covered\u001b[31m\nelsewhere",
       progress: "Built\u0007\tpart",
       activeForm: "Working\u009b31m\rhard",
       owner: "Agent\u202e\tA",
-      status: "in_progress",
+      status: "skipped",
       dependsOn: ["1", "2"],
       metadata: { note: "saved", nested: { values: [true, null, 3] }, label: "safe\u202e" },
     });
     assert.equal(
       formatTaskDetails(task, ["2"]),
       [
-        "◐ #3 Run tests now [in_progress]",
+        "» #3 Run tests now [skipped]",
         "  description: Keep requirements intact",
+        "  skipReason: Covered elsewhere",
         "  progress: Built part",
         "  activeForm: Working hard",
         "  owner: Agent A",
@@ -99,6 +112,13 @@ describe("terminal task formatting", () => {
         "  blocked by: #2",
         '  metadata: {"note":"saved","nested":{"values":[true,null,3]},"label":"safe"}',
       ].join("\n"),
+    );
+  });
+
+  it("shows the progress checkpoint in in-progress details", () => {
+    assert.equal(
+      formatTaskDetails(makeTask("1", { status: "in_progress", progress: "Built part" }), []),
+      "◐ #1 Task 1 [in_progress]\n  description: Details 1\n  progress: Built part",
     );
   });
 
@@ -122,6 +142,17 @@ describe("terminal task formatting", () => {
     );
     assert.equal(formatCountsHeader([makeTask()]), "1 pending");
     assert.equal(formatCountsHeader([makeTask("1", { status: "completed" })]), "1/1 completed");
+    const skipped = makeTask("4", { status: "skipped", skipReason: "Covered elsewhere" });
+    assert.equal(
+      formatCountsHeader([
+        makeTask(),
+        makeTask("2", { status: "in_progress" }),
+        makeTask("3", { status: "completed" }),
+        skipped,
+      ]),
+      "1/4 completed · 1 in progress · 1 pending · 1 skipped",
+    );
+    assert.equal(formatCountsHeader([skipped]), "1 skipped");
     assert.equal(formatCountsHeader([]), "");
   });
 });

@@ -1,6 +1,12 @@
 /** Full branch snapshots are the only durable task state. Unsupported data fails closed. */
 import { Type } from "typebox";
-import { EMPTY_STATE, type TaskState, validateGraph, validateTaskSize } from "./model.ts";
+import {
+  EMPTY_STATE,
+  type TaskState,
+  validateGraph,
+  validateSkipReason,
+  validateTaskSize,
+} from "./model.ts";
 import { isRecord, TaskError, TaskSchema, validate, validateTaskFields } from "./schema.ts";
 
 export const TASKS_SNAPSHOT_TYPE = "pi-todos-tasks";
@@ -37,6 +43,7 @@ export function decodeSnapshot(data: unknown): TaskState {
     previous = id;
     validateTaskFields(task, "snapshot.task");
     validateTaskSize(task);
+    validateSkipReason(task);
   }
   validateGraph(snapshot);
   return { tasks: snapshot.tasks, highWaterMark: snapshot.highWaterMark };

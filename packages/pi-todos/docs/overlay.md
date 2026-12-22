@@ -9,9 +9,10 @@ headless sessions retain their own task state and cannot replace that panel.
 ## Visibility and lifecycle
 
 A panel is visible while at least one task is unfinished. It includes completed
-rows alongside unfinished rows, so its heading counts all tasks. When every task
-is completed, the panel disappears without deleting anything. `/tasks` and
-TaskRead's all scope still expose the completed plan; reopening a task brings the
+and skipped rows alongside unfinished rows, so its heading counts completed tasks
+out of all tasks, as in `Tasks (1/3)`. When every task
+is completed or skipped, the panel disappears without deleting anything. `/tasks` and
+TaskRead's all scope still expose the finished plan; reopening a task brings the
 panel back. Metadata never hides a task.
 
 Session start, compaction, and branch navigation restore snapshots from the
@@ -28,8 +29,9 @@ on demand and is prewarmed only after a foreground UI session starts.
 └─ ○ #3 Verify all cases › blocked by #2
 ```
 
-Rows show the ID, subject, and status glyph: `○` pending, `◐` in progress, and
-`✓` completed. Completed subjects are muted and struck through. An activeForm
+Rows show the ID, subject, and status glyph: `○` pending, `◐` in progress,
+`✓` completed, and `»` skipped. Completed subjects are muted and struck through.
+Skipped subjects are muted and followed by the reason. An activeForm
 label appears in parentheses only during progress. Owner labels appear with
 `@`. Blockers are derived from unfinished prerequisites, exactly as in tool
 results and model context. Task text is sanitized before terminal rendering.
@@ -50,19 +52,28 @@ The configured `collapseKey` toggles a heading and shortcut hint. Its default is
 defined in [`config.ts`](../src/pi/config.ts) and documented in
 [configuration](configuration.md#settings). A disabled shortcut registers no key.
 
+In fullscreen mode, a left click anywhere on the panel does the same. Dragging
+still selects text. Regular mode leaves the mouse to the terminal, so only the
+shortcut works there. If the shortcut is disabled, a panel collapsed by a click
+shows expanded while Pi is in regular mode.
+
 ## /tasks and tool results
 
-`/tasks` prints all tasks grouped into in-progress, pending, and completed
+`/tasks` prints all tasks grouped into in-progress, pending, completed, and skipped
 sections, with a count header. Empty sections are omitted. An empty plan reports
 that there are no tasks; non-interactive invocation reports that interactive
 mode is required.
 
 `/tasks <id>` (a leading `#` is accepted) prints one task's stored fields:
-status, description, progress, active form, owner, dependencies, open blockers,
+status, description, skip reason, progress, active form, owner, dependencies, open blockers,
 and metadata. A non-numeric argument reports usage; an unknown ID reports that
 the task does not exist. All fields are sanitized for terminal output. Typing `/tasks ` offers completions
 for the foreground session's task IDs (at most 20, filtered by the typed prefix,
 labelled with the sanitized subject and status).
+
+When a write skips a task, Pi shows a notice with its subject and reason. This
+also covers writes from CodeMode scripts and a skip that settles the plan and
+hides the panel. The notice is not sent to the model.
 
 Tool calls show their tool name. Successful results show the returned task or
 operation count; expansion shows the call's JSON result. Error results render as
