@@ -1,6 +1,6 @@
 {
   "name": "@criogaid/pi-file-links",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Turn local file paths into clickable links when Pi displays assistant replies.",
   "type": "module",
   "license": "MIT",

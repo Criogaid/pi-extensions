@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1
+
+### Patch Changes
+
+- 1ad89b5: Include English and Simplified Chinese technical guides in the npm package.
+- 29cd205: Show plugin messages in English.
+- 4859d4e: The plugin moves into the pi-extensions workspace and still installs independently. Documentation is available in English and Simplified Chinese.
+- 68dc449: State the Pi 1.10.0 and Node.js 22.19 requirements in the README and package `engines`.
+- ecb60b8: Reject WebSocket handshake and idle timeouts above 2,147,483,647 ms before connecting. Node could otherwise shorten the wait to 1 ms or throw after opening a socket.
+
 ## [0.2.0] - 2026-12-15
 
 ### Fixed

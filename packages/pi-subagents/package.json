@@ -1,6 +1,6 @@
 {
   "name": "@criogaid/pi-subagents",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Schema-driven subagents for Pi: reusable in-process sessions, per-dispatch model/tools/role scoping, parallel background runs.",
   "keywords": [
     "pi-package",

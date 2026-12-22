@@ -1,6 +1,6 @@
 {
   "name": "@criogaid/pi-model-catalog",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Automatically refresh Pi’s model catalog using inheritance, a catalog URL, or endpoint discovery, in that order of priority.",
   "keywords": [
