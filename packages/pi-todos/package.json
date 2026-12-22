@@ -1,6 +1,6 @@
 {
   "name": "@criogaid/pi-todos",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Session-local tasks with atomic batch updates, bounded model context, and a live Pi panel.",
   "keywords": [
     "pi-package",
